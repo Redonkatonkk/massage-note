@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](ARCHITECTURE.zh-CN.md)**
 
-> Verified against version: `1.64.0`
+> Verified against version: `1.64.4`
 
 Massage note is a TypeScript modular monolith managed by the pnpm workspace. Web, API and shared packages are developed and tested in the same repository. Production can be run as a Web/API dual container or simultaneously in a Synology single image.
 
@@ -252,7 +252,7 @@ Full-time leave qualification is stored as `afterJson.isFullTimeLeave` on new cu
 
 The dispatch text scheduler uses the store’s local calendar. Under the business-day and store locks it applies the same weekly setup as the board and freezes the text and recipient. One delivery per store and target date survives retries and concurrent API instances. The Mac agent claims a separate queue with the shared store credential. A dispatch checkpoint prevents another submission, and unwritten receipts can be recovered. Store file imports clear the configuration and cancel jobs that have not started.
 
-Weekly attendance lives on the store; the selected date’s full-time internal order lives on its daily board. One settings transaction validates and saves both. The one-time replacement entry is removed. Pending generation prevents refresh from applying saved settings; new dates with complete history still initialize automatically. Preserve daily manual removals, future manual order, record/shift protection and legacy `overwritten` audits. Reason: attendance templates, internal rotation and final board ordering have distinct persistence/application boundaries.
+Weekly attendance lives on the store; the selected date’s full-time internal order lives on its daily board. One settings transaction saves weekly attendance and any dated order change. Attendance-only saves preserve the existing order mode. The editor reads the saved manual order separately from the computed queue and can clear it to resume automatic rotation. Pending generation prevents refresh from reranking after a dated order change; new dates with complete history still initialize automatically. Preserve daily manual removals, future manual order, record/shift protection and legacy `overwritten` audits. Reason: attendance templates, internal rotation and final board ordering have distinct persistence/application boundaries.
 
 The pop-up "Apply" uses `replace-weekly-dispatch` to overwrite the selected date with the current check and does not save the template; when the target date already has a work record (including pending checkout or deletion history), is closed, or belongs to history, it is rejected and rolled back. The override flag allows subsequent automatic loading of manual results that retain that date. Reason: Audit and settlement snapshots save manual intentions and payroll facts, and loading cannot overwrite the history.
 
@@ -282,3 +282,5 @@ The store-data module snapshots the explicit table registry under Repeatable Rea
 ## Operation undo journal
 
 Database triggers write private `audit_row_changes` images and `audit_log_transactions` associations in the original transaction. Decimal/BigInt values use exact strings; insert images are captured after insertion so discarded UPSERT candidates never enter the journal. The audit module reverses eligible transaction groups, retaining created business snapshots and cancelling new closings/queued jobs, while `audit_undos` prevents duplicate reversal. `active-audit.ts` excludes undone scheduling intent; compensation audits preserve the restored daily roster/order against automatic refresh. It checks permissions, day locks, later changes and dependencies before committing one append-only undo audit and a full-refresh outbox event. Credentials, sessions and bot/AI replay markers stay outside reversal; portable exports contain readable audits without private images. Legacy work-record creation/deletion/recovery reuses the existing service rather than inferring missing amounts. Reason: reversing complete transactions preserves linked financial facts and request deduplication.
+
+Receipt checks for employee closing and settlement messages advance the last-checked time for polling order and concurrency. The trigger skips a private row image when a check on a terminal task changes only that timestamp and the row update time. Changes to receipts, dispatch state, and business snapshots still use the existing journal.

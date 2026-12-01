@@ -43,7 +43,7 @@ export const updateWeeklyDispatchSchema = z.object({
   schedule: weeklyDispatchSchema,
   businessDate: businessDateSchema.optional(),
   boardVersion: z.number().int().nonnegative().optional(),
-  fullTimeOrder: z.array(uuidSchema).max(500).optional(),
+  fullTimeOrder: z.array(uuidSchema).max(500).nullable().optional(),
 }).strict().superRefine((value, context) => {
   const fields = [value.businessDate, value.boardVersion, value.fullTimeOrder];
   if (fields.some(field => field !== undefined) && fields.some(field => field === undefined)) {

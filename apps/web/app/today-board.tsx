@@ -348,8 +348,11 @@ function TodayBoardContent({
       setEditingRecord(target);
     };
     const card = trigger.closest<HTMLElement>(".record-card");
-    if (!card || !allowsMotion() || typeof document.startViewTransition !== "function") {
-      open();
+    const touchPayment = section === "payment" && window.matchMedia?.("(any-pointer: coarse)")?.matches;
+    if (touchPayment || !card || !allowsMotion() || typeof document.startViewTransition !== "function") {
+      // Focus within the click so a touch device can open its numeric keyboard.
+      if (section === "payment") flushSync(() => open());
+      else open();
       return;
     }
 

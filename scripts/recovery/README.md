@@ -51,7 +51,7 @@ The operation instructions in the independent recovery package can be found in [
 
 `setup.py init` saves the age private key in the Mac system keychain and only saves the public key on disk; should be completed before the NAS is lost. NAS only has the public key and cannot decrypt historical recovery packages. The recovery program reads the private key from the system keychain by default; `--identity` is only used for recovery or isolation testing from another safely saved age private key.
 
-Recovery dependencies on Docker, Python 3.9+, age on Mac, and Google/Firebase/MiniMax accounts are still valid; each recovery package contains application, PostgreSQL, Redis, and local HTTPS proxy images, and does not need to be re-downloaded from the image repository.
+Recovery needs Docker, Python 3.9+, age, and valid service accounts. Drive stores the encrypted snapshot and its offline images. The Mac can restore them without reaching the original NAS or an image registry.
 
 ```sh
 python3 scripts/recovery/restore.py restore \
@@ -59,6 +59,17 @@ python3 scripts/recovery/restore.py restore \
   --age .local-ai/recovery/tools/mac/age \
   --root .local-ai/recovery-drill --drill
 ```
+
+Run a full drill for each of the latest three committed snapshots from another machine:
+
+```sh
+python3 scripts/recovery/restore.py verify-retained \
+  --config .local-ai/recovery/mac-config.json \
+  --age .local-ai/recovery/tools/mac/age \
+  --root .local-ai/recovery-retained-drill
+```
+
+Use a new root directory. The command shares downloaded, verified image archives across drills, exercises each snapshot, and writes `retained-report.json`. It exits with an error if any drill fails.
 
 Omitting `--drill` will keep the recovery service running. Each time a new directory, independent Docker project and data volume are used, only `127.0.0.1:8443` will be published, and no database, Redis or public network entrance will be opened. Stop when the port is occupied, without terminating other processes or automatically changing ports. Only non-sensitive reports are retained at the end of the walkthrough, and recovery containers, volumes, plaintext production configurations, and local TLS private keys are deleted.
 
@@ -71,10 +82,10 @@ Before resuming, pause the Mac Information Agent, check its local sending logs a
 ## Command line interface
 
 - `recovery.py backup --config /protected/config.json`: Exclusive lock, up to three attempts; if failed, the old backup will be retained and sent via Gmail. Credential error responses to commands stderr are not written to the public log.
-- `recovery.py check-payload DIRECTORY`: Checks format, required files, file manifest, size, SHA-256 and successful recovery report.
-- `restore.py restore --bundle FILE.age --root NEW_DIRECTORY [--identity FILE] [--drill]`: Only load the image and data from the specified recovery package; do not access the original NAS and do not pull the image.
+- `recovery.py check-payload DIRECTORY`: Checks format, required files, checksums, image references, and the database validation report for an extracted snapshot.
+- `restore.py restore --bundle FILE.age --root NEW_DIRECTORY [--images-dir DIR] [--identity FILE] [--drill]`: Restore a downloaded snapshot. Keep its encrypted images beside the snapshot or provide their directory. A legacy self-contained bundle supplies its own images.
 - `restore.py stop --root DIRECTORY`: Clean only recovery items and their volumes that are explicitly identified by the status file.
 
-Each successful backup is one `mn-recovery-时间戳-随机值.tar.gz.age` Add the same name `.sha256` Complete mark. First upload, read back completely and calculate SHA-256, then upload and read back the completion mark, and finally keep three copies according to the success time; do not clean up by days, do not use cross-directory synchronization or empty the entire recycle bin. Reason: Interrupting the upload cannot crowd out the old backup, and other Drive files are not within the management scope of this tool.
+New backups are `mn-recovery-TIMESTAMP-RANDOM-v2.tar.gz.age` with a matching `.json` completion marker. The marker lists the snapshot checksum, size, and encrypted `mn-image-*.tar.gz.age` files. Legacy backups use a matching `.sha256` and embed their images. Rotation keeps the latest three verified snapshots and all image archives they reference. Deploy the updated recovery tools to the independent NAS backup runner to switch formats, then run `verify-retained` on the Mac.
 
 The NAS portal requires that the `enabled` activation file exists in the restricted directory by default; it will not be created before full cloud acceptance. For the first time, only use `nas-task.sh --verify-install` to manually execute the backup. The scheduled execution will be activated after the acceptance and email testing are completed. Reason: Tasks in DSM are checked in advance, and automatic backup cannot be started directly without skipping acceptance.

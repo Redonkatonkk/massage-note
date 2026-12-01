@@ -24,6 +24,10 @@ export function BoardWeeklyDispatch({ storeId, businessDate, members, disabled, 
   const [version, setVersion] = useState(0);
   const [boardVersion, setBoardVersion] = useState(0);
   const [fullOrder, setFullOrder] = useState<string[]>([]);
+  const [initialFullOrder, setInitialFullOrder] = useState<string[]>([]);
+  const [automaticOrder, setAutomaticOrder] = useState<string[] | null>(null);
+  const [hasSavedOrder, setHasSavedOrder] = useState(false);
+  const [restoreAutomatic, setRestoreAutomatic] = useState(false);
   const [readOnly, setReadOnly] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -35,6 +39,7 @@ export function BoardWeeklyDispatch({ storeId, businessDate, members, disabled, 
   const employees = members.filter(member => member.status === "ACTIVE" && member.isServiceProvider && !member.deletedAt);
   const full = fullOrder.flatMap(id => employees.filter(member => member.id === id && member.employmentType === "FULL_TIME"));
   const ordered = [...full, ...employees.filter(member => member.employmentType !== "FULL_TIME")];
+  const usingAutomatic = restoreAutomatic && automaticOrder?.every((id, index) => id === fullOrder[index]);
   const orderMotion = useListMotion<HTMLTableSectionElement>(ordered.map(member => member.id).join(" "), dragging === null);
 
   async function open() {
@@ -47,8 +52,16 @@ export function BoardWeeklyDispatch({ storeId, businessDate, members, disabled, 
       const cleaned = emptySchedule();
       for (const day of days) cleaned[day.key] = config.schedule[day.key].filter(id => activeIds.has(id));
       const fullIds = employees.filter(member => member.employmentType === "FULL_TIME").map(member => member.id);
-      const initial = (config.fullTimeOrder ?? []).filter(id => fullIds.includes(id));
-      setFullOrder([...initial, ...fullIds.filter(id => !initial.includes(id))]);
+      const reconcileOrder = (order: string[]) => [
+        ...order.filter(id => fullIds.includes(id)),
+        ...fullIds.filter(id => !order.includes(id)),
+      ];
+      const initial = reconcileOrder(config.savedFullTimeOrder ?? config.fullTimeOrder ?? []);
+      setFullOrder(initial);
+      setInitialFullOrder(initial);
+      setAutomaticOrder(config.automaticFullTimeOrder ? reconcileOrder(config.automaticFullTimeOrder) : null);
+      setHasSavedOrder(config.savedFullTimeOrder != null);
+      setRestoreAutomatic(false);
       setNeedsSetup(config.fullTimeOrder === null && fullIds.length > 0);
       setReadOnly(config.orderReadOnly); setBoardVersion(config.boardVersion);
       setSchedule(cleaned); setVersion(config.version);
@@ -76,7 +89,11 @@ export function BoardWeeklyDispatch({ storeId, businessDate, members, disabled, 
     const requestGeneration = generation.current;
     submitting.current = true; setBusy(true); setError("");
     try {
-      await apiRequest(`/stores/${storeId}/weekly-dispatch`, { method: "PUT", idempotent: true, body: { version, schedule, ...(!readOnly ? { businessDate, boardVersion, fullTimeOrder: fullOrder } : {}) } });
+      const orderChanged = fullOrder.some((id, index) => id !== initialFullOrder[index]);
+      const datedOrder = !readOnly && (usingAutomatic || orderChanged || needsSetup)
+        ? { businessDate, boardVersion, fullTimeOrder: usingAutomatic ? null : fullOrder }
+        : {};
+      await apiRequest(`/stores/${storeId}/weekly-dispatch`, { method: "PUT", idempotent: true, body: { version, schedule, ...datedOrder } });
       if (requestGeneration !== generation.current) return;
       closeDialog();
       await onSaved();
@@ -88,7 +105,10 @@ export function BoardWeeklyDispatch({ storeId, businessDate, members, disabled, 
     {error && !dialog.current?.open && <p className="form-error" role="alert">{error}</p>}
     <dialog ref={dialogRef} className="board-delivery-dialog weekly-dispatch-dialog" aria-labelledby="weekly-dispatch-title" onCancel={event => { event.preventDefault(); if (!busy) closeDialog(); }}>
       <div className="modal-heading"><div><p className="eyebrow">{businessDate}</p><h2 id="weekly-dispatch-title">{text("每周排工", "Weekly schedule")}</h2></div><button className="close-button" type="button" disabled={busy} onClick={closeDialog}>{text("取消", "Cancel")}</button></div>
-      <p className="field-help">{text("拖动全职整行调整所选日期的内部顺序，包括当天休息者。也可聚焦排序手柄后按上下方向键。保存会同时提交每周出勤与该日内部顺序；保存后需点击生成顺序，才会重排当前表格。", "Drag full-time rows to set this date’s internal order, including staff resting that day. You can also focus a reorder handle and use the arrow keys. Save submits weekly attendance and this date’s internal order together. Generate the order afterwards to reorder the current board.")}</p>
+      {!readOnly && <p className="field-help">{text("拖动全职行或用排序手柄的上下方向键调整所选日期的内部顺序。只勾选出勤时，保存每周出勤设置。要重排当天派工表，请保存后点击生成顺序。", "Drag full-time rows or use the arrow keys on a reorder handle to set this date’s internal order. Attendance-only edits save the weekly schedule. To reorder the day’s board, save and then generate the order.")}</p>}
+      {hasSavedOrder && !readOnly && <p className="field-help" role="status">{usingAutomatic
+        ? text("正在预览自动顺序，保存后恢复自动轮转。", "Previewing the automatic order. Save settings to restore automatic rotation.")
+        : text("已保存人工顺序。生成派工时仍会按规则调整请假返岗者。", "A manual order is saved. Dispatch generation still applies the leave-return rule.")}</p>}
       {needsSetup && <p className="field-help" role="status">{text("内部顺序尚未初始化或历史数据缺失。请确认完整全职顺序，保存后再次点击生成顺序。", "The internal order is uninitialized or history is missing. Confirm the complete full-time order, save, then generate the order again.")}</p>}
       {readOnly && <p className="field-help">{text("所选日期已日结或属于历史日期，内部顺序只读；仍可修改每周出勤设置。", "The selected date is closed or historical. Its internal order is read-only; weekly attendance can still be edited.")}</p>}
       <p className="field-help weekly-dispatch-scroll-hint">{text("左右滑动查看整周。", "Scroll horizontally to see the whole week.")}</p>
@@ -108,7 +128,10 @@ export function BoardWeeklyDispatch({ storeId, businessDate, members, disabled, 
         }}>↕</button>}{member.displayName}</th><td>{member.employmentType === "FULL_TIME" ? text("全职", "Full-time") : member.employmentType === "PART_TIME" ? text("兼职", "Part-time") : text("未设置", "Not set")}</td>{days.map(day => <td key={day.key}><label aria-label={`${member.displayName} ${text(day.label, day.english)}`}><input type="checkbox" checked={schedule[day.key].includes(member.id)} disabled={busy} onChange={() => toggle(day.key, member.id)} /></label></td>)}</tr>)}</tbody></table></div>
       {employees.length === 0 && <p className="empty-state">{text("目前没有在职的上班人员。", "No active service providers.")}</p>}
       {error && <p className="form-error" role="alert">{error}<br /><span>{text("请取消后重新打开，核对最新设置再保存。", "Cancel and reopen to review the latest settings before saving.")}</span></p>}
-      <div className="modal-actions"><button className="primary-action" type="button" disabled={busy} onClick={() => void save()}>{busy ? text("正在保存…", "Saving…") : text("保存设置", "Save settings")}</button></div>
+      <div className="modal-actions">
+        {!readOnly && automaticOrder && <button className="secondary-action" type="button" disabled={busy} onClick={() => { setFullOrder(automaticOrder); setRestoreAutomatic(true); }}>{text("恢复自动轮转", "Restore automatic rotation")}</button>}
+        <button className="primary-action" type="button" disabled={busy} onClick={() => void save()}>{busy ? text("正在保存…", "Saving…") : text("保存设置", "Save settings")}</button>
+      </div>
     </dialog>
   </>;
 }

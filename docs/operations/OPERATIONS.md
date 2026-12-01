@@ -74,6 +74,19 @@ psql "$ADMIN_DATABASE_URL" --set=ON_ERROR_STOP=1 --file=scripts/maintenance.sql
 
 Maintenance only deletes expired idempotency caches, expired/long-consumed AI previews, and outboxes that have exceeded the event reconnect window; it will not delete work records, payments, daily closings, salaries, or audits. There should still be a backup available before execution. Reason: The maintenance script only cleans the running cache, but production deletions still need to be reversible.
 
+### Receipt audit cleanup
+
+Rehearse the migration and cleanup on an isolated restore of a production backup. For the target database, verify a fresh backup and apply migration `20261124130000_skip_redundant_receipt_audit` before running these commands as the journal table owner or database administrator:
+
+```bash
+psql -X "$ADMIN_DATABASE_URL" --file=scripts/prune-delivery-receipt-audit.sql
+psql -X "$ADMIN_DATABASE_URL" --set=apply=true --file=scripts/prune-delivery-receipt-audit.sql
+```
+
+The first command reports the eligible count. The second commits batches of up to 2,000 rows and vacuums the journal for space reuse. It removes only private snapshots of employee closing or settlement delivery checks for `SENT` or `FAILED` tasks with timestamp-only differences and no linked audit event. A lock timeout stops the command. Rerun after an interruption and check that the preview reaches zero.
+
+Measure the new logical dump and journal size with the same settings used before cleanup. Verify that the new dump restores successfully. Reclaiming remaining filesystem space with `VACUUM FULL public.audit_row_changes` requires a separate maintenance window because it takes an exclusive lock and rewrites the table.
+
 <a id="故障处理"></a>
 
 ## Troubleshooting

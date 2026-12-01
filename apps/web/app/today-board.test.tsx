@@ -199,7 +199,8 @@ it("opens work-card shortcuts at the matching section below the sticky editor he
     const editor = container.querySelector<HTMLElement>(".record-editor")!;
     expect(editor.classList.contains("record-editor--card-detail")).toBe(true);
     expect(editor.querySelector(".record-editor-main")?.firstElementChild?.getAttribute("aria-labelledby")).toBe("record-payment-title");
-    expect(document.activeElement).toBe(id ? editor.querySelector(`#${id}`) : editor);
+    const focusId = id === "record-payment-title" ? "record-card-service" : id;
+    expect(document.activeElement).toBe(focusId ? editor.querySelector(`#${focusId}`) : editor);
     expect(editor.scrollTop).toBe(id ? headingRows.get(id)! - 102 : 0);
     expect(container.querySelectorAll(".record-editor")).toHaveLength(1);
     await click("关闭", editor);
@@ -214,10 +215,35 @@ it("opens work-card shortcuts at the matching section below the sticky editor he
   expect(writes()).toHaveLength(0);
 });
 
+it("focuses and selects the restored card fee within a touch payment click", async () => {
+  editorRendering.actual = true;
+  props.board.rows[0]!.workRecords = [{ ...ordinary, cardServiceCents: 6000 }];
+  const draftKey = `massage_note_record_draft_${ordinary.id}`;
+  localStorage.setItem(draftKey, JSON.stringify({ recordVersion: ordinary.version, savedAt: Date.now(), cardService: "62.50" }));
+  const startViewTransition = vi.fn();
+  Object.defineProperty(document, "startViewTransition", { configurable: true, value: startViewTransition });
+  vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: true }));
+  try {
+    await render();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(".record-money")!.click();
+      const field = container.querySelector<HTMLInputElement>('input[aria-label="刷卡大费（美元）"]')!;
+      expect(document.activeElement).toBe(field);
+      expect(field.value).toBe("62.50");
+      expect([field.selectionStart, field.selectionEnd]).toEqual([0, field.value.length]);
+    });
+    expect(startViewTransition).not.toHaveBeenCalled();
+  } finally {
+    localStorage.removeItem(draftKey);
+    Reflect.deleteProperty(document, "startViewTransition");
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each([
-  { status: "CONFIRMED", shortcutSelector: ".record-money", paymentLabel: "实收服务费", initialHeading: "record-payment-title", finalHeading: "record-payment-title" },
-  { status: "PENDING_PAYMENT", shortcutSelector: ".record-discount-badge", paymentLabel: "折后应收", initialHeading: null, finalHeading: "record-discounts-title" },
-] as const)("pairs and reveals the matching $status record fields during the view transition", async ({ status, shortcutSelector, paymentLabel, initialHeading, finalHeading }) => {
+  { status: "CONFIRMED", shortcutSelector: ".record-money", paymentLabel: "实收服务费", initialFocus: "record-card-service", finalFocus: "record-card-service" },
+  { status: "PENDING_PAYMENT", shortcutSelector: ".record-discount-badge", paymentLabel: "折后应收", initialFocus: null, finalFocus: "record-discounts-title" },
+] as const)("pairs and reveals the matching $status record fields during the view transition", async ({ status, shortcutSelector, paymentLabel, initialFocus, finalFocus }) => {
   editorRendering.actual = true;
   props.board.rows[0]!.workRecords = [{
     ...ordinary, status,
@@ -232,7 +258,7 @@ it.each([
   });
   Object.defineProperty(document, "startViewTransition", { configurable: true, value: startViewTransition });
   const motionQuery = Object.assign(new EventTarget(), { matches: true });
-  vi.stubGlobal("matchMedia", () => motionQuery);
+  vi.stubGlobal("matchMedia", (query: string) => query === "(any-pointer: coarse)" ? { matches: false } : motionQuery);
   try {
     await render();
     const card = container.querySelector<HTMLElement>('[data-work-record-id="ordinary"]')!;
@@ -252,18 +278,18 @@ it.each([
     expect(editor.querySelector('[data-record-detail-part="gross"]')?.previousElementSibling?.textContent).toBe("折扣前大费");
     expect(editor.querySelector('[data-record-detail-part="payment"]')?.previousElementSibling?.textContent).toBe(paymentLabel);
     expect(editor.querySelector('.payment-method-row--labels [data-record-detail-part="tip"]')?.textContent).toBe("小费");
-    expect(document.activeElement).toBe(initialHeading ? editor.querySelector(`#${initialHeading}`) : editor);
+    expect(document.activeElement).toBe(initialFocus ? editor.querySelector(`#${initialFocus}`) : editor);
     editor.scrollTo = vi.fn();
     await act(async () => finish());
     expect(card.hasAttribute("data-record-detail-source")).toBe(false);
-    expect(document.activeElement).toBe(editor.querySelector(`#${finalHeading}`));
-    if (!initialHeading) expect(editor.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ behavior: "smooth" }));
+    expect(document.activeElement).toBe(editor.querySelector(`#${finalFocus}`));
+    if (!initialFocus) expect(editor.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ behavior: "smooth" }));
     await click("关闭", editor);
 
     motionQuery.matches = false;
     await act(async () => shortcut.click());
     expect(startViewTransition).toHaveBeenCalledOnce();
-    expect(document.activeElement?.id).toBe(finalHeading);
+    expect(document.activeElement?.id).toBe(finalFocus);
   } finally {
     finish();
     Reflect.deleteProperty(document, "startViewTransition");

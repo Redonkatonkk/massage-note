@@ -4,6 +4,22 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.64.4 — 2026-11-30
+
+- Reopen manual full-time orders as saved, keep automatic rotation on attendance-only saves, and let managers restore a saved date to automatic rotation. The preceding day’s full-time lead follows staff returning from leave. Update NAS Web and API.
+
+## 1.64.3 — 2026-11-24
+
+- Back up the database and deployment configuration nightly, reuse encrypted offline images by content, and verify each of the three retained snapshots from Drive without the NAS or image registry. Update the independent NAS backup runner to use the new format.
+
+## 1.64.2 — 2026-11-24
+
+- Stop storing duplicate undo snapshots when an employee-message receipt check only updates timestamps. Apply the NAS database migration, then use the [receipt audit cleanup](docs/operations/OPERATIONS.md#receipt-audit-cleanup) to remove old duplicates.
+
+## 1.64.1 — 2026-11-24
+
+- Focus Card service fee when opening work-record details from a card’s payment area. NAS needs a Web update.
+
 ## 1.64.0 — 2026-11-24
 
 - Send tomorrow’s dispatch order at a time set in Store settings through the shared Mac Messages agent. Group store details, dispatch and notifications, and discounts and cash settlements consistently. Update NAS Web/API, apply the database migration, and upgrade the installed Mac agent.

@@ -45,7 +45,7 @@ python3 scripts/recovery/setup.py init
 
 `setup.py init` 在 Mac 系统钥匙串保存 age 私钥，只在磁盘保存公钥；应在 NAS 丢失之前完成。NAS 只有公钥，不能解密历史恢复包。恢复程序默认从系统钥匙串读取私钥；`--identity` 仅供从另一份安全保存的 age 私钥恢复或隔离测试使用。
 
-恢复依赖 Mac 上的 Docker、Python 3.9+、age，以及 Google/Firebase/MiniMax 账号仍有效；每个恢复包包含应用、PostgreSQL、Redis 和本地 HTTPS 代理镜像，不需要从镜像仓库重新下载。
+恢复需要 Mac 上的 Docker、Python 3.9+、age 和仍有效的服务账号。加密快照及对应离线镜像均保存于 Drive，恢复时无需访问原 NAS 或镜像仓库。
 
 ```sh
 python3 scripts/recovery/restore.py restore \
@@ -53,6 +53,17 @@ python3 scripts/recovery/restore.py restore \
   --age .local-ai/recovery/tools/mac/age \
   --root .local-ai/recovery-drill --drill
 ```
+
+从另一台机器逐份完整演练最近三份已完成的快照：
+
+```sh
+python3 scripts/recovery/restore.py verify-retained \
+  --config .local-ai/recovery/mac-config.json \
+  --age .local-ai/recovery/tools/mac/age \
+  --root .local-ai/recovery-retained-drill
+```
+
+使用全新的根目录。演练之间共享已下载并校验的镜像，逐份恢复并写入 `retained-report.json`。任一份失败时命令返回错误。
 
 省略 `--drill` 才会保持恢复服务运行。每次使用新目录、独立 Docker 项目和数据卷，仅发布 `127.0.0.1:8443`，不开放数据库、Redis 或公网入口。端口被占用时停止，不终止其他进程或自动换端口。演练结束只保留非敏感报告，删除恢复容器、卷、明文生产配置和本地 TLS 私钥。
 
@@ -63,10 +74,10 @@ python3 scripts/recovery/restore.py restore \
 ## 命令行接口
 
 - `recovery.py backup --config /protected/config.json`：独占锁、最多三次尝试；失败保留旧备份并通过 Gmail 发信。凭据错误响应与命令 stderr 不写入公开日志。
-- `recovery.py check-payload DIRECTORY`：检查格式、必需文件、文件清单、大小、SHA-256 和成功恢复报告。
-- `restore.py restore --bundle FILE.age --root NEW_DIRECTORY [--identity FILE] [--drill]`：仅从指定恢复包加载镜像和数据；不访问原 NAS，不拉取镜像。
+- `recovery.py check-payload DIRECTORY`：核对解包后的格式、必需文件、校验值、镜像引用及数据库验证报告。
+- `restore.py restore --bundle FILE.age --root NEW_DIRECTORY [--images-dir DIR] [--identity FILE] [--drill]`：恢复已下载的快照。把对应加密镜像放在快照旁，或指定镜像目录。旧独立包内含镜像。
 - `restore.py stop --root DIRECTORY`：只清理状态文件明确标识的恢复项目与其卷。
 
-每份成功备份为一个 `mn-recovery-时间戳-随机值.tar.gz.age` 加同名 `.sha256` 完成标记。先上传、完整读回并计算 SHA-256，再上传和读回完成标记，最后按成功时间保留三份；不按天数清理，不使用跨目录同步或整个回收站清空。保留原因：中断上传不能挤掉旧备份，其他 Drive 文件不属于本工具管理范围。
+新快照使用 `mn-recovery-时间戳-随机值-v2.tar.gz.age` 和同名 `.json` 完成标记。标记记录快照校验值、大小和加密的 `mn-image-*.tar.gz.age` 引用。旧格式使用同名 `.sha256`，镜像内置。轮换保留最近三份已验证的快照以及它们仍引用的镜像。把更新后的恢复工具安装到独立 NAS 备份运行器后才会生成新格式，再在 Mac 上执行 `verify-retained`。
 
 NAS 入口默认要求受限目录存在 `enabled` 激活文件；完整云端验收前不创建。首次仅以 `nas-task.sh --verify-install` 手动执行备份，验收和邮件测试完成后才激活定时执行。保留原因：DSM 中任务被提前勾选，也不能跳过验收直接开始自动备份。

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Restore only to a new, loopback-only Docker project. No image pulls or production writes."""
 import argparse
-import contextlib
 import datetime as dt
 import http.client
 import json
@@ -19,7 +18,8 @@ import urllib.parse
 
 from recovery import (Drive, RecoveryError, committed_backups, digest_file, environment,
                       validate_permissions, restore_globals, restore_dump, run, safe_extract, validate_payload,
-                      wait_database, baseline_for, write_json, SqlSession, inspect_images, image_fingerprint, compose_literal)
+                      wait_database, baseline_for, write_json, SqlSession, inspect_images, image_fingerprint, compose_literal,
+                      image_archive_digest, require_space)
 from setup import keychain_get, request_json
 
 
@@ -144,7 +144,95 @@ def caddy_document(hostname, public_info):
     return "{\n  auto_https disable_redirects\n}\nhttps://" + hostname + " {\n  tls internal\n" + handlers + "  handle {\n    reverse_proxy app:3000\n  }\n}\n"
 
 
-def restore(bundle, root, age, identity=None, port=8443, drill=False):
+def decrypt(age, identity, source, destination):
+    if identity:
+        run([age, "-d", "-i", identity, "-o", destination, source])
+    else:
+        # Age accepts a pipe for the identity, keeping the private key out of files and arguments.
+        run([age, "-d", "-i", "/dev/stdin", "-o", destination, source], data=keychain_get().encode())
+
+
+def download_file(drive, name, checksum, size, folder):
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    target = folder / name
+    if not target.exists():
+        require_space(folder, size)
+        partial = target.with_suffix(".part")
+        try:
+            drive.command(["copyto", drive.root + name, str(partial)])
+            require_file_checksum(partial, checksum, size)
+            partial.rename(target)
+        finally:
+            partial.unlink(missing_ok=True)
+        return target
+    require_file_checksum(target, checksum, size)
+    return target
+
+
+def require_file_checksum(path, checksum, size):
+    if not path.is_file() or path.stat().st_size != size or digest_file(path) != checksum:
+        raise RecoveryError("Recovery download is missing or has a checksum mismatch")
+
+
+def loaded_images(archive):
+    output = run(["docker", "image", "load", "--input", archive]).decode()
+    prefixes = ("Loaded image ID: ", "Loaded image: ")
+    references = [line.split(": ", 1)[1].strip() for line in output.splitlines() if line.startswith(prefixes)]
+    if not references:
+        raise RecoveryError("Docker did not report any loaded images")
+    return [(ref, inspect_images([ref])[0]) for ref in references]
+
+
+def load_offline_images(payload, manifest, age, identity, image_directory, drive, download_directory):
+    old_tags = {}
+    for line in run(["docker", "image", "ls", "--no-trunc", "--format", "{{json .}}"]).decode().splitlines():
+        item = json.loads(line)
+        if item["Repository"] != "<none>" and item["Tag"] != "<none>":
+            old_tags[item["Repository"] + ":" + item["Tag"]] = item["ID"]
+
+    mapping = {}
+
+    def register(image, candidates):
+        fingerprint = image_fingerprint(image)
+        match = next(((ref, loaded) for ref, loaded in candidates if image_fingerprint(loaded) == fingerprint), None)
+        if not match:
+            raise RecoveryError("Offline image filesystem/configuration/platform mismatch")
+        reference, loaded = match
+        if loaded["Os"] != "linux" or loaded["Architecture"] != "amd64":
+            raise RecoveryError("Offline image platform mismatch")
+        anchor = "mn-recovery/cache:" + fingerprint
+        mapping[image["Id"]] = anchor
+        run(["docker", "image", "tag", reference, anchor])
+        for tag in loaded.get("RepoTags", []):
+            if tag in old_tags and old_tags[tag] != loaded["Id"]:
+                run(["docker", "image", "tag", old_tags[tag], tag])
+
+    if manifest["formatVersion"] == 1:
+        candidates = loaded_images(payload / "images.tar")
+        for image in manifest["sourceImages"]:
+            register(image, candidates)
+    else:
+        with tempfile.TemporaryDirectory(prefix="offline-image-", dir=payload.parent) as temporary:
+            archive = Path(temporary) / "image.tar.gz"
+            for image in manifest["sourceImages"]:
+                reference = manifest["offlineImages"][image["Id"]]
+                name, size = reference["name"], reference["bytes"]
+                checksum = image_archive_digest(reference)
+                if drive is not None:
+                    source = download_file(drive, name, checksum, size, download_directory)
+                else:
+                    source = image_directory / name
+                    require_file_checksum(source, checksum, size)
+                # Docker loads gzip archives directly without a second uncompressed staging file.
+                require_space(archive.parent, size)
+                decrypt(age, identity, source, archive)
+                register(image, loaded_images(archive))
+                archive.unlink()
+    return mapping
+
+
+def restore(bundle, root, age, identity=None, port=8443, drill=False, *,
+            image_directory=None, drive=None, download_directory=None, cloud_backup=None):
     if root.exists():
         raise RecoveryError("Restore directory already exists; choose a fresh directory")
     # A busy port is an error; never stop another service or switch ports silently.
@@ -156,40 +244,15 @@ def restore(bundle, root, age, identity=None, port=8443, drill=False):
     try:
         payload = root / "payload"; payload.mkdir(mode=0o700)
         archive = root / "decrypted.tar.gz"
-        if identity:
-            run([age, "-d", "-i", identity, "-o", archive, bundle])
-        else:
-            # Age accepts a pipe for the identity; no private key file or command argument.
-            run([age, "-d", "-i", "/dev/stdin", "-o", archive, bundle], data=keychain_get().encode())
+        decrypt(age, identity, bundle, archive)
         safe_extract(archive, payload); archive.unlink()
         manifest = validate_payload(payload)
+        if cloud_backup is not None and manifest.get("offlineImages") != cloud_backup.images:
+            raise RecoveryError("Cloud completion marker does not match the encrypted snapshot")
         progress["phase"] = "load-offline-images"
         inventory = json.loads((payload / "inventory.json").read_text())
-        old_tags = {}
-        for line in run(["docker", "image", "ls", "--no-trunc", "--format", "{{json .}}"]).decode().splitlines():
-            item = json.loads(line)
-            if item["Repository"] != "<none>" and item["Tag"] != "<none>":
-                old_tags[item["Repository"] + ":" + item["Tag"]] = item["ID"]
-        output = run(["docker", "image", "load", "--input", payload / "images.tar"]).decode()
-        references = [line.split(": ", 1)[1].strip() for line in output.splitlines() if line.startswith(("Loaded image ID: ", "Loaded image: "))]
-        if not references:
-            raise RecoveryError("Docker did not report any loaded images")
-        candidates = [(ref, inspect_images([ref])[0]) for ref in references]
-        mapping = {}
-        for image in manifest["sourceImages"]:
-            matched = next(((ref, c) for ref, c in candidates if image_fingerprint(c) == image_fingerprint(image)), None)
-            if not matched:
-                raise RecoveryError("Offline image filesystem/configuration/platform mismatch")
-            reference, loaded = matched
-            if loaded["Os"] != "linux" or loaded["Architecture"] != "amd64":
-                raise RecoveryError("Offline image platform mismatch")
-            anchor = "mn-recovery/cache:" + image_fingerprint(image)
-            mapping[image["Id"]] = anchor
-            # Use immutable IDs and preserve existing development image tags.
-            run(["docker", "image", "tag", reference, anchor])
-            for tag in loaded.get("RepoTags", []):
-                if tag in old_tags and old_tags[tag] != loaded["Id"]:
-                    run(["docker", "image", "tag", old_tags[tag], tag])
+        mapping = load_offline_images(payload, manifest, age, identity, image_directory or bundle.parent,
+                                      drive, download_directory)
         for c in inventory.values():
             c["Image"] = mapping[manifest["imageReferences"].get(c["Image"], c["Image"])]
         manifest["proxyImage"] = mapping[manifest["proxyImage"]]
@@ -273,39 +336,89 @@ def restore(bundle, root, age, identity=None, port=8443, drill=False):
             shutil.rmtree(root)
 
 
-def download_bundle(config, output, name=None):
-    drive = Drive(config)
+def select_backup(drive, name):
     backups = committed_backups(drive)
-    chosen = next((entry for entry in backups if entry[0] == name), None) if name else (backups[-1] if backups else None)
+    chosen = next((entry for entry in backups if entry.name == name), None) if name else (backups[-1] if backups else None)
     if not chosen:
         raise RecoveryError("No matching committed backup")
-    output.mkdir(parents=True, exist_ok=True, mode=0o700)
-    target = output / chosen[0]
-    drive.command(["copyto", drive.root + chosen[0], str(target)])
-    if digest_file(target) != chosen[1]:
-        target.unlink(); raise RecoveryError("Downloaded cloud backup checksum mismatch")
-    return target
+    return chosen
+
+
+def download_bundle(config, output, name=None):
+    drive = Drive(config)
+    backup = select_backup(drive, name)
+    bundle = download_file(drive, backup.name, backup.sha256, backup.size, output)
+    for reference in (backup.images or {}).values():
+        download_file(drive, reference["name"], image_archive_digest(reference), reference["bytes"], output)
+    return bundle
+
+
+def restore_committed(drive, backup, downloads, root, age, identity, port, drill):
+    bundle = download_file(drive, backup.name, backup.sha256, backup.size, downloads)
+    return restore(bundle, root, age, identity, port, drill, drive=drive, download_directory=downloads,
+                   cloud_backup=backup)
+
+
+def verify_retained(drive, root, downloads, age, identity, port):
+    backups = committed_backups(drive)[-3:]
+    if not backups:
+        raise RecoveryError("No committed backups to verify")
+    root.mkdir(parents=True, mode=0o700)
+    reports = {}
+    for backup in backups:
+        try:
+            reports[backup.name] = restore_committed(drive, backup, downloads, root / backup.name,
+                                                     age, identity, port, drill=True)
+        except Exception as error:
+            reports[backup.name] = {"status": "failed",
+                                    "reason": str(error) if isinstance(error, RecoveryError) else type(error).__name__}
+        finally:
+            (downloads / backup.name).unlink(missing_ok=True)
+    write_json(root / "retained-report.json", reports)
+    if any(report.get("status") == "failed" for report in reports.values()):
+        raise RecoveryError("At least one retained backup failed the recovery drill")
+    return reports
 
 
 def main():
     os.umask(0o077)
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
-    s = sub.add_parser("restore"); s.add_argument("--bundle", type=Path); s.add_argument("--config", type=Path)
-    s.add_argument("--name"); s.add_argument("--root", type=Path, required=True)
-    s.add_argument("--age", default="age"); s.add_argument("--identity", type=Path)
-    s.add_argument("--port", type=int, default=8443); s.add_argument("--drill", action="store_true")
+    for command in ["restore", "verify-retained"]:
+        s = sub.add_parser(command)
+        s.add_argument("--root", type=Path, required=True)
+        s.add_argument("--config", type=Path, required=command == "verify-retained")
+        s.add_argument("--age", default="age")
+        s.add_argument("--identity", type=Path)
+        s.add_argument("--port", type=int, default=8443)
+        if command == "restore":
+            s.add_argument("--bundle", type=Path)
+            s.add_argument("--images-dir", type=Path)
+            s.add_argument("--name")
+            s.add_argument("--drill", action="store_true")
     s = sub.add_parser("stop"); s.add_argument("--root", type=Path, required=True)
     a = p.parse_args()
     try:
-        if a.command == "stop": cleanup(a.root); print("Recovery containers stopped and isolated volumes removed.")
+        if a.command == "stop":
+            cleanup(a.root)
+            print("Recovery containers stopped and isolated volumes removed.")
         else:
             with tempfile.TemporaryDirectory(prefix="mn-recovery-download-") as tmp:
-                bundle = a.bundle
-                if bundle is None:
-                    if not a.config: raise RecoveryError("Supply --config to download a cloud backup, or --bundle")
-                    bundle = download_bundle(json.loads(a.config.read_text()), Path(tmp), a.name)
-                print(json.dumps(restore(bundle, a.root.resolve(), a.age, a.identity, a.port, a.drill), ensure_ascii=False))
+                drive = Drive(json.loads(a.config.read_text())) if a.config else None
+                root, downloads = a.root.resolve(), Path(tmp)
+                if a.command == "verify-retained":
+                    report = verify_retained(drive, root, downloads, a.age, a.identity, a.port)
+                elif a.bundle:
+                    if a.images_dir and drive:
+                        raise RecoveryError("Supply either --images-dir or --config to locate offline images")
+                    report = restore(a.bundle, root, a.age, a.identity, a.port, a.drill,
+                                     image_directory=a.images_dir, drive=drive, download_directory=downloads)
+                elif drive:
+                    backup = select_backup(drive, a.name)
+                    report = restore_committed(drive, backup, downloads, root, a.age, a.identity, a.port, a.drill)
+                else:
+                    raise RecoveryError("Supply --config to download a cloud backup, or --bundle")
+                print(json.dumps(report, ensure_ascii=False))
     except Exception:
         print("Restore failed. Secrets are suppressed; check prerequisites and the protected recovery report.", file=sys.stderr)
         return 1

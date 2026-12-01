@@ -26,7 +26,7 @@ import {
   calculateBoardTotalIncome,
   hasStoreCapability,
 } from "@massage-note/domain";
-import { fullTimeContext, rotationContext } from "./rotation-context.js";
+import { fullTimeContext, orderIds, rotationContext } from "./rotation-context.js";
 import type { UpdateWeeklyDispatchInput } from "@massage-note/contracts";
 import { ensureBoardRow } from "../common/ensure-board-row.js";
 import { lockBusinessDay } from "../common/business-day-lock.js";
@@ -80,7 +80,12 @@ export class BoardsService {
     const board = await this.prisma.dailyBoard.findUnique({ where: { storeId_businessDate: { storeId, businessDate: dateAtUtc(date) } } });
     const closing = await this.prisma.businessDayClosing.findFirst({ where: { storeId, businessDate: dateAtUtc(date), status: "CLOSED" } });
     const context = await fullTimeContext(this.prisma, storeId, date);
-    return { businessDate: date, boardVersion: board?.version ?? 0, fullTimeOrder: context.order, missingDate: context.missingDate, orderReadOnly: !!closing || date < businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone), cutoffLocal: store.businessCutoffLocal }), version: store.version, effectiveFrom: store.weeklyDispatchEffectiveFrom?.toISOString().slice(0, 10) ?? null,
+    const orderReadOnly = !!closing || date < businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone), cutoffLocal: store.businessCutoffLocal });
+    const savedFullTimeOrder = orderReadOnly ? null : orderIds(board?.fullTimeOrderOverride ?? null);
+    const automaticFullTimeOrder = savedFullTimeOrder
+      ? (await fullTimeContext(this.prisma, storeId, date, { ignoreCurrentOverride: true })).order
+      : null;
+    return { businessDate: date, boardVersion: board?.version ?? 0, fullTimeOrder: context.order, savedFullTimeOrder, automaticFullTimeOrder, missingDate: context.missingDate, orderReadOnly, version: store.version, effectiveFrom: store.weeklyDispatchEffectiveFrom?.toISOString().slice(0, 10) ?? null,
       schedule: weeklyDispatchFromJson(store.weeklyDispatchJson) };
   }
 
@@ -101,15 +106,23 @@ export class BoardsService {
         if (missing.length) throw new ConflictException({ code: "DAILY_RANKING_EMPLOYMENT_TYPE_REQUIRED", messageZh: `请先设置全职或兼职：${missing.map((member) => member.displayName).join("、")}` });
       }
       const today = businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone), cutoffLocal: store.businessCutoffLocal });
-      if (input.businessDate && input.fullTimeOrder) {
+      if (input.businessDate && input.fullTimeOrder !== undefined) {
         if (input.businessDate < today) throw new ConflictException({ code: "DAILY_RANKING_PAST_DAY_NOT_ALLOWED", messageZh: "不能修改过去日期的全职内部顺序" });
         const closing = await transaction.businessDayClosing.findFirst({ where: { storeId, businessDate: dateAtUtc(input.businessDate), status: "CLOSED" } });
         if (closing) throw new ConflictException({ code: "BUSINESS_DAY_CLOSED", messageZh: "该营业日已经日结，不能修改内部顺序" });
-        const full = await transaction.storeMembership.findMany({ where: { storeId, status: "ACTIVE", deletedAt: null, isServiceProvider: true, employmentType: "FULL_TIME" }, select: { id: true } });
-        if (new Set(input.fullTimeOrder).size !== input.fullTimeOrder.length || full.length !== input.fullTimeOrder.length || full.some(member => !input.fullTimeOrder!.includes(member.id))) throw new ConflictException({ code: "FULL_TIME_ORDER_ROSTER_CHANGED", messageZh: "全职名单已变化，请重新打开每周排工后保存" });
+        const order = input.fullTimeOrder;
         const previous = await transaction.dailyBoard.findUnique({ where: { storeId_businessDate: { storeId, businessDate: dateAtUtc(input.businessDate) } } });
         if ((previous?.version ?? 0) !== input.boardVersion) throw new ConflictException({ code: "BOARD_VERSION_CONFLICT", messageZh: "表格已变化，请重新打开后保存" });
-        await transaction.dailyBoard.upsert({ where: { storeId_businessDate: { storeId, businessDate: dateAtUtc(input.businessDate) } }, create: { storeId, businessDate: dateAtUtc(input.businessDate), fullTimeOrderOverride: input.fullTimeOrder, rankingPending: true }, update: { fullTimeOrderOverride: input.fullTimeOrder, rankingPending: true, version: { increment: 1 } } });
+        if (order === null) {
+          const automatic = await fullTimeContext(transaction, storeId, input.businessDate, { ignoreCurrentOverride: true });
+          if (!automatic.order) throw new ConflictException({ code: "DAILY_RANKING_SETUP_REQUIRED", messageZh: "历史排工不完整，暂时无法恢复自动轮转", missingDate: automatic.missingDate });
+        } else {
+          const full = await transaction.storeMembership.findMany({ where: { storeId, status: "ACTIVE", deletedAt: null, isServiceProvider: true, employmentType: "FULL_TIME" }, select: { id: true } });
+          const orderIds = new Set(order);
+          if (orderIds.size !== order.length || full.length !== order.length || full.some(member => !orderIds.has(member.id))) throw new ConflictException({ code: "FULL_TIME_ORDER_ROSTER_CHANGED", messageZh: "全职名单已变化，请重新打开每周排工后保存" });
+        }
+        const fullTimeOrderOverride = order ?? Prisma.DbNull;
+        await transaction.dailyBoard.upsert({ where: { storeId_businessDate: { storeId, businessDate: dateAtUtc(input.businessDate) } }, create: { storeId, businessDate: dateAtUtc(input.businessDate), fullTimeOrderOverride, rankingPending: true }, update: { fullTimeOrderOverride, rankingPending: true, version: { increment: 1 } } });
       }
       const effectiveFrom = today;
       const schedule = Object.fromEntries(weeklyDays.map((day) => [day, [...new Set(input.schedule[day])]]));

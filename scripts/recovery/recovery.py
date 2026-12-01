@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Encrypted, self-contained NAS recovery bundles. Python standard library only."""
+"""Encrypted NAS recovery snapshots and deduplicated offline images."""
+from __future__ import annotations
+
 import argparse
 import contextlib
+from dataclasses import dataclass
 import datetime as dt
 import fcntl
 import gzip
@@ -24,8 +27,11 @@ import time
 import urllib.request
 import urllib.parse
 
-FORMAT = 1
-PREFIX = re.compile(r"^mn-recovery-\d{8}T\d{6}Z-[0-9a-f]{8}\.tar\.gz\.age$")
+FORMAT = 2
+PREFIX = re.compile(r"^mn-recovery-\d{8}T\d{6}Z-[0-9a-f]{8}(?P<version>-v2)?\.tar\.gz\.age$")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
+IMAGE_ARCHIVE = re.compile(r"mn-image-(?P<key>[0-9a-f]{64})-(?P<sha256>[0-9a-f]{64})\.tar\.gz\.age")
 SERVICES = {"app", "postgres", "redis", "migrate", "harden"}
 ACCOUNT = "jr24839652@gmail.com"
 TABLE_CHECKSUM_TIMEOUT = 15 * 60
@@ -328,19 +334,49 @@ def require_space(directory, required):
         raise RecoveryError("Insufficient local space; existing backups retained")
 
 
-def make_manifest(payload, details):
+def image_archive_digest(reference):
+    if not isinstance(reference, dict) or set(reference) != {"name", "bytes"}:
+        raise RecoveryError("Invalid offline image reference")
+    name, size = reference["name"], reference["bytes"]
+    match = IMAGE_ARCHIVE.fullmatch(name) if isinstance(name, str) else None
+    if not match or type(size) is not int or size <= 0:
+        raise RecoveryError("Invalid offline image archive name or size")
+    return match["sha256"]
+
+
+def validate_image_references(references):
+    if not isinstance(references, dict) or not references:
+        raise RecoveryError("Missing offline image references")
+    for image_id, reference in references.items():
+        if not IMAGE_ID.fullmatch(image_id):
+            raise RecoveryError("Invalid offline image ID")
+        image_archive_digest(reference)
+    if len({ref["name"] for ref in references.values()}) != len(references):
+        raise RecoveryError("Duplicate offline image archive reference")
+
+
+def make_manifest(payload, details, version=FORMAT):
     files = {}
     for path in sorted(payload.rglob("*")):
         if path.is_symlink():
             raise RecoveryError("Symlinks are not allowed in recovery payload")
         if path.is_file() and path.name != "manifest.json":
             files[path.relative_to(payload).as_posix()] = {"sha256": digest_file(path), "bytes": path.stat().st_size}
-    required = {"database.dump", "globals.sql", "roles.json", "inventory.json", "baseline.json", "validation.json", "images.tar", "production-compose.json", "proxy.json", "harden-database.sh", "tools/recovery.py", "tools/restore.py", "tools/setup.py", "tools/README.md", "backup-config.json", "rclone.conf", "smtp-password"}
+    required = {"database.dump", "globals.sql", "roles.json", "inventory.json", "baseline.json", "validation.json", "production-compose.json", "proxy.json", "harden-database.sh", "tools/recovery.py", "tools/restore.py", "tools/setup.py", "tools/README.md", "backup-config.json", "rclone.conf", "smtp-password"}
+    if version == 1:
+        required.add("images.tar")
+    elif version == FORMAT:
+        references = details.get("offlineImages")
+        validate_image_references(references)
+        if set(references) != {image["Id"] for image in details["sourceImages"]} or "images.tar" in files:
+            raise RecoveryError("Offline image references do not match the snapshot inventory")
+    else:
+        raise RecoveryError("Unsupported recovery format")
     if (payload / "backup-config.json").is_file() and json.loads((payload / "backup-config.json").read_text()).get("public_info_dir"):
         required.update("public-info/" + name for name in PUBLIC_INFO_FILES)
     if not required.issubset(files):
         raise RecoveryError("Required recovery payload is missing")
-    return {"formatVersion": FORMAT, "files": files, **details}
+    return {**details, "formatVersion": version, "files": files}
 
 
 PUBLIC_INFO_FILES = ("Caddyfile", "compose.json", "www/index.html", "www/privacy.html", "www/terms.html")
@@ -359,8 +395,6 @@ def public_info_snapshot(directory):
 
 def validate_payload(payload):
     manifest = json.loads((payload / "manifest.json").read_text())
-    if manifest.get("formatVersion") != FORMAT:
-        raise RecoveryError("Unsupported recovery format")
     actual = {p.relative_to(payload).as_posix() for p in payload.rglob("*") if p.is_file() and p.name != "manifest.json"}
     if actual != set(manifest["files"]):
         raise RecoveryError("Recovery file inventory mismatch")
@@ -369,7 +403,7 @@ def validate_payload(payload):
         if path.is_symlink() or path.stat().st_size != expected["bytes"] or digest_file(path) != expected["sha256"]:
             raise RecoveryError("Recovery file checksum mismatch")
     # Recheck mandatory fields/files even when an archive carries a syntactically valid manifest.
-    make_manifest(payload, {})
+    make_manifest(payload, manifest, version=manifest.get("formatVersion"))
     if json.loads((payload / "validation.json").read_text()).get("databaseRestore") != "passed":
         raise RecoveryError("Bundle has no successful database restore validation")
     return manifest
@@ -395,6 +429,16 @@ def safe_extract(archive, destination):
                 target.chmod(0o600)
 
 
+def recovery_filename(name):
+    if PREFIX.fullmatch(name) or IMAGE_ARCHIVE.fullmatch(name):
+        return True
+    if name.endswith(".json"):
+        match = PREFIX.fullmatch(name.removesuffix(".json"))
+        return bool(match and match["version"])
+    match = PREFIX.fullmatch(name.removesuffix(".sha256"))
+    return bool(name.endswith(".sha256") and match and not match["version"])
+
+
 class Drive:
     def __init__(self, config):
         self.config = config
@@ -415,11 +459,10 @@ class Drive:
         return self.command(["cat", self.root + name])
 
     def listing(self):
-        return json.loads(self.command(["lsjson", self.root, "--files-only", "--max-depth", "1"]))
+        return json.loads(self.command(["lsjson", self.root, "--files-only", "--max-depth", "1", "--hash-type", "SHA-256"]))
 
     def delete(self, name):
-        candidate = name[:-7] if name.endswith(".sha256") else name
-        if not PREFIX.fullmatch(candidate):
+        if not recovery_filename(name):
             raise RecoveryError("Refusing to delete an unrelated Drive file")
         self.command(["deletefile", self.root + name, "--drive-use-trash=false"])
 
@@ -440,45 +483,180 @@ class Drive:
         return quota["free"]
 
 
-def committed_backups(drive):
-    items = {x["Name"]: x for x in drive.listing() if not x.get("IsDir")}
+@dataclass(frozen=True)
+class CommittedBackup:
+    name: str
+    sha256: str
+    size: int
+    images: dict | None = None
+
+    @property
+    def marker(self):
+        return self.name + (".json" if self.images is not None else ".sha256")
+
+
+def drive_index(drive):
+    items = {}
+    for item in drive.listing():
+        name = item["Name"]
+        if item.get("IsDir"):
+            continue
+        if name in items and recovery_filename(name):
+            raise RecoveryError("Duplicate recovery filename in Drive")
+        items[name] = item
+    return items
+
+
+def committed_backups(drive, items=None):
+    items = drive_index(drive) if items is None else items
     result = []
-    for name in items:
-        if PREFIX.fullmatch(name) and name + ".sha256" in items:
-            marker = drive.read(name + ".sha256").decode().strip()
-            if re.fullmatch(r"[0-9a-f]{64}", marker):
-                result.append((name, marker))
-    return sorted(result)
+    for name, item in items.items():
+        match = PREFIX.fullmatch(name)
+        if not match:
+            if name.endswith(".json") and recovery_filename(name) and name.removesuffix(".json") not in items:
+                raise RecoveryError("Cloud completion marker has no snapshot")
+            continue
+        if match["version"]:
+            if name + ".json" not in items:
+                continue  # Publication has no completion marker yet.
+            marker = json.loads(drive.read(name + ".json"))
+            if (not isinstance(marker, dict) or marker.get("name") != name
+                    or not isinstance(marker.get("sha256"), str) or not SHA256.fullmatch(marker["sha256"])
+                    or type(marker.get("bytes")) is not int or marker["bytes"] <= 0):
+                raise RecoveryError("Invalid cloud backup completion marker")
+            validate_image_references(marker.get("images"))
+            result.append(CommittedBackup(name, marker["sha256"], marker["bytes"], marker["images"]))
+        elif name + ".sha256" in items:
+            checksum = drive.read(name + ".sha256").decode().strip()
+            if SHA256.fullmatch(checksum):
+                result.append(CommittedBackup(name, checksum, item["Size"]))
+    return sorted(result, key=lambda backup: backup.name)
 
 
-def publish(drive, archive, keep=3):
-    if keep != 3 or not PREFIX.fullmatch(archive.name):
-        raise RecoveryError("Invalid backup retention/name")
-    size, checksum = archive.stat().st_size, digest_file(archive)
+def check_cloud_file(drive, items, name, checksum, size):
+    item = items.get(name)
+    if item is None or item["Size"] != size:
+        raise RecoveryError("Cloud recovery file is missing or has the wrong size")
+    remote_checksum = item.get("Hashes", {}).get("sha256")
+    if remote_checksum is None:
+        drive.verify(name, checksum, size)
+    elif remote_checksum != checksum:
+        raise RecoveryError("Cloud recovery file checksum mismatch")
+
+
+def require_cloud_space(drive, size):
     if drive.available() < size + 1024 * 1024:
         raise RecoveryError("Insufficient Google Drive space; existing backups retained")
+
+
+def archive_images(drive, work, image_info, config):
+    items = drive_index(drive)
+    stored = {}
+    for name, item in items.items():
+        if match := IMAGE_ARCHIVE.fullmatch(name):
+            stored.setdefault(match["key"], []).append(item)
+    references = {}
+    for image in image_info:
+        image_id = image["Id"]
+        if image_id in references:
+            continue
+        if not IMAGE_ID.fullmatch(image_id):
+            raise RecoveryError("Backup image lacks an immutable Docker ID")
+        # A newly selected age recipient needs its own encrypted copy.
+        key = hashlib.sha256((image_id + "\n" + config["age_recipient"]).encode()).hexdigest()
+        for item in sorted(stored.get(key, []), key=lambda item: item["Name"]):
+            reference = {"name": item["Name"], "bytes": item["Size"]}
+            try:
+                check_cloud_file(drive, items, reference["name"], image_archive_digest(reference), reference["bytes"])
+            except RecoveryError:
+                continue
+            references[image_id] = reference
+            break
+        else:
+            require_space(work, image["Size"] * 3 + 1024 ** 2)
+            archive = work / "image.tar"
+            with archive.open("wb") as output:
+                save_images([image_id], output)
+            compressed = work / "image.tar.gz"
+            with archive.open("rb") as source, gzip.open(compressed, "wb", compresslevel=6) as output:
+                shutil.copyfileobj(source, output)
+            archive.unlink()
+            sealed = work / "image.age"
+            run([config.get("age", "age"), "-r", config["age_recipient"], "-o", sealed, compressed])
+            compressed.unlink()
+            checksum, size = digest_file(sealed), sealed.stat().st_size
+            name = f"mn-image-{key}-{checksum}.tar.gz.age"
+            require_cloud_space(drive, size)
+            try:
+                drive.command(["copyto", str(sealed), drive.root + name, "--immutable"])
+                drive.verify(name, checksum, size)
+            except RecoveryError:
+                with contextlib.suppress(RecoveryError):
+                    drive.delete(name)
+                raise
+            sealed.unlink()
+            references[image_id] = {"name": name, "bytes": size}
+    return references
+
+
+def publish(drive, archive, keep=3, images=None):
+    match = PREFIX.fullmatch(archive.name)
+    if keep != 3 or not match or bool(match["version"]) != (images is not None):
+        raise RecoveryError("Invalid backup retention/name")
+    size, checksum = archive.stat().st_size, digest_file(archive)
+    require_cloud_space(drive, size)
+    backup = CommittedBackup(archive.name, checksum, size, images)
+    items = drive_index(drive)
+    if backup.name in items or backup.marker in items:
+        raise RecoveryError("Recovery snapshot filename already exists")
+    backups = sorted([*committed_backups(drive, items), backup], key=lambda entry: entry.name)
+    expired, retained = backups[:-keep], backups[-keep:]
+    if backup not in retained:
+        raise RecoveryError("New snapshot is older than the retention window")
+    used = {}
+    for entry in retained:
+        if entry != backup:
+            check_cloud_file(drive, items, entry.name, entry.sha256, entry.size)
+        if entry.images is not None:
+            validate_image_references(entry.images)
+            for reference in entry.images.values():
+                name = reference["name"]
+                if name in used and used[name] != reference:
+                    raise RecoveryError("Inconsistent shared offline image reference")
+                if name not in used:
+                    check_cloud_file(drive, items, name, image_archive_digest(reference), reference["bytes"])
+                    used[name] = reference
+
     committed = False
     try:
-        drive.command(["copyto", str(archive), drive.root + archive.name, "--immutable"])
-        drive.verify(archive.name, checksum, size)
-        marker = archive.with_name(archive.name + ".sha256")
-        marker.write_text(checksum + "\n"); marker.chmod(0o600)
-        drive.command(["copyto", str(marker), drive.root + marker.name, "--immutable"])
-        if drive.read(marker.name).decode().strip() != checksum:
+        drive.command(["copyto", str(archive), drive.root + backup.name, "--immutable"])
+        drive.verify(backup.name, checksum, size)
+        marker = archive.with_name(backup.marker)
+        if images is None:
+            marker.write_text(checksum + "\n"); marker.chmod(0o600)
+        else:
+            write_json(marker, {"name": backup.name, "sha256": checksum, "bytes": size, "images": images})
+        drive.command(["copyto", str(marker), drive.root + backup.marker, "--immutable"])
+        if drive.read(backup.marker) != marker.read_bytes():
             raise RecoveryError("Cloud completion marker verification failed")
         committed = True
-        backups = committed_backups(drive)
-        if archive.name not in {x[0] for x in backups}:
-            raise RecoveryError("New cloud backup was not committed")
-        for old, _ in backups[:-keep]:
-            drive.delete(old)
-            drive.delete(old + ".sha256")
-        return {"name": archive.name, "sha256": checksum, "bytes": size,
-                "retained": [name for name, _ in backups[-keep:]]}
+        for old in expired:
+            drive.delete(old.marker)
+            drive.delete(old.name)
+        marked = {entry.name for entry in backups}
+        # A marker can go missing independently of its snapshot. Keep images until that snapshot is resolved.
+        unmarked = any(match["version"] and name not in marked
+                       for name in items if (match := PREFIX.fullmatch(name)))
+        if not unmarked:
+            for name in items:
+                if IMAGE_ARCHIVE.fullmatch(name) and name not in used:
+                    drive.delete(name)
+        return {"name": backup.name, "sha256": checksum, "bytes": size,
+                "retained": [entry.name for entry in retained], "offlineImages": len(images or {})}
     finally:
         if not committed:
             # Only this attempt's unique objects; never touch previous backups on failure.
-            for name in [archive.name + ".sha256", archive.name]:
+            for name in [backup.marker, backup.name]:
                 with contextlib.suppress(RecoveryError):
                     drive.delete(name)
 
@@ -493,7 +671,7 @@ def backup_once(config):
         raise RecoveryError("An offline image is missing")
     if any(x.get("Os") != "linux" or x.get("Architecture") != "amd64" for x in image_info):
         raise RecoveryError("Backup image platform is not linux/amd64")
-    require_space(root, sum(x["Size"] for x in image_info) * 4 + 1024 ** 3)
+    require_space(root, 1024 ** 3)
     with tempfile.TemporaryDirectory(prefix="run-", dir=root) as temporary:
         work = Path(temporary); payload = work / "payload"; payload.mkdir(mode=0o700)
         pg = original["postgres"]
@@ -551,19 +729,22 @@ def backup_once(config):
         shutil.copytree(Path(__file__).parent, payload / "tools", ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "test_*"))
         report = verify_database(payload, original, expected)
         write_json(payload / "validation.json", report)
-        with open(payload / "images.tar", "wb") as output:
-            save_images(images, output)
+        drive = Drive(config)
+        references = archive_images(drive, work, image_info, config)
         if stable_inventory(inspect_project(config.get("production_project", "mn"))) != stable_inventory(original):
             raise RecoveryError("Deployment changed during backup; retry required")
         if json.loads(run(command + ["config", "--format", "json"])) != compose or proxy_source.read_bytes() != proxy_bytes:
             raise RecoveryError("Deployment configuration changed during backup; retry required")
         if public_info is not None and public_info_snapshot(config["public_info_dir"]) != public_info:
             raise RecoveryError("Public information configuration changed during backup; retry required")
-        name = "mn-recovery-" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4) + ".tar.gz.age"
+        if [image["Id"] for image in inspect_images(images)] != [image["Id"] for image in image_info]:
+            raise RecoveryError("Offline image references changed during backup; retry required")
+        image_ids = {ref: image["Id"] for ref, image in zip(images, image_info)}
+        name = "mn-recovery-" + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + secrets.token_hex(4) + "-v2.tar.gz.age"
         manifest = make_manifest(payload, {"createdAt": dt.datetime.now(dt.timezone.utc).isoformat(),
                                          "snapshotAt": snapshot_at,
-                                         "sourceImages": image_info, "proxyImage": inspect_images([config["proxy_image"]])[0]["Id"],
-                                         "imageReferences": {ref: inspect_images([ref])[0]["Id"] for ref in images},
+                                         "sourceImages": image_info, "offlineImages": references,
+                                         "proxyImage": image_ids[config["proxy_image"]], "imageReferences": image_ids,
                                          "sourceProject": config.get("production_project", "mn")})
         write_json(payload / "manifest.json", manifest)
         plain = work / "bundle.tar.gz"
@@ -574,7 +755,7 @@ def backup_once(config):
         encrypted = work / name
         run([config.get("age", "age"), "-r", config["age_recipient"], "-o", encrypted, plain])
         plain.unlink()
-        return publish(Drive(config), encrypted)
+        return publish(drive, encrypted, images=references)
 
 
 def notify_failure(config, test=False):

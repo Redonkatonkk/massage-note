@@ -7,6 +7,11 @@ describe("dated full-time settings contracts", () => {
     expect(updateWeeklyDispatchSchema.safeParse({ version: 1, schedule }).success).toBe(true);
     expect(updateWeeklyDispatchSchema.safeParse({ version: 1, schedule, businessDate: "2026-11-02", boardVersion: 0, fullTimeOrder: [id] }).success).toBe(true);
   });
+  it("clears a manual order only with the date and board version", () => {
+    const reset = { version: 1, schedule, businessDate: "2026-11-02", fullTimeOrder: null };
+    expect(updateWeeklyDispatchSchema.safeParse(reset).success).toBe(false);
+    expect(updateWeeklyDispatchSchema.parse({ ...reset, boardVersion: 7 }).fullTimeOrder).toBeNull();
+  });
   it("rejects partial dated submissions and duplicate members", () => {
     expect(updateWeeklyDispatchSchema.safeParse({ version: 1, schedule, businessDate: "2026-11-02" }).success).toBe(false);
     expect(updateWeeklyDispatchSchema.safeParse({ version: 1, schedule, businessDate: "2026-11-02", boardVersion: 0, fullTimeOrder: [id, id] }).success).toBe(false);

@@ -44,6 +44,26 @@ describe("weekly settings and full-time order", () => {
     expect(request.mock.calls.some(([path]) => String(path).endsWith("/rank"))).toBe(false);
     expect(saved).toHaveBeenCalledOnce();
   });
+  it("saves attendance without turning the displayed automatic rotation into a manual order", async () => {
+    await render(); await click(button("每周排工"));
+    await click(container.querySelector<HTMLInputElement>('label[aria-label="B 星期一"] input')!);
+    await click(button("保存设置"));
+    expect(request.mock.calls.find(([, options]) => options?.method === "PUT")![1]!.body).toEqual({
+      version: 4, schedule: { ...config.schedule, monday: [] },
+    });
+  });
+  it("reopens the saved order as edited and submits an explicit reset from the automatic preview", async () => {
+    config.savedFullTimeOrder = ["A", "B"];
+    config.automaticFullTimeOrder = ["B", "A"];
+    await render(); await click(button("每周排工"));
+    expect(rows()).toEqual(["A", "B", "P"]);
+    await click(button("恢复自动轮转"));
+    expect(rows()).toEqual(["B", "A", "P"]);
+    await click(button("保存设置"));
+    expect(request.mock.calls.find(([, options]) => options?.method === "PUT")![1]!.body).toEqual({
+      version: 4, schedule: config.schedule, businessDate: config.businessDate, boardVersion: 7, fullTimeOrder: null,
+    });
+  });
   it("cancels drafts and reloads the saved order on reopening", async () => {
     await render(); await click(button("每周排工"));
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="调整 B 的全职顺序"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));

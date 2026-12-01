@@ -9,7 +9,7 @@ export function orderIds(value: Prisma.JsonValue): string[] | null {
   return Array.isArray(value) && value.every(item => typeof item === "string") && new Set(value).size === value.length ? value as string[] : null;
 }
 /** Read dated manual anchors, never infer a complete queue from visible rows. */
-export async function fullTimeContext(tx: Prisma.TransactionClient, storeId: string, date: string) {
+export async function fullTimeContext(tx: Prisma.TransactionClient, storeId: string, date: string, { ignoreCurrentOverride = false } = {}) {
   let fullTimeRotation: FullTimeRotationBasis = { rule: "MANUAL_ORDER", movedMembershipIds: [] };
   const roster = await tx.storeMembership.findMany({ where: { storeId, status: "ACTIVE", deletedAt: null, isServiceProvider: true, employmentType: "FULL_TIME" }, orderBy: [{ joinedAt: "asc" }, { id: "asc" }], select: { id: true, joinedAt: true } });
   if (!roster.length) return { order: [] as string[], missingDate: null as string | null, leaveReturns: [] as FullTimeLeaveReturn[], fullTimeRotation };
@@ -58,7 +58,7 @@ export async function fullTimeContext(tx: Prisma.TransactionClient, storeId: str
   const today = byDate.get(date);
   const activeIds = new Set(roster.map(member => member.id));
   const existing = (order: string[]) => order.filter(id => activeIds.has(id));
-  const current = today && orderIds(today.fullTimeOrderOverride);
+  const current = !ignoreCurrentOverride && today && orderIds(today.fullTimeOrderOverride);
   if (current) return { order: applyReturns([...existing(current), ...roster.map(member => member.id).filter(id => !current.includes(id))], date), missingDate: null, leaveReturns, fullTimeRotation };
   const days = [date];
   let cursor = previousDate(date);

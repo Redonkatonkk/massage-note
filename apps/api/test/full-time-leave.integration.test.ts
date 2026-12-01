@@ -150,6 +150,41 @@ describe.skipIf(!enabled).sequential("full-time leave returns", () => {
     expect((await rank("2027-01-05")).fullTimeOrder).toEqual([c, d, a, b]);
   });
 
+  it("round-trips tomorrow’s saved order and restores rotation with the prior head behind the returner", async () => {
+    const today = "2027-01-04", tomorrow = "2027-01-05";
+    const weekly = { ...schedule(), tuesday: [a, b, part] };
+    await board(today, [a, b, c], full);
+    await remove(today, a);
+    const rankedToday = await rank(today);
+    expect(rankedToday.fullTimeOrder).toEqual(full);
+    expect(rankedToday.rows[0]!.membershipId).toBe(b);
+    await board(tomorrow, [a, b, part]);
+    const loadTomorrow = () => at(today, () => boards.getWeeklyDispatch(actor, storeId, tomorrow));
+    const saveTomorrow = (config: Awaited<ReturnType<typeof loadTomorrow>>, order: string[] | null) =>
+      at(today, () => boards.saveWeeklyDispatch(actor, storeId, {
+        version: config.version, schedule: weekly, businessDate: tomorrow, boardVersion: config.boardVersion, fullTimeOrder: order,
+      }, randomUUID(), randomUUID()));
+
+    const automatic = [c, d, a, b];
+    const manual = [d, c, a, b];
+    const initial = await loadTomorrow();
+    expect(initial.fullTimeOrder).toEqual(automatic);
+    await saveTomorrow(initial, manual);
+    const reopened = await loadTomorrow();
+    expect(reopened.savedFullTimeOrder).toEqual(manual);
+    expect(reopened.fullTimeOrder).toEqual([d, c, b, a]);
+    expect(reopened.automaticFullTimeOrder).toEqual(automatic);
+
+    await saveTomorrow(reopened, null);
+    expect(await read(tomorrow)).toMatchObject({ fullTimeOrderOverride: null, rankingPending: true, rankedAt: null });
+    expect(await loadTomorrow()).toMatchObject({ savedFullTimeOrder: null, fullTimeOrder: automatic });
+    const generated = await rank(tomorrow, today);
+    expect(generated.fullTimeOrder).toEqual(automatic);
+    expect(generated.rows.filter(row => full.includes(row.membershipId)).map(row => row.membershipId)).toEqual([a, b]);
+    expect(explanation(generated).fullTimeRotation).toMatchObject({ rule: "FULL_TIME_HEAD", referenceHead: { membershipId: b } });
+    expect(await read(today)).toEqual(rankedToday);
+  });
+
   it("carries pending leave across an intermediate manual anchor and freezes its qualification", async () => {
     await board("2027-01-04", all, full);
     await remove("2027-01-04", a);

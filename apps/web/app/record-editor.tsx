@@ -284,7 +284,7 @@ export function RecordEditor({
     return true;
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isNew && !initialDraft) { setDraftLoaded(true); return; }
     try {
       const raw = initialDraft ? JSON.stringify(initialDraft) : browserStorage.getItem(draftKey);
@@ -359,7 +359,8 @@ export function RecordEditor({
       } else {
         editor.scrollTop = top;
       }
-      heading.focus({ preventScroll: true });
+      const target = initialSection === "payment" ? editor.querySelector<HTMLInputElement>("#record-card-service") ?? heading : heading;
+      target.focus({ preventScroll: true });
     } else {
       editor.focus({ preventScroll: true });
     }
@@ -945,7 +946,7 @@ export function RecordEditor({
         </div>
         <div className="payment-method-row" role="group" aria-label="刷卡">
           <strong>刷卡</strong>
-          <div className="field-label"><NumericInput aria-label="刷卡大费（美元）" inputMode="decimal" placeholder="可留空" value={cardService} onChange={(event) => setCardService(event.target.value)} /></div>
+          <div className="field-label"><NumericInput id="record-card-service" aria-label="刷卡大费（美元）" inputMode="decimal" placeholder="可留空" value={cardService} onChange={(event) => setCardService(event.target.value)} /></div>
           <div className="field-label"><NumericInput aria-label="刷卡小费（美元）" inputMode="decimal" placeholder="空白按 0" value={cardTip} onChange={(event) => setCardTip(event.target.value)} /></div>
         </div>
         <div className="payment-method-row" role="group" aria-label="现金">

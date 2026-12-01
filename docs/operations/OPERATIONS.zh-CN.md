@@ -62,6 +62,19 @@ psql "$ADMIN_DATABASE_URL" --set=ON_ERROR_STOP=1 --file=scripts/maintenance.sql
 
 维护只删除过期幂等缓存、过期/已消费很久的 AI 预览和超过事件重连窗口的 outbox；不会删除记工、付款、日结、工资或审计。执行前仍应有可用备份。保留原因：维护脚本只清理运行缓存，但生产删除仍需可恢复。
 
+### 回执审计清理
+
+先在隔离恢复的生产备份副本上演练迁移和清理。对目标数据库，先核验新备份并应用迁移 `20261124130000_skip_redundant_receipt_audit`，再使用日志表所有者或数据库管理员账号执行：
+
+```bash
+psql -X "$ADMIN_DATABASE_URL" --file=scripts/prune-delivery-receipt-audit.sql
+psql -X "$ADMIN_DATABASE_URL" --set=apply=true --file=scripts/prune-delivery-receipt-audit.sql
+```
+
+第一条命令只报告符合条件的行数。第二条命令每批最多提交 2,000 行，然后对日志表运行普通 `VACUUM`，供数据库重用空间。清理范围为已发送或失败的员工日结及结算消息任务中，回执结果相同、只有检查时间和行更新时间变化、且未关联审计事件的私有快照。锁等待超时会停止执行。中断后可重跑，最后用预览确认剩余待清理行数为零。
+
+用相同设置比较清理前后的逻辑备份和日志表大小，并验证新备份可恢复。如需将剩余空间归还给文件系统，另约维护窗口运行 `VACUUM FULL public.audit_row_changes`，因为该操作会重写表并持有独占锁。
+
 ## 故障处理
 
 - **API ready 失败**：先查 PostgreSQL 健康和迁移容器日志。不要反复重建数据库卷。保留原因：重新建卷不能修复缺迁移或连接配置，还会损失业务数据。

@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](ARCHITECTURE.zh-CN.md)**
 
-> Verified against version: `1.68.1`
+> Verified against version: `1.69.0`
 
 Massage note is a TypeScript modular monolith managed by the pnpm workspace. Web, API and shared packages are developed and tested in the same repository. Production can be run as a Web/API dual container or simultaneously in a Synology single image.
 
@@ -281,6 +281,6 @@ The store-data module snapshots the explicit table registry under Repeatable Rea
 
 ## Operation undo journal
 
-Database triggers write private `audit_row_changes` images and `audit_log_transactions` associations in the original transaction. Decimal/BigInt values use exact strings; insert images are captured after insertion so discarded UPSERT candidates never enter the journal. The audit module reverses eligible transaction groups, retaining created business snapshots and cancelling new closings/queued jobs, while `audit_undos` prevents duplicate reversal. `active-audit.ts` excludes undone scheduling intent; compensation audits preserve the restored daily roster/order against automatic refresh. It checks permissions, day locks, later changes and dependencies before committing one append-only undo audit and a full-refresh outbox event. Credentials, sessions and bot/AI replay markers stay outside reversal; portable exports contain readable audits without private images. Legacy work-record creation/deletion/recovery reuses the existing service rather than inferring missing amounts. Reason: reversing complete transactions preserves linked financial facts and request deduplication.
+Migration `20261202030000_stop_audit_row_capture` removes the triggers for private row snapshots and new undo transaction links. Existing snapshots remain. Business summaries, outbox events, and work record, closing, and payroll snapshots retain their existing write paths. `active-audit.ts` still reads prior undo markers so reversed scheduling decisions stay inactive.
 
 Receipt checks for employee closing and settlement messages advance the last-checked time for polling order and concurrency. The trigger skips a private row image when a check on a terminal task changes only that timestamp and the row update time. Changes to receipts, dispatch state, and business snapshots still use the existing journal.

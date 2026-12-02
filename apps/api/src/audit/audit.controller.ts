@@ -1,5 +1,4 @@
-import { Controller, Get, Headers, Param, Post, Query, Res, UseGuards } from "@nestjs/common";
-import type { Response } from "express";
+import { Controller, Get, Headers, Param, Post, Query, UseGuards } from "@nestjs/common";
 import { auditLogQuerySchema, idempotencyKeySchema, uuidSchema } from "@massage-note/contracts";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import { SessionAuthGuard } from "../auth/session-auth.guard.js";
@@ -18,9 +17,9 @@ export class AuditController {
     @Param("storeId") storeId: string,
     @Param("auditLogId") auditLogId: string,
     @Headers("idempotency-key") key: string | undefined,
-    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.audit.undo(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, auditLogId), parseRequest(idempotencyKeySchema, key), response.locals.requestId as string);
+    parseRequest(idempotencyKeySchema, key);
+    return this.audit.undo(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, auditLogId));
   }
 
   @Get()

@@ -9,7 +9,6 @@ import { BoardsService } from "../src/boards/boards.service.js";
 import { DailyRankingService } from "../src/boards/daily-ranking.service.js";
 import { fullTimeContext } from "../src/boards/rotation-context.js";
 import { deviceTimeContext } from "../src/common/device-time.js";
-import { AuditService } from "../src/audit/audit.service.js";
 import { WorkRecordsService } from "../src/work-records/work-records.service.js";
 import { StoreDataService } from "../src/store-data/store-data.service.js";
 import { anonymizeBackup, remapBackupData, validateBackup } from "../src/store-data/store-backup.js";
@@ -20,7 +19,6 @@ const access = new StoreAccessService(prisma);
 const idempotency = new IdempotencyService(prisma);
 const boards = new BoardsService(prisma, access, idempotency);
 const ranking = new DailyRankingService(access, idempotency);
-const audit = new AuditService(prisma, access, idempotency);
 const records = new WorkRecordsService(prisma, access, idempotency);
 const storeId = randomUUID(), userId = randomUUID(), ownerId = randomUUID();
 const [a, b, c, d, part] = Array.from({ length: 5 }, () => randomUUID()) as [string, string, string, string, string];
@@ -42,6 +40,14 @@ async function remove(date: string, membershipId: string, hidden = false, now = 
     ? boards.updateRow(actor, storeId, date, row.id, { version: row.version, isHidden: true }, randomUUID(), randomUUID())
     : boards.removeRow(actor, storeId, date, row.id, { version: row.version }, randomUUID(), randomUUID()));
   return prisma.auditLog.findFirstOrThrow({ where: { storeId, entityId: row.id, action: { in: ["board.row_hidden", "board.row_removed"] } }, orderBy: { createdAt: "desc" } });
+}
+async function markHistoricalUndo(logId: string) {
+  const transactionId = "historical:" + logId;
+  await prisma.auditLogTransaction.create({ data: { auditLogId: logId, transactionId } });
+  const reversal = await prisma.auditLog.create({ data: {
+    storeId, source: "api", action: "audit.undone", entityType: "audit_operation", entityId: logId, requestId: randomUUID(),
+  } });
+  await prisma.auditUndo.create({ data: { storeId, transactionId, auditLogId: logId, undoAuditLogId: reversal.id } });
 }
 async function save(date: string, order?: string[], weekly = schedule()) {
   const config = await at(date, () => boards.getWeeklyDispatch(actor, storeId, date));
@@ -235,8 +241,10 @@ describe.skipIf(!enabled).sequential("full-time leave returns", () => {
 
   it("excludes undone leave even when a later rest-day removal leaves the employee absent", async () => {
     await board("2027-01-04", all, full);
+    const restoredRow = (await read("2027-01-04")).rows.find(row => row.membershipId === b)!;
     const log = await remove("2027-01-04", b);
-    await at("2027-01-04", () => audit.undo(actor, storeId, log.id, randomUUID(), randomUUID()));
+    await prisma.dailyEmployeeRow.create({ data: restoredRow });
+    await markHistoricalUndo(log.id);
     await save("2027-01-04", undefined, { ...schedule(), monday: [a, c, d, part] });
     expect((await remove("2027-01-04", b)).afterJson).not.toHaveProperty("isFullTimeLeave");
     await board("2027-01-05");
@@ -248,7 +256,8 @@ describe.skipIf(!enabled).sequential("full-time leave returns", () => {
     await remove("2027-01-04", b);
     const added = await at("2027-01-04", () => boards.addRow(actor, storeId, "2027-01-04", { membershipId: b }, randomUUID(), randomUUID()));
     const log = await prisma.auditLog.findFirstOrThrow({ where: { storeId, entityId: added.row.id, action: "board.row_added" } });
-    await at("2027-01-04", () => audit.undo(actor, storeId, log.id, randomUUID(), randomUUID()));
+    await prisma.dailyEmployeeRow.delete({ where: { id: added.row.id } });
+    await markHistoricalUndo(log.id);
     await board("2027-01-05");
     expect((await rank("2027-01-05")).fullTimeOrder).toEqual([c, d, a, b]);
   });
@@ -273,8 +282,10 @@ describe.skipIf(!enabled).sequential("full-time leave returns", () => {
 
   it("keeps undone leave cancelled after exporting, anonymizing and actually importing the backup", async () => {
     await board("2027-01-04", all, full);
+    const restoredRow = (await read("2027-01-04")).rows.find(row => row.membershipId === b)!;
     const log = await remove("2027-01-04", b);
-    await at("2027-01-04", () => audit.undo(actor, storeId, log.id, randomUUID(), randomUUID()));
+    await prisma.dailyEmployeeRow.create({ data: restoredRow });
+    await markHistoricalUndo(log.id);
     await save("2027-01-04", undefined, { ...schedule(), monday: [a, c, d, part] });
     await remove("2027-01-04", b);
     await board("2027-01-05");

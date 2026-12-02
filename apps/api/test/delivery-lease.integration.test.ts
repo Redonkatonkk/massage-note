@@ -119,9 +119,8 @@ describe.skipIf(!enabled).sequential("发送租约状态保护", () => {
     await expect(target.receipt(undefined, job.id, report)).rejects.toThrow();
     expect(await target.receipt(`Bearer ${token}`, randomUUID(), report)).toEqual({ recorded: false });
     expect(await target.receipt(`Bearer ${token}`, job.id, { ...report, attemptCount: 2 })).toEqual({ recorded: false });
-    const beforeReceipt = await privateSnapshots();
     expect(await target.receipt(`Bearer ${token}`, job.id, report)).toEqual({ recorded: true });
-    expect(await privateSnapshots()).toBe(beforeReceipt + 1);
+    expect(await privateSnapshots()).toBe(0);
     // Use a fixed earlier check time to verify the next observation advances it.
     const priorCheck = new Date(Date.now() - 60_000);
     const checked = { where: { id: job.id }, data: { deliveryCheckedAt: priorCheck } };
@@ -133,11 +132,11 @@ describe.skipIf(!enabled).sequential("发送租约状态保护", () => {
     expect(await readJob()).toMatchObject({ status: "SENT", deliveryStatus: "FAILED", deliveryErrorCode: 100 });
     await target.receipt(`Bearer ${token}`, job.id, { attemptCount: 1, receipt: { state: "MISSING", messageGuid: null, errorCode: 0, service: null } });
     expect(await readJob()).toMatchObject({ deliveryStatus: "FAILED" });
-    expect(await privateSnapshots()).toBe(beforeReceipt + 1);
+    expect(await privateSnapshots()).toBe(0);
     const delivered = { attemptCount: 1, receipt: { messageGuid: "manual-retry", state: "DELIVERED" as const, errorCode: 0, service: "RCS" } };
     expect(await target.receipt(`Bearer ${token}`, job.id, delivered)).toEqual({ recorded: true });
     expect(await readJob()).toMatchObject({ status: "SENT", deliveryStatus: "DELIVERED", deliveryMessageGuid: "manual-retry" });
-    expect(await privateSnapshots()).toBe(beforeReceipt + 2);
+    expect(await privateSnapshots()).toBe(0);
     expect(await target.receiptCandidates(`Bearer ${token}`)).not.toContainEqual(expect.objectContaining({ id: job.id }));
     // A queued resend cannot accept a receipt from the previous attempt.
     if (kind === "closing") await prisma.employeeClosingDelivery.updateMany({ where: { id: job.id }, data: { status: "QUEUED" } });

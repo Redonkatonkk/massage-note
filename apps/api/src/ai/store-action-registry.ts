@@ -162,7 +162,6 @@ export const storeActions = {
   dispatch_sms_status: action(DispatchSmsStatusController, { mode: "read" }, (controller, { actor, storeId }) => controller.status(actor, storeId)),
 
   audit_list: action(AuditController, { mode: "read", schema: contracts.auditLogQuerySchema }, (controller, { actor, storeId, query }) => controller.list(actor, storeId, query)),
-  audit_undo: action(AuditController, { mode: "confirm", parameters: ["auditLogId"], idempotent: true }, (controller, { actor, storeId, params, idempotencyKey, response }) => controller.undo(actor, storeId, params.auditLogId!, idempotencyKey, response)),
 
   work_bot_get_settings: action(WorkBotAdminController, { mode: "read" }, (controller, { actor, storeId }) => controller.getSettings(actor, storeId)),
   work_bot_update_instructions: action(WorkBotAdminController, { mode: "confirm", schema: contracts.updateWorkBotInstructionsSchema }, (controller, { actor, storeId, body, response }) => controller.updateInstructions(actor, storeId, body, response)),

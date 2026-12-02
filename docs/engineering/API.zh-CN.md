@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`1.68.1`
+> 适用版本：`1.69.0`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -500,11 +500,7 @@ AI 金额文本在两种语言下统一使用 `$`，兼容并移除模型输出�
 
 ## 撤销操作
 
-`GET /stores/:storeId/audit-logs` 每条新增 `undo: { available, undone, reason }`。`POST /stores/:storeId/audit-logs/:auditLogId/undo` 需要 `Idempotency-Key`、在职 Owner/Manager 身份和记录所属店铺，返回 `{ undone: true, undoAuditLogId }`。共享响应契约见 [`audit.ts`](../../packages/contracts/src/audit.ts)。
-
-以完整私有行快照撤销原事务，包括嵌套业务快照；在可串行化事务中检查营业日锁、最终行状态、相关财务日期的后续修改及外键依赖。新增业务对象保留软删除或原有停用／未结清状态，新增日结／排队消息改为取消，版本继续递增，追加 `audit.undone` 及唯一事务标记。撤销审计使用 `audit_operation` 触发完整实时刷新；排工排除已撤销的旧意图，补偿审计保留恢复的当天人员／顺序，避免自动刷新覆盖；重复请求或点击同一事务的另一条记录返回已有撤销结果。
-
-后续修改、已日结或关联引用返回 409 `AUDIT_UNDO_CONFLICT`；快照不完整、导入历史、店铺生命周期／覆盖导入、凭证、已领取／已发送消息及撤销记录返回 409 `AUDIT_UNDO_UNAVAILABLE`；涉及店主身份需 Owner。旧版记工的新增／删除／恢复，仅在记录版本仍匹配时复用现有恢复规则。完整快照从迁移 `20261029010000_audit_undo` 起记录，私有快照不进入便携店铺导出文件。保留原因：部分摘要和外部效果无法提供安全的反向操作。
+操作历史的 `undo` 仍包含 `available`、`undone` 和 `reason`。`available` 固定为 `false`，此前完成的撤销继续显示。`POST /stores/:storeId/audit-logs/:auditLogId/undo` 保留店铺鉴权及 `Idempotency-Key` 请求契约，可读取已完成的撤销结果，其他请求返回 409 `AUDIT_UNDO_UNAVAILABLE`。修改或恢复记工、重开日结及调整结算使用原有业务接口。
 
 分享创建接受 `{ membershipId, dateFrom, dateTo, paymentScope, amountType? }`。令牌由 32 随机字节编码为 43 位 base64url，分享表只存 SHA-256 哈希；服务端固定 14 天有效期，到期当刻及之后、店铺停用或删除均拒绝访问。快照不含付款状态／revision、成员 ID 和接收号码；幂等重试返回原令牌和有效期。Web 地址为 `/share/settlement?token=...`，复制内容包含姓名、日期、精确合计和链接；店铺数据替换会删除原分享。保留原因：公开访问只应展示指定结算单，重试不能延长访问时间。
 

@@ -64,6 +64,8 @@ psql "$ADMIN_DATABASE_URL" --set=ON_ERROR_STOP=1 --file=scripts/maintenance.sql
 
 ### 回执审计清理
 
+迁移 `20261202030000_stop_audit_row_capture` 停止新增私有行快照，保留现有行。逻辑备份仍包含已有行；下面的命令仅用于历史回执快照的选择性清理。
+
 先在隔离恢复的生产备份副本上演练迁移和清理。对目标数据库，先核验新备份并应用迁移 `20261124130000_skip_redundant_receipt_audit`，再使用日志表所有者或数据库管理员账号执行：
 
 ```bash

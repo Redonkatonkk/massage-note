@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.69.0 — 2026-12-02
+
+- Stop capturing private `audit_row_changes` snapshots and retire new reversals from operation history. Preserve business data, scheduling markers, previously completed reversals, and existing snapshots.
+
 ## 1.68.1 — 2026-12-02
 
 - Support OpenAI-compatible gateways such as Sub2API for GPT-6.2 Sol. Text and transcription can use separate providers and credentials.

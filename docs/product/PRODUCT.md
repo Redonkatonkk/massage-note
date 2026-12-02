@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](PRODUCT.zh-CN.md)**
 
-> Applies to version: `1.68.1`
+> Applies to version: `1.69.0`
 > Check basis: domain functions, shared contracts, API services and their tests. See [API](../engineering/API.md) for the HTTP fields, see [UI Design](../engineering/UI_DESIGN.md) for the layout, and see [Development Guide](../engineering/DEVELOPMENT.md) for the maintenance process.
 
 <a id="产品范围与数据原则"></a>
@@ -246,6 +246,6 @@ Let P be the main item, E be the add-on total, and D be the discount; CS/CC/GCS 
 
 ## Store data portability
 
-Owners can export full or anonymized single-store JSON files and overwrite the current store after preview, a full recovery download and exact-name confirmation. Managers can read operation history and undo eligible business operations. Anonymized files retain real money and dates; other members reclaim accounts after import. See [operations](../operations/OPERATIONS.md#store-data-files) for the complete scope. Reason: interview demonstrations need portable data without granting copied account access.
+Owners can export full or anonymized single-store JSON files and overwrite the current store after preview, a full recovery download and exact-name confirmation. Managers can read operation history. Anonymized files retain real money and dates; other members reclaim accounts after import. See [operations](../operations/OPERATIONS.md#store-data-files) for the complete scope. Reason: interview demonstrations need portable data without granting copied account access.
 
-Every operation-history entry shows Undo immediately before Details. An owner or manager confirms reversal of the whole original submission, including its linked business changes. Complete private row images begin with migration `20261029010000_audit_undo`; later changes or closed days block reversal. Undo retains original audits, adds an undo entry and refreshes all related views; creations use soft deletion or their existing inactive/reopened state, and versions never go backwards. Legacy work-record creation/deletion/recovery can use existing recovery rules when the recorded version matches. Other incomplete/imported history, store creation/deletion/overwrite imports, security credentials, claimed/sent messages and undo entries explain why reversal is unavailable; queued, unclaimed messages can be cancelled. Scheduling ignores undone intent and saves the restored daily roster/order as a manual decision so automatic refresh cannot apply the reversed command again. Portable data files carry readable history without private undo images. Reason: reversing a summary alone cannot reconstruct missing financial facts or recall an external message.
+Operation history keeps business summaries and previously completed reversal status. Correct work records, recover deleted records, reopen daily closings, and adjust settlements from their respective business screens. Scheduling still recognizes leave, manual order, and previously reversed decisions.

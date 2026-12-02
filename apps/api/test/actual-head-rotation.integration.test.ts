@@ -9,13 +9,12 @@ import { BoardsService } from "../src/boards/boards.service.js";
 import { DailyRankingService } from "../src/boards/daily-ranking.service.js";
 import { fullTimeContext } from "../src/boards/rotation-context.js";
 import { deviceTimeContext } from "../src/common/device-time.js";
-import { AuditService } from "../src/audit/audit.service.js";
 import { StoreDataService } from "../src/store-data/store-data.service.js";
 
 const enabled = process.env.DATABASE_INTEGRATION_TESTS === "1";
 const prisma = new PrismaService(), access = new StoreAccessService(prisma), idempotency = new IdempotencyService(prisma);
 const boards = new BoardsService(prisma, access, idempotency), ranking = new DailyRankingService(access, idempotency);
-const audit = new AuditService(prisma, access, idempotency), storeData = new StoreDataService(prisma, access);
+const storeData = new StoreDataService(prisma, access);
 const storeId = randomUUID(), userId = randomUUID(), ownerId = randomUUID();
 const [a, b, c, d, k] = Array.from({ length: 5 }, () => randomUUID()) as [string, string, string, string, string];
 const full = [a, b, c, d], all = [...full, k];
@@ -196,23 +195,12 @@ describe.skipIf(!enabled).sequential("rotation by the actual first employee", ()
     expect(explanation(explicit).fullTimeRotation).toEqual(explanation(automatic).fullTimeRotation);
   });
 
-  it("uses the final restored head after an order change is undone", async () => {
+  it("uses the final head after an order is corrected", async () => {
     await start();
     await reorder("2027-02-01", [c, d, a, b]);
-    const log = await prisma.auditLog.findFirstOrThrow({ where: { storeId, action: "board.rows_reordered" } });
-    await at("2027-02-01", () => audit.undo(actor, storeId, log.id, randomUUID(), randomUUID()));
+    await reorder("2027-02-01", full);
     await board("2027-02-02", full);
     expect((await rank("2027-02-02")).fullTimeOrder).toEqual([b, c, d, a]);
-  });
-
-  it("undoes new-rule generation and regenerates the same order without consuming another turn", async () => {
-    await start([b, c, d]);
-    await board("2027-02-02", full);
-    const result = await rank("2027-02-02");
-    const log = await prisma.auditLog.findFirstOrThrow({ where: { storeId, entityId: result.id, action: "board.rows_ranked" } });
-    await at("2027-02-02", () => audit.undo(actor, storeId, log.id, randomUUID(), randomUUID()));
-    expect((await read("2027-02-02")).rankingExplanation).toBeNull();
-    expect((await rank("2027-02-02")).fullTimeOrder).toEqual(result.fullTimeOrder);
   });
 
   it("preserves reference-head IDs, types and prefix order through actual anonymized import", async () => {

@@ -76,6 +76,8 @@ Maintenance only deletes expired idempotency caches, expired/long-consumed AI pr
 
 ### Receipt audit cleanup
 
+Migration `20261202030000_stop_audit_row_capture` stops new private row snapshots and preserves existing rows. Logical backups still include those rows. The commands below apply to selective cleanup of historical receipt snapshots.
+
 Rehearse the migration and cleanup on an isolated restore of a production backup. For the target database, verify a fresh backup and apply migration `20261124130000_skip_redundant_receipt_audit` before running these commands as the journal table owner or database administrator:
 
 ```bash

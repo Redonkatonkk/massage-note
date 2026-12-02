@@ -8,14 +8,12 @@ import { BoardsService } from "../src/boards/boards.service.js";
 import { DailyRankingService } from "../src/boards/daily-ranking.service.js";
 import { fullTimeContext } from "../src/boards/rotation-context.js";
 import { deviceTimeContext } from "../src/common/device-time.js";
-import { AuditService } from "../src/audit/audit.service.js";
 
 const prisma = new PrismaService();
 const access = new StoreAccessService(prisma);
 const idempotency = new IdempotencyService(prisma);
 const boards = new BoardsService(prisma, access, idempotency);
 const ranking = new DailyRankingService(access, idempotency);
-const audit = new AuditService(prisma, access, idempotency);
 const storeId = randomUUID(), userId = randomUUID(), ownerId = randomUUID();
 const full: string[] = [randomUUID(), randomUUID(), randomUUID()];
 const part: string[] = [randomUUID(), randomUUID()];
@@ -135,11 +133,10 @@ describe.skipIf(process.env.DATABASE_INTEGRATION_TESTS !== "1").sequential("date
     await prisma.businessDayClosing.create({ data: { storeId, businessDate: new Date(input.businessDate), closedBy: userId, cycleNo: 1, totalsSnapshotJson: {}, warningSnapshotJson: [] } });
     await expect(save(input.businessDate)).rejects.toMatchObject({ response: { code: "BUSINESS_DAY_CLOSED" } });
   });
-  it("restores both weekly settings and dated order through operation undo", async () => {
+  it("corrects a saved dated order through the weekly settings", async () => {
     await board("2026-11-30", all, full);
     await save("2026-11-30", [...full].reverse());
-    const log = await prisma.auditLog.findFirstOrThrow({ where: { storeId, action: "board.weekly_dispatch_updated", afterJson: { path: ["businessDate"], equals: "2026-11-30" } } });
-    await at("2026-11-30", () => audit.undo(actor, storeId, log.id, randomUUID(), randomUUID()));
+    await save("2026-11-30", full);
     expect((await read("2026-11-30")).fullTimeOrderOverride).toEqual(full);
   });
   it("adds a converted full-time member before the previous full-time head's final tail", async () => {
@@ -150,23 +147,6 @@ describe.skipIf(process.env.DATABASE_INTEGRATION_TESTS !== "1").sequential("date
     await board("2026-12-03");
     expect((await rank("2026-12-03")).fullTimeOrder).toEqual([full[2], full[0], part[0], full[1]]);
     await prisma.storeMembership.update({ where: { id: part[0]! }, data: { employmentType: "PART_TIME" } });
-  });
-  it("undoes pre-migration daily board snapshots with default new fields", async () => {
-    await board("2026-12-04");
-    const initial = await read("2026-12-04");
-    await at("2026-12-04", () => boards.reorder(actor, storeId, "2026-12-04", { version: initial.version, rowIds: initial.rows.map(row => row.id).reverse() }, randomUUID(), randomUUID()));
-    const log = await prisma.auditLog.findFirstOrThrow({ where: { storeId, entityId: initial.id, action: "board.rows_reordered" }, include: { undoTransaction: true } });
-    const changes = await prisma.auditRowChange.findMany({ where: { storeId, transactionId: log.undoTransaction!.transactionId, tableName: "daily_boards" } });
-    for (const change of changes) {
-      const strip = (image: unknown) => {
-        const next = { ...image as Record<string, string | number | boolean | null> };
-        delete next.full_time_order; delete next.full_time_order_override; delete next.ranking_pending;
-        return next;
-      };
-      await prisma.auditRowChange.update({ where: { id: change.id }, data: { beforeJson: strip(change.beforeJson), afterJson: strip(change.afterJson) } });
-    }
-    await at("2026-12-04", () => audit.undo(actor, storeId, log.id, randomUUID(), randomUUID()));
-    expect((await read("2026-12-04")).rows.map(row => row.id)).toEqual(initial.rows.map(row => row.id));
   });
   it("reconciles departures and new full-time staff without losing resting staff", async () => {
     await board("2026-12-07", all, full);

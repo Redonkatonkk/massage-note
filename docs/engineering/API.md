@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](API.zh-CN.md)**
 
-> Applies to version: `1.68.1`
+> Applies to version: `1.69.0`
 > The precise input fields are subject to the Zod schema of `packages/contracts/src`; this page is responsible for HTTP paths, common semantics and cross-end conventions.
 
 The HTTP API of this system is shared by current Chinese and English web applications and future native clients. The default prefix is `/api/v1`, all business amounts use integer cents, dates use `YYYY-MM-DD`, and time points use ISO 8601 strings with time zones.
@@ -552,11 +552,7 @@ AI monetary text uses `$` for USD in both languages, normalizing a model-generat
 
 ## Operation undo
 
-`GET /stores/:storeId/audit-logs` adds `undo: { available, undone, reason }` per entry. `POST /stores/:storeId/audit-logs/:auditLogId/undo` requires `Idempotency-Key`, an active Owner/Manager and the entry's store; it returns `{ undone: true, undoAuditLogId }`. Shared response contracts are in [`audit.ts`](../../packages/contracts/src/audit.ts).
-
-The whole original transaction is reversed with exact private row images, including nested business snapshots. Check business-day locks, final row state, later financial-day changes and foreign-key dependencies inside a serializable transaction. Retain created business objects with soft deletion or existing inactive/reopened states, cancel new closings/queued messages, increase versions, and append `audit.undone` plus its unique transaction marker. This audit uses `audit_operation` to force full realtime refresh. Scheduling excludes undone intent; compensation audits retain the restored daily roster/order against automatic refresh. Repeated requests or another audit entry from the same transaction return the existing undo result.
-
-Return 409 `AUDIT_UNDO_CONFLICT` for later modifications, closed days or dependent rows; return 409 `AUDIT_UNDO_UNAVAILABLE` for incomplete snapshots, imported history, store lifecycle/overwrite imports, credentials, claimed/sent messages and undo entries. Owner identity changes require an Owner. Legacy work-record creation/deletion/recovery uses existing record recovery rules only when the recorded version still matches. Complete images start with migration `20261029010000_audit_undo`; they are private and excluded from portable store exports. Reason: partial summaries and external effects do not provide a safe inverse operation.
+Operation history retains `undo.available`, `undo.undone`, and `undo.reason`. Availability is always false and previously completed reversals still appear. `POST /stores/:storeId/audit-logs/:auditLogId/undo` retains store authorization and the `Idempotency-Key` request contract. A replay returns the completed reversal result. Other requests return 409 `AUDIT_UNDO_UNAVAILABLE`. Use the existing business endpoints to edit or restore records, reopen closings, and adjust settlements.
 
 Share creation accepts `{ membershipId, dateFrom, dateTo, paymentScope, amountType? }`. Tokens contain 32 random bytes encoded as 43 base64url characters; the share table stores only SHA-256 hashes. The server calculates a fixed 14-day expiry and rejects access at or after it, or when the store is inactive/deleted. The snapshot excludes payroll revision/payment state, membership IDs and recipient numbers. Idempotent retries return the original token and expiry. The Web URL is `/share/settlement?token=...`; the copied message includes employee name, dates, exact total and URL. Store data replacement deletes existing shares. Reason: public viewing must reveal only the intended statement and cannot extend access through retries.
 

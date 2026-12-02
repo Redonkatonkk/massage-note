@@ -1250,6 +1250,7 @@ Object.assign(ENGLISH_TRANSLATIONS, {
   "数据操作": "Data operations",
   "撤销": "Undo",
   "撤销操作": "Undo operation",
+  "操作历史已停止撤销，请在对应业务页面修正": "Correct this change from its business screen.",
   "操作记录": "Operation entry",
   "撤销中…": "Undoing…",
   "已撤销": "Undone",

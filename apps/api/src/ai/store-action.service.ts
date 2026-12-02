@@ -175,6 +175,9 @@ export class AiStoreActionService {
   }
 
   private execute(actor: User, storeId: string, key: string, command: Command) {
+    if (!isStoreAction(command.action)) {
+      throw new BadRequestException({ code: "AI_OPERATION_UNSUPPORTED", messageZh: "此操作已停用，请在对应业务页面修正" });
+    }
     return storeActions[command.action].execute(this.modules, {
       actor, storeId, params: command.params, query: command.data, body: command.data,
       idempotencyKey: `ai-${key}`, response: { locals: { requestId: key } } as unknown as Response,

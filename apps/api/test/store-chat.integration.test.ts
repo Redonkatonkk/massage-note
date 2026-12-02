@@ -151,6 +151,28 @@ describe.skipIf(!enabled).sequential("Shared store AI conversations", () => {
     model.mockRestore();
   });
 
+  it("records a transfer receipt at the former owner's new permission level", async () => {
+    const version = (await prisma.store.findUniqueOrThrow({ where: { id: storeId } })).version;
+    const evidence = "Transfer store ownership to Amy";
+    const model = vi.spyOn(provider, "respond").mockImplementation(async instructions =>
+      instructions.startsWith("Summarize") ? { items: [], calls: [], content: "Earlier turns preserved." }
+        : modelAction("store_transfer_owner", { version, newOwnerMembershipId: employeeMembership }, evidence),
+    );
+    const result = await chat.message(owner, storeId, conversationId, turn(evidence));
+    expect(result).toMatchObject({ outcome: "PREVIEW", preview: { operation: "store_transfer_owner", payload: { targetName: "Amy" } } });
+    await chat.resolve(owner, storeId, conversationId, result.preview!.previewId!, "confirm", "en-US");
+    const changed = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
+    try {
+      expect(changed.ownerMembershipId).toBe(employeeMembership);
+      expect((await chat.history(owner, storeId, conversationId)).turns).toEqual([
+        expect.objectContaining({ answer: "Ownership transferred.", outcome: "CONFIRMED" }),
+      ]);
+    } finally {
+      await storeController.transferOwner(employee, storeId, randomUUID(), { version: changed.version, newOwnerMembershipId: ownerMembership }, { locals: { requestId: randomUUID() } } as never);
+      model.mockRestore();
+    }
+  });
+
   it("uses a preview for deletion and requires the exact store name", async () => {
     const version = (await prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { version: true } })).version;
     const evidence = "Delete this store because it was created for testing";

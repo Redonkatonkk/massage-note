@@ -358,8 +358,13 @@ export class StoreChatService {
       await this.event(actor, storeId, conversationId, scope, "", { previewId, error: publicError(error).code }, "ERROR");
       throw error;
     }
-    const answer = decision === "confirm" ? (english ? "Change saved." : "已确认并保存。") : (english ? "Change cancelled." : "已取消变更。");
-    await this.event(actor, storeId, conversationId, scope, answer, { previewId, decision, result }, decision === "confirm" ? "CONFIRMED" : "CANCELLED", previewId);
+    const operation = result && typeof result === "object" && "operation" in result ? result.operation : undefined;
+    const transferred = decision === "confirm" && operation === "store_transfer_owner";
+    const eventScope = transferred ? aiScope(await this.access.requireActiveMembership(actor.id, storeId)) : scope;
+    const answer = transferred ? (english ? "Ownership transferred." : "已转让店主。")
+      : decision === "confirm" ? (english ? "Change saved." : "已确认并保存。") : (english ? "Change cancelled." : "已取消变更。");
+    const recorded = transferred ? { previewId, decision, operation } : { previewId, decision, result };
+    await this.event(actor, storeId, conversationId, eventScope, answer, recorded, decision === "confirm" ? "CONFIRMED" : "CANCELLED", previewId);
     return result;
   }
 

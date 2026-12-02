@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](PRODUCT.zh-CN.md)**
 
-> Applies to version: `1.64.4`
+> Applies to version: `1.68.0`
 > Check basis: domain functions, shared contracts, API services and their tests. See [API](../engineering/API.md) for the HTTP fields, see [UI Design](../engineering/UI_DESIGN.md) for the layout, and see [Development Guide](../engineering/DEVELOPMENT.md) for the maintenance process.
 
 <a id="产品范围与数据原则"></a>
@@ -237,9 +237,8 @@ Let P be the main item, E be the add-on total, and D be the discount; CS/CC/GCS 
 
 - SSE notification reread REST, normally about two to three seconds plus request time; retain date, scroll and draft, hide/offline pause, resume supplementary reading; no message reconnect for ten seconds, low frequency retry if failed. Reason: Events are not ledgers, and a successful connection does not mean that the data has been synchronized.
 - "Synchronized" requires actual messages/heartbeats and recent REST success, continuous change merging, and read changes queuing; old requests will become invalid during store cut/uninstall. Reason: A failed read or expired response cannot overwrite the new context.
-- Web AI first understands and saves the complete server preview, user confirmation, re-authentication and one-time consumption; details, payment, audit and preview consumption are the same transactions, and the secondary confirmation is deleted. Reason: Models cannot directly grant permissions or execute arbitrary SQL.
-- Sessions are isolated by store, user, and assistant, and history helps understand inquiries and finance to recheck the latest data; permission changes do not inherit the old scope, and front-end refreshes do not automatically restore sessions. Reason: Neither historical replies nor unexecuted previews are current writing or financial facts.
-- AI Finance only calls deterministic statistics and explains them. The employees are only themselves, and the managers are only the store. If the model is not configured, manual work records and audits can still be performed. Reason: Core business is independent of external model availability.
+- The assistant uses the current store role. Clear same-day work creation including stated payments and tips, routine work edits, and scheduling can save directly. Later payment changes, settlements, deletion, permission changes, and deliveries require confirmation.
+- Work, finance, and the assistant page share a store conversation. Users can resume after refresh or start a new chat. The server calculates financial amounts and applies the current permissions to history.
 - Each voice segment is six to sixty seconds long and up to 8 MB. The transcription can be modified before being sent. The recording is only transferred to the requested memory; text/system dictation is used when unavailable. Reason: There are limits to the capabilities of current providers and browsers, and original recordings do not enter account storage.
 - WeChat robot rules are concentrated in [Robot Manual](../operations/LANGBOT_WORK_BOT.md): real-time directory, original text evidence, bound identity and restricted intention; multiple people working together, clarifying and learning only. Reason: The plug-in and web confirmation processes are different and cannot be copied into the same preview policy.
 - The Web does not register service workers, does not provide installation entrances, and does not persistently cache business responses; it only retains preferences and does not submit drafts for a limited time. Reason: Offline legacy accounts and sensitive caches can mislead write and shared device users.

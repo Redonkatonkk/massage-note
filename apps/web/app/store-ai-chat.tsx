@@ -1,0 +1,261 @@
+"use client";
+
+import { Fragment, useEffect, useRef, useState } from "react";
+import { apiRequest, errorMessage } from "../lib/api";
+import { appHref } from "../lib/demo-mode";
+import { browserStorage } from "../lib/browser-storage";
+import { formatUsdPrecise } from "../lib/money";
+import type { AiPreview } from "../lib/types";
+import { AiPreviewCard } from "./ai-preview-card";
+import { useLanguage } from "./language-provider";
+import { DataOperationsPanel } from "./manage/data-operations-panel";
+import { scrollConversationToEnd } from "./ui/interaction-motion";
+import { useAiVoiceInput } from "./use-ai-voice-input";
+
+type StorePreview = {
+  previewId: string;
+  operation: string;
+  status: string;
+  expiresAt: string;
+  payload: { params: Record<string, string>; data: Record<string, unknown>; confirmName?: string; targetName?: string };
+};
+type Preview = StorePreview | (AiPreview & { status: string });
+type Turn = { id: string; clientMessageId?: string | null; text: string; answer?: string; outcome: string; preview?: Preview | null; workflow?: "store_import"; error?: string; result?: { operation?: string } };
+type Chat = { id: string; assistantType: string; lastMessageAt: string };
+type History = { turns: Turn[]; nextBefore: string | null };
+
+const actionNames: Record<string, [string, string]> = {
+  work_create: ["新增记工", "Create work record"], work_create_detailed: ["新增记工及收款", "Create work record and payment"],
+  work_update: ["修改记工", "Edit work record"], work_save: ["修改记工及收款", "Edit work record and payment"],
+  work_confirm_payment: ["确认收款", "Confirm payment"], work_remove: ["删除记工", "Delete work record"], work_restore: ["恢复记工", "Restore work record"],
+  store_update: ["修改店铺设置", "Edit store settings"], store_transfer_owner: ["转让店主", "Transfer ownership"], store_delete: ["删除整店", "Delete store"],
+  schedule_apply_weekly_dispatch: ["应用每周排班", "Apply weekly schedule"], schedule_remove_row: ["移除排班", "Remove roster entry"],
+  cash_settle: ["结清现金", "Settle cash"], cash_settle_all: ["结清全部现金", "Settle all cash"], cash_reopen: ["重新打开现金结算", "Reopen cash settlement"],
+  closing_close: ["执行日结", "Close business day"], closing_cancel: ["重新打开营业日", "Reopen business day"],
+  settlement_confirm: ["确认员工结算", "Confirm employee settlement"], closing_delivery_batch: ["批量发送日结", "Send daily statements"],
+  closing_delivery_member: ["发送员工日结", "Send employee statement"], settlement_queue_summary_delivery: ["发送结算摘要", "Send settlement summary"],
+  settlement_share: ["生成结算分享链接", "Create settlement share link"], audit_undo: ["撤销操作", "Undo operation"],
+  payroll_create: ["登记工资结算", "Record payroll settlement"], payroll_update: ["修改工资结算", "Edit payroll settlement"],
+  payroll_remove: ["删除工资结算", "Delete payroll settlement"], payroll_restore: ["恢复工资结算", "Restore payroll settlement"],
+};
+
+const fieldLabels: Record<string, [string, string]> = {
+  businessDate: ["营业日", "Business day"], dateFrom: ["开始日期", "From"], dateTo: ["结束日期", "To"],
+  recordId: ["记工编号", "Record ID"], membershipId: ["员工编号", "Employee ID"], note: ["备注", "Note"], reason: ["原因", "Reason"],
+  version: ["当前版本", "Current version"], newOwnerMembershipId: ["接任人编号", "New owner ID"],
+  cashServiceCents: ["现金大费", "Cash service"], cardServiceCents: ["刷卡大费", "Card service"],
+  cashTipCents: ["现金小费", "Cash tip"], cardTipCents: ["刷卡小费", "Card tip"],
+  amountCents: ["金额", "Amount"], cashAmountCents: ["现金金额", "Cash amount"],
+};
+
+function StoreChangeCard({ preview, busy, english, resolve }: {
+  preview: StorePreview; busy: boolean; english: boolean; resolve: (previewId: string, confirm: boolean, name?: string) => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const lang = Number(english);
+  const action = actionNames[preview.operation]?.[lang] ?? preview.operation.replaceAll("_", " ");
+  const pending = preview.status === "PENDING";
+  const dangerous = /remove|delete|transfer|_cancel$/.test(preview.operation);
+  const values = { ...preview.payload.params, ...preview.payload.data };
+  return <section className={`ai-preview${dangerous ? " delete" : ""}`}>
+    <header><div><strong>{action}</strong>
+      {preview.payload.targetName && <span>{preview.payload.targetName}</span>}
+      {pending && <span>{english ? "Expires at " : "到期时间 "}{new Date(preview.expiresAt).toLocaleTimeString(english ? "en-US" : "zh-CN", { hour: "2-digit", minute: "2-digit" })}</span>}
+    </div><em>{pending ? (english ? "Awaiting confirmation" : "待确认") : ({
+      CONSUMED: english ? "Saved" : "已执行", CANCELLED: english ? "Cancelled" : "已放弃",
+      EXPIRED: english ? "Expired" : "已过期", CONFIRMED: english ? "Processing" : "执行中",
+    })[preview.status] ?? preview.status}</em></header>
+    <dl>{Object.entries(values).map(([key, value]) => <div key={key}><dt>{fieldLabels[key]?.[lang] ?? key}</dt><dd>{
+      typeof value === "number" && key.endsWith("Cents") ? formatUsdPrecise(value, english ? "en-US" : "zh-CN") :
+        typeof value === "object" ? JSON.stringify(value) : String(value)
+    }</dd></div>)}</dl>
+    {pending && <div className="preview-actions">
+      {preview.payload.confirmName && <label>{english ? "Type the store name to confirm" : "输入店铺名称以确认"}<input value={name} onChange={event => setName(event.target.value)} placeholder={preview.payload.confirmName} /></label>}
+      <button className={dangerous ? "danger-button" : "primary-action"} type="button" disabled={busy || Boolean(preview.payload.confirmName && name.trim() !== preview.payload.confirmName)} onClick={() => void resolve(preview.previewId, true, name || undefined)}>{english ? "Confirm" : "确认执行"}</button>
+      <button className="secondary-action" type="button" disabled={busy} onClick={() => void resolve(preview.previewId, false)}>{english ? "Cancel" : "放弃"}</button>
+    </div>}
+  </section>;
+}
+
+export function StoreAiChat({ storeId, timezone, floating = false, entry = "work", onChanged }: {
+  storeId: string; timezone: string; floating?: boolean; entry?: "work" | "finance"; onChanged?: (() => void | Promise<void>) | undefined;
+}) {
+  const { locale } = useLanguage();
+  const en = locale === "en-US";
+  const path = `/stores/${storeId}/ai/conversations`;
+  const [chats, setChats] = useState<Chat[]>([]);
+  const [id, setId] = useState("");
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [nextBefore, setNextBefore] = useState<string | null>(null);
+  const [input, setInput] = useState("");
+  const [pending, setPending] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
+  const retry = useRef<{ conversationId: string; text: string; clientMessageId: string } | null>(null);
+  const voice = useAiVoiceInput({ storeId, locale, enabled: true, onText: setInput, onError: setError });
+  const processing = turns.some(turn => turn.outcome === "PROCESSING");
+  const disabled = busy || loading || processing;
+
+  function updateHistory(value: History) {
+    setTurns(value.turns);
+    setNextBefore(value.nextBefore);
+    requestAnimationFrame(() => scrollConversationToEnd(listRef.current));
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void apiRequest<Chat[]>(path, { signal: controller.signal }).then(async saved => {
+      if (controller.signal.aborted) return;
+      setChats(saved);
+      const latest = saved[0];
+      if (latest) {
+        const history = await apiRequest<History>(`${path}/${latest.id}`, { signal: controller.signal });
+        if (!controller.signal.aborted) { setId(latest.id); updateHistory(history); }
+      }
+    }).catch(caught => { if (!controller.signal.aborted) setError(errorMessage(caught)); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [path]);
+
+  useEffect(() => {
+    if (!processing || busy || !id) return;
+    const controller = new AbortController();
+    const timer = setInterval(() => {
+      void apiRequest<History>(`${path}/${id}`, { signal: controller.signal }).then(value => {
+        if (!controller.signal.aborted) updateHistory(value);
+      }).catch(() => undefined);
+    }, 6_000);
+    return () => { clearInterval(timer); controller.abort(); };
+  }, [path, id, processing, busy]);
+
+  async function action(run: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try { await run(); } catch (caught) { setError(errorMessage(caught)); }
+    finally { setBusy(false); }
+  }
+
+  async function open(startNew: boolean) {
+    const selected = await apiRequest<{ id: string }>(path, { method: "POST", body: { startNew } });
+    setId(selected.id);
+    setChats(await apiRequest<Chat[]>(path));
+    return selected.id;
+  }
+
+  async function send() {
+    const text = input.trim();
+    if (!text || disabled || voice.recording || voice.transcribing) return;
+    setInput("");
+    setPending(text);
+    requestAnimationFrame(() => scrollConversationToEnd(listRef.current));
+    await action(async () => {
+      const conversationId = id || await open(false);
+      const previous = retry.current;
+      const clientMessageId = previous?.conversationId === conversationId && previous.text === text ? previous.clientMessageId : crypto.randomUUID();
+      retry.current = { conversationId, text, clientMessageId };
+      let finished: Turn;
+      try {
+        finished = await apiRequest<Turn>(`${path}/${conversationId}/messages`, { method: "POST", body: { text, locale, clientMessageId } });
+        retry.current = null;
+      } catch (caught) {
+        const history = await apiRequest<History>(`${path}/${conversationId}`).catch(() => null);
+        if (history) updateHistory(history);
+        if (history?.turns.some(turn => turn.clientMessageId === clientMessageId)) retry.current = null;
+        else setInput(current => current || text);
+        throw caught;
+      }
+      setTurns(current => [...current.filter(turn => turn.id !== finished.id), finished]);
+      requestAnimationFrame(() => scrollConversationToEnd(listRef.current));
+      if (finished.result?.operation) await onChanged?.();
+    });
+    setPending("");
+  }
+
+  async function resolve(previewId: string, confirm: boolean, confirmName?: string) {
+    await action(async () => {
+      const preview = turns.find(turn => turn.preview?.previewId === previewId)?.preview;
+      const route = `${path}/${id}/previews/${previewId}`;
+      try {
+        if (confirm) {
+          await apiRequest(`${route}/confirm`, { method: "POST", body: { confirm: true, locale, confirmName } });
+          if (preview?.operation === "store_delete") {
+            browserStorage.removeItem("massage_note_store_id");
+            window.location.replace(appHref("/"));
+            return;
+          }
+          await onChanged?.();
+        } else {
+          await apiRequest(`${route}?locale=${locale}`, { method: "DELETE" });
+        }
+      } finally {
+        if (preview?.operation !== "store_delete" || !confirm) updateHistory(await apiRequest<History>(`${path}/${id}`));
+      }
+    });
+  }
+
+  const label = en ? "Message the store assistant" : "给 AI 助手的消息";
+  const quick = entry === "finance"
+    ? (en ? ["How much did the store collect today?", "Which cash settlements remain open?"] : ["今天全店大费和小费是多少？", "还有谁的现金没有结清？"])
+    : (en ? ["Show today's work records", "Show this week's schedule"] : ["查询今天的记工", "查看本周排班"]);
+  return <section className={`chat-panel store-ai-chat${floating ? " store-ai-chat--floating" : ""}`} aria-label={en ? "Store conversation" : "店铺助手对话"}>
+    <div className="store-ai-chat__toolbar">
+      <select aria-label={en ? "Conversation history" : "聊天记录"} value={id} disabled={busy || loading || !chats.length} onChange={event => {
+        const selected = event.target.value;
+        void action(async () => {
+          await apiRequest(`${path}/${selected}/select`, { method: "POST", body: {} });
+          const history = await apiRequest<History>(`${path}/${selected}`);
+          setId(selected);
+          updateHistory(history);
+        });
+      }}>
+        {!id && <option value="">{en ? "Current conversation" : "当前聊天"}</option>}
+        {chats.map(chat => <option key={chat.id} value={chat.id}>{new Date(chat.lastMessageAt).toLocaleString(locale)}{chat.assistantType === "STORE" ? "" : chat.assistantType === "WORK_RECORD" ? (en ? " · Work history" : " · 记工历史") : (en ? " · Finance history" : " · 财务历史")}</option>)}
+      </select>
+      <button className="secondary-action" type="button" disabled={busy || loading} onClick={() => void action(async () => {
+        await open(true); retry.current = null; updateHistory({ turns: [], nextBefore: null }); setInput("");
+      })}>{en ? "New chat" : "新建聊天"}</button>
+    </div>
+    <div className={`chat-messages${floating ? " floating-ai-messages" : ""}`} ref={listRef}>
+      {nextBefore && <button type="button" className="secondary-action" disabled={busy} onClick={() => void action(async () => {
+        const history = await apiRequest<History>(`${path}/${id}?before=${nextBefore}`);
+        setTurns(current => [...history.turns, ...current]);
+        setNextBefore(history.nextBefore);
+      })}>{en ? "Load earlier messages" : "加载更早消息"}</button>}
+      {!loading && !turns.length && !pending && <div className="store-ai-chat__empty">
+        <p>{en ? "Ask about this store or tell the assistant what to change." : "可以查询本店数据，也可以告诉助手要修改什么。"}</p>
+        <div className="floating-ai-examples">{quick.map(example => <button key={example} type="button" onClick={() => setInput(example)}>{example}</button>)}</div>
+      </div>}
+      {turns.map(turn => <Fragment key={turn.id}>
+        {turn.text && <article className="chat-message user"><span aria-hidden="true">{en ? "You" : "你"}</span><div><p>{turn.text}</p></div></article>}
+        {(turn.answer || turn.error || turn.outcome === "INTERRUPTED" || turn.outcome === "PROCESSING") && <article className="chat-message assistant">
+          <span aria-hidden="true">{en ? "AI" : "助"}</span><div><p>{turn.answer ?? (turn.error
+            ? en ? "The request could not be completed. Check the current data before retrying." : "本轮未能完成。请核对当前数据后重试。"
+            : turn.outcome === "PROCESSING" ? (en ? "Processing…" : "处理中…") : (en ? "The request was interrupted." : "这次处理已中断。"))}</p>
+          {turn.result?.operation && <small>{actionNames[turn.result.operation]?.[Number(en)] ?? turn.result.operation.replaceAll("_", " ")}</small>}
+          {turn.preview && ("payload" in turn.preview
+            ? <StoreChangeCard key={turn.preview.previewId} english={en} busy={disabled} preview={turn.preview} resolve={resolve} />
+            : turn.preview.status === "PENDING" && <AiPreviewCard timezone={timezone} preview={turn.preview} busy={disabled} confirm={previewId => resolve(previewId, true)} cancel={previewId => resolve(previewId, false)} />)}
+          {turn.workflow === "store_import" && <DataOperationsPanel storeId={storeId} memberIds={[]} importOnly onImported={async previewId => {
+            await apiRequest(`${path}/${id}/import-completed`, { method: "POST", body: { previewId, locale } });
+            updateHistory(await apiRequest<History>(`${path}/${id}`));
+            await onChanged?.();
+          }} />}
+          </div></article>}
+      </Fragment>)}
+      {pending && <article className="chat-message user"><span aria-hidden="true">{en ? "You" : "你"}</span><div><p>{pending}</p></div></article>}
+      {(pending || loading) && <p role="status">{en ? "Processing…" : "处理中…"}</p>}
+    </div>
+    {error && <p className="form-error floating-ai-error" role="alert">{error}</p>}
+    <form className={`chat-composer${floating ? " floating-ai-composer" : ""}`} onSubmit={event => { event.preventDefault(); void send(); }}>
+      <textarea aria-label={label} maxLength={4000} rows={floating ? 2 : 3} placeholder={label} value={input} onChange={event => setInput(event.target.value)} />
+      <div><span>{input.length}/4000</span><div className="composer-actions">
+        <button className={`voice-button${voice.recording ? " recording" : ""}`} type="button" disabled={disabled || voice.transcribing || voice.finishingRecording} onClick={voice.recording ? voice.stopRecording : () => void voice.startRecording()}>
+          {voice.transcribing ? (en ? "Transcribing…" : "正在转写…") : voice.finishingRecording ? (en ? "Finishing recording…" : "正在完成录音…") : voice.recording ? (en ? "Stop and transcribe" : "停止并转写") : (en ? "Record audio" : "语音输入")}
+        </button>
+        <button className="primary-action" type="submit" disabled={disabled || voice.transcribing || voice.recording || !input.trim()}>{en ? "Send" : "发送"}</button>
+      </div></div>
+    </form>
+  </section>;
+}

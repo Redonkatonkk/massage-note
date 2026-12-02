@@ -91,6 +91,7 @@ enum OutboxStatus {
 enum AiAssistantType {
   WORK_RECORD
   FINANCE
+  STORE
 }
 
 enum AiPreviewStatus {
@@ -1129,6 +1130,7 @@ model AiConversation {
   storeId       String          @map("store_id") @db.Uuid
   userId        String          @map("user_id") @db.Uuid
   assistantType AiAssistantType @map("assistant_type")
+  contextSummary Json?          @map("context_summary")
   createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   lastMessageAt DateTime        @default(now()) @map("last_message_at") @db.Timestamptz(3)
 
@@ -1145,6 +1147,8 @@ model AiQueryLog {
   conversationId          String   @map("conversation_id") @db.Uuid
   storeId                 String   @map("store_id") @db.Uuid
   userId                  String   @map("user_id") @db.Uuid
+  clientMessageId         String?  @map("client_message_id") @db.Uuid
+  permissionScope         String?  @map("permission_scope")
   modelProvider           String   @map("model_provider")
   modelName               String   @map("model_name")
   inputText               String   @map("input_text")
@@ -1158,6 +1162,8 @@ model AiQueryLog {
   store        Store          @relation(fields: [storeId], references: [id])
 
   @@index([storeId, createdAt])
+  @@unique([conversationId, clientMessageId])
+  @@index([conversationId, createdAt, id])
   @@map("ai_query_logs")
 }
 

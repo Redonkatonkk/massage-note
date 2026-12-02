@@ -1,91 +1,105 @@
 import { Injectable, ServiceUnavailableException } from "@nestjs/common";
 
-export interface LanguageModelResult {
-  content: string;
-  toolCall?: { name: string; arguments: unknown };
-  provider: string;
-  model: string;
-}
-
 export interface ConversationMessage {
   role: "user" | "assistant";
   content: string;
 }
 
-export interface LanguageModelRequest {
+export type ModelTool = {
+  type: "function";
+  function: { name: string; description: string; parameters: object };
+};
+
+type ModelItem = { type: string; [key: string]: unknown };
+export type ModelInput = ConversationMessage | ModelItem;
+export type ModelCall = { id: string; name: string; arguments: unknown };
+export type ModelStep = { items: ModelItem[]; calls: ModelCall[]; content: string };
+
+interface LanguageModelRequest {
   history?: ConversationMessage[];
   system: string;
   user: string;
-  tools?: Array<{ type: "function"; function: { name: string; description: string; parameters: object } }>;
+  tools?: ModelTool[];
+}
+
+export function openAiKey() {
+  return process.env.OPENAI_API_KEY?.trim();
 }
 
 @Injectable()
-export class MiniMaxLanguageModelProvider {
-  readonly provider = "minimax";
+export class OpenAiLanguageModelProvider {
+  readonly provider = "openai";
+  readonly model = "gpt-6.2-sol";
 
   isConfigured() {
-    return Boolean(process.env.MINIMAX_API_KEY?.trim());
+    return Boolean(openAiKey());
   }
 
-  async complete(input: LanguageModelRequest): Promise<LanguageModelResult> {
-    const apiKey = process.env.MINIMAX_API_KEY?.trim();
-    if (!apiKey) {
-      throw new ServiceUnavailableException({ code: "AI_NOT_CONFIGURED", messageZh: "AI 服务尚未配置，你仍可使用手动记工和财务查询" });
-    }
-    const model = process.env.MINIMAX_MODEL?.trim() || "MiniMax-M3";
-    const configuredBase = process.env.MINIMAX_API_BASE_URL?.trim() || "https://api.minimaxi.com";
-    const base = configuredBase.replace(/\/$/, "");
-    const endpoint = base.endsWith("/v1") ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
+  async complete(request: LanguageModelRequest) {
+    const step = await this.respond(request.system, [...(request.history ?? []), { role: "user", content: request.user }], request.tools);
+    const call = step.calls[0];
+    return {
+      content: step.content,
+      ...(call ? { toolCall: { name: call.name, arguments: call.arguments } } : {}),
+      provider: this.provider,
+      model: this.model,
+    };
+  }
+
+  async respond(instructions: string, input: ModelInput[], tools: ModelTool[] = []): Promise<ModelStep> {
+    const key = openAiKey();
+    if (!key) throw new ServiceUnavailableException({ code: "AI_NOT_CONFIGURED", messageZh: "AI 服务尚未配置" });
     try {
-      // Retry the original request so partial text/tool arguments are never accepted.
-      for (const tokenBudget of [8_192, 16_384]) {
-        const response = await fetch(endpoint, {
+      for (const budget of [8_192, 16_384]) {
+        const response = await fetch("https://api.openai.com/v1/responses", {
           method: "POST",
-          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
           body: JSON.stringify({
-            model,
-            messages: [{ role: "system", content: input.system }, ...(input.history ?? []), { role: "user", content: input.user }],
-            max_completion_tokens: tokenBudget,
-            temperature: 0.2,
-            reasoning_split: true,
-            ...(input.tools ? { tools: input.tools, tool_choice: "auto" } : {}),
+            model: this.model,
+            instructions,
+            input,
+            store: false,
+            include: ["reasoning.encrypted_content"],
+            reasoning: { effort: "medium" },
+            max_output_tokens: budget,
+            ...(tools.length ? {
+              tools: tools.map(({ function: tool }) => ({ type: "function", ...tool, strict: false })),
+              parallel_tool_calls: false,
+            } : {}),
           }),
           signal: AbortSignal.timeout(45_000),
         });
+        if (!response.ok) throw new Error("OpenAI response rejected");
         const payload = await response.json() as {
-          choices?: Array<{ finish_reason?: string; message?: { content?: string | null; tool_calls?: Array<{ function?: { name?: string; arguments?: string } }> } }>;
-          base_resp?: { status_code?: number; status_msg?: string };
+          status?: string;
+          incomplete_details?: { reason?: string };
+          output?: ModelItem[];
         };
-        if (!response.ok || payload.base_resp?.status_code) {
-          throw new Error(payload.base_resp?.status_msg || `HTTP ${response.status}`);
+        if (payload.status === "incomplete" && payload.incomplete_details?.reason === "max_output_tokens") continue;
+        if (payload.status !== "completed" || !Array.isArray(payload.output)) throw new Error("OpenAI response incomplete");
+        const calls: ModelCall[] = [];
+        const text: string[] = [];
+        for (const item of payload.output) {
+          if (item.type === "function_call") {
+            if (typeof item.name !== "string" || typeof item.arguments !== "string" || typeof item.call_id !== "string") {
+              throw new Error("OpenAI tool call invalid");
+            }
+            calls.push({ id: item.call_id, name: item.name, arguments: JSON.parse(item.arguments) as unknown });
+          } else if (item.type === "message" && Array.isArray(item.content)) {
+            for (const part of item.content) {
+              if (part.type === "output_text" && typeof part.text === "string") text.push(part.text);
+              if (part.type === "refusal" && typeof part.refusal === "string") text.push(part.refusal);
+            }
+          }
         }
-        const choice = payload.choices?.[0];
-        if (choice?.finish_reason === "length") continue;
-        if (choice?.finish_reason && !["stop", "tool_calls"].includes(choice.finish_reason)) {
-          throw new Error(`模型未完成回复：${choice.finish_reason}`);
-        }
-        const message = choice?.message;
-        if (!message) throw new Error("模型没有返回消息");
-        const tool = message.tool_calls?.[0]?.function;
-        let toolCall: LanguageModelResult["toolCall"];
-        if (tool?.name && tool.arguments) {
-          toolCall = { name: tool.name, arguments: JSON.parse(tool.arguments) as unknown };
-        }
-        const content = (message.content ?? "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-        if (!content && !toolCall) throw new Error("模型返回了空消息");
-        return { content, ...(toolCall ? { toolCall } : {}), provider: this.provider, model };
+        const content = text.join("\n").trim();
+        if (calls.length > 1 || (!calls.length && !content)) throw new Error("OpenAI response invalid");
+        return { items: payload.output, calls, content };
       }
-      throw new ServiceUnavailableException({
-        code: "AI_RESPONSE_INCOMPLETE",
-        messageZh: "AI 回复未能完整生成，请缩小查询范围或分成几个问题重试",
-      });
+      throw new ServiceUnavailableException({ code: "AI_RESPONSE_INCOMPLETE", messageZh: "AI 回复超出长度限制，请缩小查询范围" });
     } catch (error) {
       if (error instanceof ServiceUnavailableException) throw error;
-      throw new ServiceUnavailableException({
-        code: "AI_PROVIDER_UNAVAILABLE",
-        messageZh: "AI 暂时不可用，你仍可手动记工和查看财务",
-        detail: error instanceof Error ? error.message : "unknown",
-      });
+      throw new ServiceUnavailableException({ code: "AI_PROVIDER_UNAVAILABLE", messageZh: "AI 暂时不可用，你仍可手动记工和查看财务" });
     }
   }
 }

@@ -3,8 +3,8 @@ import { ConflictException } from "@nestjs/common";
 import type { User } from "@massage-note/database";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AiService } from "../src/ai/ai.service.js";
-import { MiniMaxLanguageModelProvider } from "../src/ai/language-model.provider.js";
-import { MiniMaxSpeechToTextProvider } from "../src/ai/speech-to-text.provider.js";
+import { OpenAiLanguageModelProvider } from "../src/ai/language-model.provider.js";
+import { OpenAiSpeechToTextProvider } from "../src/ai/speech-to-text.provider.js";
 import { IdempotencyService } from "../src/common/idempotency.service.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { CashSettlementsService } from "../src/finance/cash-settlements.service.js";
@@ -19,8 +19,8 @@ const idempotency = new IdempotencyService(prisma);
 const workRecords = new WorkRecordsService(prisma, access, idempotency);
 const finance = new FinanceQueriesService(prisma, access);
 const cash = new CashSettlementsService(prisma, access, idempotency);
-const provider = new MiniMaxLanguageModelProvider();
-const speech = new MiniMaxSpeechToTextProvider();
+const provider = new OpenAiLanguageModelProvider();
+const speech = new OpenAiSpeechToTextProvider();
 const ai = new AiService(prisma, access, finance, cash, workRecords, provider, speech);
 const storeId = randomUUID();
 const userId = randomUUID();
@@ -29,11 +29,11 @@ const serviceItemId = randomUUID();
 const addonItemId = randomUUID();
 const discountItemId = randomUUID();
 const actor = { id: userId } as User;
-const originalKey = process.env.MINIMAX_API_KEY;
+const originalKey = process.env.OPENAI_API_KEY;
 
 describe.skipIf(!enabled).sequential("AI 预览、确认和确定性财务工具", () => {
   beforeAll(async () => {
-    process.env.MINIMAX_API_KEY = "";
+    process.env.OPENAI_API_KEY = "";
     await prisma.user.create({ data: { id: userId, firebaseUid: `ai-test-${userId}`, phoneE164: `+1212${randomInt(10_000_000, 99_000_000)}` } });
     await prisma.store.create({ data: { id: storeId, storeCode: randomInt(0, 1_000_000).toString().padStart(6, "0"), name: "AI 测试店", timezone: "America/New_York", businessCutoffLocal: "22:00", globalCommissionBps: 5_000, status: "ACTIVE" } });
     await prisma.storeMembership.create({ data: { id: membershipId, storeId, userId, role: "OWNER", displayName: "AI店主", displayNameNormalized: "ai店主", isServiceProvider: true } });
@@ -44,7 +44,7 @@ describe.skipIf(!enabled).sequential("AI 预览、确认和确定性财务工具
   });
 
   afterAll(async () => {
-    if (originalKey === undefined) delete process.env.MINIMAX_API_KEY; else process.env.MINIMAX_API_KEY = originalKey;
+    if (originalKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = originalKey;
     if (enabled) {
       await prisma.aiQueryLog.deleteMany({ where: { storeId } });
       await prisma.aiConversation.deleteMany({ where: { storeId } });

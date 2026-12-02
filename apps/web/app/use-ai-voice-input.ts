@@ -122,7 +122,7 @@ export function useAiVoiceInput({
     }
     const mimeType = supportedMimeType();
     if (!mimeType) {
-      onErrorRef.current("当前浏览器不能生成 MiniMax 可识别的 MP4 录音，请使用文字输入或手机键盘听写");
+      onErrorRef.current("当前浏览器不能生成 MP4 录音，请使用文字输入或手机键盘听写");
       return;
     }
 

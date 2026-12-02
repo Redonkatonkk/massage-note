@@ -1,16 +1,64 @@
-import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, Post, Req, Res, UseGuards } from "@nestjs/common";
-import { aiMessageSchema, confirmAiPreviewSchema, uuidSchema } from "@massage-note/contracts";
+import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, Post, Query, Req, Res, UseGuards } from "@nestjs/common";
+import { aiMessageSchema, confirmAiPreviewSchema, confirmStoreAiActionSchema, storeAiTurnSchema, uuidSchema } from "@massage-note/contracts";
 import type { Request, Response } from "express";
+import { z } from "zod";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import { SessionAuthGuard } from "../auth/session-auth.guard.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { parseRequest } from "../common/zod-request.js";
 import { AiService } from "./ai.service.js";
+import { StoreChatService } from "./store-chat.service.js";
+
+const chatLocale = z.enum(["zh-CN", "en-US"]).default("zh-CN");
 
 @Controller("stores/:storeId/ai")
 @UseGuards(SessionAuthGuard)
 export class AiController {
-  constructor(private readonly ai: AiService) {}
+  constructor(private readonly ai: AiService, private readonly chat: StoreChatService) {}
+
+  @Get("conversations")
+  conversations(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string) {
+    return this.chat.list(user, parseRequest(uuidSchema, storeId));
+  }
+
+  @Post("conversations")
+  openConversation(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Body() body: unknown) {
+    const { startNew } = parseRequest(z.strictObject({ startNew: z.boolean().default(false) }), body);
+    return this.chat.open(user, parseRequest(uuidSchema, storeId), startNew);
+  }
+
+  @Get("conversations/:conversationId")
+  chatHistory(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("conversationId") id: string, @Query("before") before: unknown) {
+    return this.chat.history(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, id), parseRequest(uuidSchema.optional(), before));
+  }
+
+  @Post("conversations/:conversationId/select")
+  selectConversation(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("conversationId") id: string) {
+    return this.chat.select(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, id));
+  }
+
+  @Post("conversations/:conversationId/messages")
+  chatMessage(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("conversationId") id: string, @Body() body: unknown) {
+    return this.chat.message(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, id), parseRequest(storeAiTurnSchema, body));
+  }
+
+  @Post("conversations/:conversationId/previews/:previewId/confirm")
+  confirmStoreAction(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("conversationId") id: string, @Param("previewId") previewId: string, @Body() body: unknown) {
+    const input = parseRequest(confirmStoreAiActionSchema.extend({ locale: chatLocale }), body);
+    return this.chat.resolve(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, id), parseRequest(uuidSchema, previewId), "confirm", input.locale, input.confirmName);
+  }
+
+  @Delete("conversations/:conversationId/previews/:previewId")
+  cancelStoreAction(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("conversationId") id: string, @Param("previewId") previewId: string, @Query("locale") locale: unknown) {
+    return this.chat.resolve(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, id), parseRequest(uuidSchema, previewId), "cancel", parseRequest(chatLocale, locale));
+  }
+
+  @Post("conversations/:conversationId/import-completed")
+  async chatImportCompleted(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("conversationId") id: string, @Body() body: unknown) {
+    const { previewId, locale } = parseRequest(z.strictObject({ previewId: uuidSchema, locale: chatLocale }), body);
+    await this.chat.importCompleted(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, id), previewId, locale);
+    return { recorded: true };
+  }
 
   @Post("work/messages")
   workMessage(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Body() body: unknown) {

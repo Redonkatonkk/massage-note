@@ -2,7 +2,7 @@
 
 **[English](NAS_DEPLOYMENT.md)** | **简体中文**
 
-> 当前版本：`1.64.4` · 镜像：`ghcr.io/redonkatonkk/massage-note`
+> 当前版本：`1.68.0` · 镜像：`ghcr.io/redonkatonkk/massage-note`
 > 历史版本变化统一查看 [`CHANGELOG.md`](../../CHANGELOG.zh-CN.md)，不在本手册重复累积。
 
 标准发布链路：
@@ -51,7 +51,7 @@ GitHub 仓库和 GHCR 可以公开，生产秘密不能进入二者。保留原�
 | --- | --- | --- | --- |
 | `NEXT_PUBLIC_FIREBASE_*` 四项 | 否，浏览器可见 | GitHub Repository Variables、本机 `.env` | 是 |
 | Firebase Admin 私钥/邮箱 | 是 | 本机 `.env`、NAS 环境 | 否 |
-| MiniMax API key | 是 | 本机 `.env`、NAS 环境 | 否 |
+| OpenAI API key (`OPENAI_API_KEY`) | 是 | 本机 `.env`、NAS 环境 | 否 |
 | PostgreSQL/Redis 密码 | 是 | NAS 环境 | 否 |
 | DSM 凭据、GitHub token | 是 | 系统钥匙串 | 否 |
 
@@ -74,7 +74,7 @@ git status --short
 - `NEXT_PUBLIC_FIREBASE_PROJECT_ID`
 - `NEXT_PUBLIC_FIREBASE_APP_ID`
 
-这些是浏览器公开配置。不要把 Firebase Admin、MiniMax、数据库或 DSM 凭据放入 GitHub 构建变量。保留原因：浏览器配置本来公开，Admin 与数据库凭据没有构建期用途。
+这些是浏览器公开配置。不要把 Firebase Admin、OpenAI、数据库或 DSM 凭据放入 GitHub 构建变量。保留原因：浏览器配置本来公开，Admin 与数据库凭据没有构建期用途。
 
 CLI 可以从标准输入逐项读取而不把值写进命令行：
 
@@ -192,7 +192,7 @@ rmdir "$task_docker_config"
 ## 第一次创建 NAS 项目
 
 1. 在 NAS 的受控目录保存 `docker-compose.nas.yml` 和只存在 NAS 的 `.env`。保留原因：生产配置只保存于受控主机，不来自公开仓库的真实值。
-2. 以 `.env.nas.example` 为模板，填写随机且互不相同的 PostgreSQL、应用账号和 Redis 密码，再填运行时 Firebase/MiniMax 秘密。保留原因：模板展示键名而非生产凭据，运行环境负责服务端秘密。
+2. 以 `.env.nas.example` 为模板，填写随机且互不相同的 PostgreSQL、应用账号和 Redis 密码，再填运行时 Firebase/OpenAI 秘密。保留原因：模板展示键名而非生产凭据，运行环境负责服务端秘密。
 3. `MASSAGE_NOTE_IMAGE_TAG` 使用已验证的语义版本；`APP_HTTP_PORT` 默认可设为 `3100`，`WEB_ORIGIN` 填真实 HTTPS Origin。保留原因：版本与实际 HTTPS Origin 分别决定运行产物和会话来源。
 4. Container Manager 新建项目，项目名固定为 `mn`。保留原因：项目名决定 Compose 命名卷，现有生产数据绑定 mn。
 5. 反向代理把 HTTPS 入口转发到 NAS 本机的应用端口；数据库、Redis 和内部 API 不对公网开放。保留原因：外层 TLS 和私网端口组成当前安全入口。

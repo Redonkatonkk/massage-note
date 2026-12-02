@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](ARCHITECTURE.zh-CN.md)**
 
-> Verified against version: `1.64.4`
+> Verified against version: `1.68.0`
 
 Massage note is a TypeScript modular monolith managed by the pnpm workspace. Web, API and shared packages are developed and tested in the same repository. Production can be run as a Web/API dual container or simultaneously in a Synology single image.
 
@@ -19,7 +19,7 @@ flowchart LR
     LangBot --> API
     Web --> API["NestJS API<br/>apps/api · /api/v1"]
     API --> Auth["Firebase Auth"]
-    API --> AI["MiniMax Text and Transcription"]
+    API --> AI["OpenAI Text and Transcription"]
     API --> Redis["Redis<br/>Distributed rate limiting"]
     API --> Domain["domain rules<br/>packages/domain"]
     API --> Prisma["Prisma Client<br/>packages/database"]
@@ -206,9 +206,9 @@ See [`DEVELOPMENT.md`](DEVELOPMENT.md) for the specific development and verifica
 
 ## AI conversation context
 
-`AiConversation` binds store, user and assistant types; `AiQueryLog`'s existing JSON result fields save replies, query results, previews and member permissions without database migration. Each request with `conversationId` first verifies the ownership, then reads the non-ERROR history, and hands it to the model supplier in order of role and time; the work record read-only tool keeps the same history in a loop. Role/member scope changes exclude results from the previous scope. Reason: History only assists understanding, business results and writes must still be read and authenticated again.
+`AiConversation` records the store and user. `AiQueryLog` persists turns, permission scope, tool results, and operation states. Longer chats summarize earlier context and keep the original records available to scoped lookup. Legacy chats keep their IDs.
 
-When the financial assistant has history and the model is available, it first analyzes the current complete filter based on the history, then calls the back-end financial service and interprets the latest statistics. History only helps to understand the inquiry and cannot replace business authentication, deterministic calculation or write confirmation. For interface details and old log compatibility restrictions, see [API Documentation](API.md). Reason: History only assists understanding, business results and writes must still be read and authenticated again.
+The model invokes a fixed registry of existing store operations. The server authorizes and validates those operations and calculates financial totals. Routine changes require a clear instruction in the current message. Sensitive operations use persisted previews and renewed authorization. See [API documentation](API.md).
 
 Individual daily statement text messages use an independent business day and an empty daily closing cycle, and snapshots can be saved and sent even if they are not closed; individual "closed cash" reuses the DailyCashSettlement and the original audit/outbox path.
 

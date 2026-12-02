@@ -10,9 +10,9 @@ import { CashSettlementsService } from "../finance/cash-settlements.service.js";
 import { FinanceQueriesService } from "../finance/finance-queries.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 import { WorkRecordsService } from "../work-records/work-records.service.js";
-import { type ConversationMessage, MiniMaxLanguageModelProvider } from "./language-model.provider.js";
+import { type ConversationMessage, OpenAiLanguageModelProvider } from "./language-model.provider.js";
 import { formatWholeUsd, normalizeWholeUsdText } from "./money-display.js";
-import { MiniMaxSpeechToTextProvider } from "./speech-to-text.provider.js";
+import { OpenAiSpeechToTextProvider } from "./speech-to-text.provider.js";
 
 import { businessReadTool, readBusinessData } from "./business-reader.js";
 
@@ -60,8 +60,8 @@ export class AiService {
     private readonly finance: FinanceQueriesService,
     private readonly cash: CashSettlementsService,
     private readonly workRecords: WorkRecordsService,
-    private readonly model: MiniMaxLanguageModelProvider,
-    private readonly speech: MiniMaxSpeechToTextProvider,
+    private readonly model: OpenAiLanguageModelProvider,
+    private readonly speech: OpenAiSpeechToTextProvider,
   ) {}
 
   async transcribe(actor: User, storeId: string, audio: Buffer, locale: "zh-CN" | "en-US" = "zh-CN") {
@@ -177,7 +177,7 @@ export class AiService {
       await this.logQuery(conversation.id, storeId, actor.id, provider, model, input.text, { query }, { context: safeContext, answer, scope: this.historyScope(membership) }, "SUCCESS", Date.now() - started);
       return { conversationId: conversation.id, answer, context: { filters: summary.filters, totals: summary.totals }, providerConfigured: this.model.isConfigured() };
     } catch (error) {
-      await this.logQuery(conversation.id, storeId, actor.id, this.model.provider, process.env.MINIMAX_MODEL || "MiniMax-M3", input.text, { query }, null, "ERROR", Date.now() - started);
+      await this.logQuery(conversation.id, storeId, actor.id, this.model.provider, this.model.model, input.text, { query }, null, "ERROR", Date.now() - started);
       throw error;
     }
   }
@@ -243,8 +243,8 @@ export class AiService {
     } else {
       parsed = this.fallbackCreate(input.text, context, membership.displayName);
       if (!parsed) content = locale === "en-US"
-        ? "The AI model is not configured. I can still recognize simple new records. Include the employee display name, service short name, and cash/card service fees and tips—for example, “Add a 60 min record for Amy, cash service fee 100, card tip 20.” Configure MiniMax for edits and deletions, or use record details."
-        : "AI 模型尚未配置。我仍可识别简单新增记工：请明确说出员工显示名、项目简称，以及现金/刷卡大费和小费，例如“给 Amy 记 60分，现金大费100，刷卡小费20”。修改或删除请先配置 MiniMax，或使用记工详情页。";
+        ? "The AI model is not configured. I can still recognize simple new records. Include the employee display name, service short name, and cash/card service fees and tips—for example, “Add a 60 min record for Amy, cash service fee 100, card tip 20.” Configure OpenAI for edits and deletions, or use record details."
+        : "AI 模型尚未配置。我仍可识别简单新增记工：请明确说出员工显示名、项目简称，以及现金/刷卡大费和小费，例如“给 Amy 记 60分，现金大费100，刷卡小费20”。修改或删除请先配置 OpenAI，或使用记工详情页。";
     }
     const targetRecordId = parsed && parsed.operation !== "CREATE" ? parsed.recordId : undefined;
     if (targetRecordId && !context.records.some((record) => record.id === targetRecordId)) {
@@ -265,7 +265,7 @@ export class AiService {
 
   async cancelPreview(actor: User, storeId: string, previewId: string) {
     await this.access.requireActiveMembership(actor.id, storeId);
-    const changed = await this.prisma.aiChangePreview.updateMany({ where: { id: previewId, storeId, userId: actor.id, status: "PENDING" }, data: { status: "CANCELLED" } });
+    const changed = await this.prisma.aiChangePreview.updateMany({ where: { id: previewId, storeId, userId: actor.id, operation: { not: "STORE_ACTION" }, status: "PENDING" }, data: { status: "CANCELLED" } });
     if (changed.count !== 1) throw new ConflictException({ code: "AI_PREVIEW_NOT_PENDING", messageZh: "该预览已执行、已放弃或已过期" });
     return { previewId, status: "CANCELLED" };
   }
@@ -570,7 +570,7 @@ export class AiService {
   }
 
   private async findPreview(userId: string, storeId: string, previewId: string) {
-    const preview = await this.prisma.aiChangePreview.findFirst({ where: { id: previewId, storeId, userId } });
+    const preview = await this.prisma.aiChangePreview.findFirst({ where: { id: previewId, storeId, userId, operation: { not: "STORE_ACTION" } } });
     if (!preview) throw new NotFoundException({ code: "AI_PREVIEW_NOT_FOUND", messageZh: "没有找到该 AI 预览" });
     return preview;
   }

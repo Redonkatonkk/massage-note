@@ -1,6 +1,6 @@
 {
   "name": "@massage-note/messages-agent",
-  "version": "1.64.4",
+  "version": "1.68.0",
   "private": true,
   "type": "module",
   "scripts": {

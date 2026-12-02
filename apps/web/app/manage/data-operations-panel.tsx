@@ -7,7 +7,7 @@ import { clearStoreDataDrafts, downloadStoreBackup } from "../../lib/store-data"
 
 import { withButtonMotion } from "../ui/interaction-motion";
 
-export function DataOperationsPanel({ storeId, memberIds, onImported }: { storeId: string; memberIds: string[]; onImported: () => void }) {
+export function DataOperationsPanel({ storeId, memberIds, onImported, importOnly = false }: { storeId: string; memberIds: string[]; onImported: (previewId: string) => void | Promise<void>; importOnly?: boolean }) {
   const [mode, setMode] = useState<StoreBackupMode>("anonymized");
   const [backup, setBackup] = useState<StoreBackup | null>(null);
   const [preview, setPreview] = useState<StoreImportPreview | null>(null);
@@ -45,13 +45,13 @@ export function DataOperationsPanel({ storeId, memberIds, onImported }: { storeI
     });
   }
   return <section className="data-operations manage-card" aria-label="数据导入导出">
-    <div className="manage-heading"><div><p className="eyebrow">单店铺数据文件</p><h2>导入与导出</h2></div></div>
-    <div className="data-operations-grid">
-      <section><h3>导出数据</h3><p className="field-help">下载一个 JSON 文件，可在另一套部署中导入。</p>
+    {!importOnly && <div className="manage-heading"><div><p className="eyebrow">单店铺数据文件</p><h2>导入与导出</h2></div></div>}
+    <div className={importOnly ? undefined : "data-operations-grid"}>
+      {!importOnly && <section><h3>导出数据</h3><p className="field-help">下载一个 JSON 文件，可在另一套部署中导入。</p>
         <label>导出内容<select value={mode} disabled={busy} onChange={event => setMode(event.target.value as StoreBackupMode)}><option value="anonymized">脱敏演示数据</option><option value="full">完整数据</option></select></label>
         <p className="field-help">{mode === "anonymized" ? "替换姓名、电话、备注和身份标识；金额和日期保留真实值。" : "包含真实业务资料，请妥善保存完整备份。"}</p>
         <button type="button" className="secondary-action" disabled={busy} onClick={event => void withButtonMotion(event.currentTarget, () => run(async signal => { await downloadStoreBackup(storeId, mode, signal); if (!signal.aborted) setNotice("数据文件已准备下载"); }))}>下载数据文件</button>
-      </section>
+      </section>}
       <section><h3>导入数据</h3><p className="field-help">导入会覆盖当前店铺的业务数据。其他成员需重新绑定账号，外部发送需重新配置。</p>
         <label>选择 JSON 文件<input ref={fileInput} type="file" accept=".json,application/json" disabled={busy} onChange={event => chooseFile(event.target.files?.[0])} /></label>
         <p className="field-help">支持完整或脱敏文件，最大 50 MiB。</p>
@@ -70,7 +70,7 @@ export function DataOperationsPanel({ storeId, memberIds, onImported }: { storeI
       <label>输入目标店铺名称确认<input value={confirmName} disabled={busy} autoComplete="off" onChange={event => setConfirmName(event.target.value)} /></label>
       <button type="button" className="secondary-action danger" disabled={busy || !downloaded || !saved || confirmName !== preview.targetName} onClick={event => void withButtonMotion(event.currentTarget, () => run(async signal => {
         await apiRequest(`/stores/${storeId}/data/import/confirm`, { method: "POST", headers: { "Idempotency-Key": key.current }, body: { backup, previewId: preview.previewId, confirmName }, signal });
-        if (!signal.aborted) { clearStoreDataDrafts(storeId, memberIds); onImported(); }
+        if (!signal.aborted) { clearStoreDataDrafts(storeId, memberIds); await onImported(preview.previewId); setBackup(null); setPreview(null); }
       }))}>确认覆盖导入</button>
     </section>}
     {busy && <p role="status">正在处理数据，请稍候…</p>}

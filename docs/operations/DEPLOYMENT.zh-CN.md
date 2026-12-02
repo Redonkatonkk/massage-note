@@ -38,7 +38,7 @@ chmod 600 .env.production
 
 可选填写：
 
-- `MINIMAX_API_KEY`、`MINIMAX_MODEL` 与 `MINIMAX_TRANSCRIPTION_MODEL`：复杂自然语言记工、AI 财务解释和短录音转写；文字与语音共用同一个 API key，文本模型默认 `MiniMax-M3`，转写模型默认 `music-cover`。保留原因：文本和转写共用 Provider 配置，未配置不阻塞核心业务。
+- `OPENAI_API_KEY` 为服务端密钥。文字助手使用 `gpt-6.2-sol`，录音转写使用 `gpt-transcribe`。未配置时可继续手动操作工作台。
 
 任何生产环境都不得设置 `DEV_AUTH_ENABLED=true` 或把开发登录编译进 Web。保留原因：开发入口不提供真实认证，生产构建须关闭它。
 

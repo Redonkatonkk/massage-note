@@ -1,76 +1,141 @@
-import { Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, Injectable, ServiceUnavailableException } from "@nestjs/common";
+import { openAiKey } from "./language-model.provider.js";
 
-type MiniMaxTranscriptionResponse = {
-  formatted_lyrics?: string;
-  audio_duration?: number;
-  base_resp?: { status_code?: number; status_msg?: string };
-  error?: { message?: string };
-};
-
-function transcriptionEndpoint(): string {
-  const configuredBase = process.env.MINIMAX_API_BASE_URL?.trim() || "https://api.minimaxi.com";
-  const base = configuredBase.replace(/\/$/, "").replace(/\/v1$/, "");
-  return `${base}/v1/music_cover_preprocess`;
+function movieContents(buffer: Buffer, start: number, end: number): Array<{ type: string; start: number; end: number }> {
+  const boxes: Array<{ type: string; start: number; end: number }> = [];
+  for (let offset = start; offset + 8 <= end;) {
+    const length = buffer.readUInt32BE(offset);
+    const header = length === 1 ? 16 : 8;
+    if (offset + header > end) return [];
+    const size = length === 1 ? Number(buffer.readBigUInt64BE(offset + 8)) : length || end - offset;
+    if (size < header || size > end - offset) return [];
+    boxes.push({ type: buffer.toString("ascii", offset + 4, offset + 8), start: offset + header, end: offset + size });
+    offset += size;
+  }
+  return boxes;
 }
 
-function cleanTranscript(value: string): string {
-  return value
-    .replace(/^\s*\[[^\]\n]+\]\s*$/gm, "")
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .join("\n")
-    .trim();
+type MovieBox = ReturnType<typeof movieContents>[number];
+
+function field(buffer: Buffer, box: MovieBox, offset: number, wide = false) {
+  const start = box.start + offset;
+  const length = wide ? 8 : 4;
+  if (start + length > box.end) return undefined;
+  return wide ? Number(buffer.readBigUInt64BE(start)) : buffer.readUInt32BE(start);
+}
+
+function mediaClock(buffer: Buffer, header: MovieBox) {
+  const version = buffer[header.start];
+  if (version !== 0 && version !== 1) return undefined;
+  return {
+    scale: field(buffer, header, version === 0 ? 12 : 20),
+    duration: field(buffer, header, version === 0 ? 16 : 24, version === 1),
+  };
+}
+
+function fragmentSeconds(buffer: Buffer, root: MovieBox[], movie: MovieBox[]) {
+  const clocks = new Map<number, number>();
+  const defaults = new Map<number, number>();
+  const endTicks = new Map<number, number>();
+  const contents = (box: MovieBox) => movieContents(buffer, box.start, box.end);
+  for (const track of movie.filter(box => box.type === "trak")) {
+    const boxes = contents(track);
+    const trackHeader = boxes.find(box => box.type === "tkhd");
+    const media = boxes.find(box => box.type === "mdia");
+    const header = media && contents(media).find(box => box.type === "mdhd");
+    const id = trackHeader && field(buffer, trackHeader, buffer[trackHeader.start] === 1 ? 20 : 12);
+    const scale = header && mediaClock(buffer, header)?.scale;
+    if (id && scale) clocks.set(id, scale);
+  }
+  const extensions = movie.find(box => box.type === "mvex");
+  if (extensions) {
+    for (const box of contents(extensions).filter(item => item.type === "trex")) {
+      const track = field(buffer, box, 4);
+      const duration = field(buffer, box, 12);
+      if (track && duration) defaults.set(track, duration);
+    }
+  }
+  for (const fragment of root.filter(box => box.type === "moof")) {
+    for (const track of contents(fragment).filter(box => box.type === "traf")) {
+      const boxes = contents(track);
+      const header = boxes.find(box => box.type === "tfhd");
+      if (!header) continue;
+      const id = field(buffer, header, 4);
+      const flags = field(buffer, header, 0) ?? 0;
+      if (!id || !clocks.has(id)) continue;
+      const defaultOffset = 8 + (flags & 1 ? 8 : 0) + (flags & 2 ? 4 : 0);
+      const sampleDuration = (flags & 8 ? field(buffer, header, defaultOffset) : defaults.get(id)) ?? 0;
+      const base = boxes.find(box => box.type === "tfdt");
+      let end = (base && field(buffer, base, 4, buffer[base.start] === 1)) ?? endTicks.get(id) ?? 0;
+      for (const run of boxes.filter(box => box.type === "trun")) {
+        const flags = field(buffer, run, 0) ?? 0;
+        const count = field(buffer, run, 4) ?? 0;
+        if (!(flags & 0x100)) { end += count * sampleDuration; continue; }
+        const stride = 4 * (1 + Number(Boolean(flags & 0x200)) + Number(Boolean(flags & 0x400)) + Number(Boolean(flags & 0x800)));
+        const offset = 8 + (flags & 1 ? 4 : 0) + (flags & 4 ? 4 : 0);
+        if (run.start + offset + count * stride > run.end) return undefined;
+        for (let index = 0; index < count; index++) end += field(buffer, run, offset + index * stride) ?? 0;
+      }
+      endTicks.set(id, Math.max(endTicks.get(id) ?? 0, end));
+    }
+  }
+  const duration = Math.max(0, ...Array.from(endTicks, ([id, ticks]) => ticks / clocks.get(id)!));
+  return duration || undefined;
+}
+
+export function recordingDuration(buffer: Buffer): number | undefined {
+  const root = movieContents(buffer, 0, buffer.length);
+  const movie = root.find(box => box.type === "moov");
+  if (!movie || !root.some(box => box.type === "ftyp")) return undefined;
+  const boxes = movieContents(buffer, movie.start, movie.end);
+  const header = boxes.find(box => box.type === "mvhd");
+  const clock = header && mediaClock(buffer, header);
+  if (clock?.scale && clock.duration && !root.some(box => box.type === "moof")) return clock.duration / clock.scale;
+  return fragmentSeconds(buffer, root, boxes);
 }
 
 @Injectable()
-export class MiniMaxSpeechToTextProvider {
-  readonly provider = "minimax";
-
-  isConfigured() {
-    return Boolean(process.env.MINIMAX_API_KEY?.trim());
-  }
+export class OpenAiSpeechToTextProvider {
+  readonly provider = "openai";
+  readonly model = "gpt-transcribe";
 
   async transcribe(audio: Buffer, locale: "zh-CN" | "en-US" = "zh-CN") {
-    const apiKey = process.env.MINIMAX_API_KEY?.trim();
-    if (!apiKey) {
-      throw new ServiceUnavailableException({ code: "STT_NOT_CONFIGURED", messageZh: "MiniMax 语音识别尚未配置，请使用文字输入或手机键盘听写" });
+    const key = openAiKey();
+    if (!key) {
+      throw new ServiceUnavailableException({ code: "STT_NOT_CONFIGURED", messageZh: "语音识别尚未配置，请使用文字输入或手机键盘听写" });
     }
-    if (audio.length === 0) {
-      throw new ServiceUnavailableException({ code: "AUDIO_EMPTY", messageZh: "没有收到录音内容" });
+    if (!audio.length) throw new BadRequestException({ code: "AUDIO_EMPTY", messageZh: "没有收到录音内容" });
+    const durationSeconds = recordingDuration(audio);
+    if (durationSeconds === undefined) {
+      throw new BadRequestException({ code: "AUDIO_TYPE_UNSUPPORTED", messageZh: "无法读取录音时长，请重新录音" });
     }
-
-    const model = process.env.MINIMAX_TRANSCRIPTION_MODEL?.trim() || "music-cover";
+    if (durationSeconds < 6) {
+      throw new BadRequestException({ code: "AUDIO_TOO_SHORT", messageZh: "录音至少需要 6 秒" });
+    }
+    if (durationSeconds > 60.5) {
+      throw new BadRequestException({ code: "AUDIO_TOO_LARGE", messageZh: "录音不能超过 8 MB 或 60 秒" });
+    }
+    const payload = new FormData();
+    payload.set("file", new Blob([new Uint8Array(audio)], { type: "audio/mp4" }), "recording.m4a");
+    payload.set("model", this.model);
+    payload.set("prompt", locale === "en-US"
+      ? "Transcribe the original speech. English and Mandarin may both occur. Keep employee and service names and payment amounts."
+      : "按原语种转写，可包含普通话和英文。保留员工姓名、项目和收款金额。");
     try {
-      const response = await fetch(transcriptionEndpoint(), {
+      const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
         method: "POST",
-        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model,
-          audio_base64: audio.toString("base64"),
-        }),
-        signal: AbortSignal.timeout(45_000),
+        headers: { Authorization: `Bearer ${key}` },
+        body: payload,
+        signal: AbortSignal.timeout(30_000),
       });
-      const payload = await response.json() as MiniMaxTranscriptionResponse;
-      if (!response.ok || payload.base_resp?.status_code) {
-        throw new Error(payload.base_resp?.status_msg || payload.error?.message || `HTTP ${response.status}`);
-      }
-      const text = cleanTranscript(payload.formatted_lyrics ?? "");
-      if (!text) throw new Error("没有识别出文字");
-      return {
-        text,
-        languageCandidates: [locale, locale === "zh-CN" ? "en-US" : "zh-CN"],
-        provider: this.provider,
-        model,
-        ...(payload.audio_duration === undefined ? {} : { durationSeconds: payload.audio_duration }),
-      };
+      if (!response.ok) throw new Error("Transcription rejected");
+      const result = await response.json() as { text?: string };
+      const text = result.text?.trim();
+      if (!text) throw new BadRequestException({ code: "STT_EMPTY", messageZh: "没有听清录音，请重试或使用文字输入" });
+      return { text, durationSeconds };
     } catch (error) {
-      if (error instanceof ServiceUnavailableException) throw error;
-      throw new ServiceUnavailableException({
-        code: "STT_PROVIDER_UNAVAILABLE",
-        messageZh: "MiniMax 语音识别暂时不可用，请改用文字输入",
-        detail: error instanceof Error ? error.message : "unknown",
-      });
+      if (error instanceof BadRequestException) throw error;
+      throw new ServiceUnavailableException({ code: "STT_PROVIDER_UNAVAILABLE", messageZh: "语音识别暂时不可用，请使用文字输入" });
     }
   }
 }

@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.68.0 — 2026-12-02
+
+- The store assistant uses GPT-6.2 Sol and GPT-Transcribe. Work, finance, and the assistant page share a persistent store conversation. Clear routine work and schedule changes save directly. Sensitive operations require confirmation.
+
 ## 1.64.4 — 2026-11-30
 
 - Reopen manual full-time orders as saved, keep automatic rotation on attendance-only saves, and let managers restore a saved date to automatic rotation. The preceding day’s full-time lead follows staff returning from leave. Update NAS Web and API.

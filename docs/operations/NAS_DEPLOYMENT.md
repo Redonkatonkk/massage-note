@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](NAS_DEPLOYMENT.zh-CN.md)**
 
-> Current version: `1.64.4` · Mirror: `ghcr.io/redonkatonkk/massage-note`
+> Current version: `1.68.0` · Mirror: `ghcr.io/redonkatonkk/massage-note`
 > Historical version changes can be viewed in a unified manner [`CHANGELOG.md`](../../CHANGELOG.md) and will not be accumulated repeatedly in this manual.
 
 Standard release link:
@@ -59,7 +59,7 @@ The GitHub repository and GHCR can be made public, production secrets cannot ent
 | --- | --- | --- | --- |
 | `NEXT_PUBLIC_FIREBASE_*` four items | No, visible to the browser | GitHub Repository Variables, native `.env` | Yes |
 | Firebase Admin private key/email | Yes | Local `.env`, NAS environment | No |
-| MiniMax API key | Yes | Native `.env`, NAS environment | No |
+| OpenAI API key (`OPENAI_API_KEY`) | Yes | Native `.env`, NAS environment | No |
 | PostgreSQL/Redis password | Yes | NAS environment | No |
 | DSM credentials, GitHub token | Yes | System keychain | No |
 
@@ -84,7 +84,7 @@ Configure in `Settings → Secrets and variables → Actions → Variables`:
 - `NEXT_PUBLIC_FIREBASE_PROJECT_ID`
 - `NEXT_PUBLIC_FIREBASE_APP_ID`
 
-These are browser public configurations. Don't put Firebase Admin, MiniMax, database, or DSM credentials into GitHub build variables. Reason: The browser configuration is inherently public, and the Admin and database credentials have no build-time use.
+These are browser public configurations. Don't put Firebase Admin, OpenAI, database, or DSM credentials into GitHub build variables. Reason: The browser configuration is inherently public, and the Admin and database credentials have no build-time use.
 
 The CLI can read items from standard input without writing the values to the command line:
 
@@ -214,7 +214,7 @@ The handover also gives the version, full SHA, CI running link, official label r
 ## Creating a NAS project for the first time
 
 1. Save `docker-compose.nas.yml` in the controlled directory of the NAS and `.env` that only exists on the NAS. Reason: Production configuration is only saved on the managed host, not the actual values from the public repository.
-2. Use `.env.nas.example` as a template, fill in random and different PostgreSQL, application account and Redis password, and then fill in the runtime Firebase/MiniMax secret. Reason: Templates display key names instead of production credentials, and the runtime environment is responsible for server-side secrets.
+2. Use `.env.nas.example` as a template, fill in random and different PostgreSQL, application account and Redis password, and then fill in the runtime Firebase/OpenAI secret. Reason: Templates display key names instead of production credentials, and the runtime environment is responsible for server-side secrets.
 3. `MASSAGE_NOTE_IMAGE_TAG` uses the verified semantic version; `APP_HTTP_PORT` can be set to `3100` by default, and `WEB_ORIGIN` fills in the real HTTPS Origin. Reason: The version and actual HTTPS Origin determine the running product and session origin respectively.
 4. Container Manager creates a new project, and the project name is fixed to `mn`. Reason: The project name determines the Compose naming volume and the existing production data binding mn.
 5. The reverse proxy forwards the HTTPS entry to the local application port of the NAS; the database, Redis and internal API are not open to the public network. Reason: Outer layer TLS and private network port constitute the current security entrance.

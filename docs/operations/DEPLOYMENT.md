@@ -44,7 +44,7 @@ Required:
 
 Optional:
 
-- `MINIMAX_API_KEY`, `MINIMAX_MODEL` and `MINIMAX_TRANSCRIPTION_MODEL`: complex natural language work record, AI financial explanation and short recording transcription; text and voice share the same API key, the text model defaults to `MiniMax-M3`, and the transcription model defaults to `music-cover`. Reason: Text and transliteration share the Provider configuration. If not configured, the core business will not be blocked.
+- `OPENAI_API_KEY` is a server-side secret. Text uses `gpt-6.2-sol` and voice transcription uses `gpt-transcribe`. The manual workspace remains available without an AI configuration.
 
 Any production environment must not set `DEV_AUTH_ENABLED=true` or compile development logins into the web. Reason: The development portal does not provide real authentication, production builds must turn it off.
 

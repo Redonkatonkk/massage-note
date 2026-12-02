@@ -3214,3 +3214,16 @@ body { position: relative; }
 
 .settlement-share-link { width: 100%; min-width: 0; display: grid; gap: 6px; color: var(--muted); font-size: .85rem; }
 .settlement-share-link textarea { width: 100%; min-width: 0; font-size: 16px; }
+
+.shared-ai-dialog { grid-template-rows: auto minmax(0, 1fr); }
+.store-ai-chat { display: flex; min-height: 0; min-width: 0; flex-direction: column; }
+.store-ai-chat--floating { border: 0; border-radius: 0; }
+.store-ai-chat__toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.store-ai-chat__toolbar select { flex: 1; min-width: 0; }
+.store-ai-chat__toolbar button { flex-shrink: 0; }
+.store-ai-chat > .chat-messages { flex: 1; min-height: 0; }
+.store-ai-chat__empty { display: grid; gap: 8px; color: var(--muted); }
+.store-ai-chat__empty .floating-ai-examples { padding: 0; border: 0; }
+.store-ai-chat .preview-actions { flex-wrap: wrap; }
+.store-ai-chat .preview-actions label { display: grid; flex-basis: 100%; gap: 6px; }
+.store-ai-chat .data-operations { margin-top: 8px; }

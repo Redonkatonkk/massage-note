@@ -5,12 +5,14 @@ import { StoresModule } from "../stores/stores.module.js";
 import { WorkRecordsModule } from "../work-records/work-records.module.js";
 import { AiController } from "./ai.controller.js";
 import { AiService } from "./ai.service.js";
-import { MiniMaxLanguageModelProvider } from "./language-model.provider.js";
-import { MiniMaxSpeechToTextProvider } from "./speech-to-text.provider.js";
+import { StoreChatService } from "./store-chat.service.js";
+import { AiStoreActionService } from "./store-action.service.js";
+import { OpenAiLanguageModelProvider } from "./language-model.provider.js";
+import { OpenAiSpeechToTextProvider } from "./speech-to-text.provider.js";
 
 @Module({
   imports: [AuthModule, StoresModule, FinanceModule, WorkRecordsModule],
   controllers: [AiController],
-  providers: [AiService, MiniMaxLanguageModelProvider, MiniMaxSpeechToTextProvider],
+  providers: [AiService, StoreChatService, AiStoreActionService, OpenAiLanguageModelProvider, OpenAiSpeechToTextProvider],
 })
 export class AiModule {}

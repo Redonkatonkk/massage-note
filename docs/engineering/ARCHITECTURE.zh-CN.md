@@ -2,7 +2,7 @@
 
 **[English](ARCHITECTURE.md)** | **简体中文**
 
-> 状态：与 `1.64.4` 代码结构核对。
+> 状态：与 `1.68.0` 代码结构核对。
 
 Massage note 是一个 pnpm workspace 管理的 TypeScript 模块化单体。Web、API 和共享包在同一仓库开发与测试，生产可以按 Web/API 双容器运行，也可以在群晖单镜像中同时运行。
 
@@ -15,7 +15,7 @@ flowchart LR
     LangBot --> API
     Web --> API["NestJS API<br/>apps/api · /api/v1"]
     API --> Auth["Firebase Auth"]
-    API --> AI["MiniMax 文本与转写"]
+    API --> AI["OpenAI 文本与转写"]
     API --> Redis["Redis<br/>分布式限流"]
     API --> Domain["领域规则<br/>packages/domain"]
     API --> Prisma["Prisma Client<br/>packages/database"]
@@ -182,9 +182,9 @@ Web 表单
 
 ## AI 会话上下文
 
-`AiConversation` 绑定店铺、用户和助手类型；`AiQueryLog` 的现有 JSON 结果字段保存回复、查询结果、预览和成员权限范围，无需数据库迁移。每次带 `conversationId` 的请求先验证归属，再读取非 ERROR 历史，按角色和时间顺序交给模型供应商；记工只读工具循环保留同一份历史。角色/成员范围变化会排除先前范围的结果。保留原因：历史仅辅助理解，业务结果和写入仍须重新读取及鉴权。
+`AiConversation` 按店铺与用户保存会话。`AiQueryLog` 持久化消息、权限范围、工具结果和操作状态。长会话压缩早期上下文，原文仍可按当前权限分页检索。旧记工和财务会话保留原 ID。
 
-财务助手在有历史且模型可用时，先结合历史解析当前完整筛选，再调用后端财务服务并解释最新统计。历史仅帮助理解追问，不能替代业务鉴权、确定性计算或写入确认。接口细节及旧日志兼容限制见 [API 文档](API.zh-CN.md)。保留原因：历史仅辅助理解，业务结果和写入仍须重新读取及鉴权。
+模型使用固定的店铺操作清单。服务端执行授权、业务校验和确定性财务计算。常规写入要求本轮明确指令，敏感变更先保存预览，再经用户确认和重新鉴权。详见 [API 文档](API.zh-CN.md)。
 
 个人日结逐人短信使用独立营业日与可空日结周期，未日结也能保存并发送快照；个人“已结现金”复用 DailyCashSettlement 和原有审计/outbox 路径。
 

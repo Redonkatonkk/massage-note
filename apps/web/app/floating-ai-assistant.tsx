@@ -1,41 +1,13 @@
 "use client";
 
-import { useAutoDismissState } from "./use-auto-dismiss-state";
-
 import { useEffect, useRef, useState } from "react";
-import { scrollConversationToEnd, useOverlayExitRef } from "./ui/interaction-motion";
+import { useOverlayExitRef } from "./ui/interaction-motion";
 import { createPortal } from "react-dom";
-import { apiRequest, errorMessage } from "../lib/api";
-import { AiPreviewCard } from "./ai-preview-card";
-import type { AiMessageResponse, AiPreview } from "../lib/types";
 import { useLanguage } from "./language-provider";
-import { useAiVoiceInput } from "./use-ai-voice-input";
+import { StoreAiChat } from "./store-ai-chat";
 import { UiIcon } from "./ui/primitives";
 
 type AssistantType = "work" | "finance";
-type ChatMessage = {
-  id: string;
-  role: "user" | "assistant";
-  text: string;
-  preview?: AiPreview | null | undefined;
-  providerConfigured?: boolean;
-};
-
-const content = {
-  work: {
-    title: "记工 AI 助手",
-    welcome: "告诉我想新增、修改或删除哪条记工。我会先展示预览，只有你确认后才写入。",
-    placeholder: "说出员工、项目、时间和金额…",
-    examples: ["给 Amy 记一单 60分", "修改今天 3 点那单备注", "删除一条重复记工"],
-  },
-  finance: {
-    title: "财务 AI 助手",
-    welcome: "可以问我今天、本月或最近几天的大费、小费、员工收入、现金结算和老板尚欠。",
-    placeholder: "询问日期、员工和金额口径…",
-    examples: ["今天全店大费和小费是多少？", "最近 7 天刷卡小费", "本月老板尚欠多少？"],
-  },
-} as const;
-
 export function FloatingAiAssistant({
   storeId,
   timezone,
@@ -47,34 +19,14 @@ export function FloatingAiAssistant({
   type: AssistantType;
   onWorkChanged?: (() => Promise<void>) | undefined;
 }) {
-  const { locale, t } = useLanguage();
-  const settings = content[type];
+  const { locale } = useLanguage();
+  const english = locale === "en-US";
+  const title = english ? "Store AI Assistant" : "店铺 AI 助手";
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    { id: `welcome-${type}`, role: "assistant", text: settings.welcome },
-  ]);
-  const [conversationId, setConversationId] = useState("");
-  const [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useAutoDismissState("");
-  const messagesRef = useRef<HTMLDivElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const panelRef = useOverlayExitRef<HTMLElement>(undefined, false);
   const viewportTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
-  const voice = useAiVoiceInput({
-    storeId,
-    locale,
-    enabled: open && type === "work",
-    onText: setInput,
-    onError: setError,
-  });
-  const inputBusy = busy || voice.transcribing;
-
-  useEffect(() => {
-    if (open) scrollConversationToEnd(messagesRef.current);
-  }, [busy, messages, open]);
-
   useEffect(() => {
     if (!open || !rootRef.current) return;
     const root = rootRef.current;
@@ -109,65 +61,28 @@ export function FloatingAiAssistant({
   }, [open]);
 
   function close() {
-    voice.cancelRecording();
     setOpen(false);
     launcherRef.current?.focus();
   }
 
-  async function send() {
-    const text = input.trim();
-    if (!text || inputBusy || voice.recording) return;
-    setInput(""); setBusy(true); setError("");
-    setMessages((current) => [...current, { id: crypto.randomUUID(), role: "user", text }]);
-    try {
-      const response = await apiRequest<AiMessageResponse>(`/stores/${storeId}/ai/${type}/messages`, {
-        method: "POST",
-        body: { text, locale, ...(conversationId ? { conversationId } : {}) },
-      });
-      setConversationId(response.conversationId);
-      setMessages((current) => [...current, { id: crypto.randomUUID(), role: "assistant", text: response.answer, preview: response.preview, providerConfigured: response.providerConfigured }]);
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function confirm(previewId: string) {
-    setBusy(true); setError("");
-    try {
-      await apiRequest(`/stores/${storeId}/ai/previews/${previewId}/confirm`, { method: "POST", body: { confirm: true } });
-      setMessages((current) => current.map((message) => message.preview?.previewId === previewId ? { ...message, text: `${message.text}\n已确认并写入。`, preview: null } : message));
-      await onWorkChanged?.();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function cancel(previewId: string) {
-    setBusy(true); setError("");
-    try {
-      await apiRequest(`/stores/${storeId}/ai/previews/${previewId}`, { method: "DELETE" });
-      setMessages((current) => current.map((message) => message.preview?.previewId === previewId ? { ...message, text: `${message.text}\n已放弃，没有修改数据。`, preview: null } : message));
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <>
-      {open && createPortal(<div ref={rootRef} className="ai-dialog-root"><section ref={panelRef} id={`floating-ai-${type}`} className="floating-ai-dialog" role="dialog" aria-label={settings.title} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}>
-        <header className="floating-ai-heading"><div><span aria-hidden="true"><UiIcon name="sparkles" /></span><div><strong>{settings.title}</strong><small>{type === "work" ? "确认后才会修改记工" : "财务数据只读"}</small></div></div><button type="button" aria-label="关闭 AI 助手" onClick={close}>×</button></header>
-        <div className="floating-ai-examples">{settings.examples.map((example) => <button key={example} type="button" onClick={() => setInput(t(example))}>{example}</button>)}</div>
-        <div className="chat-messages floating-ai-messages" ref={messagesRef}>{messages.map((message) => <article key={message.id} className={`chat-message ${message.role}`}><span>{message.role === "user" ? "你" : "助"}</span><div><p>{message.text}</p>{message.role === "assistant" && message.providerConfigured === false && <small>当前使用安全降级模式。</small>}{message.preview && <AiPreviewCard timezone={timezone} preview={message.preview} busy={busy} confirm={confirm} cancel={cancel} />}</div></article>)}{busy && <article className="chat-message assistant"><span>助</span><div><p>正在核对权限和数据…</p></div></article>}</div>
-        {error && <p className="form-error floating-ai-error" role="alert">{error}</p>}
-        <form className="chat-composer floating-ai-composer" onSubmit={(event) => { event.preventDefault(); void send(); }}><textarea aria-label={`给${settings.title}的消息`} maxLength={4000} rows={2} placeholder={settings.placeholder} value={input} onChange={(event) => setInput(event.target.value)} /><div><span>{input.length}/4000</span><div className="composer-actions">{type === "work" && <button className={`voice-button ${voice.recording ? "recording" : ""}`} type="button" disabled={busy || voice.transcribing || voice.finishingRecording} onClick={voice.recording ? voice.stopRecording : () => void voice.startRecording()}>{voice.transcribing ? "正在转写…" : voice.finishingRecording ? "正在完成录音…" : voice.recording ? "停止并转写" : "语音输入"}</button>}<button className="primary-action" type="submit" data-motion-busy={inputBusy} disabled={inputBusy || voice.recording || !input.trim()}>{inputBusy ? "处理中…" : "发送"}</button></div></div></form>
-      </section></div>, document.body)}
-      <button ref={launcherRef} className={`bottom-nav__item app-nav-ai${open ? " bottom-nav__item--active" : ""}`} type="button" aria-controls={`floating-ai-${type}`} aria-expanded={open} aria-label={open ? `收起${settings.title}` : `打开${settings.title}`} title={settings.title} onClick={() => { if (open) close(); else setOpen(true); }}><UiIcon name="sparkles" /><span className="app-nav-label">AI 助手</span></button>
+      {open && createPortal(<div ref={rootRef} className="ai-dialog-root">
+        <section ref={panelRef} id={`floating-ai-${type}`} className="floating-ai-dialog shared-ai-dialog" role="dialog" aria-label={title} onKeyDown={event => {
+          if (event.key === "Escape") { event.stopPropagation(); close(); }
+        }}>
+          <header className="floating-ai-heading">
+            <div><UiIcon name="sparkles" /><strong>{title}</strong></div>
+            <button type="button" aria-label={english ? "Close AI assistant" : "关闭 AI 助手"} onClick={close}>×</button>
+          </header>
+          <StoreAiChat storeId={storeId} timezone={timezone} floating entry={type} onChanged={onWorkChanged} />
+        </section>
+      </div>, document.body)}
+      <button ref={launcherRef} className={`bottom-nav__item app-nav-ai${open ? " bottom-nav__item--active" : ""}`} type="button"
+        aria-controls={`floating-ai-${type}`} aria-expanded={open} aria-label={title} title={title}
+        onClick={() => { if (open) close(); else setOpen(true); }}>
+        <UiIcon name="sparkles" /><span className="app-nav-label">{english ? "AI Assistant" : "AI 助手"}</span>
+      </button>
     </>
   );
 }

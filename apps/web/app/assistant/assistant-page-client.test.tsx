@@ -9,6 +9,7 @@ vi.mock("../../lib/api", () => ({
   apiRequest: vi.fn(),
   errorMessage: (error: Error) => error.message,
 }));
+vi.mock("../store-ai-chat", () => ({ StoreAiChat: () => null }));
 vi.mock("../../lib/realtime", () => ({ useStoreRealtime: () => "" }));
 
 it("keeps the startup error visible and retries the store request in place", async () => {

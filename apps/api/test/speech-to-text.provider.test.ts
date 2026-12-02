@@ -1,76 +1,65 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { MiniMaxSpeechToTextProvider } from "../src/ai/speech-to-text.provider.js";
+import { afterEach, expect, it, vi } from "vitest";
+import { OpenAiSpeechToTextProvider, recordingDuration } from "../src/ai/speech-to-text.provider.js";
 
-const originalKey = process.env.MINIMAX_API_KEY;
-const originalBase = process.env.MINIMAX_API_BASE_URL;
-const originalModel = process.env.MINIMAX_TRANSCRIPTION_MODEL;
-const originalFetch = global.fetch;
+function box(type: string, contents: Buffer) {
+  const header = Buffer.alloc(8);
+  header.writeUInt32BE(contents.length + 8);
+  header.write(type, 4);
+  return Buffer.concat([header, contents]);
+}
+function audio(seconds: number) {
+  const header = Buffer.alloc(24);
+  header.writeUInt32BE(1000, 12);
+  header.writeUInt32BE(seconds * 1000, 16);
+  return Buffer.concat([box("ftyp", Buffer.from("isom")), box("moov", box("mvhd", header))]);
+}
 
 afterEach(() => {
-  vi.restoreAllMocks();
-  global.fetch = originalFetch;
-  if (originalKey === undefined) delete process.env.MINIMAX_API_KEY;
-  else process.env.MINIMAX_API_KEY = originalKey;
-  if (originalBase === undefined) delete process.env.MINIMAX_API_BASE_URL;
-  else process.env.MINIMAX_API_BASE_URL = originalBase;
-  if (originalModel === undefined) delete process.env.MINIMAX_TRANSCRIPTION_MODEL;
-  else process.env.MINIMAX_TRANSCRIPTION_MODEL = originalModel;
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
-describe("MiniMaxSpeechToTextProvider", () => {
-  it("uses MiniMax ASR with the shared MiniMax API key for MP4 audio", async () => {
-    process.env.MINIMAX_API_KEY = "test-key";
-    process.env.MINIMAX_API_BASE_URL = "https://api.minimaxi.com";
-    global.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      formatted_lyrics: "[Verse]\n给 Amy 记一单六十分钟，\n现金一百。",
-      audio_duration: 8.2,
-      base_resp: { status_code: 0, status_msg: "success" },
-    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+it("uses gpt-transcribe with the selected language as a hint and sends MP4 multipart", async () => {
+  vi.stubEnv("OPENAI_API_KEY", "test-key");
+  const fetch = vi.fn().mockResolvedValue(Response.json({ text: "  给 Amy 记工。 " }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(new OpenAiSpeechToTextProvider().transcribe(audio(10), "en-US")).resolves.toEqual({ text: "给 Amy 记工。", durationSeconds: 10 });
+  const [url, request] = fetch.mock.calls[0]!;
+  expect(url).toBe("https://api.openai.com/v1/audio/transcriptions");
+  expect(request.headers).toEqual({ Authorization: "Bearer test-key" });
+  expect(request.body.get("model")).toBe("gpt-transcribe");
+  expect(request.body.get("prompt")).toContain("English and Mandarin");
+  expect(request.body.get("file")).toMatchObject({ name: "recording.m4a", type: "audio/mp4" });
+});
 
-    const audio = Buffer.from("mp4-aac");
-    const result = await new MiniMaxSpeechToTextProvider().transcribe(audio);
+it("rejects a long recording before uploading", async () => {
+  vi.stubEnv("OPENAI_API_KEY", "test-key");
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  expect(recordingDuration(audio(61))).toBe(61);
+  await expect(new OpenAiSpeechToTextProvider().transcribe(audio(61))).rejects.toMatchObject({ response: { code: "AUDIO_TOO_LARGE" } });
+  expect(fetch).not.toHaveBeenCalled();
+});
 
-    expect(result).toEqual({
-      text: "给 Amy 记一单六十分钟，\n现金一百。",
-      languageCandidates: ["zh-CN", "en-US"],
-      provider: "minimax",
-      model: "music-cover",
-      durationSeconds: 8.2,
-    });
-    expect(fetch).toHaveBeenCalledWith("https://api.minimaxi.com/v1/music_cover_preprocess", expect.objectContaining({
-      method: "POST",
-      headers: { Authorization: "Bearer test-key", "Content-Type": "application/json" },
-    }));
-    const request = JSON.parse(String((vi.mocked(fetch).mock.calls[0]?.[1] as RequestInit).body)) as {
-      model: string;
-      audio_base64: string;
-    };
-    expect(request.model).toBe("music-cover");
-    expect(request.audio_base64).toBe(audio.toString("base64"));
-  });
-
-  it("uses English as the primary language when the UI requests it", async () => {
-    process.env.MINIMAX_API_KEY = "test-key";
-    process.env.MINIMAX_TRANSCRIPTION_MODEL = "music-cover-custom";
-    global.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      formatted_lyrics: "[Verse 1]\nRecord Amy for sixty minutes.",
-    }), { status: 200, headers: { "Content-Type": "application/json" } }));
-
-    const result = await new MiniMaxSpeechToTextProvider().transcribe(Buffer.from("mp4-aac"), "en-US");
-
-    expect(result.text).toBe("Record Amy for sixty minutes.");
-    expect(result.languageCandidates).toEqual(["en-US", "zh-CN"]);
-    expect(result.model).toBe("music-cover-custom");
-  });
-
-  it("reports an unavailable provider when MiniMax returns no speech", async () => {
-    process.env.MINIMAX_API_KEY = "test-key";
-    global.fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      formatted_lyrics: "",
-    }), { status: 200, headers: { "Content-Type": "application/json" } }));
-
-    await expect(new MiniMaxSpeechToTextProvider().transcribe(Buffer.from("mp4-aac"))).rejects.toMatchObject({
-      response: expect.objectContaining({ code: "STT_PROVIDER_UNAVAILABLE" }),
-    });
-  });
+it("reads the sample clock of fragmented browser recordings", () => {
+  const track = Buffer.alloc(24);
+  track.writeUInt32BE(1, 12);
+  const media = Buffer.alloc(24);
+  media.writeUInt32BE(48_000, 12);
+  const defaults = Buffer.alloc(24);
+  defaults.writeUInt32BE(1, 4);
+  defaults.writeUInt32BE(960, 12);
+  const header = Buffer.alloc(8);
+  header.writeUInt32BE(1, 4);
+  const runs = Buffer.alloc(8);
+  runs.writeUInt32BE(500, 4);
+  const file = Buffer.concat([
+    box("ftyp", Buffer.from("isom")),
+    box("moov", Buffer.concat([
+      box("trak", Buffer.concat([box("tkhd", track), box("mdia", box("mdhd", media))])),
+      box("mvex", box("trex", defaults)),
+    ])),
+    box("moof", box("traf", Buffer.concat([box("tfhd", header), box("trun", runs)]))),
+  ]);
+  expect(recordingDuration(file)).toBe(10);
 });

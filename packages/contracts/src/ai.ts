@@ -62,3 +62,11 @@ export const aiWorkToolArgumentsSchema = z.discriminatedUnion("operation", [
 
 export type AiMessageInput = z.input<typeof aiMessageSchema>;
 export type AiWorkToolArguments = z.output<typeof aiWorkToolArgumentsSchema>;
+
+export const storeAiTurnSchema = aiMessageSchema.omit({ conversationId: true }).extend({
+  clientMessageId: uuidSchema,
+}).strict();
+
+export const confirmStoreAiActionSchema = confirmAiPreviewSchema.extend({
+  confirmName: z.string().trim().max(200).optional(),
+}).strict();

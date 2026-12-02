@@ -33,7 +33,7 @@ services:
     networks: [backend]
 
   migrate:
-    image: ghcr.io/redonkatonkk/massage-note:${MASSAGE_NOTE_IMAGE_TAG:-1.68.0}
+    image: ghcr.io/redonkatonkk/massage-note:${MASSAGE_NOTE_IMAGE_TAG:-1.68.1}
     command: ["migrate"]
     environment:
       DATABASE_URL: postgresql://massage_note_admin:${POSTGRES_ADMIN_PASSWORD}@postgres:5432/massage_note
@@ -70,6 +70,12 @@ services:
       DEV_AUTH_ENABLED: "false"
       LANGBOT_WORK_TOKEN: ${LANGBOT_WORK_TOKEN}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_TRANSCRIPTION_API_KEY: ${OPENAI_TRANSCRIPTION_API_KEY:-}
+      AI_TRANSCRIPTION_PROVIDER: ${AI_TRANSCRIPTION_PROVIDER:-openai}
+      MINIMAX_API_KEY: ${MINIMAX_API_KEY:-}
+      MINIMAX_API_BASE_URL: ${MINIMAX_API_BASE_URL:-https://api.minimaxi.com}
+      MINIMAX_TRANSCRIPTION_MODEL: ${MINIMAX_TRANSCRIPTION_MODEL:-music-cover}
     depends_on:
       harden: { condition: service_completed_successfully }
       redis: { condition: service_healthy }

@@ -26,6 +26,18 @@ export function openAiKey() {
   return process.env.OPENAI_API_KEY?.trim();
 }
 
+export function openAiEndpoint(resource: "responses" | "audio/transcriptions") {
+  const base = new URL(process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1");
+  const local = ["localhost", "127.0.0.1", "[::1]", "sub2api"].includes(base.hostname);
+  if (base.username || base.password || base.search || base.hash ||
+      (base.protocol !== "https:" && (base.protocol !== "http:" || !local))) {
+    throw new Error("Invalid OpenAI gateway URL");
+  }
+  const path = base.pathname.replace(/\/+$/, "");
+  base.pathname = `${path.endsWith("/v1") ? path : `${path}/v1`}/${resource}`;
+  return base.toString();
+}
+
 @Injectable()
 export class OpenAiLanguageModelProvider {
   readonly provider = "openai";
@@ -51,8 +63,9 @@ export class OpenAiLanguageModelProvider {
     if (!key) throw new ServiceUnavailableException({ code: "AI_NOT_CONFIGURED", messageZh: "AI 服务尚未配置" });
     try {
       for (const budget of [8_192, 16_384]) {
-        const response = await fetch("https://api.openai.com/v1/responses", {
+        const response = await fetch(openAiEndpoint("responses"), {
           method: "POST",
+          redirect: "error",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
           body: JSON.stringify({
             model: this.model,

@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](API.zh-CN.md)**
 
-> Applies to version: `1.68.0`
+> Applies to version: `1.68.1`
 > The precise input fields are subject to the Zod schema of `packages/contracts/src`; this page is responsible for HTTP paths, common semantics and cross-end conventions.
 
 The HTTP API of this system is shared by current Chinese and English web applications and future native clients. The default prefix is `/api/v1`, all business amounts use integer cents, dates use `YYYY-MM-DD`, and time points use ISO 8601 strings with time zones.
@@ -131,7 +131,7 @@ The store assistant uses `/stores/:storeId/ai/conversations`. GET lists conversa
 
 `POST /:conversationId/messages` accepts `text`, `locale`, and a UUID `clientMessageId`. A conversation and message ID pair executes at most once. Sensitive operations use `POST /:conversationId/previews/:previewId/confirm`. Cancel through DELETE on the preview URL. Store deletion also requires `confirmName`. Imports use the existing store data endpoints.
 
-Legacy work, finance, and preview APIs remain available. `POST /stores/:storeId/ai/work/transcribe` accepts MP4/AAC up to 8 MB and uses `gpt-transcribe`.
+Legacy work, finance, and preview APIs remain available. `POST /stores/:storeId/ai/work/transcribe` accepts MP4/AAC up to 8 MB and uses `gpt-transcribe` by default. MiniMax transcription can also be configured.
 
 Unclaimed employees created by store owners or managers have normal member IDs and can immediately enter today's form, work record, and configure commissions, except that `userId` is temporarily empty. When an employee joins with a store code after registration, the server only uses the First Name in the account registration information to perform standardized and accurate matching on the name of the employee to be claimed in the store; successful matching returns `{ "autoMatched": true, "membership": ... }` and binds the account to the original membership relationship, so existing records will not be moved or lost. If there is no match, the pending application with `autoMatched: false` will still be returned. The display name temporarily filled in the join form cannot be used to impersonate other employee accounts. Reason: The caller must comply with the current contract, permissions, and compatibility semantics, and cannot use the old process to infer the write results.
 

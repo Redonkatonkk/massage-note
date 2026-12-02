@@ -2,7 +2,7 @@
 
 **[English](NAS_DEPLOYMENT.md)** | **简体中文**
 
-> 当前版本：`1.68.0` · 镜像：`ghcr.io/redonkatonkk/massage-note`
+> 当前版本：`1.68.1` · 镜像：`ghcr.io/redonkatonkk/massage-note`
 > 历史版本变化统一查看 [`CHANGELOG.md`](../../CHANGELOG.zh-CN.md)，不在本手册重复累积。
 
 标准发布链路：
@@ -52,6 +52,7 @@ GitHub 仓库和 GHCR 可以公开，生产秘密不能进入二者。保留原�
 | `NEXT_PUBLIC_FIREBASE_*` 四项 | 否，浏览器可见 | GitHub Repository Variables、本机 `.env` | 是 |
 | Firebase Admin 私钥/邮箱 | 是 | 本机 `.env`、NAS 环境 | 否 |
 | OpenAI API key (`OPENAI_API_KEY`) | 是 | 本机 `.env`、NAS 环境 | 否 |
+| MiniMax 转写密钥（可选） | 是 | NAS 运行环境 | 否 |
 | PostgreSQL/Redis 密码 | 是 | NAS 环境 | 否 |
 | DSM 凭据、GitHub token | 是 | 系统钥匙串 | 否 |
 

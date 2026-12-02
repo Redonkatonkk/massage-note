@@ -8,11 +8,11 @@ import { AiService } from "./ai.service.js";
 import { StoreChatService } from "./store-chat.service.js";
 import { AiStoreActionService } from "./store-action.service.js";
 import { OpenAiLanguageModelProvider } from "./language-model.provider.js";
-import { OpenAiSpeechToTextProvider } from "./speech-to-text.provider.js";
+import { SpeechToTextProvider } from "./speech-to-text.provider.js";
 
 @Module({
   imports: [AuthModule, StoresModule, FinanceModule, WorkRecordsModule],
   controllers: [AiController],
-  providers: [AiService, StoreChatService, AiStoreActionService, OpenAiLanguageModelProvider, OpenAiSpeechToTextProvider],
+  providers: [AiService, StoreChatService, AiStoreActionService, OpenAiLanguageModelProvider, SpeechToTextProvider],
 })
 export class AiModule {}

@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](NAS_DEPLOYMENT.zh-CN.md)**
 
-> Current version: `1.68.0` · Mirror: `ghcr.io/redonkatonkk/massage-note`
+> Current version: `1.68.1` · Mirror: `ghcr.io/redonkatonkk/massage-note`
 > Historical version changes can be viewed in a unified manner [`CHANGELOG.md`](../../CHANGELOG.md) and will not be accumulated repeatedly in this manual.
 
 Standard release link:
@@ -60,6 +60,7 @@ The GitHub repository and GHCR can be made public, production secrets cannot ent
 | `NEXT_PUBLIC_FIREBASE_*` four items | No, visible to the browser | GitHub Repository Variables, native `.env` | Yes |
 | Firebase Admin private key/email | Yes | Local `.env`, NAS environment | No |
 | OpenAI API key (`OPENAI_API_KEY`) | Yes | Native `.env`, NAS environment | No |
+| MiniMax transcription key (optional) | Yes | NAS runtime environment | No |
 | PostgreSQL/Redis password | Yes | NAS environment | No |
 | DSM credentials, GitHub token | Yes | System keychain | No |
 

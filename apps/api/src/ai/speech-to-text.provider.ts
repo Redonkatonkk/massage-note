@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, ServiceUnavailableException } from "@nestjs/common";
-import { openAiKey } from "./language-model.provider.js";
+import { openAiEndpoint, openAiKey } from "./language-model.provider.js";
 
 function movieContents(buffer: Buffer, start: number, end: number): Array<{ type: string; start: number; end: number }> {
   const boxes: Array<{ type: string; start: number; end: number }> = [];
@@ -95,12 +95,12 @@ export function recordingDuration(buffer: Buffer): number | undefined {
 }
 
 @Injectable()
-export class OpenAiSpeechToTextProvider {
-  readonly provider = "openai";
-  readonly model = "gpt-transcribe";
+export class SpeechToTextProvider {
 
   async transcribe(audio: Buffer, locale: "zh-CN" | "en-US" = "zh-CN") {
-    const key = openAiKey();
+    const miniMax = process.env.AI_TRANSCRIPTION_PROVIDER?.trim() === "minimax";
+    const ownVoiceKey = process.env.OPENAI_TRANSCRIPTION_API_KEY?.trim();
+    const key = miniMax ? process.env.MINIMAX_API_KEY?.trim() : ownVoiceKey || openAiKey();
     if (!key) {
       throw new ServiceUnavailableException({ code: "STT_NOT_CONFIGURED", messageZh: "语音识别尚未配置，请使用文字输入或手机键盘听写" });
     }
@@ -115,15 +115,17 @@ export class OpenAiSpeechToTextProvider {
     if (durationSeconds > 60.5) {
       throw new BadRequestException({ code: "AUDIO_TOO_LARGE", messageZh: "录音不能超过 8 MB 或 60 秒" });
     }
+    if (miniMax) return this.transcribeWithMiniMax(audio, key, durationSeconds);
     const payload = new FormData();
     payload.set("file", new Blob([new Uint8Array(audio)], { type: "audio/mp4" }), "recording.m4a");
-    payload.set("model", this.model);
+    payload.set("model", "gpt-transcribe");
     payload.set("prompt", locale === "en-US"
       ? "Transcribe the original speech. English and Mandarin may both occur. Keep employee and service names and payment amounts."
       : "按原语种转写，可包含普通话和英文。保留员工姓名、项目和收款金额。");
     try {
-      const response = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+      const response = await fetch(ownVoiceKey ? "https://api.openai.com/v1/audio/transcriptions" : openAiEndpoint("audio/transcriptions"), {
         method: "POST",
+        redirect: "error",
         headers: { Authorization: `Bearer ${key}` },
         body: payload,
         signal: AbortSignal.timeout(30_000),
@@ -131,6 +133,29 @@ export class OpenAiSpeechToTextProvider {
       if (!response.ok) throw new Error("Transcription rejected");
       const result = await response.json() as { text?: string };
       const text = result.text?.trim();
+      if (!text) throw new BadRequestException({ code: "STT_EMPTY", messageZh: "没有听清录音，请重试或使用文字输入" });
+      return { text, durationSeconds };
+    } catch (error) {
+      if (error instanceof BadRequestException) throw error;
+      throw new ServiceUnavailableException({ code: "STT_PROVIDER_UNAVAILABLE", messageZh: "语音识别暂时不可用，请使用文字输入" });
+    }
+  }
+
+  private async transcribeWithMiniMax(audio: Buffer, key: string, durationSeconds: number) {
+    const base = process.env.MINIMAX_API_BASE_URL?.trim() || "https://api.minimaxi.com";
+    const api = base.replace(/\/+$/, "").replace(/\/v1$/, "");
+    try {
+      const response = await fetch(`${api}/v1/music_cover_preprocess`, {
+        method: "POST",
+        redirect: "error",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: process.env.MINIMAX_TRANSCRIPTION_MODEL?.trim() || "music-cover", audio_base64: audio.toString("base64") }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      const result = await response.json() as { formatted_lyrics?: string; base_resp?: { status_code?: number } };
+      if (!response.ok || result.base_resp?.status_code) throw new Error("Transcription rejected");
+      const text = result.formatted_lyrics?.split(/\r?\n/).map(line => line.trim())
+        .filter(line => line && !/^\[[^\]]+\]$/.test(line)).join("\n");
       if (!text) throw new BadRequestException({ code: "STT_EMPTY", messageZh: "没有听清录音，请重试或使用文字输入" });
       return { text, durationSeconds };
     } catch (error) {

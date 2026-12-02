@@ -4,7 +4,7 @@ import type { User } from "@massage-note/database";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AiService } from "../src/ai/ai.service.js";
 import { OpenAiLanguageModelProvider } from "../src/ai/language-model.provider.js";
-import { OpenAiSpeechToTextProvider } from "../src/ai/speech-to-text.provider.js";
+import { SpeechToTextProvider } from "../src/ai/speech-to-text.provider.js";
 import { AiStoreActionService } from "../src/ai/store-action.service.js";
 import { StoreChatService } from "../src/ai/store-chat.service.js";
 import { IdempotencyService } from "../src/common/idempotency.service.js";
@@ -24,7 +24,7 @@ const access = new StoreAccessService(prisma);
 const idempotency = new IdempotencyService(prisma);
 const work = new WorkRecordsService(prisma, access, idempotency);
 const provider = new OpenAiLanguageModelProvider();
-const legacy = new AiService(prisma, access, new FinanceQueriesService(prisma, access), new CashSettlementsService(prisma, access, idempotency), work, provider, new OpenAiSpeechToTextProvider());
+const legacy = new AiService(prisma, access, new FinanceQueriesService(prisma, access), new CashSettlementsService(prisma, access, idempotency), work, provider, new SpeechToTextProvider());
 const storeController = new StoresController(new StoresService(prisma), new StoreManagementService(prisma, access, idempotency));
 const workController = new WorkRecordsController(work);
 const modules = { get: (controller: unknown) => {

@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.68.1 — 2026-12-02
+
+- Support OpenAI-compatible gateways such as Sub2API for GPT-6.2 Sol. Text and transcription can use separate providers and credentials.
+
 ## 1.68.0 — 2026-12-02
 
 - The store assistant uses GPT-6.2 Sol and GPT-Transcribe. Work, finance, and the assistant page share a persistent store conversation. Clear routine work and schedule changes save directly. Sensitive operations require confirmation.

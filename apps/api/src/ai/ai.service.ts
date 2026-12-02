@@ -12,7 +12,7 @@ import { StoreAccessService } from "../stores/store-access.service.js";
 import { WorkRecordsService } from "../work-records/work-records.service.js";
 import { type ConversationMessage, OpenAiLanguageModelProvider } from "./language-model.provider.js";
 import { formatWholeUsd, normalizeWholeUsdText } from "./money-display.js";
-import { OpenAiSpeechToTextProvider } from "./speech-to-text.provider.js";
+import { SpeechToTextProvider } from "./speech-to-text.provider.js";
 
 import { businessReadTool, readBusinessData } from "./business-reader.js";
 
@@ -61,7 +61,7 @@ export class AiService {
     private readonly cash: CashSettlementsService,
     private readonly workRecords: WorkRecordsService,
     private readonly model: OpenAiLanguageModelProvider,
-    private readonly speech: OpenAiSpeechToTextProvider,
+    private readonly speech: SpeechToTextProvider,
   ) {}
 
   async transcribe(actor: User, storeId: string, audio: Buffer, locale: "zh-CN" | "en-US" = "zh-CN") {

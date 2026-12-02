@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`1.68.0`
+> 适用版本：`1.68.1`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -125,7 +125,7 @@ Web 页面支持 `/finance?store=<storeId>&tab=closing&date=<businessDate>` 直�
 
 `POST /:conversationId/messages` 接收 `text`、`locale` 和 UUID `clientMessageId`。相同会话和消息编号只能执行一次。敏感变更走 `POST /:conversationId/previews/:previewId/confirm`，删除预览走去掉 `/confirm` 的 DELETE 路径。删除整店需提交 `confirmName`，导入沿用店铺数据接口。
 
-旧记工、财务和预览接口保持兼容。语音仍走 `POST /stores/:storeId/ai/work/transcribe`，接受不超过 8 MB 的 MP4/AAC，使用 `gpt-transcribe`。
+旧记工、财务和预览接口保持兼容。语音仍走 `POST /stores/:storeId/ai/work/transcribe`，接受不超过 8 MB 的 MP4/AAC，默认使用 `gpt-transcribe`，也可配置 MiniMax 转写。
 
 店主或经理创建的待认领员工拥有正常的成员 ID，可立即进入今日表格、记工和配置提成，只是 `userId` 暂时为空。员工注册后用店铺代码加入时，服务端仅以账号注册资料中的 First Name 对本店待认领员工名字做规范化精确匹配；匹配成功返回 `{ "autoMatched": true, "membership": ... }` 并在原成员关系上绑定账号，因此既有记录不会搬迁或丢失。未匹配时仍返回带 `autoMatched: false` 的待审批申请。加入表单中临时填写的显示名不能用于冒领其他员工账号。保留原因：调用方须遵循当前契约、权限和兼容语义，不能用旧流程推断写入结果。
 

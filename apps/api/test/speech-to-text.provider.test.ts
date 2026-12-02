@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { OpenAiSpeechToTextProvider, recordingDuration } from "../src/ai/speech-to-text.provider.js";
+import { SpeechToTextProvider, recordingDuration } from "../src/ai/speech-to-text.provider.js";
 
 function box(type: string, contents: Buffer) {
   const header = Buffer.alloc(8);
@@ -23,7 +23,7 @@ it("uses gpt-transcribe with the selected language as a hint and sends MP4 multi
   vi.stubEnv("OPENAI_API_KEY", "test-key");
   const fetch = vi.fn().mockResolvedValue(Response.json({ text: "  给 Amy 记工。 " }));
   vi.stubGlobal("fetch", fetch);
-  await expect(new OpenAiSpeechToTextProvider().transcribe(audio(10), "en-US")).resolves.toEqual({ text: "给 Amy 记工。", durationSeconds: 10 });
+  await expect(new SpeechToTextProvider().transcribe(audio(10), "en-US")).resolves.toEqual({ text: "给 Amy 记工。", durationSeconds: 10 });
   const [url, request] = fetch.mock.calls[0]!;
   expect(url).toBe("https://api.openai.com/v1/audio/transcriptions");
   expect(request.headers).toEqual({ Authorization: "Bearer test-key" });
@@ -37,7 +37,7 @@ it("rejects a long recording before uploading", async () => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   expect(recordingDuration(audio(61))).toBe(61);
-  await expect(new OpenAiSpeechToTextProvider().transcribe(audio(61))).rejects.toMatchObject({ response: { code: "AUDIO_TOO_LARGE" } });
+  await expect(new SpeechToTextProvider().transcribe(audio(61))).rejects.toMatchObject({ response: { code: "AUDIO_TOO_LARGE" } });
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -62,4 +62,28 @@ it("reads the sample clock of fragmented browser recordings", () => {
     box("moof", box("traf", Buffer.concat([box("tfhd", header), box("trun", runs)]))),
   ]);
   expect(recordingDuration(file)).toBe(10);
+});
+
+it("uses a dedicated OpenAI voice key when the text gateway is separate", async () => {
+  vi.stubEnv("OPENAI_API_KEY", "gateway-key");
+  vi.stubEnv("OPENAI_BASE_URL", "https://gateway.example/v1");
+  vi.stubEnv("OPENAI_TRANSCRIPTION_API_KEY", "voice-key");
+  const fetch = vi.fn().mockResolvedValue(Response.json({ text: "Hello" }));
+  vi.stubGlobal("fetch", fetch);
+  await new SpeechToTextProvider().transcribe(audio(10));
+  expect(fetch).toHaveBeenCalledWith("https://api.openai.com/v1/audio/transcriptions", expect.objectContaining({
+    headers: { Authorization: "Bearer voice-key" },
+  }));
+});
+
+it("supports the existing MiniMax transcription independently of the text key", async () => {
+  vi.stubEnv("OPENAI_API_KEY", "gateway-key");
+  vi.stubEnv("AI_TRANSCRIPTION_PROVIDER", "minimax");
+  vi.stubEnv("MINIMAX_API_KEY", "mini-key");
+  const fetch = vi.fn().mockResolvedValue(Response.json({ formatted_lyrics: "[Verse]\n你好" }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(new SpeechToTextProvider().transcribe(audio(10))).resolves.toEqual({ text: "你好", durationSeconds: 10 });
+  expect(fetch).toHaveBeenCalledWith("https://api.minimaxi.com/v1/music_cover_preprocess", expect.objectContaining({
+    headers: expect.objectContaining({ Authorization: "Bearer mini-key" }),
+  }));
 });

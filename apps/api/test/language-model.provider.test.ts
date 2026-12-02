@@ -46,3 +46,17 @@ describe("OpenAI Responses provider", () => {
     await expect(provider.respond(instructions, input)).rejects.toMatchObject({ response: { code: "AI_PROVIDER_UNAVAILABLE" } });
   });
 });
+
+it("sends a gateway key only to its configured Responses endpoint", async () => {
+  vi.stubEnv("OPENAI_API_KEY", "gateway-test-key");
+  vi.stubEnv("OPENAI_BASE_URL", "https://gateway.example/v1/");
+  const fetch = vi.fn().mockResolvedValue(Response.json({ status: "completed", output: [message] }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(provider.respond(instructions, input)).resolves.toMatchObject({ content: "Done." });
+  expect(fetch).toHaveBeenCalledWith("https://gateway.example/v1/responses", expect.objectContaining({
+    redirect: "error", headers: expect.objectContaining({ Authorization: "Bearer gateway-test-key" }),
+  }));
+  vi.stubEnv("OPENAI_BASE_URL", "http://gateway.example/v1");
+  await expect(provider.respond(instructions, input)).rejects.toMatchObject({ response: { code: "AI_PROVIDER_UNAVAILABLE" } });
+  expect(fetch).toHaveBeenCalledTimes(1);
+});

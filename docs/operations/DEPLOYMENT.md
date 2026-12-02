@@ -44,7 +44,8 @@ Required:
 
 Optional:
 
-- `OPENAI_API_KEY` is a server-side secret. Text uses `gpt-6.2-sol` and voice transcription uses `gpt-transcribe`. The manual workspace remains available without an AI configuration.
+- `OPENAI_API_KEY` is the server-side text credential. Text uses `gpt-6.2-sol`. For Sub2API, set `OPENAI_BASE_URL` to the gateway URL reachable by the app container, including `/v1`, and use a key issued by that gateway. The default URL points to OpenAI.
+- `AI_TRANSCRIPTION_PROVIDER` defaults to `openai` with `gpt-transcribe`. Set `OPENAI_TRANSCRIPTION_API_KEY` to use a dedicated key with the official OpenAI transcription endpoint. With a text-only gateway, set `AI_TRANSCRIPTION_PROVIDER=minimax` and provide the existing `MINIMAX_API_KEY`. The manual workspace remains available without an AI configuration.
 
 Any production environment must not set `DEV_AUTH_ENABLED=true` or compile development logins into the web. Reason: The development portal does not provide real authentication, production builds must turn it off.
 

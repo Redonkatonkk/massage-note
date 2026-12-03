@@ -639,7 +639,7 @@ button, summary { overflow-wrap: anywhere; }
   .settlement-ledger-total > strong { font-size: 28px; }
   .settlement-payment-amounts { grid-template-columns: minmax(0, 1fr); }
   .settlement-payment-amounts article, .settlement-payment-amounts label { font-size: 14px; }
-  .settlement-payment-amounts input { min-height: var(--control-height); height: var(--control-height); }
+  .settlement-payment-amounts input, .settlement-payment-note input { min-height: var(--control-height); height: var(--control-height); }
   .payroll-statement-actions .employee-settlement-send-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
   .payroll-statement-actions .employee-settlement-send-actions button { width: 100%; min-height: var(--control-height); }
   .payroll-selection-facts > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
@@ -699,9 +699,6 @@ button, summary { overflow-wrap: anywhere; }
   .member-settings-group input:not([type="checkbox"]):not([type="radio"]) { font-size: 1rem; }
   .employee-subtotal-card > header button { min-height: var(--control-height); }
   .phone-field { height: var(--control-height); }
-  .phone-field span { min-height: 0; }
-  .phone-field input { height: 100%; min-height: 0; border-radius: 0; }
-  .phone-field:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px var(--focus-soft); }
   .members-page-heading h2 { font-size: 1.125rem; }
   .members-page-heading p { font-size: .8rem; }
   .members-page-heading > .primary-action { padding-inline: 10px; font-size: .8rem; }
@@ -731,10 +728,7 @@ button, summary { overflow-wrap: anywhere; }
   .members-roster-item { gap: 8px; }
 }
 @media (min-width: 1200px) and (max-width: 1399px) {
-  .today-topbar, .today-topbar:has(> .today-header-utilities) { grid-template-columns: minmax(0, 1fr) 304px; }
-  .today-topbar:has(> .today-header-utilities) { grid-template-areas: "heading calendar" "actions calendar" "utilities calendar"; }
-  .today-header-utilities { align-items: flex-start; }
-  .today-header-utilities > .topbar-actions { flex-direction: row; }
+  .today-topbar { grid-template-columns: minmax(0, 1fr) 304px; }
   .members-master-detail { grid-template-columns: 280px minmax(0, 1fr); }
 }
 

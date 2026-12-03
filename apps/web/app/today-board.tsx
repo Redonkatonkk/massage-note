@@ -69,7 +69,7 @@ import { closedRecordBusinessDate } from "../lib/record-closing";
 interface TodayBoardProps {
   wideLayout: boolean;
   heading: ReactNode;
-  accountActions: ReactNode;
+  storeSwitcher?: ReactNode;
   dateControls: ReactNode;
   returnToToday: ReactNode;
   calendar: ReactNode;
@@ -166,7 +166,7 @@ export function TodayBoard(props: TodayBoardProps) {
 function TodayBoardContent({
   wideLayout,
   heading,
-  accountActions,
+  storeSwitcher,
   dateControls,
   returnToToday,
   calendar,
@@ -626,10 +626,10 @@ function TodayBoardContent({
   return (
     <>
       <header className={`topbar${wideLayout ? " today-topbar" : ""}`}>
-        <div className="today-heading">{heading}</div>
-        {accountActions && (wideLayout
-          ? <div className="today-header-utilities"><div className="topbar-actions">{accountActions}</div></div>
-          : <div className="topbar-actions">{accountActions}</div>)}
+        <div className="today-heading">
+          <div className="today-heading-copy">{heading}</div>
+          {storeSwitcher}
+        </div>
         {wideLayout && <div className="today-header-actions">{dailyActions}</div>}
         {wideLayout && <div className="today-header-calendar">{calendar}</div>}
       </header>

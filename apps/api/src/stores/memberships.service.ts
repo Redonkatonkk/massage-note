@@ -1,3 +1,4 @@
+import { usesFullTimeRotation } from "./dispatch-rules.js";
 import {
   ConflictException,
   Injectable,
@@ -589,9 +590,9 @@ export class MembershipsService {
     ) return;
     const store = await transaction.store.findFirst({
       where: { id: storeId, status: "ACTIVE", deletedAt: null },
-      select: { automaticDispatchEnabled: true },
+      select: { id: true, automaticDispatchEnabled: true, dispatchRuleId: true },
     });
-    if (store?.automaticDispatchEnabled) {
+    if (store && usesFullTimeRotation(store)) {
       throw new ConflictException({
         code: "DAILY_RANKING_EMPLOYMENT_TYPE_REQUIRED",
         messageZh: "每日开门排位已开启，参与记工的在职成员必须设置全职或兼职",

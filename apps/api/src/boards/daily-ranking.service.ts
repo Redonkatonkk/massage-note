@@ -1,3 +1,6 @@
+import { dateAtUtc } from "../common/utc-date.js";
+import { activeDispatchRule } from "../stores/dispatch-rules.js";
+import { fullTimePartTimeDispatchRule } from "@massage-note/contracts";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import {
   ConflictException,
@@ -11,7 +14,6 @@ import { lockBusinessDay } from "../common/business-day-lock.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 
-const dateAtUtc = (date: string) => new Date(`${date}T00:00:00.000Z`);
 
 @Injectable()
 export class DailyRankingService {
@@ -44,11 +46,13 @@ export class DailyRankingService {
       },
       async (transaction) => {
         await lockBusinessDay(transaction, storeId, businessDate);
+        await transaction.$queryRaw`SELECT id FROM stores WHERE id = ${storeId}::uuid FOR SHARE`;
         const store = await transaction.store.findFirst({
           where: { id: storeId, status: "ACTIVE", deletedAt: null },
           select: {
+            id: true,
+            dispatchRuleId: true,
             timezone: true,
-            businessCutoffLocal: true,
             automaticDispatchEnabled: true,
           },
         });
@@ -58,7 +62,8 @@ export class DailyRankingService {
             messageZh: "没有找到店铺",
           });
         }
-        if (!store.automaticDispatchEnabled) {
+        const rule = activeDispatchRule(store);
+        if (rule !== fullTimePartTimeDispatchRule) {
           throw new ConflictException({
             code: "DAILY_RANKING_DISABLED",
             messageZh: "请先在店铺设置中开启每日开门排位",
@@ -67,7 +72,6 @@ export class DailyRankingService {
         const currentBusinessDate = businessDateFor({
           startAt: deviceNow(),
           timezone: store.timezone,
-          cutoffLocal: store.businessCutoffLocal,
         });
         if (businessDate < currentBusinessDate) {
           throw new ConflictException({
@@ -159,6 +163,7 @@ export class DailyRankingService {
             fullTimeOrder: context.order,
             rankingPending: false,
             rankingExplanation: {
+              ruleId: rule,
               schemaVersion: 3,
               fullTimeOrder: context.order,
               fullTimeRotation: context.fullTimeRotation,

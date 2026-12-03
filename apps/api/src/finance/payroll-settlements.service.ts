@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import {
   BadRequestException,
   ConflictException,
@@ -12,6 +13,8 @@ import type {
   PayrollListQuery,
   RestorePayrollSettlementInput,
   UpdatePayrollSettlementInput,
+  EmployeeSettlementAmountType,
+  EmployeeSettlementPaymentScope,
 } from "@massage-note/contracts";
 import {
   calculatePayrollPaymentTotal,
@@ -21,8 +24,9 @@ import { IdempotencyService } from "../common/idempotency.service.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
+import { payrollPayoutHistory, payrollPayoutRulesOn } from "./payroll-payout-rules.js";
+import { configuredPayoutDue } from "./settlement-payout-state.js";
 
-const dateAtUtc = (date: string) => new Date(`${date}T00:00:00.000Z`);
 const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
 
 const payrollInclude = {
@@ -151,6 +155,8 @@ export class PayrollSettlementsService {
           input.membershipId,
         );
         const compact = "totalPaidCents" in input;
+        this.assertLegacyPayrollPeriod(store.payrollPayoutRules, input.periodStart, input.periodEnd,
+          compact ? input.paymentScope : "ALL", compact ? input.amountType : "ALL");
         // The compact entry records a payment total without inventing a breakdown.
         const amounts = compact
           ? { serviceWageCents: 0n, cashTipCents: 0n, cardTipCents: 0n, adjustmentCents: BigInt(input.totalPaidCents) }
@@ -165,7 +171,7 @@ export class PayrollSettlementsService {
           data: {
             storeId,
             membershipId: input.membershipId,
-            settlementDate: dateAtUtc(compact ? businessDateFor({ startAt: deviceNow(), timezone: store.timezone, cutoffLocal: store.businessCutoffLocal }) : input.settlementDate),
+            settlementDate: dateAtUtc(compact ? businessDateFor({ startAt: deviceNow(), timezone: store.timezone }) : input.settlementDate),
             periodStart: dateAtUtc(input.periodStart),
             periodEnd: dateAtUtc(input.periodEnd),
             ...amounts,
@@ -219,13 +225,15 @@ export class PayrollSettlementsService {
         route: "/api/v1/stores/:storeId/payroll-settlements/:id",
         payload: { settlementId, input },
         responseCode: 200,
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       },
       async (transaction) => {
         const current = await transaction.payrollSettlement.findFirst({
           where: { id: settlementId, storeId, deletedAt: null },
+          include: { confirmation: true },
         });
         if (!current) this.throwPayrollNotFound();
-        await this.assertPayableMembership(
+        const store = await this.assertPayableMembership(
           transaction,
           storeId,
           input.membershipId ?? current.membershipId,
@@ -251,8 +259,26 @@ export class PayrollSettlementsService {
           adjustmentCents,
         });
         this.assertSafeTotal(totalPaidCents);
+        if (totalPaidCents < 0n && current.confirmation?.amountBased) {
+          throw new BadRequestException({ code: "SETTLEMENT_PAYMENT_NEGATIVE", messageZh: "分次付款的实付金额不能为负数" });
+        }
         if (totalPaidCents < 0n && !input.negativeTotalReason) {
           this.throwNegativeConfirmationRequired();
+        }
+        const paymentScope = input.paymentScope ?? (current.paymentScope as EmployeeSettlementPaymentScope | null) ?? "ALL";
+        const amountType = input.amountType ?? (current.amountType as EmployeeSettlementAmountType);
+        const membershipId = input.membershipId ?? current.membershipId;
+        if (current.confirmation?.payoutChannel) {
+          const { payoutChannel, dailyCashOnly, deductionCents } = current.confirmation;
+          if ((input.paymentMethod && input.paymentMethod !== payoutChannel) || (dailyCashOnly && periodStart !== periodEnd)) {
+            throw new BadRequestException({ code: "PAYROLL_PAYOUT_METHOD_FIXED", messageZh: "发放方式须与付款记录一致，日结现金仅可登记一天" });
+          }
+          await this.assertPayoutBalance(transaction, storeId, { membershipId, periodStart, periodEnd, paymentScope, amountType,
+            payoutChannel, dailyCashOnly, appliedCents: totalPaidCents + deductionCents }, current.id);
+        } else if (periodStart !== dateOnly(current.periodStart) || periodEnd !== dateOnly(current.periodEnd) ||
+            membershipId !== current.membershipId || (input.paymentScope && input.paymentScope !== current.paymentScope) ||
+            amountType !== current.amountType) {
+          this.assertLegacyPayrollPeriod(store.payrollPayoutRules, periodStart, periodEnd, paymentScope, amountType);
         }
         const changed = await transaction.payrollSettlement.updateMany({
           where: {
@@ -406,10 +432,12 @@ export class PayrollSettlementsService {
         route: "/api/v1/stores/:storeId/payroll-settlements/:id/restore",
         payload: { settlementId, input },
         responseCode: 200,
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       },
       async (transaction) => {
         const current = await transaction.payrollSettlement.findFirst({
           where: { id: settlementId, storeId, deletedAt: { not: null } },
+          include: { confirmation: true },
         });
         if (!current) this.throwPayrollNotFound();
         await this.assertPayableMembership(
@@ -417,6 +445,14 @@ export class PayrollSettlementsService {
           storeId,
           current.membershipId,
         );
+        if (current.confirmation?.payoutChannel) {
+          const { payoutChannel, dailyCashOnly, deductionCents } = current.confirmation;
+          await this.assertPayoutBalance(transaction, storeId, {
+            membershipId: current.membershipId, periodStart: dateOnly(current.periodStart), periodEnd: dateOnly(current.periodEnd),
+            paymentScope: current.paymentScope as EmployeeSettlementPaymentScope, amountType: current.amountType as EmployeeSettlementAmountType,
+            payoutChannel, dailyCashOnly, appliedCents: current.totalPaidCents + deductionCents,
+          });
+        }
         const changed = await transaction.payrollSettlement.updateMany({
           where: {
             id: settlementId,
@@ -462,6 +498,29 @@ export class PayrollSettlementsService {
     );
   }
 
+  private assertLegacyPayrollPeriod(data: Prisma.JsonValue | null, periodStart: string, periodEnd: string,
+    scope: EmployeeSettlementPaymentScope, type: EmployeeSettlementAmountType = "ALL") {
+    const history = payrollPayoutHistory(data);
+    const rules = [payrollPayoutRulesOn(history, periodStart), ...history
+      .filter(revision => revision.effectiveFrom > periodStart && revision.effectiveFrom <= periodEnd).map(revision => revision.rules)];
+    const hasConfiguredItem = rules.some(rule => rule && (
+      (scope !== "NON_CASH" && ((type !== "TIP" && rule.CASH_SERVICE) || (type !== "SERVICE" && rule.CASH_TIP))) ||
+      (scope !== "CASH" && ((type !== "TIP" && rule.NON_CASH_SERVICE) || (type !== "SERVICE" && rule.NON_CASH_TIP)))
+    ));
+    if (hasConfiguredItem) throw new ConflictException({ code: "PAYROLL_PAYOUT_PREVIEW_REQUIRED", messageZh: "所选项目有工资发放规则，请从上方区间结算单选择发放方式并登记" });
+  }
+
+  private async assertPayoutBalance(tx: Prisma.TransactionClient, storeId: string, entry: {
+    membershipId: string; periodStart: string; periodEnd: string; paymentScope: EmployeeSettlementPaymentScope;
+    amountType: EmployeeSettlementAmountType; payoutChannel: string; dailyCashOnly: boolean; appliedCents: bigint;
+  }, excludePaymentId?: string) {
+    const due = await configuredPayoutDue(tx, storeId, { membershipId: entry.membershipId, dateFrom: entry.periodStart, dateTo: entry.periodEnd,
+      paymentScope: entry.paymentScope, amountType: entry.amountType }, entry.payoutChannel, entry.dailyCashOnly, excludePaymentId);
+    if (due === undefined || entry.appliedCents > BigInt(due)) throw new ConflictException({
+      code: "SETTLEMENT_DATA_CHANGED", messageZh: "这笔发放会超过当前未结金额，请核对该区间的付款记录",
+    });
+  }
+
   private async assertPayableMembership(
     transaction: Prisma.TransactionClient,
     storeId: string,
@@ -470,7 +529,7 @@ export class PayrollSettlementsService {
     const [store, membership] = await Promise.all([
       transaction.store.findFirst({
         where: { id: storeId, status: "ACTIVE", deletedAt: null },
-        select: { ownerMembershipId: true, timezone: true, businessCutoffLocal: true },
+        select: { ownerMembershipId: true, timezone: true, payrollPayoutRules: true },
       }),
       transaction.storeMembership.findFirst({
         where: { id: membershipId, storeId },

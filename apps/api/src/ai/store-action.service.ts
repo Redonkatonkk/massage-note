@@ -154,9 +154,9 @@ export class AiStoreActionService {
     if (command.action.startsWith("lost_customer_")) return /跑客|\blost customer\b/i.test(text);
     if (!command.action.startsWith("work_")) return false;
     const store = await this.prisma.store.findUniqueOrThrow({
-      where: { id: storeId }, select: { timezone: true, businessCutoffLocal: true },
+      where: { id: storeId }, select: { timezone: true },
     });
-    const dateOf = (date: Date) => businessDateFor({ startAt: date, timezone: deviceTimezone(store.timezone), cutoffLocal: store.businessCutoffLocal });
+    const dateOf = (date: Date) => businessDateFor({ startAt: date, timezone: deviceTimezone(store.timezone) });
     const today = dateOf(deviceNow());
     if (command.action === "work_update") {
       const record = await this.prisma.workRecord.findFirst({

@@ -1,6 +1,6 @@
 "use client";
 
-import { formatUsd } from "../../lib/money";
+import { formatUsd, formatUsdPrecise } from "../../lib/money";
 import type { CashSettlementRow, ClosingEmployeeTotals } from "../../lib/types";
 import { useLanguage } from "../language-provider";
 import { MobileDataCard, RecordFacts, ResponsiveDataView } from "../ui/responsive-data-view";
@@ -19,6 +19,10 @@ export function CashSettlementDetails({ row }: { row: CashSettlementRow }) {
       <div><dt>员工应保留</dt><dd>{formatUsd(row.cashRetainedCents, locale)}</dd></div>
       {row.dailySettlementEnabled && <div><dt>{locale === "en-US" ? "Daily wages to pay (excluding cash tips)" : "每日结清应发工资（不含现金小费）"}</dt><dd>{formatUsd(row.dailySettlementPayoutCents ?? 0, locale)}</dd></div>}
       <div><dt>应提交店铺</dt><dd>{formatUsd(row.cashToSubmitToStoreCents, locale)}</dd></div>
+      {row.payout && <>
+        <div><dt>当天待发现金</dt><dd>{formatUsdPrecise(row.payout.dailyCashCents, locale)}</dd></div>
+        <div><dt>小费当场已给</dt><dd>{formatUsdPrecise(row.payout.directCents, locale)}</dd></div>
+      </>}
     </dl>
     <p className="cash-settlement-meta">
       <span>备注：{row.note || "未填写"}</span>
@@ -28,7 +32,7 @@ export function CashSettlementDetails({ row }: { row: CashSettlementRow }) {
   </details>;
 }
 
-export function ClosingEmployeeTable({ employees, cashRows, busy, cashLoadFailed, onReloadCash, onSettleAll, onToggleCash }: {
+export function ClosingEmployeeTable({ employees, cashRows, busy, cashLoadFailed, onReloadCash, onSettleAll, onToggleCash, onRegisterPayout }: {
   employees: ClosingEmployeeTotals[];
   cashRows: CashSettlementRow[] | null;
   busy: boolean;
@@ -36,15 +40,24 @@ export function ClosingEmployeeTable({ employees, cashRows, busy, cashLoadFailed
   onReloadCash: () => void;
   onSettleAll: () => void;
   onToggleCash: (row: CashSettlementRow) => void;
+  onRegisterPayout?: (row: CashSettlementRow) => void;
 }) {
   const { locale } = useLanguage();
   const cashByMember = new Map(cashRows?.map(row => [row.membershipId, row]));
-  const cashStatus = (cash: CashSettlementRow) => cash.status === "SETTLED" ? (cash.dailySettlementEnabled ? "当天工资已全部结清" : "已全部结清") : "未结清";
-  const cashAction = (cash: CashSettlementRow | undefined) => <button className="table-action" type="button" disabled={busy || !cash} onClick={() => { if (cash) onToggleCash(cash); }}>{cash?.status === "SETTLED" ? "取消结清" : "标记全部结清"}</button>;
+  const customPayout = cashRows?.some(row => row.payout);
+  const cashStatus = (cash: CashSettlementRow) => cash.payout && cash.payout.dailyCashCents > 0
+    ? `当天待发现金 ${formatUsdPrecise(cash.payout.dailyCashCents, locale)}`
+    : cash.status === "SETTLED" ? (cash.payout ? "现金已交接" : cash.dailySettlementEnabled ? "当天工资已全部结清" : "已全部结清") : "未结清";
+  const cashAction = (cash: CashSettlementRow | undefined) => <>
+    <button className="table-action" type="button" disabled={busy || !cash} onClick={() => { if (cash) onToggleCash(cash); }}>
+      {cash?.payout ? (cash.status === "SETTLED" ? "取消交接" : "确认现金交接") : cash?.status === "SETTLED" ? "取消结清" : "标记全部结清"}
+    </button>
+    {cash?.payout && cash.payout.dailyCashCents > 0 && onRegisterPayout && <button className="table-action" type="button" disabled={busy} onClick={() => onRegisterPayout(cash)}>登记日结现金</button>}
+  </>;
   return <>
     <div className="closing-employee-heading">
       <h2 className="table-title">每位员工日结检查</h2>
-      <button className="primary-action" type="button" disabled={busy || !cashRows?.length || cashRows.every(row => row.status === "SETTLED")} onClick={onSettleAll}>一键全部结清</button>
+      <button className="primary-action" type="button" disabled={busy || !cashRows?.length || cashRows.every(row => row.status === "SETTLED")} onClick={onSettleAll}>{customPayout ? "确认全部现金交接" : "一键全部结清"}</button>
     </div>
     <p className="field-help">普通员工仍有现金待结时，须结清或确认强制日结。强制日结后仍可结清现金。</p>
     {!cashRows && <p className="field-help">{cashLoadFailed ? "现金结算暂不可用" : "正在加载现金结算…"}{cashLoadFailed && <button className="secondary-action compact" type="button" disabled={busy} onClick={onReloadCash}>重新加载现金</button>}</p>}

@@ -1,7 +1,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type { User, WorkRecordStatus } from "@massage-note/database";
 import type { WorkBotParsedIntent } from "@massage-note/contracts";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { readBusinessData } from "../src/ai/business-reader.js";
 import { BoardsService } from "../src/boards/boards.service.js";
 import { deviceTimeContext } from "../src/common/device-time.js";
@@ -69,6 +69,7 @@ async function botEvent(messageId: string, rawText: string, parsedIntent: WorkBo
 
 describe.skipIf(!enabled).sequential("占位卡的数据消费隔离", () => {
   beforeAll(async () => {
+    vi.stubEnv("DISPATCH_ROTATION_STORE_ID", storeId);
     process.env.LANGBOT_WORK_TOKEN = token;
     await prisma.user.create({ data: { id: ownerId, firebaseUid: `placeholder-consumers-${ownerId}`, phoneE164: `+1646${randomInt(10000000, 99000000)}` } });
     await prisma.store.create({ data: { id: storeId, storeCode: randomInt(0, 1000000).toString().padStart(6, "0"), name: "占位隔离测试", status: "ACTIVE", timezone: "America/New_York", businessCutoffLocal: "00:00", globalCommissionBps: 5000, automaticDispatchEnabled: true } });
@@ -94,6 +95,7 @@ describe.skipIf(!enabled).sequential("占位卡的数据消费隔离", () => {
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     if (previousToken === undefined) delete process.env.LANGBOT_WORK_TOKEN;
     else process.env.LANGBOT_WORK_TOKEN = previousToken;
     if (enabled) {

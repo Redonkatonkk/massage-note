@@ -1,7 +1,7 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import type { DailySnapshot, DailySnapshotMonthToDate } from "@massage-note/contracts";
 import type { Prisma } from "@massage-note/database";
 
-export const snapshotDateAtUtc = (date: string) => new Date(`${date}T00:00:00.000Z`);
 export const snapshotDateOnly = (date: Date) => date.toISOString().slice(0, 10);
 
 export const snapshotEarningsFields = {
@@ -48,7 +48,7 @@ export async function readSnapshotMonthToDate(
     where: {
       storeId, employeeMembershipId: membershipId, status: "CONFIRMED", deletedAt: null,
       // Add the selected snapshot's confirmed earnings separately.
-      businessDate: { gte: snapshotDateAtUtc(dateFrom), lt: snapshotDateAtUtc(dateTo) },
+      businessDate: { gte: dateAtUtc(dateFrom), lt: dateAtUtc(dateTo) },
     },
     _sum: snapshotEarningsFields,
   });

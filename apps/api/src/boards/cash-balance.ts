@@ -1,5 +1,6 @@
 import { Prisma, type Store } from "@massage-note/database";
 import { calculateCashBalance, cashResetDate } from "@massage-note/domain";
+import { payrollPayoutHistory, readCashTipHandling } from "../finance/payroll-payout-rules.js";
 
 export function savedCashChange(snapshot: Prisma.JsonValue | undefined): number | null {
   const store = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) ? snapshot.store : null;
@@ -7,14 +8,15 @@ export function savedCashChange(snapshot: Prisma.JsonValue | undefined): number 
   return typeof change === "number" && Number.isSafeInteger(change) ? change : null;
 }
 
-export type CashSettings = Pick<Store, "cashSettlementEnabled" | "cashSettlementCycle" | "cashResetWeekday" | "cashResetMonthDay" | "cashResetAmountCents">;
+export type CashSettings = Pick<Store, "cashSettlementEnabled" | "cashSettlementCycle" | "cashResetWeekday" | "cashResetMonthDay" | "cashResetAmountCents"> & Partial<Pick<Store, "payrollPayoutRules">>;
 
 /** Read receipts and posted payouts at the same point in time. */
 export async function readCashBalance(client: Prisma.TransactionClient, storeId: string, businessDate: string, settings: CashSettings) {
   const resetDate = cashResetDate(businessDate, settings.cashSettlementCycle, settings.cashResetWeekday, settings.cashResetMonthDay);
   const businessDateRange = { gte: new Date(resetDate), lte: new Date(businessDate) };
   const scope = { storeId, businessDate: businessDateRange, deletedAt: null };
-  const [services, giftSales, settlements] = await Promise.all([
+  const history = payrollPayoutHistory(settings.payrollPayoutRules);
+  const [services, giftSales, settlements, payoutLedger, tips] = await Promise.all([
     client.workRecord.aggregate({
       where: { ...scope, status: "CONFIRMED" },
       _sum: { cashServiceCents: true },
@@ -29,11 +31,16 @@ export async function readCashBalance(client: Prisma.TransactionClient, storeId:
         nonCashTipPaidCents: true,
       },
     }),
+    history.length ? client.payrollSettlement.aggregate({
+      where: { storeId, settlementDate: businessDateRange, deletedAt: null, confirmation: { is: { payoutChannel: "CASH" } } },
+      _sum: { totalPaidCents: true },
+    }) : undefined,
+    readCashTipHandling(client, storeId, history, { businessDate: businessDateRange, employee: { role: { not: "OWNER" } } }),
   ]);
   const paid = settlements.reduce((total, settlement) => total + settlement.cashAcquiredServiceWageCents
     + (settlement.dailySettlementEnabled ? settlement.additionalServiceWagePaidCents + settlement.nonCashTipPaidCents : 0n), 0n);
   const balance = calculateCashBalance(settings.cashResetAmountCents, [
-    services._sum.cashServiceCents ?? 0n, giftSales._sum.cashCents ?? 0n, -paid,
+    services._sum.cashServiceCents ?? 0n, giftSales._sum.cashCents ?? 0n, tips.retainedByStore, -paid, -(payoutLedger?._sum.totalPaidCents ?? 0n),
   ]);
   const balanceCents = Number(balance);
   if (!Number.isSafeInteger(balanceCents)) throw new RangeError("现金余额超出安全整数范围");

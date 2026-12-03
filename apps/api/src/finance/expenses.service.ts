@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@massage-note/database";
 import type { ClearExpensePeriodInput, CreateExpenseInput, ExpenseMonthResponse, ExpensePeriodInput, ReviseExpenseInput, StopExpenseInput, UpdateExpenseInput } from "@massage-note/contracts";
@@ -9,7 +10,6 @@ import { toJsonSafe } from "../common/json-safe.interceptor.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 
-const dateAt = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const dateOnly = (d: Date) => d.toISOString().slice(0, 10);
 @Injectable()
 export class ExpensesService {
@@ -24,7 +24,7 @@ export class ExpensesService {
     await this.access.requireCapability(actor.id, storeId, "EXPENSE_MANAGE");
     return this.idempotency.execute({ storeId, userId: actor.id, key, route: "POST /expenses", payload: input, responseCode: 201 }, async tx => {
       const membership = await this.authorize(tx, actor, storeId);
-      const item = await tx.expenseItem.create({ data: { storeId, name: input.name, note: input.note, kind: input.kind, createdBy: actor.id, updatedBy: actor.id, ...(input.kind === "ONCE" ? { occurredOn: dateAt(input.occurredOn), amountCents: BigInt(input.amountCents) } : { rules: { create: { ...input.rule, amountMode: "FIXED", defaultAmountFrom: dateAt(input.rule.startDate), startDate: dateAt(input.rule.startDate), amountCents: BigInt(input.rule.amountCents) } } }) }, include });
+      const item = await tx.expenseItem.create({ data: { storeId, name: input.name, note: input.note, kind: input.kind, createdBy: actor.id, updatedBy: actor.id, ...(input.kind === "ONCE" ? { occurredOn: dateAtUtc(input.occurredOn), amountCents: BigInt(input.amountCents) } : { rules: { create: { ...input.rule, amountMode: "FIXED", defaultAmountFrom: dateAtUtc(input.rule.startDate), startDate: dateAtUtc(input.rule.startDate), amountCents: BigInt(input.rule.amountCents) } } }) }, include });
       await this.audit(tx, storeId, actor.id, membership.id, requestId, "created", null, item);
       return dto(item);
     });
@@ -33,7 +33,7 @@ export class ExpensesService {
   update(actor: AuthenticatedUser, storeId: string, id: string, input: UpdateExpenseInput, key: string, requestId: string) {
     return this.mutate(actor, storeId, id, input, key, requestId, "updated", async (tx, item) => {
       if (item.kind !== "ONCE" && (input.amountCents !== undefined || input.occurredOn !== undefined)) this.invalid("周期费用请修改单期金额或新增生效规则");
-      await tx.expenseItem.update({ where: { id }, data: { ...(input.name !== undefined ? { name: input.name } : {}), ...(input.note !== undefined ? { note: input.note } : {}), ...(input.occurredOn !== undefined ? { occurredOn: dateAt(input.occurredOn) } : {}), ...(input.amountCents !== undefined ? { amountCents: BigInt(input.amountCents) } : {}) } });
+      await tx.expenseItem.update({ where: { id }, data: { ...(input.name !== undefined ? { name: input.name } : {}), ...(input.note !== undefined ? { note: input.note } : {}), ...(input.occurredOn !== undefined ? { occurredOn: dateAtUtc(input.occurredOn) } : {}), ...(input.amountCents !== undefined ? { amountCents: BigInt(input.amountCents) } : {}) } });
     });
   }
 
@@ -44,8 +44,8 @@ export class ExpensesService {
       if (value.endExclusive && start < value.endExclusive) this.invalid("重新开始日期不能早于停止日期");
       // An appended change must not silently hide an already-entered future bill.
       if (latest.periods.some(p => dateOnly(p.periodStart) >= start)) this.invalid("生效日期之后已有单期账单，请先撤销对应覆盖金额再修改规则");
-      if (!latest.endExclusive) await tx.expenseRuleRevision.update({ where: { id: latest.id }, data: { endExclusive: dateAt(start) } });
-      await tx.expenseRuleRevision.create({ data: { itemId: id, ...input.rule, amountMode: "FIXED", defaultAmountFrom: dateAt(start), startDate: dateAt(start), amountCents: BigInt(input.rule.amountCents) } });
+      if (!latest.endExclusive) await tx.expenseRuleRevision.update({ where: { id: latest.id }, data: { endExclusive: dateAtUtc(start) } });
+      await tx.expenseRuleRevision.create({ data: { itemId: id, ...input.rule, amountMode: "FIXED", defaultAmountFrom: dateAtUtc(start), startDate: dateAtUtc(start), amountCents: BigInt(input.rule.amountCents) } });
     });
   }
 
@@ -54,7 +54,7 @@ export class ExpensesService {
       const latest = this.latestRule(item), value = ruleValue(latest);
       if (latest.endExclusive || !isExpenseBoundary(value, input.effectiveFrom)) this.invalid("停止日期必须是仍有效的最新规则的周期起点");
       if (latest.periods.some(p => dateOnly(p.periodStart) >= input.effectiveFrom)) this.invalid("停止日期之后已有账单，请先撤销对应覆盖金额");
-      await tx.expenseRuleRevision.update({ where: { id: latest.id }, data: { endExclusive: dateAt(input.effectiveFrom) } });
+      await tx.expenseRuleRevision.update({ where: { id: latest.id }, data: { endExclusive: dateAtUtc(input.effectiveFrom) } });
     });
   }
 
@@ -63,8 +63,8 @@ export class ExpensesService {
     return this.mutate(actor, storeId, id, input, key, requestId, clear ? "period_cleared" : "period_recorded", async (tx, item) => {
       const rule = item.rules.find(r => r.id === input.ruleId);
       if (!rule || !isExpenseBoundary(ruleValue(rule), input.periodStart) || (rule.endExclusive && input.periodStart >= dateOnly(rule.endExclusive))) this.invalid("没有找到该支出的有效周期");
-      const where = { ruleId_periodStart: { ruleId: input.ruleId, periodStart: dateAt(input.periodStart) } };
-      if ("amountCents" in input) await tx.expensePeriodOverride.upsert({ where, create: { ruleId: input.ruleId, periodStart: dateAt(input.periodStart), amountCents: BigInt(input.amountCents) }, update: { amountCents: BigInt(input.amountCents) } });
+      const where = { ruleId_periodStart: { ruleId: input.ruleId, periodStart: dateAtUtc(input.periodStart) } };
+      if ("amountCents" in input) await tx.expensePeriodOverride.upsert({ where, create: { ruleId: input.ruleId, periodStart: dateAtUtc(input.periodStart), amountCents: BigInt(input.amountCents) }, update: { amountCents: BigInt(input.amountCents) } });
       else await tx.expensePeriodOverride.deleteMany({ where: where.ruleId_periodStart });
     });
   }

@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { workBotDateRange } from "../src/work-bot/work-bot-query.js";
 import { parsedIntentAppearsInRawText } from "../src/work-bot/work-bot.parser.js";
 import { workBotParsedIntentSchema } from "@massage-note/contracts";
-const store = { timezone: "America/New_York", businessCutoffLocal: "22:00" };
+const store = { timezone: "America/New_York" };
 const id = "11111111-1111-4111-8111-111111111111";
 describe("机器人查询和编辑协议", () => {
   it("最近15天按店铺自然日期换日，不受旧截止时间影响", () => {

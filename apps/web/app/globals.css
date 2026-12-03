@@ -2121,7 +2121,9 @@ h2 {
 
 .phone-field {
   display: grid;
-  grid-template-columns: 62px 1fr;
+  grid-template-columns: 62px minmax(0, 1fr);
+  align-items: stretch;
+  height: 58px;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
@@ -2130,7 +2132,6 @@ h2 {
 
 .phone-field span {
   display: grid;
-  min-height: 56px;
   place-items: center;
   border-right: 1px solid var(--line);
   background: var(--surface-soft);
@@ -2140,12 +2141,27 @@ h2 {
 .phone-field input,
 .code-input {
   width: 100%;
-  min-height: var(--control-height);
   padding: 0 15px;
   border: 0;
   background: var(--surface);
   color: var(--ink);
   font-size: 1.08rem;
+}
+
+.phone-field input {
+  height: auto;
+  min-height: 0;
+  border-radius: 0;
+}
+
+.phone-field:focus-within {
+  border-color: var(--brand);
+  outline: 3px solid var(--focus-soft);
+}
+
+.phone-field input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .code-input {

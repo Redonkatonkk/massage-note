@@ -1,10 +1,10 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { Prisma } from "@massage-note/database";
 import { rankingExplanationSchema } from "@massage-note/contracts";
 import { advanceFullTimeOrder, explainRotationCandidates, moveFullTimeLeaveReturnersToTail, resolveFullTimeLeaveReturns, type FullTimeLeaveReturn, type FullTimeRotationBasis, type FullTimeRotationHead } from "@massage-note/domain";
 import { activeAuditWhere } from "../common/active-audit.js";
 
-const atUtc = (date: string) => new Date(`${date}T00:00:00.000Z`);
-const previousDate = (date: string) => new Date(atUtc(date).getTime() - 86400000).toISOString().slice(0, 10);
+const previousDate = (date: string) => new Date(dateAtUtc(date).getTime() - 86400000).toISOString().slice(0, 10);
 export function orderIds(value: Prisma.JsonValue): string[] | null {
   return Array.isArray(value) && value.every(item => typeof item === "string") && new Set(value).size === value.length ? value as string[] : null;
 }
@@ -13,7 +13,7 @@ export async function fullTimeContext(tx: Prisma.TransactionClient, storeId: str
   let fullTimeRotation: FullTimeRotationBasis = { rule: "MANUAL_ORDER", movedMembershipIds: [] };
   const roster = await tx.storeMembership.findMany({ where: { storeId, status: "ACTIVE", deletedAt: null, isServiceProvider: true, employmentType: "FULL_TIME" }, orderBy: [{ joinedAt: "asc" }, { id: "asc" }], select: { id: true, joinedAt: true } });
   if (!roster.length) return { order: [] as string[], missingDate: null as string | null, leaveReturns: [] as FullTimeLeaveReturn[], fullTimeRotation };
-  const boards = await tx.dailyBoard.findMany({ where: { storeId, businessDate: { lte: atUtc(date) } }, orderBy: { businessDate: "desc" }, select: { businessDate: true, fullTimeOrderOverride: true, fullTimeOrder: true, rankingExplanation: true, rows: { where: { isHidden: false }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { membershipId: true, membership: { select: { employmentType: true, displayName: true } } } } } });
+  const boards = await tx.dailyBoard.findMany({ where: { storeId, businessDate: { lte: dateAtUtc(date) } }, orderBy: { businessDate: "desc" }, select: { businessDate: true, fullTimeOrderOverride: true, fullTimeOrder: true, rankingExplanation: true, rows: { where: { isHidden: false }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { membershipId: true, membership: { select: { employmentType: true, displayName: true } } } } } });
   const explanations = new Map(boards.map(board => [board.businessDate.toISOString().slice(0, 10), rankingExplanationSchema.safeParse(board.rankingExplanation).data]));
   const referenceHeads = new Map<string, FullTimeRotationHead | null>();
   let previousHead: FullTimeRotationHead | null = null;
@@ -34,7 +34,7 @@ export async function fullTimeContext(tx: Prisma.TransactionClient, storeId: str
   // Only new, explicitly qualified operations are leave signals. Older missing
   // rows and later weekly-template edits cannot manufacture historical leave.
   const leaves = await tx.auditLog.findMany({
-    where: { storeId, businessDate: { lte: atUtc(date) }, action: { in: ["board.row_removed", "board.row_hidden"] },
+    where: { storeId, businessDate: { lte: dateAtUtc(date) }, action: { in: ["board.row_removed", "board.row_hidden"] },
       afterJson: { path: ["isFullTimeLeave"], equals: true }, AND: await activeAuditWhere(tx, storeId) },
     select: { businessDate: true, beforeJson: true, afterJson: true },
   });
@@ -104,7 +104,7 @@ export async function rotationContext(tx: Prisma.TransactionClient, storeId: str
   const full = await fullTimeContext(tx, storeId, date);
   if (!full.order) return { ...full, entries: null };
   const candidates = await Promise.all(rows.map(async row => {
-    const previous = await tx.dailyEmployeeRow.findFirst({ where: { storeId, membershipId: row.membershipId, isHidden: false, board: { businessDate: { lt: atUtc(date) } } }, orderBy: { board: { businessDate: "desc" } }, select: { board: { select: { businessDate: true, rows: { where: { isHidden: false }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { membershipId: true } } } } } });
+    const previous = await tx.dailyEmployeeRow.findFirst({ where: { storeId, membershipId: row.membershipId, isHidden: false, board: { businessDate: { lt: dateAtUtc(date) } } }, orderBy: { board: { businessDate: "desc" } }, select: { board: { select: { businessDate: true, rows: { where: { isHidden: false }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { membershipId: true } } } } } });
     const leave = row.membership.employmentType === "FULL_TIME" && full.leaveReturns.find(entry => entry.membershipId === row.membershipId);
     return { membershipId: row.membershipId, employmentType: row.membership.employmentType!, lastPosition: previous ? previous.board.rows.findIndex(item => item.membershipId === row.membershipId) + 1 : null, lastBusinessDate: previous?.board.businessDate.toISOString().slice(0, 10) ?? null, ...(leave ? { leaveStartDate: leave.leaveStartDate } : {}) };
   }));

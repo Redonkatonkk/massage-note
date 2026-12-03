@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import { isE164Phone } from "./delivery-recipient.js";
 import {
@@ -27,8 +28,9 @@ import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 import { readSnapshotMonthToDate } from "./daily-snapshot-earnings.js";
 import { personalClosingCashDue, personalClosingPaymentRecord } from "./personal-closing-payment.js";
+import { payrollPayoutHistory, payrollPayoutRulesOn } from "./payroll-payout-rules.js";
+import { dailyPayout } from "./settlement-payout-state.js";
 
-const dateAtUtc = (date: string) => new Date(`${date}T00:00:00.000Z`);
 
 interface PreviewWarning {
   code: string;
@@ -147,7 +149,9 @@ export class ClosingsService {
       this.safeNumber(BigInt(employee.cashLargeFeeDividendCents) + BigInt(employee.cardLargeFeeDividendCents));
     const confirmedTipWageCents =
       this.safeNumber(BigInt(employee.cashTipDividendCents) + BigInt(employee.cardTipDividendCents));
-    const dailySettlementEnabled = cashSettlement?.status === "SETTLED" ? cashSettlement.dailySettlementEnabled : target.dailySettlementEnabled;
+    const payout = preview.employees[0]?.payout;
+    const dailySettlementEnabled = cashSettlement?.status === "SETTLED" ? cashSettlement.dailySettlementEnabled
+      : payout?.inheritsDailySettlement ?? target.dailySettlementEnabled;
     const dailySettlementPayoutCents = cashSettlement?.status === "SETTLED" && dailySettlementEnabled
       ? this.safeNumber(cashSettlement.cashAcquiredServiceWageCents + cashSettlement.additionalServiceWagePaidCents + cashSettlement.nonCashTipPaidCents)
       : this.safeNumber(BigInt(confirmedLargeFeeWageCents) + BigInt(employee.cardTipDividendCents));
@@ -171,6 +175,7 @@ export class ClosingsService {
           this.safeNumber(BigInt(confirmedLargeFeeWageCents) + BigInt(confirmedTipWageCents)),
       },
       cashSettlement: cashSettlement ? { status: cashSettlement.status, version: cashSettlement.version, settledAt: cashSettlement.settledAt, dailySettlementEnabled: cashSettlement.dailySettlementEnabled } : { status: "UNSETTLED", version: 0, settledAt: null },
+      ...(payout ? { payout } : {}),
       records: preview.personalRecords ?? [],
     };
   }
@@ -448,7 +453,7 @@ export class ClosingsService {
   ) {
     const store = await client.store.findFirst({
       where: { id: storeId, status: "ACTIVE", deletedAt: null },
-      select: { id: true, timezone: true, businessCutoffLocal: true },
+      select: { id: true, timezone: true, payrollPayoutRules: true },
     });
     if (!store) {
       throw new NotFoundException({
@@ -459,7 +464,6 @@ export class ClosingsService {
     const currentDate = (useDeviceTime ? businessDateFor : storeBusinessDateFor)({
       startAt: useDeviceTime ? deviceNow() : new Date(),
       timezone: store.timezone,
-      cutoffLocal: store.businessCutoffLocal,
     });
     if (businessDate > currentDate) {
       throw new BadRequestException({
@@ -467,6 +471,7 @@ export class ClosingsService {
         messageZh: "不能对未来营业日进行日结",
       });
     }
+    const payoutRules = payrollPayoutRulesOn(payrollPayoutHistory(store.payrollPayoutRules), businessDate);
     const [records, giftCardSales, activeClosing, settlements] = await Promise.all([
       client.workRecord.findMany({
         where: {
@@ -585,6 +590,8 @@ export class ClosingsService {
           cashServiceCents: bigint;
         }>;
         personalClosingPaymentRecords: PersonalClosingPaymentRecord[];
+        cashReceiptsCents: bigint;
+        cashAcquiredWagesCents: bigint;
         incompleteRecordCount: number;
       }
     >();
@@ -604,6 +611,8 @@ export class ClosingsService {
         employeeIncomeCents: 0n,
         personalClosingCashRecords: [],
         personalClosingPaymentRecords: [],
+        cashReceiptsCents: 0n,
+        cashAcquiredWagesCents: 0n,
         incompleteRecordCount: 0,
       };
       current.recordCount += 1;
@@ -617,6 +626,8 @@ export class ClosingsService {
       current.employeeIncomeCents +=
         record.totalLargeFeeWageCents + (record.totalTipCents ?? 0n);
       if (record.status === "CONFIRMED") {
+        current.cashReceiptsCents += record.cashServiceCents ?? 0n;
+        current.cashAcquiredWagesCents += record.cashAcquiredServiceWageCents ?? 0n;
         current.personalClosingCashRecords.push({
           grossFeeBaseCents: record.grossFeeBaseCents,
           cashServiceCents: record.cashServiceCents ?? 0n,
@@ -628,13 +639,21 @@ export class ClosingsService {
     }
     const settledMemberships = new Set(settlements.map(settlement => settlement.membershipId));
     let unsettledCashCount = 0;
-    const employees = [...employeeMap.values()].map(
-      ({ personalClosingCashRecords, personalClosingPaymentRecords, dailySettlementEnabled, ...item }) => {
+    const employees = await Promise.all([...employeeMap.values()].map(
+      async ({ personalClosingCashRecords, personalClosingPaymentRecords, dailySettlementEnabled, cashReceiptsCents, cashAcquiredWagesCents, ...item }) => {
         const paymentDividends = calculatePersonalClosingPaymentDividends(
           personalClosingPaymentRecords,
         );
-        const cashDue = personalClosingCashDue(paymentDividends, dailySettlementEnabled);
-        if (item.role === "EMPLOYEE" && cashDue > 0n && !settledMemberships.has(item.membershipId)) {
+        const custom = payoutRules && item.role !== "OWNER"
+          ? await dailyPayout(client, storeId, item.membershipId, businessDate) : undefined;
+        const cashDue = personalClosingCashDue(paymentDividends, dailySettlementEnabled, custom ? payoutRules : undefined);
+        const payout = custom && {
+          ...custom, legacyDailyCashCents: this.safeNumber(cashDue),
+          inheritsDailySettlement: dailySettlementEnabled && Object.values(payoutRules!).some(rule => rule === null),
+          cashHandoffCents: this.safeNumber(cashReceiptsCents - (payoutRules?.CASH_SERVICE ? 0n : cashAcquiredWagesCents)
+            + (payoutRules?.CASH_TIP ? paymentDividends.cashTipDividendCents - BigInt(custom.directCents) : 0n)),
+        };
+        if (item.role === "EMPLOYEE" && ((cashDue > 0n && !settledMemberships.has(item.membershipId)) || (custom?.dailyCashCents ?? 0) > 0)) {
           unsettledCashCount += 1;
         }
         return this.safeTotals({
@@ -644,9 +663,10 @@ export class ClosingsService {
               personalClosingCashRecords,
             ),
           ...paymentDividends,
+          ...(payout ? { payout } : {}),
         });
       },
-    );
+    ));
     if (unsettledCashCount > 0) {
       warnings.push({ code: "CASH_UNSETTLED", labelZh: "员工现金尚未结清", blocking: true, count: unsettledCashCount, recordIds: [] });
     }

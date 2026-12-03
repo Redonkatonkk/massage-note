@@ -2,7 +2,7 @@
 
 **[English](DEVELOPMENT.md)** | **简体中文**
 
-> 适用版本：`1.69.1`
+> 适用版本：`1.70.0`
 
 本文只记录当前仓库的开发流程。业务含义看 [`PRODUCT.md`](../product/PRODUCT.zh-CN.md)，代码边界看 [`ARCHITECTURE.md`](ARCHITECTURE.zh-CN.md)，HTTP 细节看 [`API.md`](API.zh-CN.md)。
 
@@ -24,6 +24,8 @@ pnpm db:deploy
 pnpm dev
 ```
 
+本地测试自动轮转时，在根目录 `.env` 中将 `DISPATCH_ROTATION_STORE_ID` 设为本地店铺 UUID。留空可测试每周出勤和手动调序。
+
 Web 固定使用 `http://localhost:3000`，用 `curl --fail` 确认可访问，不默认调用浏览器。保留原因：遵循用户的代码验证偏好，并确保验收端口稳定。API 存活与就绪检查分别是：
 
 ```text
@@ -31,7 +33,7 @@ http://localhost:4000/api/v1/health
 http://localhost:4000/api/v1/health/ready
 ```
 
-Firebase 和 MiniMax 的运行边界见 [安全说明](../operations/SECURITY.zh-CN.md)；本地没有 Firebase 时，Web 与 API 两侧须显式开启开发登录。保留原因：单侧启用不能建立开发会话，生产认证另由强制关闭逻辑保护。
+Firebase、OpenAI 和可选的 MiniMax 转写的运行边界见 [安全说明](../operations/SECURITY.zh-CN.md)；本地没有 Firebase 时，Web 与 API 两侧须显式开启开发登录。保留原因：单侧启用不能建立开发会话，生产认证另由强制关闭逻辑保护。
 
 ## 每日收入快照
 

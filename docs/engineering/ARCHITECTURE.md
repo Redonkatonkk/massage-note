@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](ARCHITECTURE.zh-CN.md)**
 
-> Verified against version: `1.69.1`
+> Verified against version: `1.70.0`
 
 Massage note is a TypeScript modular monolith managed by the pnpm workspace. Web, API and shared packages are developed and tested in the same repository. Production can be run as a Web/API dual container or simultaneously in a Synology single image.
 
@@ -90,7 +90,7 @@ Web visuals are loaded in order of `globals.css` (basic rules and color variable
 - `i18n.ts`: interface entries, stable error code translation and custom project name mapping.
 - `types.ts`: Some handwritten response types; roles, weekly schedules and settlement scopes reuse domain/contract types, and the rest of the responses must be synchronized when changing. Reason: The actual entry, style cascading and life cycle have public implementations, and repeated implementations will lose consistency.
 - `money.ts`, `time.ts`, `closing.ts`, etc.: UI-less display and status helper functions and tests.
-- `svg-png.ts`: individual daily statement shares SVG loading, canvas capacity limit, PNG conversion and temporary URL recycling with interval settlement; each entry retains device scaling, file name and return type. Reason: Only one location is maintained for the same conversion and failure processing, and the exported content and financial amounts are still provided by the shared SVG template and server.
+- `svg-png.ts` loads the SVG, checks canvas capacity, converts it to PNG and releases temporary URLs for Web daily-statement export. The shared SVG template supplies the content, and the API supplies the financial amounts.
 - `realtime.ts` / `realtime-client.ts`: Sharing SSE connections on the same page and in the same store, serially merging REST reloads; the heartbeat pauses for 10 seconds to rebuild the connection, supplementary reading every 30 seconds during abnormal periods, paused when hidden or offline, complete supplementary reading when visible/connected again. `realtime-scope.ts` selects the refresh scope by entity and business day; changes in employee rows/tables of earlier dates also refresh the subsequent dates being viewed, and future automatic scheduling will use the latest attendance accordingly, and today's initialized order will be retained.
 - `business-date-calendar-cache.ts`: The home page holds a memory cache grouped by store/month, up to twelve months, merges in-transit requests of the same month, and retains them by remounting across tables; reuses calendars, directories, and member data when cutting dates, and re-reads the target table. Local business operations, manual refresh and cross-day cache clearing; automatic synchronization and complete re-reading of the network only refresh the business data, do not re-obtain the read calendar, mark changes caused by other devices are updated after manual refresh; old requests cannot backfill the invalid cache. New panel subscriptions to SSE only initialize themselves and do not trigger complete re-reading of subscribed homepages. The cache is not written to the browser storage, the store is reinitialized, and the financial calendar is read when it is opened. Reason: The actual entry, style cascading and life cycle have public implementations, and repeated implementations will lose consistency.
 
@@ -125,6 +125,8 @@ The Controller is only responsible for HTTP adaptation and shared contract resol
 
 ## Typical write link
 
+The API uses [`dateAtUtc`](../../apps/api/src/common/utc-date.ts) to turn calendar-date strings into UTC-midnight values for database filters and writes. [`businessDateFor`](../../packages/domain/src/business-day.ts) determines the natural date in the effective time zone. Keep time-zone selection separate from database date conversion so device dates, scheduling and historical snapshots keep their own meaning.
+
 ```text
 Web form
   → packages/contracts Zod check
@@ -153,13 +155,15 @@ Kanban reads placeholders and protects its employee rows, statistics and calenda
 
 ## Financial and historical data
 
+Store payroll payout rules are versioned by effective business date on the store. The settlement replay allocates legacy receipts and configured cash/check independently within each earnings item. Daily cash and interval payments use the same versioned, amount-based ledger, and paid cash uses the registration date for drawer reconciliation.
+
 The domain function `calculateCashChange` computes expected drawer movement for the legacy daily-closing snapshot `store.cashChangeCents`. The business overview balance reads confirmed cash receipts and active settlement payouts together in a repeatable-read transaction. Cash settlement, work record writes and closing share the business-day advisory lock. Closing rechecks the cash exception inside that lock before creating the immutable snapshot. Board rows publish only the settlement status, with store totals still scoped to managers. Reason: posted cash affects the balance immediately and closing must respect concurrent changes.
 
 - The persistent amount uses integer cents; the final calculation of the domain layer uses `bigint`, and the commission uses basis points. Reason: Integer cents avoid floating point errors, and cents are used to accurately express commissions.
 - The formula fact source is `packages/domain/src/finance.ts`, the amount formatting is not the ledger calculation. Reason: Formatting only changes the display and should not produce a second set of accounting algorithms.
 - When the work record is created, it saves the project, duration, price, discount, commission and source, salary, time zone and business day deadline snapshot. Reason: History reading depends on the content when it occurs, not the current directory.
 - Modifying the directory or commission cannot overwrite the closed historical days; the allowed recalculation of the current business day must go through the server-side process. Reason: Amounts, payment ledgers and historical snapshots have their own origins and cannot be replaced by formatting or the latest settings.
-- Daily closing, cash closing and payroll closing are different ledgers/states and should not be combined into one overridable total. Salary registration uses `PayrollEntryForm` to unify employees, date ranges, amounts and salary sources; calendar payments use `EmployeeSettlementPaymentsService` to calculate the outstanding amount and revision, obtain relevant business day locks in the Serializable transaction, verify revisions and save the actual payment ledger, audit and idempotency results. `PayrollSettlementConfirmation` associates the ledger one-to-one, and only saves the outstanding amount and manual deduction at the time of confirmation. The employee, scope, source and soft deletion status are read from the parent ledger to avoid modification/restoration desynchronization. Domain function `settlement-calendar.ts` consolidates scope confirmation and daily cash income; documents/text messages continue to use the complete work record snapshot. Manual and historical payroll ledger does not infer settlement confirmations, old sources remain unknown. Reason: Amounts, payment ledgers and historical snapshots have their own origins and cannot be replaced by formatting or the latest settings.
+- Daily closing, cash settlement and payroll have separate balances. `EmployeeSettlementPaymentsService` validates the preview revision and saves payment, audit and idempotency records in a serializable transaction with business-day locks. `PayrollSettlementConfirmation` stores the balance at registration, the deduction and the amount-based flag. Employee, date range, earnings scope and actual payment come from the parent ledger entry. Balance reads load overlapping amount-based periods in full before returning the selected dates. `settlement-calendar.ts` applies daily cash receipts and replays active ledger entries in posting order. Old confirmations retain their range coverage. Statements still use the complete work records.
 - For detailed product specifications, see [`PRODUCT.md`](../product/PRODUCT.md).
 - `AnalyticsDailyReport` reuses its existing daily-subtotal request to provide the overview and income chart with amounts from the same scope. Overview and period bars share daily amount aggregation without recreating financial formulas or adding requests. Average curves and the calendar form the main area; other analysis and subtotals stay below. Reason: overview, charts, and breakdowns must use server facts under the same filters.
 

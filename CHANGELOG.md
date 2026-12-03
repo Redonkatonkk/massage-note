@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.70.0 — 2026-12-02
+
+- Combine shared store AI and retired audit capture with the local payroll payout rules, store-specific dispatch, and repository cleanup.
+
 ## 1.69.1 — 2026-12-02
 
 - Allow the NAS application role to finish AI chat turns and persist replies and tool results. AI message text and identity fields remain protected.
@@ -19,6 +23,52 @@ For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page sav
 ## 1.68.0 — 2026-12-02
 
 - The store assistant uses GPT-6.2 Sol and GPT-Transcribe. Work, finance, and the assistant page share a persistent store conversation. Clear routine work and schedule changes save directly. Sensitive operations require confirmation.
+
+## 1.67.6 — 2026-12-02
+
+- Remove the unused recovery download helper and the Mac agent's retired daily-statement PNG renderer. The agent still reconciles historical PNG receipts, and Web PNG export and employee-subtotal attachments remain available.
+- Remove redundant Web translation entries and an unused motion selector while preserving the effective copy and styles.
+- Share the API's UTC date conversion, active store and employee checks for work records, and versioned conditions for catalog updates. Business-day calculations use the natural date in the effective time zone. Historical cutoff values remain available in snapshots and API responses.
+
+## 1.67.5 — 2026-12-02
+
+- Temporarily hide Work bot settings, help and the demo link. Old settings links open Store settings. The Web app stops requesting bot settings. NAS needs a Web update.
+
+## 1.67.4 — 2026-12-02
+
+- Remove the sample text from tomorrow’s dispatch settings. NAS needs a Web update.
+
+## 1.67.3 — 2026-12-02
+
+- Place the name-only store dropdown next to the Today heading for accounts with multiple stores. Update NAS Web.
+
+## 1.67.2 — 2026-12-02
+
+- Enter a 10-digit U.S. recipient number for tomorrow’s dispatch texts. Settings add `+1` automatically. NAS needs a Web update.
+
+## 1.67.1 — 2026-12-02
+
+- Set daily cash and payroll-cycle checks as the defaults for new stores and prefill unconfigured items. Group the payroll form by receipt source and simplify the percentage fields. Update NAS Web/API.
+
+## 1.67.0 — 2026-12-02
+
+- Configure cash timing and the check percentage independently for each of the four earnings items. Daily cash and interval payments share their outstanding balances. Update NAS Web/API and apply the database migration.
+
+## 1.66.2 — 2026-12-02
+
+- Replace the login page menu with direct Chinese and English buttons in the top-right corner. NAS needs a Web update.
+
+## 1.66.1 — 2026-12-02
+
+- Align the +1 prefix and phone number input on the login page and show one focus outline around the full field. NAS needs a Web update.
+
+## 1.66.0 — 2026-12-01
+
+- Give each store its own automatic ordering settings. New stores use weekly attendance and manual ordering by default. The original store can continue using its full-time / part-time rotation when configured on the server. Update NAS Web/API and apply the database migration.
+
+## 1.65.0 — 2026-12-01
+
+- Record multiple payments for the same payroll period. Each payment reduces the outstanding balance, and the range shows as settled once the balance is zero. Update NAS Web/API and apply the database migration.
 
 ## 1.64.4 — 2026-11-30
 

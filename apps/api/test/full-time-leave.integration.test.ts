@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "@massage-note/database";
 import { rankingExplanationSchema } from "@massage-note/contracts";
 import { PrismaService } from "../src/database/prisma.service.js";
@@ -60,12 +60,14 @@ const explanation = (value: { rankingExplanation: unknown }) => rankingExplanati
 
 describe.skipIf(!enabled).sequential("full-time leave returns", () => {
   beforeEach(async () => {
+    vi.stubEnv("DISPATCH_ROTATION_STORE_ID", storeId);
     await prisma.user.create({ data: { id: userId, firebaseUid: `leave-${userId}`, phoneE164: `+1917${randomInt(10000000, 99999999)}` } });
     await prisma.store.create({ data: { id: storeId, storeCode: String(randomInt(0, 1000000)).padStart(6, "0"), name: "Leave rotation", timezone: "UTC", businessCutoffLocal: "00:00", globalCommissionBps: 5000, status: "ACTIVE", automaticDispatchEnabled: true, weeklyDispatchJson: schedule(), weeklyDispatchEffectiveFrom: new Date("2027-01-01") } });
     await prisma.storeMembership.createMany({ data: [{ id: ownerId, storeId, userId, role: "OWNER", isServiceProvider: false, displayName: "Owner", displayNameNormalized: "owner" }, ...all.map((id, index) => ({ id, storeId, role: "EMPLOYEE" as const, employmentType: id === part ? "PART_TIME" as const : "FULL_TIME" as const, displayName: `Staff ${index}`, displayNameNormalized: `staff ${index}`, joinedAt: new Date("2026-01-01") }))] });
     await prisma.store.update({ where: { id: storeId }, data: { ownerMembershipId: ownerId } });
   });
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await prisma.storeDataImportPreview.deleteMany({ where: { storeId } });
     await prisma.auditLog.deleteMany({ where: { storeId } });
     await prisma.domainOutbox.deleteMany({ where: { storeId } });

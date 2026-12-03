@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { fullTimePartTimeDispatchRule } from "@massage-note/contracts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -12,7 +13,7 @@ vi.mock("../../lib/api", () => ({ apiRequest: vi.fn(), errorMessage: (error: Err
 vi.mock("../decision-dialog", () => ({ useDecision: () => ({}) }));
 const store: StoreDetails = { id: "store", storeCode: "123456", name: "Test store", timezone: "America/New_York", businessCutoffLocal: "22:00", status: "ACTIVE", version: 3,
   globalCommissionBps: 6000, mondayThursdayAutoDiscountEnabled: false, mondayThursdayAutoDiscountThresholdCents: 0, mondayThursdayAutoDiscountAmountCents: 0,
-  giftCardAutoDiscountEnabled: false, giftCardAutoDiscountThresholdCents: 0, giftCardAutoDiscountBps: 0, closingDefaultLocale: "zh_CN", automaticDispatchEnabled: false,
+  giftCardAutoDiscountEnabled: false, giftCardAutoDiscountThresholdCents: 0, giftCardAutoDiscountBps: 0, closingDefaultLocale: "zh_CN", automaticDispatchEnabled: false, dispatchRuleId: null, availableDispatchRules: [fullTimePartTimeDispatchRule],
   ownerMembershipId: "owner", ownerMembership: { id: "owner", displayName: "Owner", userId: "owner" },
   cashSettlementEnabled: false, cashSettlementCycle: "WEEKLY", cashResetWeekday: 1, cashResetMonthDay: 1, cashResetAmountCents: 0 };
 let root: Root, container: HTMLDivElement;
@@ -27,7 +28,7 @@ afterEach(async () => { await act(async () => root.unmount()); container.remove(
 async function mount(role: "OWNER" | "EMPLOYEE" = "OWNER", busy = false, details = store) {
   await act(async () => root.render(<StorePanel store={details} timezones={["UTC", "America/New_York", "America/Los_Angeles"]} membership={{ id: "owner", role, displayName: "Owner", isServiceProvider: false, store: details }} members={[]} busy={busy} run={async action => action()} reload={reload} />));
 }
-const group = () => container.querySelector('[aria-label="店内现金结算"]')!;
+const group = () => container.querySelector('[aria-label="店内现金余额"]')!;
 async function select(index: number, value: string) {
   await act(async () => { const field = group().querySelectorAll("select")[index]!; field.value = value; field.dispatchEvent(new Event("change", { bubbles: true })); });
 }
@@ -86,6 +87,50 @@ it("translates reset settings, weekdays and missing-history guidance", () => {
   }
 });
 
+it("shows four individual wage rules and saves the store's cash and check settings together", async () => {
+  await mount();
+  const rows = [...container.querySelectorAll(".payroll-payout-row")];
+  expect(rows.map(row => row.querySelector("strong")?.textContent)).toEqual(["现金大费", "现金小费", "刷卡大费", "刷卡小费"]);
+  expect(rows.map(row => row.querySelector("select")?.value)).toEqual(["DAILY", "DAILY", "PERIOD", "PERIOD"]);
+  expect(rows.map(row => row.querySelector("input")?.value)).toEqual(["0", "0", "100", "100"]);
+  expect(rows.flatMap(row => [...row.querySelectorAll("option")].map(option => option.textContent))).not.toContain("沿用原规则");
+  expect(rows.map(row => row.textContent?.match(/现金 (0|100)%/))).toEqual([null, null, null, null]);
+  expect([...container.querySelectorAll(".payroll-payout-example dd")].map(amount => amount.textContent)).toEqual(["$60.00", "$70.00"]);
+  expect(container.querySelector(".payroll-payout-status")?.textContent).toBe("保存店铺设置后应用这组规则。");
+  const configured = [["PERIOD", "70"], ["DIRECT", "0"], ["PERIOD", "70"], ["PERIOD", "100"]];
+  for (const [index, [timing, percent]] of configured.entries()) {
+    const row = rows[index]!;
+    await act(async () => {
+      const select = row.querySelector("select")!;
+      select.value = timing!;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      const input = row.querySelector("input")!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, percent);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  expect(rows[3]!.querySelector("select")?.selectedOptions[0]?.textContent).toBe("随工资周期发");
+  expect([...container.querySelectorAll(".payroll-payout-example dd")].map(amount => amount.textContent)).toEqual(["$10.00", "$30.00", "$90.00"]);
+  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(request).toHaveBeenCalledWith("/stores/store", expect.objectContaining({ method: "PATCH", body: expect.objectContaining({ payrollPayoutRules: {
+    CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 7000 }, CASH_TIP: { cashTiming: "DIRECT", checkBps: 0 },
+    NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 7000 }, NON_CASH_TIP: { cashTiming: "PERIOD", checkBps: 10000 },
+  } }) }));
+});
+
+it("preserves saved rules while filling older unconfigured items with the new defaults", async () => {
+  await mount("OWNER", false, { ...store, payrollPayoutSettings: {
+    effectiveFrom: "2026-12-03",
+    rules: { CASH_SERVICE: null, CASH_TIP: { cashTiming: "DIRECT", checkBps: 0 },
+      NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 7000 }, NON_CASH_TIP: null },
+  } });
+  const rows = [...container.querySelectorAll(".payroll-payout-row")];
+  expect(rows.map(row => row.querySelector("select")?.value)).toEqual(["DAILY", "DIRECT", "PERIOD", "PERIOD"]);
+  expect(rows.map(row => row.querySelector("input")?.value)).toEqual(["0", "0", "70", "100"]);
+});
+
 const smsGroup = () => container.querySelector('[role="group"][aria-label="自动发送明日排工"]');
 const checkbox = (label: string) => container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
 async function fillInput(name: string, value: string) {
@@ -96,31 +141,46 @@ async function fillInput(name: string, value: string) {
   });
 }
 
-it("reveals the dispatch SMS controls with automatic ranking, then saves number and time with store settings", async () => {
+it.each(["6465550123", "+1 (646) 555-0123"])("shows dispatch SMS controls and saves %s with +1", async (phone) => {
   await mount();
   expect(smsGroup()).toBeNull();
   await act(async () => checkbox("每日开门排位").click());
+  expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+  const rule = container.querySelector<HTMLSelectElement>('select[name="dispatchRuleId"]')!;
+  await act(async () => {
+    rule.value = fullTimePartTimeDispatchRule;
+    rule.dispatchEvent(new Event("change", { bubbles: true }));
+  });
   expect(smsGroup()).not.toBeNull();
   expect(smsGroup()!.querySelector('input[type="tel"]')).toBeNull();
   await act(async () => checkbox("自动发送明日排工").click());
   expect(smsGroup()!.querySelector<HTMLInputElement>('input[type="time"]')!.value).toBe("21:00");
-  await fillInput("dispatchSmsPhone", "+16465550123");
+  const recipient = smsGroup()!.querySelector<HTMLInputElement>('input[type="tel"]')!;
+  expect(recipient.checkValidity()).toBe(false);
+  await fillInput("dispatchSmsPhone", "646555012");
+  expect(recipient.checkValidity()).toBe(false);
+  await fillInput("dispatchSmsPhone", phone);
+  expect(recipient.value).toBe("6465550123");
+  expect(recipient.checkValidity()).toBe(true);
   await fillInput("dispatchSmsTime", "19:45");
   await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(request).toHaveBeenCalledWith("/stores/store", expect.objectContaining({ method: "PATCH", body: expect.objectContaining({
-    version: 3, automaticDispatchEnabled: true, dispatchSms: { enabled: true, sendTimeLocal: "19:45", phoneE164: "+16465550123" },
+    version: 3, automaticDispatchEnabled: true, dispatchRuleId: fullTimePartTimeDispatchRule, dispatchSms: { enabled: true, sendTimeLocal: "19:45", phoneE164: "+16465550123" },
   }) }));
   expect(container.textContent).toContain("店铺设置已保存");
 });
 
-it("shows the latest result and device support while preserving saved values when ranking is turned off", async () => {
-  const dispatchSms = { enabled: true, sendTimeLocal: "20:00", phoneE164: "+16465550123" };
+it.each([["+16465550123", "6465550123"], ["+442079460123", "+442079460123"]])("preserves saved recipient %s when ranking is turned off", async (phoneE164, displayedPhone) => {
+  const dispatchSms = { enabled: true, sendTimeLocal: "20:00", phoneE164 };
   request.mockImplementation(async path => {
     if (path.endsWith("/dispatch-sms/status")) return { status: "CANCELLED", targetDate: "2026-11-25", lastErrorCode: "RANKING_NOT_READY" };
     if (path.endsWith("/closing-delivery-agent/status")) return { tokenPrefix: "abc", lastSeenAt: new Date().toISOString(), revokedAt: null, lastStatusJson: { messagesAvailable: true } };
     return null;
   });
-  await mount("OWNER", false, { ...store, automaticDispatchEnabled: true, dispatchSms });
+  await mount("OWNER", false, { ...store, automaticDispatchEnabled: true, dispatchRuleId: fullTimePartTimeDispatchRule, dispatchSms });
+  const recipient = smsGroup()!.querySelector<HTMLInputElement>('input[type="tel"]')!;
+  expect(recipient.value).toBe(displayedPhone);
+  expect(recipient.checkValidity()).toBe(true);
   expect(smsGroup()!.textContent).toContain("已跳过");
   expect(smsGroup()!.textContent).toContain("请在明日看板核对");
   expect(container.querySelector(".store-device")!.textContent).toContain("需升级代理");
@@ -137,4 +197,17 @@ it("hides recipient details and status requests from employees", async () => {
   expect(smsGroup()).toBeNull();
   expect(container.querySelector(".store-device")).toBeNull();
   expect(request).not.toHaveBeenCalled();
+});
+
+it("explains unavailable automatic ordering while allowing other store settings to be saved", async () => {
+  await mount("OWNER", false, { ...store, availableDispatchRules: [] });
+  const toggle = container.querySelector<HTMLInputElement>('input[aria-label="每日开门排位"]')!;
+  expect(toggle.disabled).toBe(true);
+  expect(toggle.checked).toBe(false);
+  expect(container.textContent).toContain("当前店铺暂无可用的自动排位规则");
+  expect(container.querySelector('select[name="dispatchRuleId"]')).toBeNull();
+  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  const write = request.mock.calls.find(([, options]) => options?.method === "PATCH")!;
+  expect(write[1]!.body).toMatchObject({ automaticDispatchEnabled: false });
+  expect(write[1]!.body).not.toHaveProperty("dispatchRuleId");
 });

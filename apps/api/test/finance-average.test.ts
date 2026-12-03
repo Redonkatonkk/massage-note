@@ -7,6 +7,7 @@ it("所选范围平均值只包含已日结折后业绩，包含卖卡但排除�
     { businessDate: new Date("2026-09-03") },
   ]);
   const prisma = {
+    store: { findUniqueOrThrow: vi.fn().mockResolvedValue({ payrollPayoutRules: null, ownerMembershipId: null }) },
     workRecord: { groupBy: vi.fn().mockResolvedValue([]) },
     giftCardSale: { groupBy: vi.fn().mockResolvedValue([]) },
     storeMembership: { findMany: vi.fn().mockResolvedValue([]) },

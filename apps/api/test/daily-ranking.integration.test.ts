@@ -3,7 +3,7 @@ import { ConflictException, ForbiddenException } from "@nestjs/common";
 import type { User } from "@massage-note/database";
 import { rankingExplanationSchema } from "@massage-note/contracts";
 import { businessDateFor } from "@massage-note/domain";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { BoardsService } from "../src/boards/boards.service.js";
 import { DailyRankingService } from "../src/boards/daily-ranking.service.js";
 import { IdempotencyService } from "../src/common/idempotency.service.js";
@@ -32,7 +32,6 @@ const storeCutoff = "00:00";
 const today = businessDateFor({
   startAt: new Date(),
   timezone: storeTimezone,
-  cutoffLocal: storeCutoff,
 });
 const relativeDate = (days: number) => {
   const date = new Date(`${today}T00:00:00.000Z`);
@@ -47,6 +46,7 @@ let workRecordId = "";
 
 describe.skipIf(!enabled).sequential("每日开门排位", () => {
   beforeAll(async () => {
+    vi.stubEnv("DISPATCH_ROTATION_STORE_ID", storeId);
     await prisma.user.createMany({
       data: [ownerId, employeeUserId, applicantUserId].map((id, index) => ({
         id,
@@ -174,6 +174,7 @@ describe.skipIf(!enabled).sequential("每日开门排位", () => {
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     if (enabled) {
       await prisma.auditLog.deleteMany({ where: { storeId } });
       await prisma.domainOutbox.deleteMany({ where: { storeId } });

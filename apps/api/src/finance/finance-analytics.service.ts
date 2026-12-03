@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import type { User } from "@massage-note/database";
 import type { FinanceAnalyticsQuery, FinanceAnalyticsResponse } from "@massage-note/contracts";
@@ -6,7 +7,6 @@ import { businessDateFor, deviceNow } from "../common/device-time.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
-const asDate = (date: string) => new Date(`${date}T00:00:00Z`);
 
 @Injectable()
 export class FinanceAnalyticsService {
@@ -18,25 +18,25 @@ export class FinanceAnalyticsService {
       if (!hasStoreCapability(membership.role, "FINANCE_READ_STORE")) throw new ForbiddenException("普通员工不能查看全店经营分析");
       const store = await client.store.findFirst({ where: { id: storeId, status: "ACTIVE", deletedAt: null } });
       if (!store) throw new NotFoundException("店铺不存在或已停用");
-      const today = businessDateFor({ startAt: deviceNow(), timezone: store.timezone, cutoffLocal: store.businessCutoffLocal });
+      const today = businessDateFor({ startAt: deviceNow(), timezone: store.timezone });
       const dateTo = query.dateTo ?? today;
       const base = { storeId, deletedAt: null };
       const highlightedOnly = query.highlightFilter === "ONLY_HIGHLIGHTED";
       const workBase = { ...base, status: { not: "PLACEHOLDER" as const } };
       const closingBase = { storeId, status: "CLOSED" as const };
       const [recordStart, saleStart, closingStart, lostCustomerStart] = await Promise.all([
-        client.workRecord.aggregate({ where: { ...workBase, businessDate: { lte: asDate(dateTo) } }, _min: { businessDate: true } }),
-        client.giftCardSale.aggregate({ where: { ...base, businessDate: { lte: asDate(dateTo) } }, _min: { businessDate: true } }),
-        client.businessDayClosing.aggregate({ where: { ...closingBase, businessDate: { lte: asDate(dateTo) } }, _min: { businessDate: true }, _max: { businessDate: true } }),
-        client.lostCustomer.aggregate({ where: { ...base, businessDate: { lte: asDate(dateTo) } }, _min: { businessDate: true } }),
+        client.workRecord.aggregate({ where: { ...workBase, businessDate: { lte: dateAtUtc(dateTo) } }, _min: { businessDate: true } }),
+        client.giftCardSale.aggregate({ where: { ...base, businessDate: { lte: dateAtUtc(dateTo) } }, _min: { businessDate: true } }),
+        client.businessDayClosing.aggregate({ where: { ...closingBase, businessDate: { lte: dateAtUtc(dateTo) } }, _min: { businessDate: true }, _max: { businessDate: true } }),
+        client.lostCustomer.aggregate({ where: { ...base, businessDate: { lte: dateAtUtc(dateTo) } }, _min: { businessDate: true } }),
       ]);
       const starts = [recordStart, saleStart, closingStart, lostCustomerStart].flatMap(r => r._min.businessDate ? [dateOnly(r._min.businessDate)] : []).sort();
       const dateFrom = query.dateFrom ?? starts[0] ?? dateTo;
       if (dateFrom > dateTo || dateTo > today) throw new BadRequestException("日期范围无效，结束日期不能晚于今天");
-      const businessDate = { gte: asDate(shiftAnalyticsDate(dateFrom, -29)), lte: asDate(dateTo) };
+      const businessDate = { gte: dateAtUtc(shiftAnalyticsDate(dateFrom, -29)), lte: dateAtUtc(dateTo) };
       const trendAsOf = closingStart._max.businessDate ? dateOnly(closingStart._max.businessDate) : null;
       const trendFrom = trendAsOf ? shiftAnalyticsDate(trendAsOf, -59) : null;
-      const closingDates = { gte: asDate(trendFrom && trendFrom < shiftAnalyticsDate(dateFrom, -29) ? trendFrom : shiftAnalyticsDate(dateFrom, -29)), lte: asDate(dateTo) };
+      const closingDates = { gte: dateAtUtc(trendFrom && trendFrom < shiftAnalyticsDate(dateFrom, -29) ? trendFrom : shiftAnalyticsDate(dateFrom, -29)), lte: dateAtUtc(dateTo) };
       const [records, sales, closings, lostCustomers] = await Promise.all([
         client.workRecord.findMany({ where: { ...workBase, businessDate }, select: { businessDate: true, startAt: true, storeTimezoneSnapshot: true, discountedFeePerformanceCents: true, giftCardServiceCents: true, isHighlighted: true } }),
         client.giftCardSale.findMany({ where: { ...base, businessDate }, select: { businessDate: true, amountCents: true } }),
@@ -46,7 +46,7 @@ export class FinanceAnalyticsService {
       const allRecords = records.map(r => ({ businessDate: dateOnly(r.businessDate), startAt: r.startAt, timezone: r.storeTimezoneSnapshot, revenueCents: calculateRevenue({ ...r, giftCardServiceCents: r.giftCardServiceCents ?? 0n, giftCardSalesAmountCents: 0n }), isHighlighted: r.isHighlighted }));
       const allSales = sales.map(r => ({ businessDate: dateOnly(r.businessDate), revenueCents: r.amountCents }));
       const closedDates = closings.map(r => dateOnly(r.businessDate));
-      const trendDates = trendAsOf && trendFrom ? closedDates.filter(date => date >= trendFrom && date <= trendAsOf).map(asDate) : [];
+      const trendDates = trendAsOf && trendFrom ? closedDates.filter(date => date >= trendFrom && date <= trendAsOf).map(dateAtUtc) : [];
       const trendScope = { ...base, businessDate: { in: trendDates } };
       const [trendRecords, trendSales] = trendDates.length ? await Promise.all([
         client.workRecord.findMany({ where: { ...trendScope, status: { not: "PLACEHOLDER" },

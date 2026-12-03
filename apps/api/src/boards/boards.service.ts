@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { readCashBalance, savedCashChange } from "./cash-balance.js";
 import { isDeepStrictEqual } from "node:util";
 import { businessDateFor, deviceNow, deviceTimezone } from "../common/device-time.js";
@@ -9,7 +10,8 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { Prisma, type Store, type User } from "@massage-note/database";
-import { rankingExplanationSchema } from "@massage-note/contracts";
+import { activeDispatchRule, usesFullTimeRotation } from "../stores/dispatch-rules.js";
+import { fullTimePartTimeDispatchRule, rankingExplanationSchema } from "@massage-note/contracts";
 import type {
   AddBoardRowInput,
   CalendarDateRangeQuery,
@@ -34,9 +36,10 @@ import { activeAuditWhere } from "../common/active-audit.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { personalClosingCashDue, personalClosingPaymentRecord } from "../finance/personal-closing-payment.js";
+import { payrollPayoutHistory, payrollPayoutRulesOn } from "../finance/payroll-payout-rules.js";
+import { dailyPayout } from "../finance/settlement-payout-state.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 
-const dateAtUtc = (date: string) => new Date(`${date}T00:00:00.000Z`);
 const weeklyDays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
 const emptyWeeklyDispatch = (): Record<(typeof weeklyDays)[number], string[]> => ({ monday: [], tuesday: [], wednesday: [], thursday: [], friday: [], saturday: [], sunday: [] });
 function weeklyDispatchFromJson(value: Prisma.JsonValue | null): Record<(typeof weeklyDays)[number], string[]> {
@@ -76,16 +79,17 @@ export class BoardsService {
   async getWeeklyDispatch(actor: User, storeId: string, businessDate?: string) {
     await this.access.requireCapability(actor.id, storeId, "MEMBERSHIP_MANAGE");
     const store = await this.findStore(this.prisma, storeId);
-    const date = businessDate ?? businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone), cutoffLocal: store.businessCutoffLocal });
+    const date = businessDate ?? businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone) });
     const board = await this.prisma.dailyBoard.findUnique({ where: { storeId_businessDate: { storeId, businessDate: dateAtUtc(date) } } });
     const closing = await this.prisma.businessDayClosing.findFirst({ where: { storeId, businessDate: dateAtUtc(date), status: "CLOSED" } });
-    const context = await fullTimeContext(this.prisma, storeId, date);
-    const orderReadOnly = !!closing || date < businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone), cutoffLocal: store.businessCutoffLocal });
-    const savedFullTimeOrder = orderReadOnly ? null : orderIds(board?.fullTimeOrderOverride ?? null);
+    const rotationEnabled = usesFullTimeRotation(store);
+    const context = rotationEnabled ? await fullTimeContext(this.prisma, storeId, date) : null;
+    const orderReadOnly = !!closing || date < businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone) });
+    const savedFullTimeOrder = !rotationEnabled || orderReadOnly ? null : orderIds(board?.fullTimeOrderOverride ?? null);
     const automaticFullTimeOrder = savedFullTimeOrder
       ? (await fullTimeContext(this.prisma, storeId, date, { ignoreCurrentOverride: true })).order
       : null;
-    return { businessDate: date, boardVersion: board?.version ?? 0, fullTimeOrder: context.order, savedFullTimeOrder, automaticFullTimeOrder, missingDate: context.missingDate, orderReadOnly, version: store.version, effectiveFrom: store.weeklyDispatchEffectiveFrom?.toISOString().slice(0, 10) ?? null,
+    return { businessDate: date, boardVersion: board?.version ?? 0, rotationEnabled, fullTimeOrder: context?.order ?? null, savedFullTimeOrder, automaticFullTimeOrder, missingDate: context?.missingDate ?? null, orderReadOnly, version: store.version, effectiveFrom: store.weeklyDispatchEffectiveFrom?.toISOString().slice(0, 10) ?? null,
       schedule: weeklyDispatchFromJson(store.weeklyDispatchJson) };
   }
 
@@ -101,12 +105,13 @@ export class BoardsService {
         select: { id: true, displayName: true, employmentType: true },
       });
       if (members.length !== ids.length) throw new BadRequestException({ code: "WEEKLY_DISPATCH_MEMBER_INVALID", messageZh: "排工表中包含已停用或不可参与记工的员工，请刷新后重试" });
-      if (store.automaticDispatchEnabled) {
+      if (usesFullTimeRotation(store)) {
         const missing = members.filter((member) => !member.employmentType);
         if (missing.length) throw new ConflictException({ code: "DAILY_RANKING_EMPLOYMENT_TYPE_REQUIRED", messageZh: `请先设置全职或兼职：${missing.map((member) => member.displayName).join("、")}` });
       }
-      const today = businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone), cutoffLocal: store.businessCutoffLocal });
+      const today = businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone) });
       if (input.businessDate && input.fullTimeOrder !== undefined) {
+        if (!usesFullTimeRotation(store)) throw new ConflictException({ code: "DAILY_RANKING_DISABLED", messageZh: "每日开门排位尚未开启" });
         if (input.businessDate < today) throw new ConflictException({ code: "DAILY_RANKING_PAST_DAY_NOT_ALLOWED", messageZh: "不能修改过去日期的全职内部顺序" });
         const closing = await transaction.businessDayClosing.findFirst({ where: { storeId, businessDate: dateAtUtc(input.businessDate), status: "CLOSED" } });
         if (closing) throw new ConflictException({ code: "BUSINESS_DAY_CLOSED", messageZh: "该营业日已经日结，不能修改内部顺序" });
@@ -147,13 +152,14 @@ export class BoardsService {
   async applyWeeklyDispatch(actor: User, storeId: string, businessDate: string, requestId: string) {
     const membership = await this.access.requireActiveMembership(actor.id, storeId);
     const store = await this.findStore(this.prisma, storeId);
-    const currentDate = businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone), cutoffLocal: store.businessCutoffLocal });
+    const currentDate = businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone) });
     if (businessDate < currentDate) {
       return { applied: false };
     }
     if (membership.role === "EMPLOYEE" && businessDate > currentDate) throw new ForbiddenException({ code: "WEEKLY_DISPATCH_FUTURE_APPLY_FORBIDDEN", messageZh: "员工不能初始化未来营业日" });
     return this.prisma.$transaction(async transaction => {
       await lockBusinessDay(transaction, storeId, businessDate);
+      await transaction.$queryRaw`SELECT id FROM stores WHERE id = ${storeId}::uuid FOR SHARE`;
       const currentStore = await this.findStore(transaction, storeId);
       const { rankingReady: _rankingReady, ...result } = await this.prepareWeeklyDispatch(
         transaction, currentStore, businessDate, currentDate, { userId: actor.id, membershipId: membership.id }, requestId,
@@ -165,7 +171,7 @@ export class BoardsService {
   // Both entry points hold the business-day lock before applying the template.
   async prepareWeeklyDispatch(
     transaction: Prisma.TransactionClient,
-    currentStore: Pick<Store, "id" | "weeklyDispatchEffectiveFrom" | "weeklyDispatchJson" | "automaticDispatchEnabled">,
+    currentStore: Pick<Store, "id" | "weeklyDispatchEffectiveFrom" | "weeklyDispatchJson" | "automaticDispatchEnabled" | "dispatchRuleId">,
     businessDate: string,
     currentDate: string,
     actor: { userId: string; membershipId: string | null },
@@ -248,10 +254,11 @@ export class BoardsService {
     const visible = rows.filter((row) => !row.isHidden);
     let explanation: Prisma.InputJsonValue | undefined;
     let rankedAt: Date | undefined;
-    const preserveManualOrder = isFuture && currentStore.automaticDispatchEnabled &&
+    const rule = activeDispatchRule(currentStore);
+    const preserveManualOrder = isFuture && rule !== null &&
       await this.hasManualDispatchOrder(transaction, storeId, board.id, activeHistory);
     let rankingReady = visible.length === 0 || (preserveManualOrder && !fresh.rankingPending);
-    if (!fresh.rankingPending && !preserveCurrentRows && !preserveManualOrder && currentStore.automaticDispatchEnabled && visible.length && visible.every((row) => row.membership.employmentType)) {
+    if (!fresh.rankingPending && !preserveCurrentRows && !preserveManualOrder && rule === fullTimePartTimeDispatchRule && visible.length && visible.every((row) => row.membership.employmentType)) {
       const context = await rotationContext(transaction, storeId, businessDate, visible);
       if (context.entries && context.order) {
         rankingReady = true;
@@ -261,7 +268,8 @@ export class BoardsService {
         const completeOrder = [...order, ...hidden];
         const entries = explained;
         const previousExplanation = rankingExplanationSchema.safeParse(fresh.rankingExplanation).data;
-        if (completeOrder.some((id, index) => id !== rows[index]?.membershipId)
+        if ((previousExplanation?.ruleId ?? fullTimePartTimeDispatchRule) !== rule
+          || completeOrder.some((id, index) => id !== rows[index]?.membershipId)
           || !isDeepStrictEqual(fresh.fullTimeOrder, context.order)
           || !isDeepStrictEqual(previousExplanation?.fullTimeRotation, context.fullTimeRotation)
           || !isDeepStrictEqual(previousExplanation?.entries, entries)) {
@@ -270,7 +278,7 @@ export class BoardsService {
             await transaction.dailyEmployeeRow.update({ where: { id: row.id }, data: { position: new Prisma.Decimal(index + 1), version: { increment: 1 } } });
           }
           rankedAt = new Date();
-          explanation = { schemaVersion: 3, generatedAt: rankedAt.toISOString(), fullTimeOrder: context.order, fullTimeRotation: context.fullTimeRotation, entries };
+          explanation = { ruleId: rule, schemaVersion: 3, generatedAt: rankedAt.toISOString(), fullTimeOrder: context.order, fullTimeRotation: context.fullTimeRotation, entries };
           await transaction.dailyBoard.update({ where: { id: board.id }, data: { fullTimeOrder: context.order } });
         }
       }
@@ -320,7 +328,6 @@ export class BoardsService {
     const businessDate = businessDateFor({
       startAt: deviceNow(),
       timezone: deviceTimezone(store.timezone),
-      cutoffLocal: store.businessCutoffLocal,
     });
     return {
       businessDate,
@@ -402,7 +409,6 @@ export class BoardsService {
     const currentDate = businessDateFor({
       startAt: deviceNow(),
       timezone: deviceTimezone(store.timezone),
-      cutoffLocal: store.businessCutoffLocal,
     });
     const mayReadStoreFinance = hasStoreCapability(actorMembership.role, "FINANCE_READ_STORE");
     const personalHistoryMembershipId =
@@ -528,7 +534,9 @@ export class BoardsService {
             hasStoreCapability(actorMembership.role, "MEMBERSHIP_MANAGE"),
         );
     const settledMemberships = new Set(settledCash.map(row => row.membershipId));
-    const rows = boardRows.map((row) => {
+    const payoutRules = payrollPayoutRulesOn(payrollPayoutHistory(store.payrollPayoutRules), businessDate);
+    const hasDailyCashRules = payoutRules && Object.values(payoutRules).some(rule => rule?.cashTiming === "DAILY" && rule.checkBps < 10000);
+    const rows = await Promise.all(boardRows.map(async (row) => {
       const employeeRecords = records.filter(
         (record) => record.employeeMembershipId === row.membershipId,
       );
@@ -536,11 +544,15 @@ export class BoardsService {
         (shift) => shift.membershipId === row.membershipId,
       );
       const { dailySettlementEnabled, ...membership } = row.membership;
-      const cashSettled = settledMemberships.has(row.membershipId);
-      const cashUnsettled = Boolean(closing) && membership.role === "EMPLOYEE" && !cashSettled &&
-        personalClosingCashDue(calculatePersonalClosingPaymentDividends(
-          employeeRecords.filter(record => record.status === "CONFIRMED").map(personalClosingPaymentRecord),
-        ), dailySettlementEnabled) > 0n;
+      const confirmed = employeeRecords.filter(record => record.status === "CONFIRMED");
+      const payout = hasDailyCashRules && membership.role === "EMPLOYEE" && confirmed.length
+        ? await dailyPayout(this.prisma, storeId, row.membershipId, businessDate) : undefined;
+      const handoff = settledMemberships.has(row.membershipId);
+      const scheduledCashDue = (payout?.dailyCashCents ?? 0) > 0;
+      const cashSettled = handoff && !scheduledCashDue;
+      const cashUnsettled = Boolean(closing) && membership.role === "EMPLOYEE" && (scheduledCashDue ||
+        (!handoff && personalClosingCashDue(calculatePersonalClosingPaymentDividends(confirmed.map(personalClosingPaymentRecord)),
+          dailySettlementEnabled, payoutRules) > 0n));
       return {
         ...row,
         membership,
@@ -550,7 +562,7 @@ export class BoardsService {
         workRecords: employeeRecords,
         statistics: this.calculateRowStatistics(employeeRecords),
       };
-    });
+    }));
     const statistics = this.calculateRowStatistics(records);
     for (const sale of giftCardSales) {
       statistics.giftCardSaleCount += 1;
@@ -602,7 +614,7 @@ export class BoardsService {
       ranking: {
         enabled: personalHistoryMembershipId
           ? false
-          : store.automaticDispatchEnabled,
+          : activeDispatchRule(store) !== null,
         rankedAt: personalHistoryMembershipId ? null : board?.rankedAt ?? null,
         explanation: hasStoreCapability(actorMembership.role, "MEMBERSHIP_MANAGE")
           ? rankingExplanationSchema.safeParse(board?.rankingExplanation).data ?? null
@@ -643,7 +655,6 @@ export class BoardsService {
           const businessDate = businessDateFor({
             startAt: now,
             timezone: deviceTimezone(store.timezone),
-            cutoffLocal: store.businessCutoffLocal,
           });
           await this.assertDayOpen(transaction, storeId, businessDate);
           const membership = await transaction.storeMembership.findFirst({
@@ -661,7 +672,7 @@ export class BoardsService {
               messageZh: "你不是这家店的在职记工成员",
             });
           }
-          if (store.automaticDispatchEnabled && !membership.employmentType) {
+          if (usesFullTimeRotation(store) && !membership.employmentType) {
             throw new ConflictException({
               code: "DAILY_RANKING_EMPLOYMENT_TYPE_REQUIRED",
               messageZh: "请先让店长为你设置全职或兼职",
@@ -883,7 +894,7 @@ export class BoardsService {
           });
         }
         const store = await this.findStore(transaction, storeId);
-        if (store.automaticDispatchEnabled && !member.employmentType) {
+        if (usesFullTimeRotation(store) && !member.employmentType) {
           throw new ConflictException({
             code: "DAILY_RANKING_EMPLOYMENT_TYPE_REQUIRED",
             messageZh: `请先设置全职或兼职：${member.displayName}`,
@@ -945,7 +956,7 @@ export class BoardsService {
       async (transaction) => {
         const store = await this.findStore(transaction, storeId);
         const isPast = businessDate < businessDateFor({
-          startAt: deviceNow(), timezone: store.timezone, cutoffLocal: store.businessCutoffLocal,
+          startAt: deviceNow(), timezone: store.timezone,
         });
         // Historical attendance corrections leave records and closing snapshots intact.
         if (isPast) await lockBusinessDay(transaction, storeId, businessDate);
@@ -1050,7 +1061,7 @@ export class BoardsService {
       async (transaction) => {
         await this.assertDayOpen(transaction, storeId, businessDate);
         const store = await this.findStore(transaction, storeId);
-        if (!store.automaticDispatchEnabled) {
+        if (!activeDispatchRule(store)) {
           throw new ConflictException({
             code: "DAILY_RANKING_DISABLED",
             messageZh: "每日开门排位尚未开启",
@@ -1301,11 +1312,12 @@ export class BoardsService {
 
   private async qualifiesForFullTimeLeave(
     transaction: Prisma.TransactionClient,
-    store: Pick<Store, "id" | "timezone" | "businessCutoffLocal" | "weeklyDispatchJson" | "weeklyDispatchEffectiveFrom">,
+    store: Pick<Store, "id" | "timezone" | "businessCutoffLocal" | "weeklyDispatchJson" | "weeklyDispatchEffectiveFrom" | "automaticDispatchEnabled" | "dispatchRuleId">,
     businessDate: string,
     membershipId: string,
   ) {
-    const today = businessDateFor({ startAt: deviceNow(), timezone: store.timezone, cutoffLocal: store.businessCutoffLocal });
+    if (!usesFullTimeRotation(store)) return false;
+    const today = businessDateFor({ startAt: deviceNow(), timezone: store.timezone });
     const effectiveFrom = store.weeklyDispatchEffectiveFrom?.toISOString().slice(0, 10);
     if (businessDate < today || !effectiveFrom || businessDate < effectiveFrom) return false;
     const weekday = weeklyDays[(dateAtUtc(businessDate).getUTCDay() + 6) % 7]!;
@@ -1327,12 +1339,14 @@ export class BoardsService {
         timezone: true,
         businessCutoffLocal: true,
         automaticDispatchEnabled: true,
+        dispatchRuleId: true,
         nextGiftCardSerialNumber: true,
         cashSettlementEnabled: true,
         cashSettlementCycle: true,
         cashResetWeekday: true,
         cashResetMonthDay: true,
         cashResetAmountCents: true,
+        payrollPayoutRules: true,
         version: true,
         weeklyDispatchJson: true,
         weeklyDispatchEffectiveFrom: true,

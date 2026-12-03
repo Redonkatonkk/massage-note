@@ -11,8 +11,12 @@ import type {
 } from "@massage-note/contracts";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { PrismaService } from "../database/prisma.service.js";
-import { hasStoreCapability } from "@massage-note/domain";
+import { fullTimePartTimeDispatchRule } from "@massage-note/contracts";
+import { businessDateFor, hasStoreCapability } from "@massage-note/domain";
+import { lockBusinessDay } from "../common/business-day-lock.js";
+import { payrollPayoutHistory } from "../finance/payroll-payout-rules.js";
 import { dispatchSmsSettingsSelect, updateDispatchSmsSettings } from "./dispatch-sms-settings.js";
+import { activeDispatchRule, availableDispatchRules, selectedDispatchRule } from "./dispatch-rules.js";
 import { StoreAccessService } from "./store-access.service.js";
 
 function storeSnapshot(store: {
@@ -32,8 +36,10 @@ function storeSnapshot(store: {
   cashResetWeekday: number;
   cashResetMonthDay: number;
   cashResetAmountCents: bigint;
+  payrollPayoutRules: Prisma.JsonValue | null;
   closingDefaultLocale: string;
   automaticDispatchEnabled: boolean;
+  dispatchRuleId: string | null;
   ownerMembershipId: string | null;
   status: string;
   version: number;
@@ -59,11 +65,21 @@ function storeSnapshot(store: {
     cashResetWeekday: store.cashResetWeekday,
     cashResetMonthDay: store.cashResetMonthDay,
     cashResetAmountCents: store.cashResetAmountCents.toString(),
+    payrollPayoutRules: store.payrollPayoutRules,
     closingDefaultLocale: store.closingDefaultLocale,
     automaticDispatchEnabled: store.automaticDispatchEnabled,
+    dispatchRuleId: store.dispatchRuleId,
     ownerMembershipId: store.ownerMembershipId,
     status: store.status,
     version: store.version,
+  };
+}
+
+function dispatchSettings(store: { id: string; automaticDispatchEnabled: boolean; dispatchRuleId: string | null }) {
+  return {
+    automaticDispatchEnabled: activeDispatchRule(store) !== null,
+    dispatchRuleId: selectedDispatchRule(store),
+    availableDispatchRules: availableDispatchRules(store.id),
   };
 }
 
@@ -86,11 +102,13 @@ export class StoreManagementService {
       },
     });
     if (!store) this.throwStoreNotFound();
-    if (!hasStoreCapability(membership.role, "STORE_SETTINGS_MANAGE")) return store;
+    const { payrollPayoutRules, ...details } = store;
+    const settings = { ...dispatchSettings(store), payrollPayoutSettings: payrollPayoutHistory(payrollPayoutRules).at(-1) ?? null };
+    if (!hasStoreCapability(membership.role, "STORE_SETTINGS_MANAGE")) return { ...details, ...settings };
     const dispatchSms = await this.prisma.dispatchSmsSettings.findUnique({
       where: { storeId }, select: dispatchSmsSettingsSelect,
     });
-    return { ...store, dispatchSms };
+    return { ...details, ...settings, dispatchSms: dispatchSms && { ...dispatchSms, enabled: settings.automaticDispatchEnabled && dispatchSms.enabled } };
   }
 
   async update(
@@ -122,7 +140,41 @@ export class StoreManagementService {
           where: { id: storeId, status: "ACTIVE", deletedAt: null },
         });
         if (!current) this.throwStoreNotFound();
-        if (input.automaticDispatchEnabled === true) {
+        const history = payrollPayoutHistory(current.payrollPayoutRules);
+        const previousRules = history.at(-1);
+        let payoutRevision;
+        if (input.payrollPayoutRules && Object.entries(input.payrollPayoutRules).some(([key, rule]) => {
+          const previous = previousRules?.rules[key as keyof typeof input.payrollPayoutRules] ?? null;
+          return rule?.cashTiming !== previous?.cashTiming || rule?.checkBps !== previous?.checkBps;
+        })) {
+          const today = businessDateFor({
+            startAt: new Date(), timezone: input.timezone ?? current.timezone,
+          });
+          await lockBusinessDay(transaction, storeId, today);
+          const activity = await Promise.all([
+            transaction.workRecord.findFirst({ where: { storeId }, select: { id: true } }),
+            transaction.payrollSettlement.findFirst({ where: { storeId }, select: { id: true } }),
+            transaction.dailyCashSettlement.findFirst({ where: { storeId }, select: { id: true } }),
+            transaction.businessDayClosing.findFirst({ where: { storeId }, select: { id: true } }),
+          ]);
+          const next = new Date(today);
+          next.setUTCDate(next.getUTCDate() + 1);
+          const effectiveFrom = previousRules && previousRules.effectiveFrom > today
+            ? previousRules.effectiveFrom
+            : activity.some(Boolean)
+              ? next.toISOString().slice(0, 10) : today;
+          payoutRevision = { effectiveFrom, rules: input.payrollPayoutRules };
+        }
+        const availableRules = availableDispatchRules(storeId);
+        const ruleId = input.dispatchRuleId === undefined ? selectedDispatchRule(current) : input.dispatchRuleId;
+        const enabled = input.automaticDispatchEnabled ?? (activeDispatchRule(current) !== null);
+        if ((ruleId !== null && !availableRules.includes(ruleId)) || (enabled && availableRules.length === 0)) {
+          throw new ConflictException({ code: "DISPATCH_RULE_UNAVAILABLE", messageZh: "当前店铺没有权限使用所选排位规则" });
+        }
+        if (enabled && !ruleId) {
+          throw new ConflictException({ code: "DISPATCH_RULE_REQUIRED", messageZh: "请先选择排位规则" });
+        }
+        if (enabled && ruleId === fullTimePartTimeDispatchRule && (input.automaticDispatchEnabled === true || input.dispatchRuleId !== undefined)) {
           const unconfiguredProviders = await transaction.storeMembership.findMany({
             where: {
               storeId,
@@ -189,9 +241,9 @@ export class StoreManagementService {
             ...(input.closingDefaultLocale === undefined
               ? {}
               : { closingDefaultLocale: input.closingDefaultLocale }),
-            ...(input.automaticDispatchEnabled === undefined
-              ? {}
-              : { automaticDispatchEnabled: input.automaticDispatchEnabled }),
+            ...(payoutRevision ? { payrollPayoutRules: [...history.filter(item => item.effectiveFrom < payoutRevision.effectiveFrom), payoutRevision] } : {}),
+            automaticDispatchEnabled: enabled,
+            dispatchRuleId: ruleId,
             version: { increment: 1 },
           },
         });
@@ -218,7 +270,8 @@ export class StoreManagementService {
             requestId,
           },
         });
-        return updated;
+        const { payrollPayoutRules, ...details } = updated;
+        return { ...details, ...dispatchSettings(updated), payrollPayoutSettings: payrollPayoutHistory(payrollPayoutRules).at(-1) ?? null };
       },
     );
   }

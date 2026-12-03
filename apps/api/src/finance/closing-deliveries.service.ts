@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { lockBusinessDay } from "../common/business-day-lock.js";
 import { claimedDeliveryWhere, deliveryFailureState, dispatchCheckpointWhere, requireDeliveryLease } from "./delivery-lease.js";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
@@ -30,7 +31,6 @@ import { ClosingsService } from "./closings.service.js";
 import { readSnapshotMonthToDate, snapshotDateOnly } from "./daily-snapshot-earnings.js";
 import { hashDailySnapshotToken, publicDailySnapshot } from "./daily-snapshot-shares.service.js";
 
-const dateAtUtc = (date: string) => new Date(`${date}T00:00:00.000Z`);
 
 function dailySnapshotLink(token: string) {
   try {
@@ -412,7 +412,7 @@ export class ClosingDeliveriesService {
         where: { id: deliveryId },
         include: {
           closing: { select: { status: true } },
-          store: { select: { status: true, deletedAt: true, timezone: true, businessCutoffLocal: true } },
+          store: { select: { status: true, deletedAt: true, timezone: true } },
           membership: { include: { user: { select: { phoneE164: true } } } },
           snapshotShare: { select: { tokenHash: true, expiresAt: true } },
         },
@@ -420,7 +420,7 @@ export class ClosingDeliveriesService {
       const { membership, store } = job;
       const now = new Date();
       const phone = membership.closingDeliveryPhoneE164 ?? membership.user?.phoneE164;
-      const currentDay = businessDateFor({ startAt: now, timezone: store.timezone, cutoffLocal: store.businessCutoffLocal });
+      const currentDay = businessDateFor({ startAt: now, timezone: store.timezone });
       if (job.dispatchStartedAt) {
         throw new ConflictException({ code: "DISPATCH_ALREADY_STARTED", messageZh: "已开始发送，请核对送达状态" });
       }

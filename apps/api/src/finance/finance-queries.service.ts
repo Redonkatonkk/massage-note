@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import {
   BadRequestException,
@@ -19,8 +20,8 @@ import {
 } from "@massage-note/domain";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
+import { payrollPayoutHistory, readCashTipHandling } from "./payroll-payout-rules.js";
 
-const dateAtUtc = (date: string) => new Date(`${date}T00:00:00.000Z`);
 const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
 
 interface FinanceTotals {
@@ -149,7 +150,7 @@ export class FinanceQueriesService {
         this.calculateMembershipBalance(storeId, membershipId, client),
       ),
     );
-    const [payrollWithinRange, settledCashWithinRange] = await Promise.all([
+    const [payrollWithinRange, settledCashWithinRange, payoutStore] = await Promise.all([
       client.payrollSettlement.aggregate({
         where: {
           storeId,
@@ -175,15 +176,21 @@ export class FinanceQueriesService {
         },
         _sum: { cashAcquiredServiceWageCents: true, cashTipCents: true, additionalServiceWagePaidCents: true, nonCashTipPaidCents: true },
       }),
+      client.store.findUniqueOrThrow({ where: { id: storeId }, select: { payrollPayoutRules: true, ownerMembershipId: true } }),
     ]);
     const includeSettledCash =
       context.query.paymentMethod === "ALL" || context.query.paymentMethod === "CASH";
+    const directTips = includeSettledCash && context.query.amountType !== "SERVICE"
+      ? (await readCashTipHandling(client, storeId, payrollPayoutHistory(payoutStore.payrollPayoutRules), {
+        employeeMembershipId: { in: context.membershipIds.filter(id => id !== payoutStore.ownerMembershipId) },
+        businessDate: { gte: dateAtUtc(context.dateFrom), lte: dateAtUtc(context.dateTo) },
+      })).direct : 0n;
     const settledCashAcquiredWithinRangeCents = includeSettledCash
       ? (context.query.amountType !== "TIP"
           ? settledCashWithinRange._sum.cashAcquiredServiceWageCents ?? 0n
           : 0n) +
         (context.query.amountType !== "SERVICE"
-          ? settledCashWithinRange._sum.cashTipCents ?? 0n
+          ? (settledCashWithinRange._sum.cashTipCents ?? 0n) + directTips
           : 0n)
       : 0n;
     const ownerWorkerIncomeCents = [...employees.values()]
@@ -426,7 +433,7 @@ export class FinanceQueriesService {
     );
     const store = await client.store.findFirst({
       where: { id: storeId, status: "ACTIVE", deletedAt: null },
-      select: { timezone: true, businessCutoffLocal: true },
+      select: { timezone: true },
     });
     if (!store) {
       throw new NotFoundException({
@@ -437,9 +444,8 @@ export class FinanceQueriesService {
     const today = businessDateFor({
       startAt: deviceNow(),
       timezone: store.timezone,
-      cutoffLocal: store.businessCutoffLocal,
     });
-    const defaultFromDate = new Date(`${today}T00:00:00.000Z`);
+    const defaultFromDate = dateAtUtc(today);
     defaultFromDate.setUTCDate(defaultFromDate.getUTCDate() - 6);
     const dateFrom = query.dateFrom ?? defaultFromDate.toISOString().slice(0, 10);
     const dateTo = query.dateTo ?? today;
@@ -741,7 +747,7 @@ export class FinanceQueriesService {
   ) {
     const store = await client.store.findFirst({
       where: { id: storeId },
-      select: { ownerMembershipId: true },
+      select: { ownerMembershipId: true, payrollPayoutRules: true },
     });
     const membership = await client.storeMembership.findFirst({
       where: { id: membershipId, storeId },
@@ -767,7 +773,7 @@ export class FinanceQueriesService {
         overpaidCents: 0n,
       };
     }
-    const [income, cash, payroll] = await Promise.all([
+    const [income, cash, payroll, tips] = await Promise.all([
       client.workRecord.aggregate({
         where: {
           storeId,
@@ -795,12 +801,13 @@ export class FinanceQueriesService {
         where: { storeId, membershipId, deletedAt: null },
         _sum: { totalPaidCents: true },
       }),
+      readCashTipHandling(client, storeId, payrollPayoutHistory(store.payrollPayoutRules), { employeeMembershipId: membershipId }),
     ]);
     const cumulativeEmployeeIncomeCents =
       income._sum.employeeTotalIncomeCents ?? 0n;
     const settledCashAcquiredCents =
       (cash._sum.cashAcquiredServiceWageCents ?? 0n) +
-      (cash._sum.cashTipCents ?? 0n);
+      (cash._sum.cashTipCents ?? 0n) + tips.direct;
     const payrollPaidCents = (payroll._sum.totalPaidCents ?? 0n) + (cash._sum.additionalServiceWagePaidCents ?? 0n) + (cash._sum.nonCashTipPaidCents ?? 0n);
     const balance = calculatePayrollBalance({
       cumulativeEmployeeIncomeCents,

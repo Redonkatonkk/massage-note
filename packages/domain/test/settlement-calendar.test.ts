@@ -65,3 +65,22 @@ it("零提成且有小费时，大费仍可独立确认；小费不能冒充已�
   expect(calculateSettlementDays(income, confirmed, [], "SERVICE")[0]).toMatchObject({ hasCash: true, cashConfirmed: true });
   expect(settlementUnsettledTotal(calculateSettlementDays(income, confirmed, [], "TIP"), "CASH")).toBe(1000n);
 });
+
+it("每个项目先按日舍入支票美分，日结实付只能抵扣该项目现金", () => {
+  const businessDate = "2026-10-02";
+  const [day] = calculateSettlementDays([{
+    businessDate, cashIncomeCents: 110n, cashTipCents: 9n, nonCashIncomeCents: 2n, nonCashTipCents: 1n,
+    hasCash: true, hasNonCash: true, payoutRules: {
+      CASH_SERVICE: { cashTiming: "DAILY", checkBps: 5000 },
+      CASH_TIP: { cashTiming: "DIRECT", checkBps: 0 },
+      NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 0 },
+      NON_CASH_TIP: { cashTiming: "DAILY", checkBps: 10000 },
+    },
+  }], [{ periodStart: businessDate, periodEnd: businessDate, paymentScope: "ALL", payoutChannel: "CASH", dailyCashOnly: true, appliedCents: 50n }], []);
+  expect(day?.payoutItems).toMatchObject([
+    { cashCents: 0n, dailyCashCents: 0n, checkCents: 51n },
+    { directCents: 9n, cashCents: 0n },
+    { cashCents: 1n, dailyCashCents: 0n, checkCents: 0n },
+    { cashCents: 0n, checkCents: 1n },
+  ]);
+});

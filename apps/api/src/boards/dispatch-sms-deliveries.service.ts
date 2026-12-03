@@ -1,12 +1,14 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { randomUUID } from "node:crypto";
 import { ForbiddenException, Injectable } from "@nestjs/common";
 import type { ClosingDeliveryFailureInput, ClosingDeliveryReceiptInput, MessagesReceipt } from "@massage-note/contracts";
 import type { Prisma } from "@massage-note/database";
-import { dispatchDate, dispatchSmsClock } from "../common/dispatch-sms-time.js";
+import { dispatchSmsClock } from "../common/dispatch-sms-time.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { authenticateDeliveryAgent } from "../finance/delivery-agent.js";
 import { claimedDeliveryWhere, deliveryFailureState, dispatchCheckpointWhere, requireDeliveryLease } from "../finance/delivery-lease.js";
 import { deliveryReceiptData, receiptCandidateOrder, receiptCandidateSelect, receiptCandidatesWhere } from "../finance/delivery-receipt.js";
+import { activeDispatchRule } from "../stores/dispatch-rules.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 
 @Injectable()
@@ -28,11 +30,11 @@ export class DispatchSmsDeliveriesService {
     const now = new Date();
     const store = await this.prisma.store.findUniqueOrThrow({
       where: { id: agent.storeId },
-      select: { timezone: true, automaticDispatchEnabled: true, dispatchSmsSettings: { select: { enabled: true } } },
+      select: { id: true, timezone: true, automaticDispatchEnabled: true, dispatchRuleId: true, dispatchSmsSettings: { select: { enabled: true } } },
     });
     const eligible: Prisma.DispatchSmsDeliveryWhereInput[] = [{ dispatchStartedAt: { not: null } }];
-    if (store.automaticDispatchEnabled && store.dispatchSmsSettings?.enabled) {
-      eligible.push({ targetDate: dispatchDate(dispatchSmsClock(now, store.timezone).targetDate) });
+    if (activeDispatchRule(store) && store.dispatchSmsSettings?.enabled) {
+      eligible.push({ targetDate: dateAtUtc(dispatchSmsClock(now, store.timezone).targetDate) });
     }
     const where: Prisma.DispatchSmsDeliveryWhereInput = {
       storeId: agent.storeId, nextAttemptAt: { lte: now },
@@ -77,8 +79,8 @@ export class DispatchSmsDeliveriesService {
       const now = new Date();
       const clock = dispatchSmsClock(now, job.store.timezone);
       const config = job.store.dispatchSmsSettings;
-      if (!job.store.automaticDispatchEnabled || !config?.enabled || config.phoneE164 !== job.recipientPhoneE164 ||
-          job.targetDate.getTime() !== dispatchDate(clock.targetDate).getTime()) {
+      if (!activeDispatchRule(job.store) || !config?.enabled || config.phoneE164 !== job.recipientPhoneE164 ||
+          job.targetDate.getTime() !== dateAtUtc(clock.targetDate).getTime()) {
         await tx.dispatchSmsDelivery.updateMany({
           where,
           data: { status: "CANCELLED", leaseToken: null, leaseExpiresAt: null, lastErrorCode: "EXPIRED" },

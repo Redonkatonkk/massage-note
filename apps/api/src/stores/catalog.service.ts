@@ -313,6 +313,7 @@ export class CatalogService {
         responseCode: 200,
       },
       async (transaction) => {
+        const versionedItem = { id: itemId, storeId, deletedAt: null, version: input.version };
         let current: CatalogItemResult;
         let updated: CatalogItemResult;
         let entityType: string;
@@ -320,7 +321,7 @@ export class CatalogService {
           current = await this.findServiceItem(transaction, storeId, itemId);
           const firstOption = input.priceOptions?.[0];
           const changed = await transaction.serviceItem.updateMany({
-            where: { id: itemId, storeId, deletedAt: null, version: input.version },
+            where: versionedItem,
             data: {
               ...(input.fullName === undefined ? {} : { fullName: input.fullName }),
               ...(input.shortName === undefined ? {} : { shortName: input.shortName }),
@@ -364,7 +365,7 @@ export class CatalogService {
         } else if (input.type === "ADDON") {
           current = await this.findAddonItem(transaction, storeId, itemId);
           const changed = await transaction.addonItem.updateMany({
-            where: { id: itemId, storeId, deletedAt: null, version: input.version },
+            where: versionedItem,
             data: {
               ...(input.name === undefined ? {} : { name: input.name }),
               ...(input.shortName === undefined ? {} : { shortName: input.shortName }),
@@ -394,7 +395,7 @@ export class CatalogService {
         } else {
           current = await this.findDiscountItem(transaction, storeId, itemId);
           const changed = await transaction.discountItem.updateMany({
-            where: { id: itemId, storeId, deletedAt: null, version: input.version },
+            where: versionedItem,
             data: {
               ...(input.name === undefined ? {} : { name: input.name }),
               ...(input.shortName === undefined ? {} : { shortName: input.shortName }),

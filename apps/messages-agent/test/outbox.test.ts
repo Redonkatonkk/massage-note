@@ -2,30 +2,30 @@ import { mkdir, mkdtemp, readFile, rm, stat, symlink, utimes, writeFile } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { cleanupOutbox, closingPngPath, OUTBOX_RETENTION_MS, prepareClosingText, prepareOutbox, secureClosingPng, settlementAttachmentPath } from "../src/outbox.js";
+import { cleanupOutbox, OUTBOX_RETENTION_MS, prepareClosingText, prepareOutbox, secureAttachment, settlementAttachmentPath } from "../src/outbox.js";
 
 describe("Messages attachment outbox", () => {
   it("使用受限目录与文件权限", async () => {
     const directory = await mkdtemp(join(tmpdir(), "messages-outbox-test-"));
     try {
       const outbox = await prepareOutbox(directory);
-      const path = closingPngPath(outbox, "00000000-0000-4000-8000-000000000001");
-      await writeFile(path, "png");
-      await secureClosingPng(path);
+      const path = settlementAttachmentPath(outbox, "00000000-0000-4000-8000-000000000001");
+      await writeFile(path, "jpg");
+      await secureAttachment(path);
       expect((await stat(outbox)).mode & 0o777).toBe(0o700);
       expect((await stat(path)).mode & 0o777).toBe(0o600);
-      expect(await readFile(path, "utf8")).toBe("png");
+      expect(await readFile(path, "utf8")).toBe("jpg");
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
   });
 
-  it("只清理超过 30 分钟的任务 PNG", async () => {
+  it("清理超过 30 分钟的历史日结 PNG", async () => {
     const directory = await mkdtemp(join(tmpdir(), "messages-outbox-cleanup-test-"));
     try {
       const outbox = await prepareOutbox(directory);
-      const oldPath = closingPngPath(outbox, "00000000-0000-4000-8000-000000000002");
-      const freshPath = closingPngPath(outbox, "00000000-0000-4000-8000-000000000003");
+      const oldPath = join(outbox, "00000000-0000-4000-8000-000000000002.png");
+      const freshPath = join(outbox, "00000000-0000-4000-8000-000000000003.png");
       const unrelated = join(outbox, "keep.txt");
       await Promise.all([writeFile(oldPath, "old"), writeFile(freshPath, "fresh"), writeFile(unrelated, "keep")]);
       const now = Date.now();
@@ -43,7 +43,6 @@ describe("Messages attachment outbox", () => {
     const directory = await mkdtemp(join(tmpdir(), "messages-outbox-path-test-"));
     try {
       await mkdir(join(directory, "outbox"));
-      expect(() => closingPngPath(join(directory, "outbox"), "../secret")).toThrow("invalid closing delivery job id");
       expect(() => settlementAttachmentPath(join(directory, "outbox"), "../secret")).toThrow("invalid settlement delivery job id");
     } finally {
       await rm(directory, { recursive: true, force: true });

@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { BadRequestException, ForbiddenException } from "@nestjs/common";
 import { Prisma } from "@massage-note/database";
 import { z } from "zod";
@@ -46,9 +47,9 @@ export async function readBusinessData(prisma: PrismaService, storeId: string, m
   if (args.dateFrom || args.dateTo) {
     const field = args.dateField ?? (has("businessDate") ? "businessDate" : "createdAt");
     if (!metadata.fields.some((item) => item.name === field && item.type === "DateTime") || (args.dateFrom && args.dateTo && args.dateFrom > args.dateTo)) throw new BadRequestException("Invalid date range or field");
-    const end = args.dateTo ? new Date(`${args.dateTo}T00:00:00Z`) : null;
+    const end = args.dateTo ? dateAtUtc(args.dateTo) : null;
     if (end) end.setUTCDate(end.getUTCDate() + 1);
-    where[field] = { ...(args.dateFrom ? { gte: new Date(`${args.dateFrom}T00:00:00Z`) } : {}), ...(end ? { lt: end } : {}) };
+    where[field] = { ...(args.dateFrom ? { gte: dateAtUtc(args.dateFrom) } : {}), ...(end ? { lt: end } : {}) };
   }
   // AND prevents IDs from overriding mandatory tenant or employee scope.
   const select = Object.fromEntries(metadata.fields.filter((field) => field.kind !== "object" && field.type !== "Json" && !/phone|instructions|storeCode/i.test(field.name)).map((field) => [field.name, true]));

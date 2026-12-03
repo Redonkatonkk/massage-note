@@ -63,10 +63,6 @@ The demo reuses the application pages with fictional stores, employees and finan
 
 **[Open page](https://redonkatonkk.github.io/massage-note/manage/?tab=store)** · Business rules, commission defaults and integration settings.
 
-### Work bot
-
-**[Open page](https://redonkatonkk.github.io/massage-note/manage/?tab=work-bot)** · Alias configuration, group bindings and operation history.
-
 ### Recovery
 
 **[Open page](https://redonkatonkk.github.io/massage-note/manage/?tab=recovery)** · Separate recovery lists for deleted work records and gift-card sales.

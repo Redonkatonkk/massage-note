@@ -3,7 +3,6 @@ import { DomainError } from "./errors.js";
 export interface BusinessDayInput {
   startAt: Date | string;
   timezone: string;
-  cutoffLocal: string;
 }
 
 interface LocalDateTimeParts {

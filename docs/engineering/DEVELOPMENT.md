@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](DEVELOPMENT.zh-CN.md)**
 
-> Applies to version: `1.69.1`
+> Applies to version: `1.70.0`
 
 This guide describes the current repository’s development workflow. See [`PRODUCT.md`](../product/PRODUCT.md) for business rules, [`ARCHITECTURE.md`](ARCHITECTURE.md) for code boundaries, and [`API.md`](API.md) for HTTP details.
 
@@ -30,6 +30,8 @@ pnpm db:deploy
 pnpm dev
 ```
 
+For local rotation testing, set `DISPATCH_ROTATION_STORE_ID` in the root `.env` to the local store UUID. Leave it blank to exercise attendance and manual ordering.
+
 Web uses `http://localhost:3000`; confirm availability with `curl --fail` without opening a browser by default. Reason: the user prefers code/command-line validation and a stable acceptance port. API liveness and readiness endpoints are:
 
 ```text
@@ -37,7 +39,7 @@ http://localhost:4000/api/v1/health
 http://localhost:4000/api/v1/health/ready
 ```
 
-For the operating boundaries of Firebase and MiniMax, see [Security Instructions](../operations/SECURITY.md); when Firebase is not available locally, development login must be explicitly enabled on both the Web and API sides. Reason: One-sided enablement cannot establish a development session, and production authentication is protected by force-off logic.
+For the operating boundaries of Firebase, OpenAI and optional MiniMax transcription, see [Security Instructions](../operations/SECURITY.md); when Firebase is not available locally, development login must be explicitly enabled on both the Web and API sides. Reason: One-sided enablement cannot establish a development session, and production authentication is protected by force-off logic.
 
 ## Daily earnings snapshot
 

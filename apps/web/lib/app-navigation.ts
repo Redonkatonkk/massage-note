@@ -1,4 +1,5 @@
 import type { MembershipSummary } from "./types";
+import { showWorkBot } from "./work-bot-visibility";
 
 export type NavigationRole = MembershipSummary["role"];
 export type AppNavPage = "today" | "finance" | "manage" | "profile";
@@ -16,9 +17,11 @@ export function financeNavigationTabs(role: NavigationRole): Array<[FinanceTab, 
 }
 
 export function manageNavigationTabs(role: NavigationRole): Array<[ManageTab, string]> {
-  return role === "EMPLOYEE"
-    ? [["store", "店铺信息"], ["catalog", "项目说明"]]
-    : [["store", "店铺设置"], ["members", "成员管理"], ["catalog", "项目与提成"], ["work-bot", "记工机器人"], ["recovery", "业务回收站"], ["audit", "数据操作"]];
+  if (role === "EMPLOYEE") return [["store", "店铺信息"], ["catalog", "项目说明"]];
+  const tabs: Array<[ManageTab, string]> = [["store", "店铺设置"], ["members", "成员管理"], ["catalog", "项目与提成"]];
+  if (showWorkBot) tabs.push(["work-bot", "记工机器人"]);
+  tabs.push(["recovery", "业务回收站"], ["audit", "数据操作"]);
+  return tabs;
 }
 
 export function resolveFinanceTab(value: string | null, role: NavigationRole): FinanceTab {

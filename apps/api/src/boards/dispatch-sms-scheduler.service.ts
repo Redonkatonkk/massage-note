@@ -1,7 +1,9 @@
+import { dateAtUtc } from "../common/utc-date.js";
+import { activeDispatchRule } from "../stores/dispatch-rules.js";
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { dailyRankingText } from "@massage-note/domain";
 import { lockBusinessDay } from "../common/business-day-lock.js";
-import { dispatchDate, dispatchSmsClock } from "../common/dispatch-sms-time.js";
+import { dispatchSmsClock } from "../common/dispatch-sms-time.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { BoardsService } from "./boards.service.js";
 
@@ -27,13 +29,14 @@ export class DispatchSmsScheduler implements OnModuleInit, OnModuleDestroy {
     try {
       const stores = await this.prisma.dispatchSmsSettings.findMany({
         where: { enabled: true, store: { status: "ACTIVE", deletedAt: null, automaticDispatchEnabled: true } },
-        select: { storeId: true, startOnDate: true, sendTimeLocal: true, store: { select: { timezone: true } } },
+        select: { storeId: true, startOnDate: true, sendTimeLocal: true, store: { select: { id: true, timezone: true, automaticDispatchEnabled: true, dispatchRuleId: true } } },
       });
       for (const settings of stores) {
+        if (!activeDispatchRule(settings.store)) continue;
         try {
           const now = time ?? new Date();
           const clock = dispatchSmsClock(now, settings.store.timezone);
-          const targetDate = dispatchDate(clock.targetDate);
+          const targetDate = dateAtUtc(clock.targetDate);
           await this.prisma.dispatchSmsDelivery.updateMany({
             where: {
               storeId: settings.storeId, store: { timezone: settings.store.timezone },
@@ -41,7 +44,7 @@ export class DispatchSmsScheduler implements OnModuleInit, OnModuleDestroy {
             },
             data: { status: "CANCELLED", leaseToken: null, leaseExpiresAt: null, lastErrorCode: "EXPIRED" },
           });
-          if (!settings.startOnDate || dispatchDate(clock.date) < settings.startOnDate || clock.time < settings.sendTimeLocal) continue;
+          if (!settings.startOnDate || dateAtUtc(clock.date) < settings.startOnDate || clock.time < settings.sendTimeLocal) continue;
 
           const where = { storeId_targetDate: { storeId: settings.storeId, targetDate } };
           if (await this.prisma.dispatchSmsDelivery.findUnique({ where, select: { id: true } })) continue;
@@ -57,9 +60,9 @@ export class DispatchSmsScheduler implements OnModuleInit, OnModuleDestroy {
               },
             });
             const current = store?.dispatchSmsSettings;
-            if (!store || !current?.enabled || !current.phoneE164 || !current.startOnDate) return;
+            if (!store || !activeDispatchRule(store) || !current?.enabled || !current.phoneE164 || !current.startOnDate) return;
             const latestClock = dispatchSmsClock(time ?? new Date(), store.timezone);
-            if (latestClock.targetDate !== clock.targetDate || dispatchDate(latestClock.date) < current.startOnDate || latestClock.time < current.sendTimeLocal) return;
+            if (latestClock.targetDate !== clock.targetDate || dateAtUtc(latestClock.date) < current.startOnDate || latestClock.time < current.sendTimeLocal) return;
 
             const owner = store.ownerMembership;
             const readyOwner = owner?.status === "ACTIVE" && !owner.deletedAt && owner.user?.status === "ACTIVE" ? owner.user : null;

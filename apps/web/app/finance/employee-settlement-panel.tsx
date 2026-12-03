@@ -23,7 +23,7 @@ const money = (value: number) => formatUsdPrecise(value);
 const scopeLabel = (scope: EmployeeSettlementPaymentScope) => scope === "CASH" ? "现金" : scope === "NON_CASH" ? "刷卡＋礼物卡" : "全部";
 const amountLabel = (amountType?: EmployeeSettlementAmountType) => amountType === "SERVICE" ? "仅大费" : amountType === "TIP" ? "仅小费" : "大费＋小费";
 
-export function EmployeeSettlementPanel({ storeId, businessDate, members, settlements, busy, run, onSettled }: { storeId: string; businessDate: string; members: StoreMember[]; settlements: PayrollSettlement[]; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; onSettled: () => Promise<void> }) {
+export function EmployeeSettlementPanel({ storeId, businessDate, members, settlements, busy, run, onSettled, configuredPayout = false }: { storeId: string; businessDate: string; members: StoreMember[]; settlements: PayrollSettlement[]; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; onSettled: () => Promise<void>; configuredPayout?: boolean }) {
   const payable = members.filter((member) => member.status === "ACTIVE" && !member.deletedAt);
   const [membershipId, setMembershipId] = useState(payable[0]?.id ?? "");
   const [range, setRange] = useState<SettlementDateRange>({ dateFrom: `${businessDate.slice(0, 8)}01`, dateTo: businessDate, selectingEnd: false });
@@ -34,12 +34,14 @@ export function EmployeeSettlementPanel({ storeId, businessDate, members, settle
   const [calendarError, setCalendarError] = useAutoDismissState("");
   const [calendarFailed, setCalendarFailed] = useState(false);
   const [calendarEpoch, setCalendarEpoch] = useState(0);
-  const [deduction, setDeduction] = useState("0");
-  const [paymentScope, setPaymentScope] = useState<EmployeeSettlementPaymentScope>("NON_CASH");
+  const [deduction, setDeduction] = useState("");
+  const [paid, setPaid] = useState("");
+  const [paymentChannel, setPaymentChannel] = useState<"CASH" | "CHECK" | "LEGACY" | null>(null);
+  const [paymentScope, setPaymentScope] = useState<EmployeeSettlementPaymentScope>(configuredPayout ? "ALL" : "NON_CASH");
   const [amountType, setAmountType] = useState<EmployeeSettlementAmountType>("ALL");
   const [preview, setPreview] = useState<EmployeeSettlementPreview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
-  const deductionErrorId = useId();
+  const paymentErrorId = useId();
   const { t, locale } = useLanguage();
   const [sharing, setSharing] = useState(false);
   const [shareText, setShareText] = useState("");
@@ -60,7 +62,8 @@ export function EmployeeSettlementPanel({ storeId, businessDate, members, settle
     if (!payable.some((member) => member.id === membershipId)) {
       setMembershipId(payable[0]?.id ?? "");
       setPreview(null);
-      setDeduction("0");
+      setDeduction("");
+      setPaid("");
     }
   }, [members, membershipId]);
   useEffect(() => {
@@ -85,7 +88,9 @@ export function EmployeeSettlementPanel({ storeId, businessDate, members, settle
     shareRequest.current++;
     setPreview(null);
     setPreviewLoading(false);
-    setDeduction("0");
+    setDeduction("");
+    setPaid("");
+    setPaymentChannel(null);
     setShareText("");
     setShareMessage("");
     setShareError("");
@@ -112,16 +117,24 @@ export function EmployeeSettlementPanel({ storeId, businessDate, members, settle
   }, [settlements, generate]);
   const alreadyRegistered = preview?.payment?.fullyConfirmed ?? false;
   const isOwnerPreview = members.find((member) => member.id === preview?.employee.membershipId)?.role === "OWNER";
-  let deductionCents: number | null = null;
-  try { deductionCents = payrollAmountCents(deduction); } catch { /* Show validation next to the input. */ }
-  const invalidDeduction = deductionCents === null || deductionCents > (preview?.payment?.unsettledCents ?? 0);
-  const paidCents = !invalidDeduction && preview?.payment ? preview.payment.unsettledCents - deductionCents! : null;
+  let amounts: { deductionCents: number; paidCents: number } | null = null;
+  try {
+    amounts = { deductionCents: payrollAmountCents(deduction || "0"), paidCents: payrollAmountCents(paid || "0") };
+  } catch { /* Show validation next to the inputs. */ }
+  const payout = preview?.payment?.payout;
+  const channel = payout ? paymentChannel ?? (payout.checkCents > 0 ? "CHECK" : payout.cashCents > 0 ? "CASH" : "LEGACY") : null;
+  const outstanding = channel === "CHECK" ? payout!.checkCents : channel === "CASH" ? payout!.cashCents
+    : channel === "LEGACY" ? payout!.legacyCents : preview?.payment?.unsettledCents ?? 0;
+  const remaining = amounts ? outstanding - amounts.paidCents - amounts.deductionCents : null;
+  const invalidAmounts = remaining === null || remaining < 0;
+  const paymentDisabled = busy || sharing || previewLoading || alreadyRegistered || (Boolean(payout) && outstanding === 0) || !preview?.records.length;
+  const missingPayment = outstanding > 0 && (!paid || remaining === outstanding);
   function settle() {
-    if (!preview?.payment || busy || registering.current || alreadyRegistered || isOwnerPreview || preview.records.length === 0 || invalidDeduction) return;
+    if (!preview?.payment || registering.current || isOwnerPreview || paymentDisabled || invalidAmounts || missingPayment || !amounts) return;
     registering.current = true;
-    const currentPreview = preview;
     const selected = selectionKey;
-    const body = { membershipId: preview.employee.membershipId, dateFrom: preview.dateFrom, dateTo: preview.dateTo, paymentScope: preview.paymentScope, amountType: preview.amountType ?? "ALL", deductionCents, revision: preview.payment.revision };
+    const body = { membershipId: preview.employee.membershipId, dateFrom: preview.dateFrom, dateTo: preview.dateTo, paymentScope: preview.paymentScope, amountType: preview.amountType ?? "ALL", ...amounts, revision: preview.payment.revision,
+      ...(channel === "CASH" || channel === "CHECK" ? { payoutChannel: channel } : {}) };
     const payload = JSON.stringify(body);
     void run(async () => {
       try {
@@ -129,12 +142,21 @@ export function EmployeeSettlementPanel({ storeId, businessDate, members, settle
         await apiRequest(`/stores/${storeId}/employee-settlements/confirm`, {
           method: "POST", body, headers: { "Idempotency-Key": payrollRequest.current.key },
         });
-        if (selectionRef.current === selected) {
-          setPreview({ ...currentPreview, payment: { ...currentPreview.payment!, fullyConfirmed: true, unsettledCents: 0 } });
-          setDeduction("0");
-        }
-        await onSettled();
         setCalendarEpoch((value) => value + 1);
+        if (selectionRef.current === selected) {
+          setPaid("");
+          setDeduction("");
+          try {
+            await generate();
+          } catch (error) {
+            if (selectionRef.current === selected) clearPreview();
+            throw error;
+          } finally {
+            await onSettled();
+          }
+        } else {
+          await onSettled();
+        }
       } catch (error) {
         if (error instanceof ApiError && error.status === 409 && selectionRef.current === selected) {
           clearPreview();
@@ -177,7 +199,7 @@ export function EmployeeSettlementPanel({ storeId, businessDate, members, settle
   return (
     <section className="payroll-workspace">
       <div className="payroll-workspace-grid">
-        <form className="payroll-setup" aria-label="结算条件" onSubmit={(event) => { event.preventDefault(); setDeduction("0"); void run(generate); }}>
+        <form className="payroll-setup" aria-label="结算条件" onSubmit={(event) => { event.preventDefault(); setDeduction(""); setPaid(""); void run(generate); }}>
           <div className="payroll-setup-choices">
             <div className="payroll-employee-field">
               <h2>选择员工</h2>
@@ -197,17 +219,36 @@ export function EmployeeSettlementPanel({ storeId, businessDate, members, settle
           <SettlementSummary preview={preview} layout="ledger" />
           {!isOwnerPreview && preview.payment && <section className="settlement-payment" aria-label="付款登记">
             <h3>付款登记</h3>
+            {payout && <fieldset className="settlement-options" disabled={busy || previewLoading || alreadyRegistered}>
+              <legend>{t("实际发放方式")}</legend>
+              <div>
+                {([
+                  ["CASH", t("待发现金"), payout.cashCents],
+                  ["CHECK", t("待开支票"), payout.checkCents],
+                  ...(payout.legacyCents > 0 ? [["LEGACY", t("沿用原规则的待付款"), payout.legacyCents] as const] : []),
+                ] as const).map(([key, label, cents]) => <label key={key}>
+                  <input type="radio" name={`payout-${paymentErrorId}`} checked={channel === key} disabled={cents === 0} onChange={() => {
+                    setPaymentChannel(key); setPaid(""); setDeduction("");
+                  }} />
+                  <span>{label} <strong>{money(cents)}</strong></span>
+                </label>)}
+              </div>
+            </fieldset>}
+            {payout && payout.directCents > 0 && <p className="field-help">{t("小费当场已给")} <strong>{money(payout.directCents)}</strong></p>}
             <div className="settlement-payment-amounts">
               <article><span>本次未结金额</span><strong>{money(preview.payment.unsettledCents)}</strong></article>
-              <label>抵扣金额（美元）<NumericInput disabled={busy || sharing || previewLoading || alreadyRegistered || preview.records.length === 0} inputMode="decimal" value={deduction} aria-invalid={invalidDeduction} aria-describedby={invalidDeduction ? deductionErrorId : undefined} onChange={(event) => setDeduction(event.target.value)} /></label>
-              <article className="payroll-paid-amount"><span>本次实付金额</span><strong>{paidCents === null ? "—" : money(paidCents)}</strong></article>
+              <label>本次实付金额（美元）<NumericInput disabled={paymentDisabled} inputMode="decimal" value={paid} aria-invalid={invalidAmounts} aria-describedby={invalidAmounts ? paymentErrorId : undefined} onChange={(event) => setPaid(event.target.value)} /></label>
+              <article className="settlement-remaining-amount"><span>登记后未结余额</span><strong>{invalidAmounts || remaining === null ? "—" : money(remaining)}</strong></article>
             </div>
-            <details className="settlement-payment-note"><summary>抵扣说明</summary><p>抵扣此前已付金额；此前付款应已登记到账本或现金结算中。本次只登记实付金额，并确认所选日期、来源和工资类型结清。</p></details>
-            {invalidDeduction && <p id={deductionErrorId} role="alert">抵扣金额需精确到美分，且不能超过本次未结金额。</p>}
+            {!alreadyRegistered && <details className="settlement-payment-note"><summary>抵扣此前付款</summary>
+              <p>如有尚未计入本次余额的历史付款，可在此抵扣。此前付款应已登记到账本或现金结算中。</p>
+              <label>抵扣金额（美元）<NumericInput disabled={paymentDisabled} inputMode="decimal" value={deduction} aria-invalid={invalidAmounts} aria-describedby={invalidAmounts ? paymentErrorId : undefined} onChange={(event) => setDeduction(event.target.value)} /></label>
+            </details>}
+            {invalidAmounts && <p id={paymentErrorId} role="alert">金额需精确到美分，实付与抵扣合计不能超过本次未结金额。</p>}
           </section>}
           <div className="payroll-statement-actions">
             <div className="employee-settlement-send-actions">
-              {!isOwnerPreview && preview.payment && <button className="primary-action" type="button" disabled={busy || sharing || previewLoading || alreadyRegistered || preview.records.length === 0 || invalidDeduction} onClick={settle}>{alreadyRegistered ? "已确认结清" : "已付款"}</button>}
+              {!isOwnerPreview && preview.payment && <button className="primary-action" type="button" disabled={paymentDisabled || invalidAmounts || missingPayment} onClick={settle}>{alreadyRegistered ? "已确认结清" : "登记付款"}</button>}
               <button className="secondary-action" type="button" disabled={busy || sharing || previewLoading || preview.records.length === 0} onClick={() => void share()}>{sharing ? "正在生成链接…" : "复制分享链接"}</button>
             </div>
             {shareMessage && <p className="employee-settlement-send-message" role="status">{t(shareMessage)}</p>}
@@ -223,7 +264,7 @@ export function EmployeeSettlementPanel({ storeId, businessDate, members, settle
             <div><dt>工资类型</dt><dd>{amountLabel(amountType)}</dd></div>
           </dl>
           <p className="payroll-statement-notice">生成结算单不会登记付款。</p>
-          <div className="payroll-statement-actions"><div className="employee-settlement-send-actions"><button className="primary-action" type="button" disabled>已付款</button><button className="secondary-action" type="button" disabled>复制分享链接</button></div></div>
+          <div className="payroll-statement-actions"><div className="employee-settlement-send-actions"><button className="primary-action" type="button" disabled>登记付款</button><button className="secondary-action" type="button" disabled>复制分享链接</button></div></div>
         </section>}
       </div>
       {preview && <section className="payroll-records-panel" data-motion-content>

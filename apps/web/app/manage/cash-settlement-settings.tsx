@@ -32,7 +32,7 @@ export function CashSettlementSettings({ value, onChange, disabled }: {
 }) {
   const weekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
   const update = (patch: Partial<CashSettlementDraft>) => onChange({ ...value, ...patch });
-  return <StoreSettingRule title="店内现金结算" description="按重置日、起始金额、现金实收和员工已结现金计算余额。"
+  return <StoreSettingRule title="店内现金余额" description="按重置日、起始金额、现金实收和员工已结现金计算余额。"
     enabled={value.enabled} disabled={disabled} onChange={enabled => update({ enabled })}>
     <div className="manage-form-grid store-setting-fields">
       <label>结算周期<select disabled={disabled || !value.enabled} value={value.cycle} onChange={event => update({ cycle: event.target.value as CashSettlementDraft["cycle"] })}><option value="WEEKLY">按周结</option><option value="MONTHLY">按月结</option></select></label>

@@ -6,7 +6,7 @@
       background-color var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast), box-shadow var(--motion-fast);
   }
 
-  :is(button, input:is([type="button"], [type="submit"], [type="reset"]), a, summary):not(:disabled, [aria-disabled="true"], .record-card__open, .record-money, .quick-mode-switch__option, .customer-type-switch__option):active {
+  :is(button, input:is([type="button"], [type="submit"], [type="reset"]), a, summary):not(:disabled, [aria-disabled="true"], .record-card__open, .record-money, .quick-mode-switch__option):active {
     scale: .985;
   }
   :is(button, a, summary, [role="button"]):not(:disabled, [aria-disabled="true"], .record-card__open, .record-money):active { filter: brightness(.94); }
@@ -16,7 +16,7 @@
   :is(.business-date-picker__days, .settlement-calendar, .analytics-revenue-calendar, .section-tabs, .language-switcher, .member-detail-tabs)
   :is(button, a) { transition: background-color var(--motion-fast), color var(--motion-fast), border-color var(--motion-fast), scale var(--motion-press), filter var(--motion-press); }
   @media (forced-colors: none) {
-    html:root :is(.section-tabs, .member-detail-tabs, .quick-ranges, :is(.workspace-menu-body, .app-nav-footer) > .language-switcher) {
+    html:root :is(.section-tabs, .member-detail-tabs, .quick-ranges, :is(.workspace-utilities, .workspace-menu-body, .app-nav-footer) > .language-switcher) {
       position: relative;
       isolation: isolate;
     }

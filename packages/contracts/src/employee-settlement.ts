@@ -4,6 +4,7 @@ import { businessDateSchema, moneyCentsSchema, uuidSchema } from "./common.js";
 export const employeeSettlementPaymentScopeSchema = z.enum(["CASH", "NON_CASH", "ALL"]);
 
 export const employeeSettlementAmountTypeSchema = z.enum(["SERVICE", "TIP", "ALL"]);
+export const payrollPayoutChannelSchema = z.enum(["CASH", "CHECK"]);
 
 function validateDateRange(value: { dateFrom: string; dateTo: string }, context: z.RefinementCtx) {
   if (value.dateTo < value.dateFrom) {
@@ -34,9 +35,17 @@ export const confirmEmployeeSettlementSchema = z.object({
   dateTo: businessDateSchema,
   paymentScope: employeeSettlementPaymentScopeSchema,
   amountType: employeeSettlementAmountTypeSchema.optional(),
-  deductionCents: moneyCentsSchema,
+  deductionCents: moneyCentsSchema.default(0),
+  paidCents: moneyCentsSchema.optional(),
+  payoutChannel: payrollPayoutChannelSchema.optional(),
+  dailyCashOnly: z.boolean().optional(),
   revision: z.string().regex(/^[a-f0-9]{64}$/),
-}).strict().superRefine(validateDateRange);
+}).strict().superRefine((value, context) => {
+  validateDateRange(value, context);
+  if (value.dailyCashOnly && (value.payoutChannel !== "CASH" || value.dateFrom !== value.dateTo)) {
+    context.addIssue({ code: "custom", path: ["dailyCashOnly"], message: "日结工资仅可登记单日的现金发放" });
+  }
+});
 
 export type EmployeeSettlementCalendarQuery = z.output<typeof employeeSettlementCalendarQuerySchema>;
 export type ConfirmEmployeeSettlementInput = z.output<typeof confirmEmployeeSettlementSchema>;

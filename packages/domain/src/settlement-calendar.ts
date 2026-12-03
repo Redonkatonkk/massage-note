@@ -11,6 +11,7 @@ export interface SettlementDayIncome {
   hasNonCashService?: boolean;
   hasCash: boolean;
   hasNonCash: boolean;
+  payoutRules?: PayrollPayoutRules | undefined;
 }
 
 export interface SettlementRangeConfirmation {
@@ -18,9 +19,19 @@ export interface SettlementRangeConfirmation {
   periodEnd: string;
   paymentScope: SettlementScope;
   amountType?: SettlementAmountType;
+  appliedCents?: bigint;
+  payoutChannel?: PayrollPayoutChannel | undefined;
+  dailyCashOnly?: boolean;
 }
 
-/** Source and earnings type are confirmed independently, regardless of payment amount. */
+interface EarningsItem {
+  scope: "CASH" | "NON_CASH";
+  kind: "SERVICE" | "TIP";
+  directCents: bigint;
+  buckets: Array<{ channel: PayrollPayoutChannel | undefined; daily: boolean; due: bigint; confirmed: boolean }>;
+}
+
+/** Apply ledger entries in posting order, oldest business date first within each entry. */
 export function calculateSettlementDays(
   incomes: SettlementDayIncome[],
   confirmations: SettlementRangeConfirmation[],
@@ -28,39 +39,91 @@ export function calculateSettlementDays(
   amountType: SettlementAmountType = "ALL",
 ) {
   const cashByDate = new Map(cashSettlements.map((item) => [item.businessDate, item]));
-  return incomes.map((day) => {
-    const covering = confirmations.filter((item) => item.periodStart <= day.businessDate && item.periodEnd >= day.businessDate);
+  const remaining = (income: bigint, acquired: bigint) => income > acquired ? income - acquired : 0n;
+  const balances = [...incomes].sort((a, b) => a.businessDate.localeCompare(b.businessDate)).map(day => {
     const dailyCash = cashByDate.get(day.businessDate);
     const full = dailyCash?.dailySettlementEnabled ?? false;
-    const confirmed = (scope: "CASH" | "NON_CASH", kind: "SERVICE" | "TIP") => full || covering.some((item) =>
-      (item.paymentScope === "ALL" || item.paymentScope === scope) && (!item.amountType || item.amountType === "ALL" || item.amountType === kind));
     const cashTips = day.cashTipCents ?? 0n;
     const nonCashTips = day.nonCashTipCents ?? 0n;
     const cashWage = day.cashIncomeCents - cashTips;
     const nonCashWage = day.nonCashIncomeCents - nonCashTips;
     const acquiredTips = dailyCash?.cashTipCents ?? 0n;
     const acquiredWage = (dailyCash?.cashRetainedCents ?? 0n) - acquiredTips;
-    const remaining = (income: bigint, acquired: bigint, isConfirmed: boolean) => isConfirmed ? 0n : income > acquired ? income - acquired : 0n;
-    const cashServiceRemaining = remaining(cashWage, acquiredWage, confirmed("CASH", "SERVICE"));
-    const cashTipRemaining = remaining(cashTips, acquiredTips, confirmed("CASH", "TIP"));
-    const nonCashServiceRemaining = remaining(nonCashWage, 0n, confirmed("NON_CASH", "SERVICE"));
-    const nonCashTipRemaining = remaining(nonCashTips, 0n, confirmed("NON_CASH", "TIP"));
-    const selected = (wage: bigint, tips: bigint) => (amountType !== "TIP" ? wage : 0n) + (amountType !== "SERVICE" ? tips : 0n);
-    const sourceConfirmed = (scope: "CASH" | "NON_CASH", wage: bigint, tips: bigint) =>
-      (amountType === "TIP" || confirmed(scope, "SERVICE") || (amountType === "ALL" && wage === 0n && tips !== 0n)) &&
-      (amountType === "SERVICE" || confirmed(scope, "TIP") || (amountType === "ALL" && tips === 0n && wage !== 0n));
-    const cashConfirmed = sourceConfirmed("CASH", cashWage, cashTips);
-    const nonCashConfirmed = sourceConfirmed("NON_CASH", nonCashWage, nonCashTips);
+    const amounts = [cashWage, cashTips, nonCashWage, nonCashTips];
+    const acquired = [acquiredWage, acquiredTips, 0n, 0n];
+    const items = payrollPayoutItems.map((item, index): EarningsItem => {
+      const scope = index < 2 ? "CASH" as const : "NON_CASH" as const;
+      const kind = index % 2 === 0 ? "SERVICE" as const : "TIP" as const;
+      const income = amounts[index]!;
+      const rule = day.payoutRules?.[item];
+      if (!rule) return {
+        scope, kind, directCents: 0n,
+        buckets: [{ channel: undefined, daily: false, due: full ? 0n : remaining(income, acquired[index]!), confirmed: full }],
+      };
+      const { cashCents, checkCents } = splitPayrollPayout(income, rule);
+      const directCents = rule.cashTiming === "DIRECT" ? cashCents : 0n;
+      return {
+        scope, kind, directCents,
+        buckets: [
+          { channel: "CASH" as const, daily: rule.cashTiming === "DAILY", due: cashCents - directCents, confirmed: cashCents === directCents },
+          { channel: "CHECK" as const, daily: false, due: checkCents, confirmed: checkCents === 0n },
+        ],
+      };
+    });
+    return { day, dailyCash, full, cashTips, nonCashTips, cashWage, nonCashWage, items };
+  });
+  for (const entry of confirmations) {
+    let unallocated = entry.appliedCents;
+    for (const { day, items } of balances) {
+      if (day.businessDate < entry.periodStart || day.businessDate > entry.periodEnd) continue;
+      for (const item of items) {
+        if ((entry.paymentScope !== "ALL" && entry.paymentScope !== item.scope) ||
+            (entry.amountType && entry.amountType !== "ALL" && entry.amountType !== item.kind)) continue;
+        for (const bucket of item.buckets) {
+          if (entry.payoutChannel !== bucket.channel || (entry.dailyCashOnly && !bucket.daily)) continue;
+          if (unallocated === undefined || bucket.due === 0n) {
+            bucket.due = 0n;
+            bucket.confirmed = true;
+          } else if (unallocated > 0n) {
+            const applied = unallocated < bucket.due ? unallocated : bucket.due;
+            bucket.due -= applied;
+            unallocated -= applied;
+            bucket.confirmed = bucket.due === 0n;
+          }
+        }
+      }
+    }
+  }
+  return balances.map(({ day, dailyCash, full, cashTips, nonCashTips, cashWage, nonCashWage, items }) => {
+    const [cashService, cashTip, nonCashService, nonCashTip] = items;
+    const confirmed = (item: EarningsItem) => item.buckets.every(bucket => bucket.confirmed);
+    const selected = items.filter(item => amountType === "ALL" || item.kind === amountType);
+    const scopeDue = (scope: "CASH" | "NON_CASH") => selected.filter(item => item.scope === scope)
+      .flatMap(item => item.buckets).reduce((sum, bucket) => sum + bucket.due, 0n);
+    const sourceConfirmed = (wage: bigint, tips: bigint, serviceConfirmed: boolean, tipConfirmed: boolean) =>
+      (amountType === "TIP" || serviceConfirmed || (amountType === "ALL" && wage === 0n && tips !== 0n)) &&
+      (amountType === "SERVICE" || tipConfirmed || (amountType === "ALL" && tips === 0n && wage !== 0n));
+    const cashConfirmed = sourceConfirmed(cashWage, cashTips, confirmed(cashService!), confirmed(cashTip!));
+    const nonCashConfirmed = sourceConfirmed(nonCashWage, nonCashTips, confirmed(nonCashService!), confirmed(nonCashTip!));
     const hasCash = amountType === "ALL" ? day.hasCash : amountType === "TIP" ? cashTips !== 0n : day.hasCashService ?? (cashWage !== 0n || (day.hasCash && cashTips === 0n));
     const hasNonCash = amountType === "ALL" ? day.hasNonCash : amountType === "TIP" ? nonCashTips !== 0n : day.hasNonCashService ?? (nonCashWage !== 0n || (day.hasNonCash && nonCashTips === 0n));
     return {
       businessDate: day.businessDate,
-      dailySettlementEnabled: full,
+      dailySettlementEnabled: full && !day.payoutRules,
       hasCash, hasNonCash, cashConfirmed, nonCashConfirmed,
-      cashSettled: hasCash && (cashConfirmed || Boolean(dailyCash)),
+      cashSettled: hasCash && (cashConfirmed || (Boolean(dailyCash) && selected.every(item =>
+        item.scope !== "CASH" || item.buckets.every(bucket => bucket.channel === undefined || bucket.confirmed)))),
       nonCashSettled: hasNonCash && nonCashConfirmed,
-      cashUnsettledCents: selected(cashServiceRemaining, cashTipRemaining),
-      nonCashUnsettledCents: selected(nonCashServiceRemaining, nonCashTipRemaining),
+      cashUnsettledCents: scopeDue("CASH"),
+      nonCashUnsettledCents: scopeDue("NON_CASH"),
+      payoutItems: selected.map(item => ({
+        scope: item.scope, kind: item.kind, directCents: item.directCents,
+        legacyCents: item.buckets.find(bucket => bucket.channel === undefined)?.due ?? 0n,
+        cashCents: item.buckets.find(bucket => bucket.channel === "CASH")?.due ?? 0n,
+        checkCents: item.buckets.find(bucket => bucket.channel === "CHECK")?.due ?? 0n,
+        dailyCashCents: item.buckets.find(bucket => bucket.daily)?.due ?? 0n,
+        configured: item.buckets.some(bucket => bucket.channel !== undefined),
+      })),
     };
   });
 }
@@ -73,3 +136,4 @@ export function settlementUnsettledTotal(
     + (scope !== "NON_CASH" ? day.cashUnsettledCents : 0n)
     + (scope !== "CASH" ? day.nonCashUnsettledCents : 0n), 0n);
 }
+import { payrollPayoutItems, splitPayrollPayout, type PayrollPayoutChannel, type PayrollPayoutRules } from "./payroll-payout.js";

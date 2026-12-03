@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { automaticDiscounts, type MondayThursdayAutoDiscountSettings } from "../common/automatic-discounts.js";
 import { businessDateFor, deviceNow, deviceTimezone } from "../common/device-time.js";
 import type { SaveWorkRecordInput } from "@massage-note/contracts";
@@ -35,13 +36,6 @@ import { lockBusinessDay } from "../common/business-day-lock.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 import { reopenChangedCashSettlements, type CashSettlementChange } from "../finance/cash-settlement-changes.js";
-
-interface StoreBusinessSettings {
-  id: string;
-  timezone: string;
-  businessCutoffLocal: string;
-  globalCommissionBps: number;
-}
 
 interface DesiredServiceSnapshot {
   sourceServiceItemId: string | null;
@@ -134,41 +128,13 @@ export class WorkRecordsService {
         responseCode: 201,
       },
       async (transaction) => {
-      const store = await transaction.store.findFirst({
-        where: { id: storeId, status: "ACTIVE", deletedAt: null },
-        select: {
-          id: true,
-          timezone: true,
-          businessCutoffLocal: true,
-          globalCommissionBps: true,
-          mondayThursdayAutoDiscountEnabled: true,
-          mondayThursdayAutoDiscountThresholdCents: true,
-          mondayThursdayAutoDiscountAmountCents: true,
-        },
-      });
-      if (!store) this.throwStoreNotFound();
-
-      const employee = await transaction.storeMembership.findFirst({
-        where: {
-          id: input.employeeMembershipId,
-          storeId,
-          status: "ACTIVE",
-          deletedAt: null,
-          isServiceProvider: true,
-        },
-      });
-      if (!employee) {
-        throw new NotFoundException({
-          code: "SERVICE_PROVIDER_NOT_FOUND",
-          messageZh: "没有找到该店的在职服务人员",
-        });
-      }
+      const store = await this.requireActiveStore(transaction, storeId);
+      const employee = await this.requireActiveServiceProvider(transaction, storeId, input.employeeMembershipId);
 
       const startAt = new Date(input.startAt);
       const businessDate = businessDateFor({
         startAt,
         timezone: store.timezone,
-        cutoffLocal: store.businessCutoffLocal,
       });
       await this.assertCanWrite(
         transaction,
@@ -184,7 +150,7 @@ export class WorkRecordsService {
           data: {
             storeId,
             employeeMembershipId: employee.id,
-            businessDate: new Date(`${businessDate}T00:00:00.000Z`),
+            businessDate: dateAtUtc(businessDate),
             storeTimezoneSnapshot: deviceTimezone(store.timezone),
             businessCutoffSnapshot: store.businessCutoffLocal,
             startAt,
@@ -320,7 +286,7 @@ export class WorkRecordsService {
         data: {
           storeId,
           employeeMembershipId: employee.id,
-          businessDate: new Date(`${businessDate}T00:00:00.000Z`),
+          businessDate: dateAtUtc(businessDate),
           storeTimezoneSnapshot: deviceTimezone(store.timezone),
           businessCutoffSnapshot: store.businessCutoffLocal,
           startAt,
@@ -414,7 +380,6 @@ export class WorkRecordsService {
     const currentBusinessDate = businessDateFor({
       startAt: deviceNow(),
       timezone: record.storeTimezoneSnapshot,
-      cutoffLocal: record.businessCutoffSnapshot,
     });
     const recordDate = this.dateOnly(record.businessDate);
     const mayReadHistory =
@@ -499,43 +464,18 @@ export class WorkRecordsService {
               messageZh: "记工缺少主要项目快照，无法修改",
             });
           }
-          const store = await transaction.store.findFirst({
-            where: { id: storeId, status: "ACTIVE", deletedAt: null },
-            select: {
-              id: true,
-              timezone: true,
-              businessCutoffLocal: true,
-              globalCommissionBps: true,
-              mondayThursdayAutoDiscountEnabled: true,
-              mondayThursdayAutoDiscountThresholdCents: true,
-              mondayThursdayAutoDiscountAmountCents: true,
-            },
-          });
-          if (!store) this.throwStoreNotFound();
-          const employee = await transaction.storeMembership.findFirst({
-            where: {
-              id: input.employeeMembershipId ?? record.employeeMembershipId,
-              storeId,
-              status: "ACTIVE",
-              deletedAt: null,
-              isServiceProvider: true,
-            },
-          });
-          if (!employee) {
-            throw new NotFoundException({
-              code: "SERVICE_PROVIDER_NOT_FOUND",
-              messageZh: "没有找到该店的在职服务人员",
-            });
-          }
+          const store = await this.requireActiveStore(transaction, storeId);
+          const employee = await this.requireActiveServiceProvider(
+            transaction, storeId, input.employeeMembershipId ?? record.employeeMembershipId,
+          );
 
           const startAt = input.startAt ? new Date(input.startAt) : record.startAt;
           const businessDate = !input.startAt || startAt.getTime() === record.startAt.getTime()
             ? this.dateOnly(record.businessDate)
             : businessDateFor({
-            startAt,
-            timezone: record.storeTimezoneSnapshot,
-            cutoffLocal: record.businessCutoffSnapshot,
-          });
+              startAt,
+              timezone: record.storeTimezoneSnapshot,
+            });
           if (input.businessDate && input.businessDate !== businessDate) {
             throw new BadRequestException({
               code: "BUSINESS_DATE_MISMATCH",
@@ -547,29 +487,10 @@ export class WorkRecordsService {
           for (const date of [...new Set([originalBusinessDate, businessDate])].sort()) {
             await lockBusinessDay(transaction, storeId, date);
           }
-          await this.assertCanWrite(
-            transaction,
-            actorMembership,
-            {
-              id: store.id,
-              timezone: record.storeTimezoneSnapshot,
-              businessCutoffLocal: record.businessCutoffSnapshot,
-              globalCommissionBps: store.globalCommissionBps,
-            },
-            originalBusinessDate,
-          );
+          const recordStore = { id: store.id, timezone: record.storeTimezoneSnapshot };
+          await this.assertCanWrite(transaction, actorMembership, recordStore, originalBusinessDate);
           if (businessDate !== originalBusinessDate) {
-          await this.assertCanWrite(
-            transaction,
-            actorMembership,
-            {
-              id: store.id,
-              timezone: record.storeTimezoneSnapshot,
-              businessCutoffLocal: record.businessCutoffSnapshot,
-              globalCommissionBps: store.globalCommissionBps,
-            },
-            businessDate,
-          );
+            await this.assertCanWrite(transaction, actorMembership, recordStore, businessDate);
           }
           const employeeDefaultBps = await this.resolveEmployeeDefaultCommission(
             transaction,
@@ -731,7 +652,7 @@ export class WorkRecordsService {
             },
             data: {
               employeeMembershipId: employee.id,
-              businessDate: new Date(`${businessDate}T00:00:00.000Z`),
+              businessDate: dateAtUtc(businessDate),
               startAt,
               endAt,
               actualDurationMinutes,
@@ -905,12 +826,7 @@ export class WorkRecordsService {
         await this.assertCanWrite(
           transaction,
           actorMembership,
-          {
-            id: storeId,
-            timezone: record.storeTimezoneSnapshot,
-            businessCutoffLocal: record.businessCutoffSnapshot,
-            globalCommissionBps: 0,
-          },
+          { id: storeId, timezone: record.storeTimezoneSnapshot },
           this.dateOnly(record.businessDate),
         );
         const deletedAt = new Date();
@@ -1021,12 +937,7 @@ export class WorkRecordsService {
         await this.assertCanWrite(
           transaction,
           actorMembership,
-          {
-            id: storeId,
-            timezone: record.storeTimezoneSnapshot,
-            businessCutoffLocal: record.businessCutoffSnapshot,
-            globalCommissionBps: 0,
-          },
+          { id: storeId, timezone: record.storeTimezoneSnapshot },
           this.dateOnly(record.businessDate),
         );
         const changed = await transaction.workRecord.updateMany({
@@ -1185,16 +1096,10 @@ export class WorkRecordsService {
         if (!record) this.throwRecordNotFound();
         this.assertNotPlaceholder(record);
 
-        const store: StoreBusinessSettings = {
-          id: storeId,
-          timezone: record.storeTimezoneSnapshot,
-          businessCutoffLocal: record.businessCutoffSnapshot,
-          globalCommissionBps: 0,
-        };
         await this.assertCanWrite(
           transaction,
           actorMembership,
-          store,
+          { id: storeId, timezone: record.storeTimezoneSnapshot },
           this.dateOnly(record.businessDate),
         );
         if (!record.serviceSnapshot) {
@@ -1790,17 +1695,56 @@ export class WorkRecordsService {
     }
   }
 
+  private async requireActiveStore(transaction: Prisma.TransactionClient, storeId: string) {
+    const store = await transaction.store.findFirst({
+      where: { id: storeId, status: "ACTIVE", deletedAt: null },
+      select: {
+        id: true,
+        timezone: true,
+        businessCutoffLocal: true,
+        globalCommissionBps: true,
+        mondayThursdayAutoDiscountEnabled: true,
+        mondayThursdayAutoDiscountThresholdCents: true,
+        mondayThursdayAutoDiscountAmountCents: true,
+      },
+    });
+    if (!store) {
+      throw new NotFoundException({
+        code: "STORE_NOT_FOUND",
+        messageZh: "店铺不存在或已停用",
+      });
+    }
+    return store;
+  }
+
+  private async requireActiveServiceProvider(
+    transaction: Prisma.TransactionClient,
+    storeId: string,
+    membershipId: string,
+  ) {
+    const employee = await transaction.storeMembership.findFirst({
+      where: { id: membershipId, storeId, status: "ACTIVE", deletedAt: null, isServiceProvider: true },
+    });
+    if (!employee) {
+      throw new NotFoundException({
+        code: "SERVICE_PROVIDER_NOT_FOUND",
+        messageZh: "没有找到该店的在职服务人员",
+      });
+    }
+    return employee;
+  }
+
   private async assertCanWrite(
     transaction: Prisma.TransactionClient,
     actorMembership: StoreMembership,
-    store: StoreBusinessSettings,
+    store: { id: string; timezone: string },
     businessDate: string,
   ): Promise<void> {
     await lockBusinessDay(transaction, store.id, businessDate);
     const closing = await transaction.businessDayClosing.findFirst({
       where: {
         storeId: store.id,
-        businessDate: new Date(`${businessDate}T00:00:00.000Z`),
+        businessDate: dateAtUtc(businessDate),
         status: "CLOSED",
       },
       select: { id: true },
@@ -1815,7 +1759,6 @@ export class WorkRecordsService {
     const currentBusinessDate = businessDateFor({
       startAt: deviceNow(),
       timezone: store.timezone,
-      cutoffLocal: store.businessCutoffLocal,
     });
     if (
       !canWriteWorkRecord({
@@ -1910,13 +1853,6 @@ export class WorkRecordsService {
         messageZh: "金额合计超出系统允许范围，请检查输入",
       });
     }
-  }
-
-  private throwStoreNotFound(): never {
-    throw new NotFoundException({
-      code: "STORE_NOT_FOUND",
-      messageZh: "店铺不存在或已停用",
-    });
   }
 
   private throwRecordNotFound(): never {

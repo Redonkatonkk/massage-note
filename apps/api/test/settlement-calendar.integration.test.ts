@@ -15,7 +15,10 @@ import { PayrollSettlementsService } from "../src/finance/payroll-settlements.se
 import { ClosingsService } from "../src/finance/closings.service.js";
 import { MembershipsService } from "../src/stores/memberships.service.js";
 import { CashSettlementsService } from "../src/finance/cash-settlements.service.js";
-import type { EmployeeSettlementPaymentScope } from "@massage-note/contracts";
+import { StoreManagementService } from "../src/stores/store-management.service.js";
+import { businessDateFor } from "@massage-note/domain";
+import { readCashBalance } from "../src/boards/cash-balance.js";
+import { financeQuerySchema, type EmployeeSettlementPaymentScope } from "@massage-note/contracts";
 
 const enabled = process.env.DATABASE_INTEGRATION_TESTS === "1";
 const prisma = new PrismaService();
@@ -221,7 +224,7 @@ describe.skipIf(!enabled).sequential("工资日历、抵扣与结清事务", () 
 
   it("两个不同请求同时确认仅成功一次，另一请求返回冲突", async () => {
     const quoted = await preview("2026-09-10");
-    const body = { ...query("2026-09-10"), deductionCents: 0, revision: quoted.payment.revision };
+    const body = { ...query("2026-09-10"), deductionCents: 0, paidCents: 3000, revision: quoted.payment.revision };
     const results = await Promise.allSettled([payments.confirm(owner, storeId, body, key(), key()), payments.confirm(owner, storeId, body, key(), key())]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     const rejected = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
@@ -314,6 +317,36 @@ describe.skipIf(!enabled).sequential("工资日历、抵扣与结清事务", () 
     await expect(payments.confirm(owner, storeId, { ...base, amountType: "SERVICE", deductionCents: 0, revision: tips.payment.revision }, key(), key())).rejects.toBeInstanceOf(ConflictException);
   });
 
+  it("跨月分次实付，重叠预览不重复抵扣，账本更正后重新计算", async () => {
+    const start = "2026-09-17", end = "2026-10-01";
+    await record(start);
+    await record(end);
+    const q = query(start, end, "NON_CASH");
+    const quoted = await payments.preview(owner, storeId, q);
+    const body = { ...q, paidCents: 6500, deductionCents: 0, revision: quoted.payment.revision };
+    const requestKey = key();
+    await expect(payments.confirm(owner, storeId, { ...body, paidCents: 11801 }, key(), key())).rejects.toBeInstanceOf(BadRequestException);
+    await expect(payments.confirm(owner, storeId, { ...body, paidCents: 0 }, key(), key())).rejects.toBeInstanceOf(BadRequestException);
+    const first = await payments.confirm(owner, storeId, body, requestKey, key());
+    expect(first).toMatchObject({ totalPaidCents: 6500n, confirmation: { amountBased: true } });
+    expect((await payments.confirm(owner, storeId, body, requestKey, key())).id).toBe(first.id);
+    await expect(payments.confirm(owner, storeId, body, key(), key())).rejects.toBeInstanceOf(ConflictException);
+    const remainder = await payments.preview(owner, storeId, q);
+    expect(remainder.payment).toMatchObject({ unsettledCents: 5300, fullyConfirmed: false });
+    expect((await preview(start, start, "NON_CASH")).payment).toMatchObject({ unsettledCents: 0, fullyConfirmed: true });
+    expect((await preview(end, end, "NON_CASH")).payment).toMatchObject({ unsettledCents: 5300, fullyConfirmed: false });
+    const october = await payments.calendar(owner, storeId, { membershipId, month: "2026-10" });
+    expect(october.days[0]).toMatchObject({ nonCashSettled: false, nonCashUnsettledCents: 5300n });
+    const final = await payments.confirm(owner, storeId, { ...body, paidCents: 5300, revision: remainder.payment.revision }, key(), key());
+    expect((await payments.preview(owner, storeId, q)).payment).toMatchObject({ unsettledCents: 0, fullyConfirmed: true });
+    await payroll.update(owner, storeId, first.id, { version: first.version, periodStart: start, periodEnd: end, totalPaidCents: 6400, paymentScope: "NON_CASH" }, key(), key());
+    expect((await payments.preview(owner, storeId, q)).payment).toMatchObject({ unsettledCents: 100, fullyConfirmed: false });
+    const removed = await payroll.remove(owner, storeId, final.id, { version: final.version }, key(), key());
+    expect((await payments.preview(owner, storeId, q)).payment.unsettledCents).toBe(5400);
+    await payroll.restore(owner, storeId, final.id, { version: removed.version }, key(), key());
+    expect((await payments.preview(owner, storeId, q)).payment.unsettledCents).toBe(100);
+  });
+
   it("权限、跨店归属、空记工和店主仅预览边界", async () => {
     await expect(payments.calendar(employee, storeId, { membershipId, month: "2026-09" })).rejects.toBeInstanceOf(ForbiddenException);
     await expect(payments.calendar(owner, storeId, { membershipId: randomUUID(), month: "2026-09" })).rejects.toBeInstanceOf(NotFoundException);
@@ -322,5 +355,101 @@ describe.skipIf(!enabled).sequential("工资日历、抵扣与结清事务", () 
     const own = await payments.preview(owner, storeId, q);
     expect(own.records).toHaveLength(1);
     await expect(payments.confirm(owner, storeId, { ...q, deductionCents: 0, revision: own.payment.revision }, key(), key())).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("分别保存四项规则，空店用当天，有记录的店用下一营业日", async () => {
+    const stores = new StoreManagementService(prisma, access, idempotency);
+    const rules = { CASH_SERVICE: null, CASH_TIP: { cashTiming: "DIRECT" as const, checkBps: 0 }, NON_CASH_SERVICE: null, NON_CASH_TIP: null };
+    const current = await stores.get(owner, storeId);
+    const today = businessDateFor({ startAt: new Date(), timezone: current.timezone });
+    const next = new Date(today);
+    next.setUTCDate(next.getUTCDate() + 1);
+    const after = await stores.update(owner, storeId, { version: current.version, payrollPayoutRules: rules }, key(), key());
+    expect(after.payrollPayoutSettings).toEqual({ effectiveFrom: next.toISOString().slice(0, 10), rules });
+    expect((await preview("2026-09-10")).payment).not.toHaveProperty("payout");
+    const empty = await prisma.store.create({ data: { storeCode: String(randomInt(0, 1000000)).padStart(6, "0"),
+      name: "首营业日规则", timezone: current.timezone, businessCutoffLocal: current.businessCutoffLocal, status: "ACTIVE", globalCommissionBps: 6000 } });
+    await prisma.storeMembership.create({ data: { storeId: empty.id, role: "OWNER", userId: owner.id, displayName: "Owner", displayNameNormalized: "owner" } });
+    try {
+      const saved = await stores.update(owner, empty.id, { version: empty.version, payrollPayoutRules: rules }, key(), key());
+      expect(saved.payrollPayoutSettings).toEqual({ effectiveFrom: today, rules });
+      expect((await stores.get(owner, empty.id)).payrollPayoutSettings).toEqual(saved.payrollPayoutSettings);
+    } finally {
+      await prisma.idempotencyRequest.deleteMany({ where: { storeId: empty.id } });
+      await prisma.auditLog.deleteMany({ where: { storeId: empty.id } });
+      await prisma.domainOutbox.deleteMany({ where: { storeId: empty.id } });
+      await prisma.storeMembership.deleteMany({ where: { storeId: empty.id } });
+      await prisma.store.delete({ where: { id: empty.id } });
+    }
+  });
+
+  it("按生效日和四项工资拆分现金、支票，日结现金和区间付款共用余额", async () => {
+    const mixedDate = "2026-10-02", cardDate = "2026-10-03";
+    const balanceQuery = financeQuerySchema.parse({ membershipIds: [otherMemberId], dateFrom: mixedDate, dateTo: cardDate });
+    const before = await finance.summary(owner, storeId, balanceQuery);
+    const rules = {
+      CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 7000 },
+      CASH_TIP: { cashTiming: "DIRECT", checkBps: 0 },
+      NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 7000 },
+      NON_CASH_TIP: { cashTiming: "PERIOD", checkBps: 10000 },
+    };
+    await prisma.store.update({ where: { id: storeId }, data: { payrollPayoutRules: [
+      { rules, effectiveFrom: mixedDate },
+      { rules: { ...rules, NON_CASH_SERVICE: { cashTiming: "DAILY", checkBps: 7000 } }, effectiveFrom: cardDate },
+    ] } });
+    await record(mixedDate, otherMemberId);
+    const created = await work.create(owner, storeId, { employeeMembershipId: otherMemberId, startAt: `${cardDate}T16:00:00Z`, serviceItemId }, key(), key());
+    await work.confirmPayment(owner, storeId, created.id, { version: created.version, cashServiceCents: 0, cardServiceCents: 10000, cardTipCents: 2000, cashTipCents: 1000 }, key(), key());
+    const q = { ...query(cardDate), membershipId: otherMemberId };
+    const cycle = await payments.preview(owner, storeId, { ...q, dateFrom: mixedDate });
+    expect(cycle.payment).toMatchObject({ unsettledCents: 16300, payout: { cashCents: 3600, checkCents: 12700, dailyCashCents: 1800, directCents: 2000 } });
+    const mixed = await closings.previewMember(owner, storeId, mixedDate, otherMemberId);
+    expect(mixed.payout).toMatchObject({ dailyCashCents: 0, cashCents: 1800, checkCents: 6500, directCents: 1000, cashHandoffCents: 4000 });
+    await cash.settle(owner, storeId, mixedDate, otherMemberId, { version: 0, dailySettlementEnabled: false }, key(), key());
+    expect((await payments.preview(owner, storeId, { ...q, dateFrom: mixedDate })).payment.unsettledCents).toBe(16300);
+    const daily = await closings.previewMember(owner, storeId, cardDate, otherMemberId);
+    expect(daily.payout).toMatchObject({ dailyCashCents: 1800, checkCents: 6200, directCents: 1000, cashHandoffCents: 0 });
+    expect(daily.warnings.map(warning => warning.code)).toContain("CASH_UNSETTLED");
+    const store = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
+    const postingDate = businessDateFor({ startAt: new Date(), timezone: store.timezone });
+    const drawer = await readCashBalance(prisma, storeId, postingDate, store);
+    const body = { ...q, payoutChannel: "CASH" as const, dailyCashOnly: true, deductionCents: 0, paidCents: 700, revision: daily.payout!.revision };
+    const dailyPay = await payments.confirm(owner, storeId, body, key(), key());
+    expect(dailyPay).toMatchObject({ totalPaidCents: 700n, paymentMethod: "CASH", confirmation: { payoutChannel: "CASH", dailyCashOnly: true } });
+    await expect(payments.confirm(owner, storeId, body, key(), key())).rejects.toBeInstanceOf(ConflictException);
+    const rest = await payments.preview(owner, storeId, q);
+    expect(rest.payment.payout).toMatchObject({ cashCents: 1100, dailyCashCents: 1100, checkCents: 6200 });
+    await payments.confirm(owner, storeId, { ...q, payoutChannel: "CHECK", deductionCents: 0, paidCents: 6200, revision: rest.payment.revision }, key(), key());
+    const final = await payments.preview(owner, storeId, q);
+    await payments.confirm(owner, storeId, { ...q, payoutChannel: "CASH", deductionCents: 0, paidCents: 1100, revision: final.payment.revision }, key(), key());
+    expect((await payments.preview(owner, storeId, q)).payment).toMatchObject({ unsettledCents: 0, fullyConfirmed: true });
+    expect((await closings.previewMember(owner, storeId, cardDate, otherMemberId)).warnings.map(warning => warning.code)).not.toContain("CASH_UNSETTLED");
+    const snapshot = await finance.summary(owner, storeId, balanceQuery);
+    expect(snapshot.totals.settledCashAcquiredWithinRangeCents).toBe(2000n);
+    expect(snapshot.totals.employerOwesCents).toBe(before.totals.employerOwesCents + 8300n);
+    expect((await readCashBalance(prisma, storeId, postingDate, store)).balanceCents).toBe(drawer.balanceCents - 1800);
+  });
+
+  it("跨规则日期结算保留原项目，补发后不能恢复造成重复付款的记录", async () => {
+    const priorDate = "2026-10-04", activeDate = "2026-10-05";
+    const settings = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
+    await prisma.store.update({ where: { id: storeId }, data: { payrollPayoutRules: [
+      ...(settings.payrollPayoutRules as []),
+      { effectiveFrom: priorDate, rules: { CASH_SERVICE: null, CASH_TIP: null, NON_CASH_SERVICE: null, NON_CASH_TIP: null } },
+      { effectiveFrom: activeDate, rules: { CASH_SERVICE: null, CASH_TIP: null, NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 7000 }, NON_CASH_TIP: null } },
+    ] } });
+    await record(priorDate, otherMemberId);
+    await record(activeDate, otherMemberId);
+    const q = { ...query(priorDate, activeDate), membershipId: otherMemberId };
+    const legacy = await cash.settle(owner, storeId, activeDate, otherMemberId, { version: 0 }, key(), key());
+    expect(legacy).toMatchObject({ cashAcquiredServiceWageCents: 2400n, cashTipCents: 1000n });
+    const crossRange = await payments.preview(owner, storeId, q);
+    expect(crossRange.payment).toMatchObject({ unsettledCents: 15200, payout: { legacyCents: 11600, checkCents: 2520, cashCents: 1080 } });
+    const payCheck = (revision: string) => payments.confirm(owner, storeId, { ...q, payoutChannel: "CHECK",
+      revision, paidCents: 2520, deductionCents: 0 }, key(), key());
+    const original = await payCheck(crossRange.payment.revision);
+    const removed = await payroll.remove(owner, storeId, original.id, { version: original.version }, key(), key());
+    await payCheck((await payments.preview(owner, storeId, q)).payment.revision);
+    await expect(payroll.restore(owner, storeId, original.id, { version: removed.version }, key(), key())).rejects.toBeInstanceOf(ConflictException);
   });
 });

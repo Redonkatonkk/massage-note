@@ -1,19 +1,24 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { ForbiddenException, NotFoundException } from "@nestjs/common";
 import type { User } from "@massage-note/database";
-import { confirmPaymentSchema } from "@massage-note/contracts";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { confirmPaymentSchema, fullTimePartTimeDispatchRule } from "@massage-note/contracts";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AuditService } from "../src/audit/audit.service.js";
 import { IdempotencyService } from "../src/common/idempotency.service.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { StoreAccessService } from "../src/stores/store-access.service.js";
 import { WorkRecordsService } from "../src/work-records/work-records.service.js";
+import { DailyRankingService } from "../src/boards/daily-ranking.service.js";
+import { StoreManagementService } from "../src/stores/store-management.service.js";
+import { BoardsService } from "../src/boards/boards.service.js";
+import { deviceTimeContext } from "../src/common/device-time.js";
 
 const enabled = process.env.DATABASE_INTEGRATION_TESTS === "1";
 const prisma = new PrismaService();
 const access = new StoreAccessService(prisma);
 const idempotency = new IdempotencyService(prisma);
 const audit = new AuditService(prisma, access);
+const boards = new BoardsService(prisma, access, idempotency);
 const records = new WorkRecordsService(prisma, access, idempotency);
 const stores = [randomUUID(), randomUUID()];
 const users = [randomUUID(), randomUUID(), randomUUID()];
@@ -29,6 +34,7 @@ async function createRecord(day: string) {
 
 describe.skipIf(!enabled).sequential("audit capture retirement", () => {
   beforeAll(async () => {
+    vi.stubEnv("DISPATCH_ROTATION_STORE_ID", storeId);
     await prisma.user.createMany({ data: users.map(id => ({ id, firebaseUid: `undo-${id}`, phoneE164: `+1917${randomInt(10_000_000, 99_000_000)}` })) });
     for (const id of stores) {
       await prisma.store.create({ data: { id, storeCode: randomInt(0, 1000000).toString().padStart(6, "0"), name: "Undo test", timezone: "America/New_York", businessCutoffLocal: "00:00", globalCommissionBps: 5000, status: "ACTIVE" } });
@@ -41,6 +47,7 @@ describe.skipIf(!enabled).sequential("audit capture retirement", () => {
     await prisma.store.update({ where: { id: storeId }, data: { ownerMembershipId: members[0]! } });
   });
   afterAll(async () => {
+    vi.unstubAllEnvs();
     if (enabled) {
       await prisma.auditLog.deleteMany({ where: { storeId: { in: stores } } });
       await prisma.domainOutbox.deleteMany({ where: { storeId: { in: stores } } });
@@ -54,15 +61,52 @@ describe.skipIf(!enabled).sequential("audit capture retirement", () => {
       await prisma.workRecordDiscountSnapshot.deleteMany({ where: { workRecord: { storeId } } });
       await prisma.workRecord.deleteMany({ where: { storeId } });
       await prisma.lostCustomer.deleteMany({ where: { storeId } });
-      await prisma.dailyEmployeeRow.deleteMany({ where: { storeId } });
-      await prisma.shift.deleteMany({ where: { storeId } });
-      await prisma.dailyBoard.deleteMany({ where: { storeId } });
+      await prisma.dailyEmployeeRow.deleteMany({ where: { storeId: { in: stores } } });
+      await prisma.shift.deleteMany({ where: { storeId: { in: stores } } });
+      await prisma.dailyBoard.deleteMany({ where: { storeId: { in: stores } } });
       await prisma.store.updateMany({ where: { id: { in: stores } }, data: { ownerMembershipId: null } });
       await prisma.storeMembership.deleteMany({ where: { storeId: { in: stores } } });
       await prisma.store.deleteMany({ where: { id: { in: stores } } });
       await prisma.user.deleteMany({ where: { id: { in: users } } });
     }
     await prisma.$disconnect();
+  });
+
+  it("enforces store-specific rotation even with a legacy enabled flag or a copied rule", async () => {
+    const otherStoreId = stores[1]!;
+    const settings = new StoreManagementService(prisma, access, idempotency);
+    expect(await settings.get(actor, otherStoreId)).toMatchObject({ automaticDispatchEnabled: false, dispatchRuleId: null, availableDispatchRules: [] });
+    expect(await settings.get(actor, storeId)).toMatchObject({ automaticDispatchEnabled: false, availableDispatchRules: [fullTimePartTimeDispatchRule] });
+    const update = await prisma.store.update({ where: { id: otherStoreId }, data: { automaticDispatchEnabled: true, dispatchRuleId: fullTimePartTimeDispatchRule } });
+    expect(await settings.get(actor, otherStoreId)).toMatchObject({ automaticDispatchEnabled: false, dispatchRuleId: null });
+    await expect(settings.update(actor, otherStoreId, { version: update.version, automaticDispatchEnabled: true, dispatchRuleId: fullTimePartTimeDispatchRule }, randomUUID(), randomUUID()))
+      .rejects.toMatchObject({ response: { code: "DISPATCH_RULE_UNAVAILABLE" } });
+    await expect(new DailyRankingService(access, idempotency).rank(actor, otherStoreId, "2027-01-01", { version: 0 }, randomUUID(), randomUUID()))
+      .rejects.toMatchObject({ response: { code: "DAILY_RANKING_DISABLED" } });
+    const day = "2027-01-01";
+    const weekly = await boards.getWeeklyDispatch(actor, otherStoreId, day);
+    expect(weekly).toMatchObject({ rotationEnabled: false, fullTimeOrder: null });
+    const staff = [randomUUID(), randomUUID()];
+    await prisma.storeMembership.createMany({ data: staff.map((id, index) => ({
+      id, storeId: otherStoreId, role: "EMPLOYEE", isServiceProvider: true,
+      displayName: `Staff ${index}`, displayNameNormalized: `staff ${index}`,
+    })) });
+    const at = <T>(action: () => Promise<T>) => deviceTimeContext.run({ timezone: "America/New_York", now: new Date(`${day}T16:00:00Z`) }, action);
+    const schedule = { ...weekly.schedule, friday: staff };
+    await expect(at(() => boards.saveWeeklyDispatch(actor, otherStoreId, { version: weekly.version, schedule, businessDate: day, boardVersion: 0, fullTimeOrder: [] }, randomUUID(), randomUUID())))
+      .rejects.toMatchObject({ response: { code: "DAILY_RANKING_DISABLED" } });
+    await at(() => boards.saveWeeklyDispatch(actor, otherStoreId, { version: weekly.version, schedule }, randomUUID(), randomUUID()));
+    await at(() => boards.applyWeeklyDispatch(actor, otherStoreId, day, randomUUID()));
+    const read = () => prisma.dailyBoard.findUniqueOrThrow({
+      where: { storeId_businessDate: { storeId: otherStoreId, businessDate: new Date(day) } },
+      include: { rows: { orderBy: { position: "asc" } } },
+    });
+    const board = await read();
+    expect(board.rankingExplanation).toBeNull();
+    expect(board.rows.map(row => row.membershipId)).toEqual(staff);
+    await at(() => boards.reorder(actor, otherStoreId, day, { version: board.version, rowIds: board.rows.map(row => row.id).reverse() }, randomUUID(), randomUUID()));
+    expect((await read()).rows.map(row => row.membershipId)).toEqual([...staff].reverse());
+    expect(await settings.get(actor, storeId)).toMatchObject({ automaticDispatchEnabled: false, availableDispatchRules: [fullTimePartTimeDispatchRule] });
   });
 
   it("keeps work records, payments and direct record recovery without writing row snapshots", async () => {

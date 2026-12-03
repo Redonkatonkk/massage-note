@@ -1,6 +1,6 @@
+import { dateAtUtc } from "./utc-date.js";
 import { Prisma } from "@massage-note/database";
 
-const dateAtUtc = (date: string) => new Date(`${date}T00:00:00.000Z`);
 
 // Call only while holding the store/business-day advisory lock.
 export async function ensureBoardRow(

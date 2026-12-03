@@ -71,15 +71,14 @@ input, select, textarea { accent-color: var(--brand); transition: border-color v
 .section-tabs button.active { border-color: var(--brand); background: transparent; box-shadow: none; }
 .quick-ranges button { border-radius: var(--radius-control); }
 .today-topbar { display: grid; grid-template-areas: "heading calendar" "actions calendar"; grid-template-columns: minmax(0, 1fr) 336px; grid-template-rows: auto 1fr; align-items: start; }
-.today-topbar:has(> .today-header-utilities) { grid-template-areas: "heading calendar utilities" "actions calendar utilities"; grid-template-columns: minmax(0, 1fr) 336px auto; }
 .today-topbar > .today-heading { grid-area: heading; text-align: left; }
+.today-heading { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px clamp(16px, 4vw, 60px); }
+.today-heading-copy { min-width: 0; overflow-wrap: anywhere; }
+.today-heading > .store-switcher { min-width: min(8rem, 100%); max-width: min(13rem, 100%); text-overflow: ellipsis; }
 .today-topbar > .today-header-actions { grid-area: actions; align-self: end; min-width: 0; margin: 0; }
 .today-topbar .today-header-actions .board-toolbar { margin: 0; }
 .today-topbar .board-primary-actions { flex-wrap: wrap; }
 .today-header-calendar { grid-area: calendar; min-width: 0; padding: 8px 16px; }
-.today-header-utilities { grid-area: utilities; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; min-width: 0; }
-.today-header-utilities > .topbar-actions { flex-direction: column; align-items: stretch; max-width: 100%; }
-.today-header-utilities .store-switcher { max-width: 200px; }
 .business-day-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; min-width: 0; margin-bottom: 16px; padding: 12px 16px; }
 .business-day-toolbar--compact > .history-toolbar { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
 .business-day-toolbar--compact > .board-toolbar { flex: 0 1 auto; min-width: 0; margin: 0 0 0 auto; }
@@ -418,11 +417,12 @@ input, select, textarea { accent-color: var(--brand); transition: border-color v
 .settlement-payment-amounts article, .settlement-payment-amounts label { display: grid; align-content: start; min-width: 0; gap: 6px; font-size: 12px; line-height: 1.5; }
 .settlement-payment-amounts span, .settlement-payment-amounts label { color: var(--muted); }
 .settlement-payment-amounts strong { color: var(--ink); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; line-height: 1.8; }
-.settlement-payment-amounts input { width: 100%; min-width: 0; min-height: 36px; height: 36px; padding: 6px 8px; font-size: 16px; text-align: right; }
-.payroll-paid-amount strong { color: var(--brand-dark); }
+.settlement-payment-amounts input, .settlement-payment-note input { width: 100%; min-width: 0; min-height: 36px; height: 36px; padding: 6px 8px; font-size: 16px; text-align: right; }
+.settlement-remaining-amount strong { color: var(--brand-dark); }
 .settlement-payment-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .settlement-payment-note summary { width: fit-content; cursor: pointer; }
 .settlement-payment-note p { margin: 6px 0 0; }
+.settlement-payment-note label { display: grid; gap: 6px; width: min(100%, 14rem); margin-top: 8px; }
 .payroll-statement .settlement-payment > [role="alert"] { margin: 0; color: var(--danger); font-size: 14px; line-height: 1.5; }
 .payroll-statement-actions { display: grid; gap: 8px; }
 .payroll-statement-actions .employee-settlement-send-actions { justify-content: start; flex-wrap: wrap; }

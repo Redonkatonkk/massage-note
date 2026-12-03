@@ -15,11 +15,11 @@ vi.mock("./floating-ai-assistant", () => ({ FloatingAiAssistant: () => null }));
 vi.mock("./app-nav", () => ({ Workspace: ({ children }: { children: ReactNode }) => <main>{children}</main> }));
 vi.mock("./business-date-picker", () => ({ BusinessDatePicker: ({ onChange }: { onChange: (date: string) => void }) => <button onClick={() => onChange("2026-10-21")}>Earlier date</button> }));
 let manager: WorkRecordSaveManager;
-vi.mock("./today-board", () => ({ TodayBoard: (props: { membership: MeResponse["memberships"][number]; currentDay: { businessDate: string }; accountActions: React.ReactNode; dateControls: React.ReactNode; onSaveReload: () => Promise<void> }) => {
+vi.mock("./today-board", () => ({ TodayBoard: (props: { membership: MeResponse["memberships"][number]; currentDay: { businessDate: string }; storeSwitcher: ReactNode; dateControls: ReactNode; onSaveReload: () => Promise<void> }) => {
   manager = useWorkRecordSaveManager()!;
   const storeId = props.membership.store.id, date = props.currentDay.businessDate;
   useEffect(() => manager.registerView({ storeId, businessDate: date, refresh: props.onSaveReload }), [storeId, date, props.onSaveReload]);
-  return <div data-store={storeId} data-date={date}>{props.accountActions}{props.dateControls}
+  return <div data-store={storeId} data-date={date}>{props.storeSwitcher}{props.dateControls}
     <button onClick={() => manager.submit({ id: crypto.randomUUID(), storeId, businessDate: date, storeName: props.membership.store.name, employeeName: "Alex",
       request: { path: `/stores/${storeId}/work-records`, method: "POST", body: { employeeMembershipId: "employee" } },
       draft: { kind: "quick", employeeId: "employee", serviceId: "service", mode: "NORMAL", startTime: "10:00" } })}>Submit</button>
@@ -31,6 +31,7 @@ const me = demoRequest("/me") as MeResponse;
 const firstStore = me.memberships[0]!.store.id;
 const today = "2026-10-22";
 let root: Root, container: HTMLDivElement;
+let memberships: MeResponse["memberships"];
 let resolveWrite: (record: WorkRecord) => void;
 let rejectWrite: (error: unknown) => void;
 const click = async (label: string) => act(async () => [...document.querySelectorAll("button")].find(button => button.textContent === label)!.click());
@@ -38,8 +39,9 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
   window.localStorage.clear(); window.history.replaceState(null, "", "/");
+  memberships = [me.memberships[0]!, { ...me.memberships[0]!, id: "other-membership", store: { ...me.memberships[0]!.store, id: "other-store", name: "Other shop" } }];
   request.mockReset().mockImplementation(async (path, options) => {
-    if (String(path) === "/me") return { ...me, memberships: [me.memberships[0]!, { ...me.memberships[0]!, id: "other-membership", store: { ...me.memberships[0]!.store, id: "other-store", name: "Other shop" } }] };
+    if (String(path) === "/me") return { ...me, memberships };
     if (options?.method === "POST" && String(path).endsWith("/work-records")) return new Promise((resolve, reject) => { resolveWrite = resolve; rejectWrite = reject; });
     if (String(path).endsWith("/apply-weekly-dispatch")) return {};
     const originalPath = String(path).replace("/stores/other-store", `/stores/${firstStore}`).replace("2026-10-21", today);
@@ -49,10 +51,47 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 async function render() { await act(async () => root.render(<StrictMode><MassageNoteApp /></StrictMode>)); }
-async function switchStore() {
-  const select = container.querySelector<HTMLSelectElement>(".store-switcher")!;
-  await act(async () => { select.value = "other-store"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+function storeSwitcher() {
+  return container.querySelector<HTMLSelectElement>("select.store-switcher");
 }
+async function switchStore(storeId = "other-store") {
+  const select = storeSwitcher()!;
+  await act(async () => { select.value = storeId; select.dispatchEvent(new Event("change", { bubbles: true })); });
+}
+
+it("shows only store names and opens the selected store on its current business day", async () => {
+  window.history.replaceState(null, "", `/?store=${firstStore}&date=2026-10-21`);
+  await render();
+  expect([...storeSwitcher()!.options].map(option => option.textContent)).toEqual([me.memberships[0]!.store.name, "Other shop"]);
+  expect(storeSwitcher()!.value).toBe(firstStore);
+  await switchStore();
+  expect(storeSwitcher()!.value).toBe("other-store");
+  expect(container.querySelector(`[data-store="other-store"][data-date="${today}"]`)).not.toBeNull();
+  expect(window.location.search).toBe("?store=other-store");
+});
+
+it("hides the store switcher for an account with one store", async () => {
+  memberships = [me.memberships[0]!];
+  await render();
+  expect(container.querySelector(`[data-store="${firstStore}"]`)).not.toBeNull();
+  expect(storeSwitcher()).toBeNull();
+});
+
+it.each(["setup", "error"])("can switch back from a store in the %s state", async state => {
+  const defaultRequest = request.getMockImplementation()!;
+  request.mockImplementation((path, options) => {
+    if (String(path) !== "/stores/other-store/catalog") return defaultRequest(path, options);
+    return state === "setup"
+      ? Promise.resolve({ serviceItems: [], addonItems: [], discountItems: [] })
+      : Promise.reject(new Error("Catalog unavailable"));
+  });
+  await render();
+  await switchStore();
+  expect(container.querySelector("h1")?.textContent).toBe(state === "setup" ? "设置店铺项目" : "暂时无法读取店铺");
+  expect(storeSwitcher()!.value).toBe("other-store");
+  await switchStore(firstStore);
+  expect(container.querySelector(`[data-store="${firstStore}"]`)).not.toBeNull();
+});
 
 it("date/store changes keep page-owned saves and never refresh the wrong scope on late acknowledgment", async () => {
   await render(); await click("Submit");

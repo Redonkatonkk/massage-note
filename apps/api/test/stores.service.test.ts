@@ -1,5 +1,6 @@
 import { Prisma, type User } from "@massage-note/database";
 import { ConflictException } from "@nestjs/common";
+import { businessDateFor } from "@massage-note/domain";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaService } from "../src/database/prisma.service.js";
 import { StoresService } from "../src/stores/stores.service.js";
@@ -62,9 +63,18 @@ describe("创建店铺", () => {
     const result = await service.create(user, input, "create-store-request");
 
     expect(result.store.storeCode).toBe("120034");
-    expect(storeCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ storeCode: "120034" }) }),
-    );
+    expect(storeCreate).toHaveBeenCalledWith({ data: expect.objectContaining({
+      storeCode: "120034",
+      payrollPayoutRules: [{
+        effectiveFrom: businessDateFor({ startAt: new Date(), timezone: input.timezone }),
+        rules: {
+          CASH_SERVICE: { cashTiming: "DAILY", checkBps: 0 },
+          CASH_TIP: { cashTiming: "DAILY", checkBps: 0 },
+          NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 10000 },
+          NON_CASH_TIP: { cashTiming: "PERIOD", checkBps: 10000 },
+        },
+      }],
+    }) });
     expect(membershipCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ role: "OWNER", isServiceProvider: true }),

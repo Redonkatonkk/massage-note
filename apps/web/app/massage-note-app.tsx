@@ -11,7 +11,7 @@ import { createRefreshQueue } from "../lib/refresh-queue";
 import { browserStorage } from "../lib/browser-storage";
 import { createBusinessDateCalendarCache } from "../lib/business-date-calendar-cache";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { apiRequest, errorMessage } from "../lib/api";
 import { deduplicateMembershipRows } from "../lib/board";
 import type {
@@ -164,7 +164,7 @@ function StoreSetup({ me, onDone }: { me: MeResponse; onDone: () => Promise<void
   );
 }
 
-function CatalogSetup({ membership, onDone }: { membership: MembershipSummary; onDone: () => Promise<void> }) {
+function CatalogSetup({ membership, onDone, storeSwitcher }: { membership: MembershipSummary; onDone: () => Promise<void>; storeSwitcher: ReactNode }) {
   const [services, setServices] = useState([{ key: crypto.randomUUID(), fullName: "", shortName: "", priceOptions: [{ key: crypto.randomUUID(), duration: "60", price: "" }], commission: "" }]);
   const [addons, setAddons] = useState<Array<{ key: string; name: string; shortName: string; duration: string; amount: string; commission: string }>>([]);
   const [discounts, setDiscounts] = useState<Array<{ key: string; name: string; shortName: string; amount: string; percentage: boolean }>>([]);
@@ -177,7 +177,7 @@ function CatalogSetup({ membership, onDone }: { membership: MembershipSummary; o
     } : service));
   };
   if (membership.role === "EMPLOYEE") {
-    return <Workspace className="center-page center-page--with-nav" navigation={{ active: "today", storeId: membership.store.id, role: membership.role }}><section className="setup-card"><h1>项目尚未设置</h1><p className="field-help">请联系店长或经理完成主要项目设置后再开始记工。</p><button className="secondary-action" onClick={() => onDone()} type="button">重新检查</button></section></Workspace>;
+    return <Workspace className="center-page center-page--with-nav" navigation={{ active: "today", storeId: membership.store.id, role: membership.role }}><section className="setup-card"><div className="today-heading"><h1>项目尚未设置</h1>{storeSwitcher}</div><p className="field-help">请联系店长或经理完成主要项目设置后再开始记工。</p><button className="secondary-action" onClick={() => onDone()} type="button">重新检查</button></section></Workspace>;
   }
   return (
     <Workspace className="center-page center-page--with-nav" navigation={{ active: "today", storeId: membership.store.id, role: membership.role }}>
@@ -195,7 +195,7 @@ function CatalogSetup({ membership, onDone }: { membership: MembershipSummary; o
           apiRequest(`/stores/${membership.store.id}/catalog/setup`, { method: "POST", idempotent: true, body: { serviceItems, addonItems, discountItems } }).then(onDone).catch((caught) => setError(errorMessage(caught))).finally(() => setBusy(false));
         } catch (caught) { setError(errorMessage(caught)); setBusy(false); }
       }}>
-        <p className="eyebrow">首次设置</p><h1>设置店铺项目</h1><p className="field-help">主要项目至少一项；额外项目和折扣可以现在添加，也可以稍后在“店铺设置”中维护。底部可以进入财务、店铺设置和个人页面；记工和财务页面的导航栏都有 AI 助手固定入口。</p>
+        <p className="eyebrow">首次设置</p><div className="today-heading"><h1>设置店铺项目</h1>{storeSwitcher}</div><p className="field-help">主要项目至少一项；额外项目和折扣可以现在添加，也可以稍后在“店铺设置”中维护。底部可以进入财务、店铺设置和个人页面；记工和财务页面的导航栏都有 AI 助手固定入口。</p>
         <h2 className="setup-section-title">主要项目</h2>
         <div className="setup-lines">
           {services.map((item, index) => <div className="setup-line setup-line--service" key={item.key}>
@@ -408,14 +408,37 @@ function MassageNotePage() {
   if (me.needsProfile) return <ProfileSetup onDone={loadMe} />;
   if (!membership) return <StoreSetup me={me} onDone={loadMe} />;
   const navigation = { active: "today" as const, storeId: membership.store.id, role: membership.role };
+  const storeSwitcher = me.memberships.length > 1 ? (
+    <select className="store-switcher" aria-label="切换店铺" value={membership.store.id} onChange={(event) => {
+      const selected = me.memberships.find((item) => item.store.id === event.target.value);
+      if (!selected || selected.store.id === membership.store.id) return;
+      saves.leaveView();
+      storeLoadGeneration.current += 1;
+      viewDateRef.current = "";
+      setViewDate("");
+      setInitialRecordId("");
+      setMembership(selected);
+      setCurrentDay(null);
+      setBoard(null);
+      setStoreDetails(null);
+      browserStorage.setItem("massage_note_store_id", selected.store.id);
+      const url = new URL(window.location.href);
+      url.searchParams.set("store", selected.store.id);
+      url.searchParams.delete("date");
+      url.searchParams.delete("record");
+      window.history.replaceState(null, "", url);
+    }}>
+      {me.memberships.map(({ store }) => <option key={store.id} value={store.id} translate="no">{store.name}</option>)}
+    </select>
+  ) : null;
   if (!currentDay || !board || !catalog || !storeDetails) {
     return <Workspace className="app-shell" navigation={navigation}>
       {lastReadError.current
-        ? <section className="error-card"><h1>暂时无法读取店铺</h1>{error && <p role="alert">{error}</p>}<button className="primary-action" onClick={() => void loadStore()} type="button">重新加载</button></section>
+        ? <section className="error-card"><div className="today-heading"><h1>暂时无法读取店铺</h1>{storeSwitcher}</div>{error && <p role="alert">{error}</p>}<button className="primary-action" onClick={() => void loadStore()} type="button">重新加载</button></section>
         : <LoadingStatus message="正在读取店铺数据…" />}
     </Workspace>;
   }
-  if (catalog.serviceItems.length === 0) return <CatalogSetup membership={membership} onDone={loadStore} />;
+  if (catalog.serviceItems.length === 0) return <CatalogSetup key={membership.store.id} membership={membership} onDone={loadStore} storeSwitcher={storeSwitcher} />;
 
   const dateCalendar = <BusinessDatePicker inline={wideLayout} storeId={membership.store.id} value={viewDate} max={membership.role === "EMPLOYEE" ? currentDay.businessDate : undefined} cache={calendarCache} refreshKey={String(calendarRevision)} ariaLabel="查看营业日" onChange={selectDate} />;
   const dateHint = viewDate === currentDay.businessDate ? "" : viewDate > currentDay.businessDate ? "未来营业日；可提前添加员工" : membership.role === "EMPLOYEE" ? "历史营业日；只显示你自己的记工" : "历史营业日；已日结时须先取消日结才能修改";
@@ -427,9 +450,7 @@ function MassageNotePage() {
       <TodayBoard
         wideLayout={wideLayout}
         heading={<><p className="eyebrow">{membership.store.name} · 店铺代码 {membership.store.storeCode}</p><h1>{viewDate === currentDay.businessDate ? "今日记工" : viewDate > currentDay.businessDate ? "未来记工" : "历史记工"}</h1><p className="business-date">{chineseDate(viewDate)} <span className={`sync-status ${realtimeState === "网络已断开" ? "offline" : ""}`}>{realtimeState}</span></p></>}
-        accountActions={me.memberships.length > 1 ? <select className="store-switcher" aria-label="切换店铺" value={membership.store.id} onChange={(event) => {
-            const selected = me.memberships.find((item) => item.store.id === event.target.value); if (selected) { saves.leaveView(); storeLoadGeneration.current += 1; viewDateRef.current = ""; setViewDate(""); setMembership(selected); setCurrentDay(null); setBoard(null); setStoreDetails(null); browserStorage.setItem("massage_note_store_id", selected.store.id); }
-          }}>{me.memberships.map((item) => <option key={item.store.id} value={item.store.id}>{item.store.name}</option>)}</select> : null}
+        storeSwitcher={storeSwitcher}
         returnToToday={returnToToday}
         dateControls={<section className="history-toolbar" aria-label="切换营业日">
           <div className="history-date-form"><div className="business-date-field"><span>{dateLabel}</span>{dateCalendar}</div></div>

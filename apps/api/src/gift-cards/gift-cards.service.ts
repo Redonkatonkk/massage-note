@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import {
   BadRequestException,
@@ -24,7 +25,6 @@ import { IdempotencyService } from "../common/idempotency.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 
-const dateAtUtc = (date: string) => new Date(`${date}T00:00:00.000Z`);
 const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
 
 const saleInclude = {
@@ -500,7 +500,7 @@ export class GiftCardsService {
     const [store, closing] = await Promise.all([
       transaction.store.findFirst({
         where: { id: storeId, status: "ACTIVE", deletedAt: null },
-        select: { timezone: true, businessCutoffLocal: true },
+        select: { timezone: true },
       }),
       transaction.businessDayClosing.findFirst({
         where: { storeId, businessDate: dateAtUtc(businessDate), status: "CLOSED" },
@@ -513,7 +513,6 @@ export class GiftCardsService {
     const currentBusinessDate = businessDateFor({
       startAt: deviceNow(),
       timezone: store.timezone,
-      cutoffLocal: store.businessCutoffLocal,
     });
     if (!canWriteWorkRecord({
       role: actorMembership.role,

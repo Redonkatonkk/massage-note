@@ -1,11 +1,12 @@
 "use client";
 
-import type { DispatchSmsSettings } from "@massage-note/contracts";
+import { fullTimePartTimeDispatchRule, type DispatchRuleId, type DispatchSmsSettings } from "@massage-note/contracts";
 import { DispatchSmsRule, dispatchSmsDraft, dispatchSmsPayload, MacMessagesDevice } from "./store-message-settings";
 import { StoreSettingRule } from "./store-setting-rule";
 import { NumericInput } from "../numeric-input";
 
 import { CashSettlementSettings, cashSettlementDraft, cashSettlementPayload } from "./cash-settlement-settings";
+import { PayrollPayoutSettings, payrollPayoutDraft, payrollPayoutPayload } from "./payroll-payout-settings";
 
 import { useDecision } from "../decision-dialog";
 
@@ -36,6 +37,7 @@ import type {
 } from "../../lib/types";
 import { useStoreRealtime } from "../../lib/realtime";
 import { isWorkRecordChange } from "../../lib/realtime-scope";
+import { showWorkBot } from "../../lib/work-bot-visibility";
 import { Workspace } from "../app-nav";
 import { useLanguage } from "../language-provider";
 import { WorkBotPanel } from "./work-bot-panel";
@@ -120,6 +122,7 @@ const actionText: Record<string, string> = {
   "expense.period_cleared": "撤销支出账单覆盖",
   "expense.deleted": "删除店铺支出",
   "expense.restored": "恢复店铺支出",
+  "payroll_settlement.payment_recorded": "登记工资付款",
   "payroll_settlement.created": "新增工资结算",
   "payroll_settlement.updated": "修改工资结算",
   "payroll_settlement.deleted": "删除工资结算",
@@ -229,7 +232,7 @@ export function ManagePageClient({ timezones }: { timezones: readonly string[] }
         apiRequest<JoinRequest[]>(`/stores/${selected.store.id}/join-requests`),
         apiRequest<DeletedWorkRecord[]>(`/stores/${selected.store.id}/work-records/deleted`),
         apiRequest<DeletedGiftCardSale[]>(`/stores/${selected.store.id}/gift-card-sales/deleted`),
-        apiRequest<WorkBotSettings>(`/stores/${selected.store.id}/work-bot`),
+        showWorkBot ? apiRequest<WorkBotSettings>(`/stores/${selected.store.id}/work-bot`) : null,
       ]);
       setMembers(memberResult);
       setRequests(requestResult);
@@ -288,15 +291,19 @@ export function ManagePageClient({ timezones }: { timezones: readonly string[] }
       <nav ref={tabIndicator} className="section-tabs" aria-label="管理页面">{tabs.map(([value, label]) => <button type="button" key={value} className={tab === value ? "active" : ""} aria-pressed={tab === value} onClick={() => changeTab(value)}>{label}</button>)}</nav>
       {error && <p className="form-error" role="alert">{error}</p>}
       {tab === "store" && <StorePanel key={store.id} store={store} timezones={timezones} membership={membership} members={members} busy={busy} run={run} reload={loadAll} />}
-      {tab === "members" && canManage && <MembersPanel key={store.id} storeId={store.id} dailyRankingEnabled={store.automaticDispatchEnabled} members={members} requests={requests} catalog={catalog} busy={busy} run={run} reload={loadAll} onDirtyChange={setMemberDirty} />}
+      {tab === "members" && canManage && <MembersPanel key={store.id} storeId={store.id} dailyRankingEnabled={store.automaticDispatchEnabled && store.dispatchRuleId === fullTimePartTimeDispatchRule} members={members} requests={requests} catalog={catalog} busy={busy} run={run} reload={loadAll} onDirtyChange={setMemberDirty} />}
       {tab === "catalog" && <CatalogPanel key={store.id} storeId={store.id} canManage={canManage} catalog={catalog} busy={busy} run={run} reload={loadAll} />}
-      {tab === "work-bot" && canManage && workBot && <WorkBotPanel key={store.id} storeId={store.id} catalog={catalog} settings={workBot} busy={busy} run={run} reload={loadAll} />}
+      {showWorkBot && tab === "work-bot" && canManage && workBot && <WorkBotPanel key={store.id} storeId={store.id} catalog={catalog} settings={workBot} busy={busy} run={run} reload={loadAll} />}
       {tab === "recovery" && canManage && <RecoveryPanel storeId={store.id} records={deletedRecords} giftCardSales={deletedGiftCardSales} busy={busy} run={run} reload={loadAll} />}
-      {tab === "audit" && canManage && <div className="manage-section" data-motion-content>{membership.role === "OWNER" && <DataOperationsPanel key={store.id} storeId={store.id} memberIds={members.map(member => member.id)} onImported={() => window.location.reload()} />}<AuditPanel key={store.id} storeId={store.id} members={members} onUndone={loadAll} /></div>}
+      {tab === "audit" && canManage && <div className="manage-section" data-motion-content>{membership.role === "OWNER" && <DataOperationsPanel key={store.id} storeId={store.id} memberIds={members.map(member => member.id)} onImported={() => window.location.reload()} />}<AuditPanel key={store.id} storeId={store.id} members={members} /></div>}
     </Workspace>
   );
 }
 
+
+const dispatchRuleLabels: Record<DispatchRuleId, string> = {
+  [fullTimePartTimeDispatchRule]: "全职／兼职轮转",
+};
 
 export function StorePanel({ store, timezones, membership, members, busy, run, reload }: { store: StoreDetails; timezones: readonly string[]; membership: MembershipSummary; members: StoreMember[]; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; reload: () => Promise<void> }) {
   const decision = useDecision();
@@ -311,11 +318,15 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
   const [giftCardDiscountThreshold, setGiftCardDiscountThreshold] = useState(formatMoneyInput(store.giftCardAutoDiscountThresholdCents));
   const [giftCardDiscountPercent, setGiftCardDiscountPercent] = useState((store.giftCardAutoDiscountBps / 100).toString());
   const [cashSettings, setCashSettings] = useState(() => cashSettlementDraft(store));
+  const [payoutSettings, setPayoutSettings] = useState(() => payrollPayoutDraft(store.payrollPayoutSettings));
   const [closingDefaultLocale, setClosingDefaultLocale] = useState(store.closingDefaultLocale);
   const [automaticDispatchEnabled, setAutomaticDispatchEnabled] = useState(store.automaticDispatchEnabled);
   const [smsDraft, setSmsDraft] = useState<DispatchSmsSettings | null>(null);
   const savedSms = dispatchSmsDraft(store.dispatchSms);
   const sms = smsDraft ?? savedSms;
+  const [dispatchRuleId, setDispatchRuleId] = useState<DispatchRuleId | "">(store.dispatchRuleId ?? "");
+  const availableDispatchRules = store.availableDispatchRules ?? [];
+  const canUseDispatch = availableDispatchRules.length > 0;
   const [nextOwner, setNextOwner] = useState("");
   const [saved, setSaved] = useAutoDismissState(false);
   const canManage = membership.role !== "EMPLOYEE";
@@ -323,7 +334,7 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
 
   useEffect(() => {
     setSaved(false);
-  }, [cashSettings, name, timezone, commission, autoDiscountEnabled, autoDiscountThreshold, autoDiscountAmount, giftCardDiscountEnabled, giftCardDiscountThreshold, giftCardDiscountPercent, closingDefaultLocale, automaticDispatchEnabled]);
+  }, [cashSettings, payoutSettings, name, timezone, commission, autoDiscountEnabled, autoDiscountThreshold, autoDiscountAmount, giftCardDiscountEnabled, giftCardDiscountThreshold, giftCardDiscountPercent, closingDefaultLocale, automaticDispatchEnabled, dispatchRuleId]);
 
   async function transferOwnership() {
     if (!await decision.confirm("确认把店主身份转移给所选成员吗？", { action: "转移店主身份", danger: true })) return;
@@ -348,7 +359,7 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
   }
 
   return <section className={`manage-section store-settings-layout${canManage ? " store-settings-layout--managed" : ""}`}>
-    <form className="manage-card" onSubmit={(event) => { event.preventDefault(); if (fieldsDisabled) return; setSaved(false); void run(async () => {
+    <form className="manage-card" onSubmit={(event) => { event.preventDefault(); if (fieldsDisabled || (automaticDispatchEnabled && !dispatchRuleId)) return; setSaved(false); void run(async () => {
       const thresholdCents = autoDiscountThreshold.trim() ? parseMoney(autoDiscountThreshold, "自动折扣应用门槛") : 0;
       const amountCents = autoDiscountAmount.trim() ? parseMoney(autoDiscountAmount, "自动折扣额度") : 0;
       const giftCardThresholdCents = giftCardDiscountEnabled ? parseMoney(giftCardDiscountThreshold, "礼物卡自动折扣门槛") : 0;
@@ -356,6 +367,7 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
       await apiRequest(`/stores/${store.id}`, { method: "PATCH", idempotent: true, body: {
         version: store.version,
         ...cashSettlementPayload(cashSettings),
+        payrollPayoutRules: payrollPayoutPayload(payoutSettings),
         name,
         timezone,
         globalCommissionBps: parsePercent(commission, "全店默认提成"),
@@ -367,6 +379,7 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
         giftCardAutoDiscountBps: giftCardDiscountBps,
         closingDefaultLocale,
         automaticDispatchEnabled,
+        ...(canUseDispatch ? { dispatchRuleId: dispatchRuleId || null } : {}),
         ...(smsDraft ? { dispatchSms: dispatchSmsPayload({ ...smsDraft, enabled: automaticDispatchEnabled && smsDraft.enabled }, savedSms) } : {}),
       } });
       await reload();
@@ -391,18 +404,33 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
       </section>
       <section className="store-settings-group">
         <h2>排工与通知</h2>
-        <StoreSettingRule title="每日开门排位" description="兼职先占位，全职按独立内部顺序填空，新人最后。"
-          enabled={automaticDispatchEnabled} disabled={fieldsDisabled} onChange={enabled => {
+        <StoreSettingRule title="每日开门排位"
+          description={canUseDispatch ? "为每日看板自动排列员工顺序。" : "当前店铺暂无可用的自动排位规则，可在看板手动调整顺序。"}
+          enabled={automaticDispatchEnabled} disabled={fieldsDisabled || !canUseDispatch} onChange={enabled => {
             setAutomaticDispatchEnabled(enabled);
             if (!enabled && sms.enabled) setSmsDraft({ ...sms, enabled: false });
           }}>
-          <p className="field-help">开启前必须先在成员管理中为所有参与记工的在职人员设置全职或兼职。本功能只排列员工顺序，不管理每个工。</p>
+          {automaticDispatchEnabled && canUseDispatch && <>
+            <div className="manage-form-grid store-setting-fields">
+              <label>排位规则
+                <select name="dispatchRuleId" disabled={fieldsDisabled} required value={dispatchRuleId}
+                  onChange={event => setDispatchRuleId(event.target.value as DispatchRuleId | "")}>
+                  <option value="" disabled>请选择排位规则</option>
+                  {availableDispatchRules.map(rule => <option key={rule} value={rule}>{dispatchRuleLabels[rule]}</option>)}
+                </select>
+              </label>
+            </div>
+            {dispatchRuleId === fullTimePartTimeDispatchRule && <>
+              <p className="field-help">兼职先占位，全职按内部顺序轮转填空，新人排在最后。请先在成员管理中为所有参与记工的在职人员设置全职或兼职。</p>
+              <p className="field-help">保存设置后，可在今日看板生成顺序。</p>
+            </>}
+          </>}
         </StoreSettingRule>
         {canManage && automaticDispatchEnabled && <DispatchSmsRule storeId={store.id} timezone={timezone}
           value={sms} disabled={fieldsDisabled} savedEnabled={savedSms.enabled} onChange={next => { setSaved(false); setSmsDraft(next); }} />}
       </section>
       <section className="store-settings-group">
-        <h2>优惠与现金结算</h2>
+        <h2>自动优惠</h2>
         <StoreSettingRule title="周一至周四自动折扣" description="按记工所属营业日判断；非高亮记工达到折前大费门槛后自动添加。"
           enabled={autoDiscountEnabled} disabled={fieldsDisabled} onChange={setAutoDiscountEnabled}>
           <div className="manage-form-grid store-setting-fields"><label>大费满多少（美元）<NumericInput disabled={fieldsDisabled || !autoDiscountEnabled} required={autoDiscountEnabled} inputMode="decimal" placeholder="例如 100" value={autoDiscountThreshold} onChange={(event) => setAutoDiscountThreshold(event.target.value)} /></label><label>自动折扣额度（美元）<NumericInput disabled={fieldsDisabled || !autoDiscountEnabled} required={autoDiscountEnabled} inputMode="decimal" placeholder="例如 10" value={autoDiscountAmount} onChange={(event) => setAutoDiscountAmount(event.target.value)} /></label></div>
@@ -413,11 +441,15 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
           <div className="manage-form-grid store-setting-fields"><label>礼物卡满多少（美元）<NumericInput disabled={fieldsDisabled || !giftCardDiscountEnabled} required={giftCardDiscountEnabled} inputMode="decimal" placeholder="例如 100" value={giftCardDiscountThreshold} onChange={(event) => setGiftCardDiscountThreshold(event.target.value)} /></label><label>自动折扣（%）<NumericInput disabled={fieldsDisabled || !giftCardDiscountEnabled} required={giftCardDiscountEnabled} inputMode="decimal" placeholder="例如 5" value={giftCardDiscountPercent} onChange={(event) => setGiftCardDiscountPercent(event.target.value)} /></label></div>
           <p className="field-help">例如设置“满 $100、折扣 5%”，录入 $100 面值礼物卡时，系统会要求现金和刷卡合计为 $95。历史记录保留售出时的折扣规则快照。</p>
         </StoreSettingRule>
+      </section>
+      <section className="store-settings-group">
+        <h2>工资与现金</h2>
+        <PayrollPayoutSettings value={payoutSettings} onChange={setPayoutSettings} disabled={fieldsDisabled} savedRules={store.payrollPayoutSettings} />
         <CashSettlementSettings value={cashSettings} onChange={setCashSettings} disabled={fieldsDisabled} />
       </section>
       {canManage && <div className="store-settings-actions">
         {saved && <p className="success-banner" role="status">✓ 店铺设置已保存</p>}
-        <button className="primary-action" disabled={busy} type="submit">{busy ? "正在保存…" : "保存店铺设置"}</button>
+        <button className="primary-action" disabled={busy || (automaticDispatchEnabled && !dispatchRuleId)} type="submit">{busy ? "正在保存…" : "保存店铺设置"}</button>
       </div>}
     </form>
     {canManage && <MacMessagesDevice storeId={store.id} timezone={store.timezone} busy={busy} run={run} />}
@@ -740,9 +772,7 @@ function CatalogItemEditor({ storeId, type, item, canManage, busy, run, reload, 
   </article>;
 }
 
-export function AuditPanel({ storeId, members, onUndone }: { storeId: string; members: StoreMember[]; onUndone?: () => Promise<void> }) {
-  const decision = useDecision();
-  const { t } = useLanguage();
+export function AuditPanel({ storeId, members }: { storeId: string; members: StoreMember[] }) {
   const [items, setItems] = useState<AuditLogItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -753,10 +783,6 @@ export function AuditPanel({ storeId, members, onUndone }: { storeId: string; me
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
-  const [undoing, setUndoing] = useState<string | null>(null);
-  const [notice, setNotice] = useAutoDismissState("");
-  const undoLock = useRef(false);
-  const keys = useRef(new Map<string, string>());
   const generation = useRef(0);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; generation.current++; }; }, []);
@@ -772,29 +798,12 @@ export function AuditPanel({ storeId, members, onUndone }: { storeId: string; me
     } catch (caught) { if (request === generation.current && mounted.current) setError(errorMessage(caught)); }
     finally { if (request === generation.current && mounted.current) setLoading(false); }
   }, [storeId, params, cursor]);
-  const reload = useRef(load);
-  reload.current = load;
-  async function undo(item: AuditLogItem) {
-    if (undoLock.current || !item.undo?.available) return;
-    if (!await decision.confirm(t("撤销这条操作？同一次提交中的关联变更也会一并撤销，原操作历史会保留。"))) return;
-    undoLock.current = true; setUndoing(item.id); setError(""); setNotice("");
-    const key = keys.current.get(item.id) ?? crypto.randomUUID(); keys.current.set(item.id, key);
-    try {
-      await apiRequest(`/stores/${storeId}/audit-logs/${item.id}/undo`, { method: "POST", headers: { "Idempotency-Key": key } });
-      if (!mounted.current) return;
-      setItems(current => current.map(row => row.id === item.id ? { ...row, undo: { available: false, undone: true, reason: null } } : row));
-      setNotice(t("操作已撤销"));
-      await reload.current(false);
-      if (mounted.current) await onUndone?.();
-    } catch (caught) { if (mounted.current) setError(errorMessage(caught)); }
-    finally { undoLock.current = false; if (mounted.current) setUndoing(null); }
-  }
   useEffect(() => { void load(false); }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <section className="manage-section"><section className="manage-card"><div className="manage-heading"><div><p className="eyebrow">不可篡改的操作历史</p><h2>操作历史</h2></div></div><div className="audit-filters"><label>开始营业日<input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label><label>结束营业日<input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label><label>操作类型<select value={action} onChange={(event) => setAction(event.target.value)}><option value="">全部操作</option>{Object.entries(actionText).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label>对象类型<select value={entityType} onChange={(event) => setEntityType(event.target.value)}><option value="">全部对象</option>{Object.entries(entityText).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label>操作人<select value={actor} onChange={(event) => setActor(event.target.value)}><option value="">全部成员</option>{members.map((member) => <option key={member.id} value={member.id}>{member.displayName}</option>)}</select></label><button className="secondary-action compact" type="button" disabled={loading} onClick={() => void load(false)}>刷新</button></div>{error && <p className="form-error" role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}<div className="audit-list">{items.map((item) => <article key={item.id}>
+  return <section className="manage-section"><section className="manage-card"><div className="manage-heading"><div><p className="eyebrow">不可篡改的操作历史</p><h2>操作历史</h2></div></div><div className="audit-filters"><label>开始营业日<input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label><label>结束营业日<input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label><label>操作类型<select value={action} onChange={(event) => setAction(event.target.value)}><option value="">全部操作</option>{Object.entries(actionText).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label>对象类型<select value={entityType} onChange={(event) => setEntityType(event.target.value)}><option value="">全部对象</option>{Object.entries(entityText).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label>操作人<select value={actor} onChange={(event) => setActor(event.target.value)}><option value="">全部成员</option>{members.map((member) => <option key={member.id} value={member.id}>{member.displayName}</option>)}</select></label><button className="secondary-action compact" type="button" disabled={loading} onClick={() => void load(false)}>刷新</button></div>{error && <p className="form-error" role="alert">{error}</p>}<div className="audit-list">{items.map((item) => <article key={item.id}>
         <div className="audit-record-heading"><span className="audit-icon" aria-hidden="true"><UiIcon name="log" /></span>
           <div className="audit-record-summary"><strong>{actionText[item.action] ?? "其他系统操作"}</strong><span>{item.actor?.displayName ?? "系统"} · {formatTime(item.createdAt)}{item.businessDate ? ` · 营业日 ${item.businessDate.slice(0, 10)}` : ""}</span></div>
           <div className="audit-record-actions">
-            <button type="button" className="table-action" disabled={!!undoing || !item.undo?.available} title={item.undo?.reason ?? undefined} onClick={() => void undo(item)}>{undoing === item.id ? "撤销中…" : item.undo?.undone ? "已撤销" : "撤销"}</button>
+            {item.undo?.undone && <span className="field-help">已撤销</span>}
             <button type="button" className="table-action" aria-expanded={expanded === item.id} aria-controls={`audit-details-${item.id}`} onClick={() => setExpanded(current => current === item.id ? null : item.id)}>{expanded === item.id ? "收起" : "详情"}</button>
           </div>
         </div>

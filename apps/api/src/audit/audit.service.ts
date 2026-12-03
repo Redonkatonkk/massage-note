@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import type { User } from "@massage-note/database";
 import type { AuditLogQuery } from "@massage-note/contracts";
@@ -30,8 +31,8 @@ export class AuditService {
 
   async list(actor: User, storeId: string, query: AuditLogQuery) {
     await this.access.requireCapability(actor.id, storeId, "AUDIT_READ_STORE");
-    const dateFrom = query.dateFrom ? new Date(`${query.dateFrom}T00:00:00.000Z`) : undefined;
-    const dateTo = query.dateTo ? new Date(`${query.dateTo}T00:00:00.000Z`) : undefined;
+    const dateFrom = query.dateFrom ? dateAtUtc(query.dateFrom) : undefined;
+    const dateTo = query.dateTo ? dateAtUtc(query.dateTo) : undefined;
     const rows = await this.prisma.auditLog.findMany({
       where: {
         storeId,

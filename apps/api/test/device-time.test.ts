@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Request, Response } from "express";
 import { businessDateFor, deviceNow, deviceTimezone, deviceTimeMiddleware } from "../src/common/device-time.js";
 
-const input = { timezone: "America/New_York", cutoffLocal: "22:00" };
+const input = { timezone: "America/New_York"};
 function request(headers: Record<string, string>) {
   return { header: (name: string) => headers[name] } as Request;
 }

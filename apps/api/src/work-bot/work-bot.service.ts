@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { automaticDiscounts } from "../common/automatic-discounts.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import { workBotAvailability } from "./work-bot-availability.js";
@@ -99,7 +100,7 @@ export class WorkBotService {
         },
       },
       include: {
-        store: { select: { name: true, workBotInstructions: true, status: true, deletedAt: true, timezone: true, businessCutoffLocal: true } },
+        store: { select: { name: true, workBotInstructions: true, status: true, deletedAt: true, timezone: true } },
         memberBindings: {
           where: { senderId: input.senderId, membership: { status: "ACTIVE", deletedAt: null } },
           select: { membership: { select: { displayName: true } } },
@@ -132,7 +133,7 @@ export class WorkBotService {
       protocolVersion: 2,
       capabilities: ["BOARD", "CONFIRMATION"],
       storeId: group.storeId,
-      today: businessDateFor({ startAt: deviceNow(), timezone: group.store.timezone, cutoffLocal: group.store.businessCutoffLocal }),
+      today: businessDateFor({ startAt: deviceNow(), timezone: group.store.timezone }),
       timezone: group.store.timezone,
       managementSchema: z.toJSONSchema(workBotParsedIntentSchema),
       discounts, addons,
@@ -465,7 +466,7 @@ export class WorkBotService {
     const changes = this.managementChanges(intent, employee?.displayName, catalogItem?.shortName);
     if (intent.operation === "CREATE") {
       if (!intent.create || intent.recordId || intent.details || intent.payment) throw new BadRequestException("新增记工请提供完整员工、项目和开始时间");
-      const businessDate = businessDateFor({ startAt: new Date(intent.create.startAt), timezone: store.timezone, cutoffLocal: store.businessCutoffLocal });
+      const businessDate = businessDateFor({ startAt: new Date(intent.create.startAt), timezone: store.timezone });
       const scope = await this.reviewScope(transaction, store, binding, businessDate);
       const review = this.reviewAction(input, `补录记工｜${businessDate}｜${changes}`, true, [scope, intent, employee, catalogItem]);
       if (review) return review;
@@ -842,7 +843,7 @@ export class WorkBotService {
     const store = await this.requireStoreSettings(transaction, group.storeId);
     const startAt = workBotStartTime(input.rawText, input.occurredAt, store.timezone);
     if (!startAt) return this.persistReply(transaction, input, intent, { outcome: "START_TIME_UNCLEAR", reply: "上工时间不明确，尚未记工。请注明最近的实际开始时间，例如‘下午1:00 上工，大力60’；历史补录请在网页处理。" }, group);
-    const businessDate = businessDateFor({ startAt, timezone: store.timezone, cutoffLocal: store.businessCutoffLocal });
+    const businessDate = businessDateFor({ startAt, timezone: store.timezone });
     const scope = await this.reviewScope(transaction, store, actorBinding, businessDate);
     const employee = await transaction.storeMembership.findFirst({ where: { id: targetMembershipId, storeId: store.id, status: "ACTIVE", deletedAt: null, isServiceProvider: true } });
     if (!employee) return this.persistReply(transaction, input, intent, { outcome: "MEMBER_INACTIVE", reply: "绑定的员工已停用，请联系管理员处理。" }, group);
@@ -859,7 +860,7 @@ export class WorkBotService {
     const actorId = this.integrationActorId(secret);
     const record = await transaction.workRecord.create({ data: {
       storeId: store.id, employeeMembershipId: employee.id,
-      businessDate: new Date(`${businessDate}T00:00:00.000Z`), storeTimezoneSnapshot: store.timezone,
+      businessDate: dateAtUtc(businessDate), storeTimezoneSnapshot: store.timezone,
       businessCutoffSnapshot: store.businessCutoffLocal, startAt, endAt, actualDurationMinutes: durationMinutes,
       status: "PENDING_PAYMENT", mainServiceAmountCents: option.priceCents, addonTotalCents: 0n,
       grossFeeBaseCents: option.priceCents, discountTotalCents: discountTotal,
@@ -910,12 +911,12 @@ export class WorkBotService {
   }
 
   private boardMembers(transaction: Prisma.TransactionClient, store: StoreSettings, now: Date) {
-    const today = businessDateFor({ startAt: now, timezone: store.timezone, cutoffLocal: store.businessCutoffLocal });
+    const today = businessDateFor({ startAt: now, timezone: store.timezone });
     return transaction.storeMembership.findMany({
       where: { storeId: store.id, status: "ACTIVE", deletedAt: null, isServiceProvider: true,
         OR: [{ userId: null }, { user: { status: "ACTIVE" } }],
         dailyRows: { some: { storeId: store.id, isHidden: false,
-          board: { storeId: store.id, businessDate: new Date(`${today}T00:00:00.000Z`) },
+          board: { storeId: store.id, businessDate: dateAtUtc(today) },
         } },
       },
       orderBy: [{ displayName: "asc" }, { id: "asc" }],
@@ -1103,14 +1104,14 @@ export class WorkBotService {
 
   private async assertBusinessDayOpen(transaction: Prisma.TransactionClient, store: StoreSettings, businessDate: string) {
     await lockBusinessDay(transaction, store.id, businessDate);
-    const closed = await transaction.businessDayClosing.findFirst({ where: { storeId: store.id, businessDate: new Date(`${businessDate}T00:00:00.000Z`), status: "CLOSED" }, select: { id: true } });
+    const closed = await transaction.businessDayClosing.findFirst({ where: { storeId: store.id, businessDate: dateAtUtc(businessDate), status: "CLOSED" }, select: { id: true } });
     if (closed) throw new ConflictException({ code: "BUSINESS_DAY_CLOSED", messageZh: "该营业日已经日结，请先到网页取消日结" });
   }
 
   private async reviewScope(transaction: Prisma.TransactionClient, store: StoreSettings,
     binding: { id: string; membershipId: string; verifiedAt: Date | null }, businessDate: string) {
     const membership = await new WorkBotAccess(this.prisma, binding.id).requireActiveMembership(binding.membershipId, store.id, transaction);
-    const historical = businessDate !== businessDateFor({ startAt: deviceNow(), timezone: store.timezone, cutoffLocal: store.businessCutoffLocal });
+    const historical = businessDate !== businessDateFor({ startAt: deviceNow(), timezone: store.timezone });
     if (!canWriteWorkRecord({ role: membership.role, isCurrentBusinessDay: !historical, isDayClosed: false })) {
       throw new ForbiddenException("普通员工只能操作当前营业日记工；历史修改需核实经理或店主身份");
     }

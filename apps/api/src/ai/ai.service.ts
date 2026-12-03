@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { businessDateFor, deviceNow, deviceTimezone } from "../common/device-time.js";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, type User } from "@massage-note/database";
@@ -379,13 +380,13 @@ export class AiService {
   private async workContext(storeId: string, recordId?: string, ownMembershipId?: string) {
     const store = await this.prisma.store.findFirst({ where: { id: storeId, status: "ACTIVE", deletedAt: null }, select: { timezone: true, businessCutoffLocal: true } });
     if (!store) throw new NotFoundException({ code: "STORE_NOT_FOUND", messageZh: "店铺不存在" });
-    const businessDate = businessDateFor({ startAt: deviceNow(), timezone: store.timezone, cutoffLocal: store.businessCutoffLocal });
+    const businessDate = businessDateFor({ startAt: deviceNow(), timezone: store.timezone });
     const [members, services, addons, discounts, records] = await Promise.all([
       this.prisma.storeMembership.findMany({ where: { storeId, status: "ACTIVE", deletedAt: null, isServiceProvider: true }, select: { id: true, displayName: true } }),
       this.prisma.serviceItem.findMany({ where: { storeId, isEnabled: true, deletedAt: null }, select: { id: true, fullName: true, shortName: true, priceOptions: { select: { durationMinutes: true, priceCents: true }, orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] } } }),
       this.prisma.addonItem.findMany({ where: { storeId, isEnabled: true, deletedAt: null }, select: { id: true, name: true, shortName: true, amountCents: true, durationMinutes: true } }),
       this.prisma.discountItem.findMany({ where: { storeId, isEnabled: true, deletedAt: null }, select: { id: true, name: true, shortName: true, amountCents: true, rateBps: true } }),
-      this.prisma.workRecord.findMany({ where: { storeId, status: { not: "PLACEHOLDER" }, ...(ownMembershipId ? { employeeMembershipId: ownMembershipId } : {}), ...(recordId ? { id: recordId } : { businessDate: new Date(`${businessDate}T00:00:00.000Z`) }), deletedAt: null }, select: { id: true, employeeMembershipId: true, startAt: true, endAt: true, status: true, mainServiceAmountCents: true, grossFeeBaseCents: true, cashServiceCents: true, cardServiceCents: true, cashTipCents: true, cardTipCents: true, giftCardServiceCents: true, giftCardTipCents: true, giftCardSerialNumber: true, giftCardIsOnline: true, note: true, version: true, employee: { select: { displayName: true } }, serviceSnapshot: { select: { shortName: true, name: true } }, addonSnapshots: { select: { name: true, shortName: true, amountCents: true } }, discountSnapshots: { select: { name: true, amountCents: true } } }, orderBy: { startAt: "desc" } }),
+      this.prisma.workRecord.findMany({ where: { storeId, status: { not: "PLACEHOLDER" }, ...(ownMembershipId ? { employeeMembershipId: ownMembershipId } : {}), ...(recordId ? { id: recordId } : { businessDate: dateAtUtc(businessDate) }), deletedAt: null }, select: { id: true, employeeMembershipId: true, startAt: true, endAt: true, status: true, mainServiceAmountCents: true, grossFeeBaseCents: true, cashServiceCents: true, cardServiceCents: true, cashTipCents: true, cardTipCents: true, giftCardServiceCents: true, giftCardTipCents: true, giftCardSerialNumber: true, giftCardIsOnline: true, note: true, version: true, employee: { select: { displayName: true } }, serviceSnapshot: { select: { shortName: true, name: true } }, addonSnapshots: { select: { name: true, shortName: true, amountCents: true } }, discountSnapshots: { select: { name: true, amountCents: true } } }, orderBy: { startAt: "desc" } }),
     ]);
     return { businessDate, timezone: deviceTimezone(store.timezone), businessCutoffLocal: store.businessCutoffLocal, members, services, addons, discounts, records };
   }
@@ -491,9 +492,9 @@ export class AiService {
   }
 
   private async financeDates(storeId: string, text: string) {
-    const store = await this.prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { timezone: true, businessCutoffLocal: true } });
-    const today = businessDateFor({ startAt: deviceNow(), timezone: store.timezone, cutoffLocal: store.businessCutoffLocal });
-    const from = new Date(`${today}T00:00:00.000Z`);
+    const store = await this.prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { timezone: true } });
+    const today = businessDateFor({ startAt: deviceNow(), timezone: store.timezone });
+    const from = dateAtUtc(today);
     if (text.includes("今天") || text.includes("今日") || /\btoday\b/i.test(text)) return { dateFrom: today, dateTo: today };
     if (text.includes("本月") || /\bthis month\b/i.test(text)) return { dateFrom: `${today.slice(0, 8)}01`, dateTo: today };
     const days = Number(text.match(/(?:最近|过去|过往|近)\s*(\d+)\s*天/u)?.[1] ?? text.match(/(?:last|past|recent)\s*(\d+)\s*days?/i)?.[1] ?? 7);
@@ -504,7 +505,7 @@ export class AiService {
   private dailyDiscountedFeesAnswer(summary: Awaited<ReturnType<FinanceQueriesService["summary"]>>, locale: "zh-CN" | "en-US") {
     const days = new Map(summary.days.map((day) => [day.businessDate, day]));
     const lines = [locale === "en-US" ? "Daily service fees after discounts (business dates, inclusive):" : "每日折后大费（按店铺营业日，含起止日）："];
-    const cursor = new Date(`${summary.filters.dateFrom}T00:00:00.000Z`);
+    const cursor = dateAtUtc(summary.filters.dateFrom);
     while (cursor.toISOString().slice(0, 10) <= summary.filters.dateTo) {
       const date = cursor.toISOString().slice(0, 10);
       const day = days.get(date);

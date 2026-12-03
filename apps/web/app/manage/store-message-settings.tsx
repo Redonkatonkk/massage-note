@@ -1,22 +1,28 @@
 import { useEffect, useRef, useState } from "react";
 import { dispatchSmsSettingsSchema, type DispatchSmsSettings } from "@massage-note/contracts";
 import { apiRequest } from "../../lib/api";
+import { displayUsPhone, usPhoneToE164 } from "../../lib/member-closing-delivery";
 import type { ClosingDeliveryStatus } from "../../lib/types";
 import { useLanguage } from "../language-provider";
 import { StoreSettingRule } from "./store-setting-rule";
 
 const defaultSettings: DispatchSmsSettings = { enabled: false, sendTimeLocal: "21:00", phoneE164: null };
-const formatPhone = (phone: string | null) => phone?.trim() || null;
 
 export function dispatchSmsDraft(value: DispatchSmsSettings | null | undefined) {
   return value ?? defaultSettings;
 }
 
 export function dispatchSmsPayload(value: DispatchSmsSettings, saved: DispatchSmsSettings) {
-  const result = dispatchSmsSettingsSchema.safeParse({ ...value, phoneE164: formatPhone(value.phoneE164) });
-  if (result.success) return result.data;
-  if (!value.enabled) return { ...saved, enabled: false };
-  throw new Error(result.error.issues[0]?.message ?? "排工短信设置无效");
+  try {
+    const phone = displayUsPhone(value.phoneE164);
+    const phoneE164 = phone && !phone.startsWith("+") ? usPhoneToE164(phone) : phone || null;
+    const result = dispatchSmsSettingsSchema.safeParse({ ...value, phoneE164 });
+    if (result.success) return result.data;
+    throw new Error(result.error.issues[0]?.message ?? "排工短信设置无效");
+  } catch (error) {
+    if (!value.enabled) return { ...saved, enabled: false };
+    throw error;
+  }
 }
 
 interface DispatchSmsResult {
@@ -76,21 +82,17 @@ export function DispatchSmsRule({ storeId, timezone, value, disabled, savedEnabl
     disabled={disabled} onChange={enabled => onChange({ ...value, enabled })}>
     {value.enabled && <>
       <div className="manage-form-grid store-setting-fields">
-        <label>接收号码<input name="dispatchSmsPhone" type="tel" autoComplete="off" pattern="\+[1-9][0-9]{7,14}"
-          disabled={disabled} required value={value.phoneE164 ?? ""} placeholder="+16465550123"
+        <label>接收号码<input name="dispatchSmsPhone" type="tel" inputMode="tel" autoComplete="tel-national" pattern="[0-9]{10}|\+[1-9][0-9]{7,14}"
+          disabled={disabled} required value={displayUsPhone(value.phoneE164)} placeholder="6465550123"
           aria-describedby="dispatch-sms-phone-help"
-          onChange={event => onChange({ ...value, phoneE164: event.target.value })} />
-          <small id="dispatch-sms-phone-help">包含 + 和国际区号。</small>
+          onChange={event => onChange({ ...value, phoneE164: displayUsPhone(event.target.value) })} />
+          <small id="dispatch-sms-phone-help">输入 10 位美国号码，系统自动加 +1。</small>
         </label>
         <label>每日发送时间<input type="time" name="dispatchSmsTime" disabled={disabled} required value={value.sendTimeLocal}
           onChange={event => onChange({ ...value, sendTimeLocal: event.target.value })} />
           <small translate="no">{timezone}</small>
         </label>
       </div>
-      <p className="field-help store-setting-example">
-        <span>短信示例</span>
-        <span translate="no">YYYY-MM-DD排工顺序<br />第一：Alex</span>
-      </p>
       {savedEnabled && <div className="store-setting-result" role="status">
         {error ? <p>暂时无法读取排工短信状态。</p> : result === undefined ? <p>正在读取发送状态…</p> : result === null ? <p>还没有发送记录。</p> :
           <><p><span>最近处理</span> <time dateTime={result.targetDate}>{result.targetDate}</time> <strong>{dispatchResultLabel(result)}</strong></p>

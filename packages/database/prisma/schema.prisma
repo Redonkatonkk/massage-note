@@ -139,7 +139,9 @@ model Store {
   cashResetWeekday                         Int         @default(1) @map("cash_reset_weekday")
   cashResetMonthDay                        Int         @default(1) @map("cash_reset_month_day")
   cashResetAmountCents                     BigInt      @default(0) @map("cash_reset_amount_cents")
+  payrollPayoutRules                       Json?       @map("payroll_payout_rules")
   automaticDispatchEnabled                 Boolean     @default(false) @map("automatic_dispatch_enabled")
+  dispatchRuleId                           String?     @map("dispatch_rule_id")
   weeklyDispatchJson                       Json?       @map("weekly_dispatch_json")
   weeklyDispatchEffectiveFrom              DateTime?   @map("weekly_dispatch_effective_from") @db.Date
   nextGiftCardSerialNumber                 Int         @default(1001) @map("gift_card_next_serial_number")
@@ -997,6 +999,9 @@ model PayrollSettlementConfirmation {
   payrollSettlementId String   @id @map("payroll_settlement_id") @db.Uuid
   unsettledCents       BigInt   @map("unsettled_cents")
   deductionCents       BigInt   @map("deduction_cents")
+  amountBased          Boolean  @default(false) @map("amount_based")
+  payoutChannel        String?  @map("payout_channel")
+  dailyCashOnly        Boolean  @default(false) @map("daily_cash_only")
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   payrollSettlement PayrollSettlement @relation(fields: [payrollSettlementId], references: [id], onDelete: Cascade, map: "payroll_confirmation_ledger_fkey")
 

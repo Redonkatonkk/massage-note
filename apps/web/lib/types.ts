@@ -1,4 +1,4 @@
-import type { DispatchSmsSettings, EmployeeSettlementAmountType, EmployeeSettlementPaymentScope, RankingExplanation, WeeklyDispatchInput } from "@massage-note/contracts";
+import type { DispatchRuleId, DispatchSmsSettings, EmployeeSettlementAmountType, EmployeeSettlementPaymentScope, PayrollPayoutRevision, RankingExplanation, WeeklyDispatchInput } from "@massage-note/contracts";
 import type { StoreRole } from "@massage-note/domain";
 
 export type { EmployeeSettlementPaymentScope } from "@massage-note/contracts";
@@ -68,17 +68,20 @@ export interface StoreDetails extends StoreSummary {
   cashResetWeekday: number;
   cashResetMonthDay: number;
   cashResetAmountCents: number;
+  payrollPayoutSettings?: PayrollPayoutRevision | null;
   closingDefaultLocale: "zh_CN" | "en_US";
   version: number;
   ownerMembershipId: string | null;
   ownerMembership: null | { id: string; displayName: string; userId: string };
   automaticDispatchEnabled: boolean;
+  dispatchRuleId: DispatchRuleId | null;
+  availableDispatchRules: DispatchRuleId[];
   dispatchSms?: DispatchSmsSettings | null;
 }
 
 export type WeeklyDispatchSchedule = WeeklyDispatchInput;
 export type WeeklyDispatchDay = keyof WeeklyDispatchSchedule;
-export interface WeeklyDispatchConfig { businessDate: string; boardVersion: number; fullTimeOrder: string[] | null; savedFullTimeOrder?: string[] | null; automaticFullTimeOrder?: string[] | null; missingDate: string | null; orderReadOnly: boolean; version: number; effectiveFrom: string | null; schedule: WeeklyDispatchSchedule; }
+export interface WeeklyDispatchConfig { rotationEnabled: boolean; businessDate: string; boardVersion: number; fullTimeOrder: string[] | null; savedFullTimeOrder?: string[] | null; automaticFullTimeOrder?: string[] | null; missingDate: string | null; orderReadOnly: boolean; version: number; effectiveFrom: string | null; schedule: WeeklyDispatchSchedule; }
 
 export type ClosingDeliveryStatus = "QUEUED" | "CLAIMED" | "SENT" | "FAILED" | "CANCELLED";
 
@@ -144,7 +147,19 @@ export interface EmployeeSettlementPreview {
   };
   records: EmployeeSettlementRecord[];
   generatedAt: string;
-  payment?: { unsettledCents: number; fullyConfirmed: boolean; revision: string };
+  payment?: { unsettledCents: number; fullyConfirmed: boolean; revision: string; payout?: PayrollPayoutTotals };
+}
+
+export interface PayrollPayoutTotals {
+  cashCents: number;
+  checkCents: number;
+  dailyCashCents: number;
+  legacyCents: number;
+  directCents: number;
+}
+
+export interface DailyPayrollPayout extends PayrollPayoutTotals {
+  revision: string;
 }
 
 export type EmployeeSettlementStatement = Omit<EmployeeSettlementPreview, "storeId" | "employee" | "payment"> & { employee: { displayName: string } };
@@ -617,6 +632,7 @@ export interface FinanceDetailsResponse {
 }
 
 export interface CashSettlementRow {
+  payout?: DailyPayrollPayout;
   dailySettlementEnabled?: boolean;
   dailySettlementPayoutCents?: number;
   additionalServiceWagePaidCents?: number;
@@ -717,6 +733,7 @@ export interface ClosingPreview {
 }
 
 export interface EmployeeClosingPreview {
+  payout?: DailyPayrollPayout & { legacyDailyCashCents: number; cashHandoffCents: number };
   dailySettlementEnabled?: boolean;
   dailySettlementPayoutCents?: number;
   cashSettlement: { dailySettlementEnabled?: boolean; status: "SETTLED" | "UNSETTLED"; version: number; settledAt: string | null };
@@ -773,6 +790,7 @@ export interface PayrollSettlement {
   totalPaidCents: number;
   paymentMethod: "CASH" | "CARD" | "CHECK" | "ZELLE" | "OTHER";
   paymentScope: EmployeeSettlementPaymentScope | null;
+  confirmation?: { payoutChannel: "CASH" | "CHECK" | null; dailyCashOnly: boolean } | null;
   amountType?: EmployeeSettlementAmountType;
   note: string;
   createdBy: string;

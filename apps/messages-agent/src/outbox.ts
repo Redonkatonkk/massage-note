@@ -12,11 +12,6 @@ export async function prepareOutbox(dataDir: string) {
   return outboxDir;
 }
 
-export function closingPngPath(outboxDir: string, jobId: string) {
-  if (!/^[a-f0-9-]{36}$/i.test(jobId)) throw new Error("invalid closing delivery job id");
-  return join(outboxDir, `${jobId}.png`);
-}
-
 export async function prepareClosingText(outboxDir: string, jobId: string, body: string, kind: "closing" | "dispatch" = "closing") {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(jobId)) {
     throw new Error("Invalid closing delivery job id");
@@ -51,11 +46,9 @@ export function settlementAttachmentPath(outboxDir: string, jobId: string) {
   return join(outboxDir, `${jobId}-details.jpg`);
 }
 
-export async function secureClosingPng(path: string) {
+export async function secureAttachment(path: string) {
   await chmod(path, 0o600);
 }
-
-export const secureAttachment = secureClosingPng;
 
 export async function cleanupOutbox(outboxDir: string, now = Date.now()) {
   const entries = await readdir(outboxDir, { withFileTypes: true });

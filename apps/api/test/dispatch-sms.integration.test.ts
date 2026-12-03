@@ -1,5 +1,6 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { fullTimePartTimeDispatchRule, type UpdateStoreInput } from "@massage-note/contracts";
 import type { User } from "@massage-note/database";
 import { BoardsService } from "../src/boards/boards.service.js";
 import { DispatchSmsDeliveriesService } from "../src/boards/dispatch-sms-deliveries.service.js";
@@ -27,7 +28,7 @@ const prefix = randomUUID().slice(0, 10).replace("-", "") + "a";
 const token = `mna_${prefix}_${randomUUID()}`;
 const auth = `Bearer ${token}`;
 const config = { enabled: true, sendTimeLocal: "21:00", phoneE164: "+16465550123" };
-const update = async (settings: { automaticDispatchEnabled?: boolean; dispatchSms?: typeof config }) => {
+const update = async (settings: Omit<UpdateStoreInput, "version">) => {
   const store = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
   return stores.update(owner, storeId, { version: store.version, ...settings }, randomUUID(), randomUUID());
 };
@@ -51,6 +52,7 @@ describe("dispatch SMS clock", () => {
 
 describe.skipIf(process.env.DATABASE_INTEGRATION_TESTS !== "1").sequential("automatic dispatch SMS", () => {
   beforeAll(async () => {
+    vi.stubEnv("DISPATCH_ROTATION_STORE_ID", storeId);
     for (const user of [owner, employee]) {
       await prisma.user.create({ data: { id: user.id, firebaseUid: `dispatch-${user.id}`, phoneE164: `+1917${randomInt(10000000, 99999999)}` } });
     }
@@ -73,6 +75,7 @@ describe.skipIf(process.env.DATABASE_INTEGRATION_TESTS !== "1").sequential("auto
   });
   afterEach(() => vi.useRealTimers());
   afterAll(async () => {
+    vi.unstubAllEnvs();
     await prisma.dispatchSmsDelivery.deleteMany({ where: { storeId } });
     await prisma.dispatchSmsSettings.deleteMany({ where: { storeId } });
     await prisma.closingDeliveryAgent.deleteMany({ where: { storeId } });
@@ -91,7 +94,8 @@ describe.skipIf(process.env.DATABASE_INTEGRATION_TESTS !== "1").sequential("auto
   it("protects settings, initializes an unvisited board and authorizes only one send across instances", async () => {
     at("2026-11-25T01:59:00Z");
     await expect(update({ dispatchSms: config })).rejects.toMatchObject({ response: { code: "DISPATCH_SMS_RANKING_DISABLED" } });
-    await update({ automaticDispatchEnabled: true, dispatchSms: config });
+    await expect(update({ automaticDispatchEnabled: true })).rejects.toMatchObject({ response: { code: "DISPATCH_RULE_REQUIRED" } });
+    await update({ automaticDispatchEnabled: true, dispatchRuleId: fullTimePartTimeDispatchRule, dispatchSms: config });
     expect(await stores.get(owner, storeId)).toMatchObject({ dispatchSms: config });
     expect(await stores.get(employee, storeId)).not.toHaveProperty("dispatchSms");
     await expect(deliveries.status(employee.id, storeId)).rejects.toThrow();

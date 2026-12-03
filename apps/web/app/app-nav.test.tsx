@@ -5,8 +5,14 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { JSDOM } from "jsdom";
+import { usePathname } from "next/navigation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LOCALE_COOKIE, LOCALE_STORAGE_KEY } from "../lib/i18n";
 import { AppNav, Workspace } from "./app-nav";
+import { LanguageProvider } from "./language-provider";
+import { StandaloneToolbar } from "./workspace-menu";
+
+vi.mock("next/navigation", () => ({ usePathname: vi.fn() }));
 
 let root: Root;
 let container: HTMLDivElement;
@@ -32,6 +38,28 @@ async function clickLink(link: HTMLAnchorElement, options: MouseEventInit = {}) 
   await act(async () => link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...options })));
   return prevented;
 }
+
+describe("登录页语言切换", () => {
+  afterEach(() => {
+    localStorage.removeItem(LOCALE_STORAGE_KEY);
+    document.cookie = `${LOCALE_COOKIE}=; Max-Age=0; Path=/`;
+    document.documentElement.removeAttribute("lang");
+  });
+
+  it.each(["/login", "/login/"])("%s 在工具栏直接切换并保存语言", async pathname => {
+    vi.mocked(usePathname).mockReturnValue(pathname);
+    await mount(<LanguageProvider initialLocale="zh-CN"><StandaloneToolbar /></LanguageProvider>);
+
+    const buttons = [...container.querySelectorAll<HTMLButtonElement>(".workspace-utilities > .language-switcher > button")];
+    expect(buttons.map(button => button.textContent?.trim())).toEqual(["中文", "English"]);
+    expect(container.querySelector(".workspace-menu-trigger, dialog")).toBeNull();
+    expect(buttons[0]?.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => buttons[1]!.click());
+    expect(buttons[1]?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.documentElement.lang).toBe("en-US");
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("en-US");
+  });
+});
 
 describe("侧栏目录展开与导航", () => {
   it.each(["today", "finance", "manage"] as const)("%s 页面初始收起，父项重复点击独立展开和收起", async active => {

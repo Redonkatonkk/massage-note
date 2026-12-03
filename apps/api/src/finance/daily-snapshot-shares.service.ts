@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { createHash } from "node:crypto";
 import { Injectable, NotFoundException } from "@nestjs/common";
 import {
@@ -13,7 +14,7 @@ import { Prisma } from "@massage-note/database";
 import { PrismaService } from "../database/prisma.service.js";
 import { ClosingsService } from "./closings.service.js";
 import {
-  readSnapshotMonthToDate, snapshotDateAtUtc, snapshotDateOnly, snapshotEarningsBySource,
+  readSnapshotMonthToDate, snapshotDateOnly, snapshotEarningsBySource,
   snapshotEarningsCents, snapshotEarningsFields,
 } from "./daily-snapshot-earnings.js";
 
@@ -56,8 +57,8 @@ export class DailySnapshotSharesService {
       const { share, minDate, maxDate } = await this.scope(tx, authorization);
       if (month < minDate.slice(0, 7) || month > maxDate.slice(0, 7)) throw unavailable();
       const { delivery } = share;
-      const from = snapshotDateAtUtc(month === minDate.slice(0, 7) ? minDate : `${month}-01`);
-      const nextMonth = snapshotDateAtUtc(`${month}-01`);
+      const from = dateAtUtc(month === minDate.slice(0, 7) ? minDate : `${month}-01`);
+      const nextMonth = dateAtUtc(`${month}-01`);
       nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
       const rows = await tx.workRecord.groupBy({
         by: ["businessDate", "status"],
@@ -80,7 +81,7 @@ export class DailySnapshotSharesService {
       const closings = await tx.businessDayClosing.findMany({
         where: {
           storeId: delivery.storeId, status: "CLOSED",
-          businessDate: { in: [...amounts.keys()].map(snapshotDateAtUtc) },
+          businessDate: { in: [...amounts.keys()].map(dateAtUtc) },
         },
         select: { businessDate: true },
       });
@@ -120,7 +121,7 @@ export class DailySnapshotSharesService {
         expiresAt: true, monthToDateJson: true,
         delivery: { select: {
           storeId: true, membershipId: true, businessDate: true, recipientPhoneE164: true, locale: true, snapshotJson: true,
-          store: { select: { timezone: true, businessCutoffLocal: true } },
+          store: { select: { timezone: true } },
           membership: { select: { storeId: true, closingDeliveryPhoneE164: true, user: { select: { phoneE164: true } } } },
         } },
       },
@@ -132,7 +133,7 @@ export class DailySnapshotSharesService {
       throw unavailable();
     }
     const maxDate = snapshotDateOnly(delivery.businessDate);
-    if (maxDate > businessDateFor({ startAt: now, timezone: store.timezone, cutoffLocal: store.businessCutoffLocal })) throw unavailable();
+    if (maxDate > businessDateFor({ startAt: now, timezone: store.timezone })) throw unavailable();
     const first = await tx.workRecord.findFirst({
       where: {
         storeId: delivery.storeId, employeeMembershipId: delivery.membershipId, status: { not: "PLACEHOLDER" },

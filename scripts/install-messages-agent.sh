@@ -62,13 +62,11 @@ fi
 # Legacy deploy temporarily marks the shared workspace node_modules as production-only.
 # Restore the lockfile-defined development links so installing the agent never breaks the checkout.
 "$pnpm_bin" --dir "$repo_dir" install --frozen-lockfile
-# Import renderers without claiming or sending jobs; reject incomplete dependencies.
+# Check the employee-subtotal renderer's dependencies without claiming or sending jobs.
 "$node_bin" --input-type=module - "$agent_dir/app" <<'JS'
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-for (const module of ["render.js", "employee-summary-render.js"]) {
-  await import(pathToFileURL(resolve(process.argv[2], "dist", module)).href);
-}
+await import(pathToFileURL(resolve(process.argv[2], "dist", "employee-summary-render.js")).href);
 console.log("Installed agent renderer dependencies ready");
 JS
 

@@ -1,3 +1,4 @@
+import { dispatchRuleIdSchema, payrollPayoutHistorySchema } from "@massage-note/contracts";
 import { createHash, randomUUID } from "node:crypto";
 import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@massage-note/database";
@@ -73,6 +74,9 @@ export function validateBackup(input: unknown): StoreBackup {
     rowIds.set(model.name, ids);
     for (const row of rows) {
       if (table === "store") {
+        if (!("dispatchRuleId" in row)) row.dispatchRuleId = null;
+        if (!("payrollPayoutRules" in row)) row.payrollPayoutRules = null;
+        if (!payrollPayoutHistorySchema.nullable().safeParse(row.payrollPayoutRules).success) invalidBackup("工资发放规则无效");
         const defaults = { cashSettlementEnabled: false, cashSettlementCycle: "WEEKLY", cashResetWeekday: 1, cashResetMonthDay: 1, cashResetAmountCents: "0" };
         const keys = Object.keys(defaults);
         // Only complete legacy absence is compatible; partially missing settings are malformed.
@@ -92,6 +96,13 @@ export function validateBackup(input: unknown): StoreBackup {
         row.amountType = "ALL";
       }
       if (table === "payrollSettlement" && !["SERVICE", "TIP", "ALL"].includes(String(row.amountType))) invalidBackup(`${table}.amountType 无效`);
+      if (table === "payrollSettlementConfirmation") {
+        if (!("amountBased" in row)) row.amountBased = false;
+        if (!("payoutChannel" in row)) row.payoutChannel = null;
+        if (!("dailyCashOnly" in row)) row.dailyCashOnly = false;
+        if (![null, "CASH", "CHECK"].includes(row.payoutChannel as string | null) ||
+            (row.dailyCashOnly === true && row.payoutChannel !== "CASH")) invalidBackup("工资发放记录无效");
+      }
       if (Object.keys(row).length !== fields.length || fields.some(field => !(field.name in row))) invalidBackup(`${table} 字段不完整或包含未知字段`);
       for (const field of fields) {
         const value = row[field.name];
@@ -149,7 +160,7 @@ export function validateBackup(input: unknown): StoreBackup {
   return sealBackup(backup);
 }
 
-const auditActions = new Set(["ai.preview_consumed", "board.row_added", "board.row_hidden", "board.row_removed", "board.row_shown", "board.row_updated", "board.rows_ranked", "board.rows_reordered", "board.weekly_dispatch_applied", "board.weekly_dispatch_updated", "business_day.closed", "business_day.closing_cancelled", "business_day.force_closed", "cash_settlement.reopened", "cash_settlement.reopened_automatically", "cash_settlement.settled", "cash_settlement.settled_via_all", "catalog.initialized", "catalog.item_created", "catalog.item_deleted", "catalog.item_restored", "catalog.item_updated", "catalog.items_reordered", "closing_delivery.agent_credential_revoked", "closing_delivery.agent_credential_rotated", "commission.employee_default_changed", "commission.employee_item_changed", "employee_closing.delivery_cancelled", "employee_closing.delivery_queued", "employee_closing.delivery_rejected", "employee_closing.delivery_sent", "employee_settlement.delivery_cancelled", "employee_settlement.delivery_detail_retried", "employee_settlement.delivery_queued", "employee_settlement.delivery_retried", "employee_settlement.delivery_sent", "expense.created", "expense.deleted", "expense.period_cleared", "expense.period_recorded", "expense.restored", "expense.rule_changed", "expense.stopped", "expense.updated", "finance.employee_summary_delivery_queued", "gift_card.sale_created", "gift_card.sale_deleted", "gift_card.sale_restored", "gift_card.sale_updated", "lost_customer.created", "lost_customer.deleted", "lost_customer.updated", "membership.account_claimed", "membership.created_unclaimed", "membership.deactivated", "membership.join_approved", "membership.join_approved_and_restored", "membership.join_rejected", "membership.join_requested", "membership.restored", "membership.updated", "payroll_settlement.confirmed", "payroll_settlement.created", "payroll_settlement.deleted", "payroll_settlement.restored", "payroll_settlement.updated", "shift.clocked_in", "shift.clocked_out", "shift.stale_auto_closed", "store.created", "store.data_imported", "store.deleted", "store.owner_transferred", "store.settings_updated", "dispatch_sms.settings_updated", "work_bot.alias_created", "work_bot.alias_deleted", "work_bot.alias_updated", "work_bot.create", "work_bot.delete", "work_bot.group_bound", "work_bot.group_unbound", "work_bot.instructions_updated", "work_bot.member_bound", "work_bot.member_unbound", "work_bot.member_verified", "work_bot.update", "work_bot.work_adjusted", "work_bot.work_finished", "work_bot.work_started", "work_record.commission_refreshed", "work_record.created", "work_record.created_with_custom_service", "work_record.deleted", "work_record.payment_confirmed", "work_record.placeholder_created", "work_record.restored", "work_record.updated"]);
+const auditActions = new Set(["ai.preview_consumed", "board.row_added", "board.row_hidden", "board.row_removed", "board.row_shown", "board.row_updated", "board.rows_ranked", "board.rows_reordered", "board.weekly_dispatch_applied", "board.weekly_dispatch_updated", "business_day.closed", "business_day.closing_cancelled", "business_day.force_closed", "cash_settlement.reopened", "cash_settlement.reopened_automatically", "cash_settlement.settled", "cash_settlement.settled_via_all", "catalog.initialized", "catalog.item_created", "catalog.item_deleted", "catalog.item_restored", "catalog.item_updated", "catalog.items_reordered", "closing_delivery.agent_credential_revoked", "closing_delivery.agent_credential_rotated", "commission.employee_default_changed", "commission.employee_item_changed", "employee_closing.delivery_cancelled", "employee_closing.delivery_queued", "employee_closing.delivery_rejected", "employee_closing.delivery_sent", "employee_settlement.delivery_cancelled", "employee_settlement.delivery_detail_retried", "employee_settlement.delivery_queued", "employee_settlement.delivery_retried", "employee_settlement.delivery_sent", "expense.created", "expense.deleted", "expense.period_cleared", "expense.period_recorded", "expense.restored", "expense.rule_changed", "expense.stopped", "expense.updated", "finance.employee_summary_delivery_queued", "gift_card.sale_created", "gift_card.sale_deleted", "gift_card.sale_restored", "gift_card.sale_updated", "lost_customer.created", "lost_customer.deleted", "lost_customer.updated", "membership.account_claimed", "membership.created_unclaimed", "membership.deactivated", "membership.join_approved", "membership.join_approved_and_restored", "membership.join_rejected", "membership.join_requested", "membership.restored", "membership.updated", "payroll_settlement.confirmed", "payroll_settlement.payment_recorded", "payroll_settlement.created", "payroll_settlement.deleted", "payroll_settlement.restored", "payroll_settlement.updated", "shift.clocked_in", "shift.clocked_out", "shift.stale_auto_closed", "store.created", "store.data_imported", "store.deleted", "store.owner_transferred", "store.settings_updated", "dispatch_sms.settings_updated", "work_bot.alias_created", "work_bot.alias_deleted", "work_bot.alias_updated", "work_bot.create", "work_bot.delete", "work_bot.group_bound", "work_bot.group_unbound", "work_bot.instructions_updated", "work_bot.member_bound", "work_bot.member_unbound", "work_bot.member_verified", "work_bot.update", "work_bot.work_adjusted", "work_bot.work_finished", "work_bot.work_started", "work_record.commission_refreshed", "work_record.created", "work_record.created_with_custom_service", "work_record.deleted", "work_record.payment_confirmed", "work_record.placeholder_created", "work_record.restored", "work_record.updated"]);
 const nameFields = new Set(["name", "fullName", "shortName", "displayName", "displayNameNormalized", "employeeName", "storeName", "serviceName", "serviceShortName", "alias", "aliasNormalized"]);
 const textFields = /note|reason|instructions|message|error|rawText|reply|firstName|lastName/i;
 const containers = new Set(["fullTimeRotation", "referenceHead", "fullTimeOrder", "fullTimeOrderOverride","ties", "store", "employee", "employees", "records", "addons", "discounts", "services", "items", "rows", "entries", "summary", "totals", "warnings", "payment", "payments", "schedule", "beforeOrder", "afterOrder", "before", "after", "members", "rules", "periods", "snapshot", "cash", "card", "giftCard", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "0", "1", "2", "3", "4", "5", "6"]);
@@ -207,6 +218,8 @@ export function anonymizeBackup(backup: StoreBackup): StoreBackup {
     if (nameFields.has(key)) return demoName(value, context).normalize("NFKC").toLowerCase();
     if (/phone/i.test(key)) return null;
     if (key === "storeCode") return "000000";
+    if (key === "dispatchRuleId") return dispatchRuleIdSchema.safeParse(value).data ?? null;
+    if (key === "ruleId" && dispatchRuleIdSchema.safeParse(value).success) return value;
     if (key === "requestId") return mapId(value);
     if (key === "idempotencyKeyHash") return null;
     if (/serialNumber|giftCardSerialNumber/i.test(key)) {
@@ -231,6 +244,7 @@ export function anonymizeBackup(backup: StoreBackup): StoreBackup {
     for (const field of model.fields.filter(field => field.kind !== "object")) {
       const value = row[field.name]!;
       if (field.kind === "enum" || field.type === "DateTime" || field.type === "BigInt" || field.type === "Decimal") result[field.name] = value;
+      else if (table === "store" && field.name === "payrollPayoutRules") result[field.name] = payrollPayoutHistorySchema.nullable().parse(value);
       else if (field.name === "nextGiftCardSerialNumber") result[field.name] = 1001;
       else result[field.name] = walk(value, field.name, row, field.type === "Json") ?? null;
     }

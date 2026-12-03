@@ -28,6 +28,7 @@ export function BoardWeeklyDispatch({ storeId, businessDate, members, disabled, 
   const [automaticOrder, setAutomaticOrder] = useState<string[] | null>(null);
   const [hasSavedOrder, setHasSavedOrder] = useState(false);
   const [restoreAutomatic, setRestoreAutomatic] = useState(false);
+  const [rotationEnabled, setRotationEnabled] = useState(false);
   const [readOnly, setReadOnly] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -38,7 +39,7 @@ export function BoardWeeklyDispatch({ storeId, businessDate, members, disabled, 
   const text = (zh: string, en: string) => locale === "en-US" ? en : zh;
   const employees = members.filter(member => member.status === "ACTIVE" && member.isServiceProvider && !member.deletedAt);
   const full = fullOrder.flatMap(id => employees.filter(member => member.id === id && member.employmentType === "FULL_TIME"));
-  const ordered = [...full, ...employees.filter(member => member.employmentType !== "FULL_TIME")];
+  const ordered = rotationEnabled ? [...full, ...employees.filter(member => member.employmentType !== "FULL_TIME")] : employees;
   const usingAutomatic = restoreAutomatic && automaticOrder?.every((id, index) => id === fullOrder[index]);
   const orderMotion = useListMotion<HTMLTableSectionElement>(ordered.map(member => member.id).join(" "), dragging === null);
 
@@ -62,7 +63,8 @@ export function BoardWeeklyDispatch({ storeId, businessDate, members, disabled, 
       setAutomaticOrder(config.automaticFullTimeOrder ? reconcileOrder(config.automaticFullTimeOrder) : null);
       setHasSavedOrder(config.savedFullTimeOrder != null);
       setRestoreAutomatic(false);
-      setNeedsSetup(config.fullTimeOrder === null && fullIds.length > 0);
+      setRotationEnabled(config.rotationEnabled);
+      setNeedsSetup(config.rotationEnabled && config.fullTimeOrder === null && fullIds.length > 0);
       setReadOnly(config.orderReadOnly); setBoardVersion(config.boardVersion);
       setSchedule(cleaned); setVersion(config.version);
       dialog.current?.showModal();
@@ -90,7 +92,7 @@ export function BoardWeeklyDispatch({ storeId, businessDate, members, disabled, 
     submitting.current = true; setBusy(true); setError("");
     try {
       const orderChanged = fullOrder.some((id, index) => id !== initialFullOrder[index]);
-      const datedOrder = !readOnly && (usingAutomatic || orderChanged || needsSetup)
+      const datedOrder = rotationEnabled && !readOnly && (usingAutomatic || orderChanged || needsSetup)
         ? { businessDate, boardVersion, fullTimeOrder: usingAutomatic ? null : fullOrder }
         : {};
       await apiRequest(`/stores/${storeId}/weekly-dispatch`, { method: "PUT", idempotent: true, body: { version, schedule, ...datedOrder } });
@@ -105,16 +107,16 @@ export function BoardWeeklyDispatch({ storeId, businessDate, members, disabled, 
     {error && !dialog.current?.open && <p className="form-error" role="alert">{error}</p>}
     <dialog ref={dialogRef} className="board-delivery-dialog weekly-dispatch-dialog" aria-labelledby="weekly-dispatch-title" onCancel={event => { event.preventDefault(); if (!busy) closeDialog(); }}>
       <div className="modal-heading"><div><p className="eyebrow">{businessDate}</p><h2 id="weekly-dispatch-title">{text("每周排工", "Weekly schedule")}</h2></div><button className="close-button" type="button" disabled={busy} onClick={closeDialog}>{text("取消", "Cancel")}</button></div>
-      {!readOnly && <p className="field-help">{text("拖动全职行或用排序手柄的上下方向键调整所选日期的内部顺序。只勾选出勤时，保存每周出勤设置。要重排当天派工表，请保存后点击生成顺序。", "Drag full-time rows or use the arrow keys on a reorder handle to set this date’s internal order. Attendance-only edits save the weekly schedule. To reorder the day’s board, save and then generate the order.")}</p>}
+      {rotationEnabled && !readOnly && <p className="field-help">{text("拖动全职行或用排序手柄的上下方向键调整所选日期的内部顺序。只勾选出勤时，保存每周出勤设置。要重排当天派工表，请保存后点击生成顺序。", "Drag full-time rows or use the arrow keys on a reorder handle to set this date’s internal order. Attendance-only edits save the weekly schedule. To reorder the day’s board, save and then generate the order.")}</p>}
       {hasSavedOrder && !readOnly && <p className="field-help" role="status">{usingAutomatic
         ? text("正在预览自动顺序，保存后恢复自动轮转。", "Previewing the automatic order. Save settings to restore automatic rotation.")
         : text("已保存人工顺序。生成派工时仍会按规则调整请假返岗者。", "A manual order is saved. Dispatch generation still applies the leave-return rule.")}</p>}
       {needsSetup && <p className="field-help" role="status">{text("内部顺序尚未初始化或历史数据缺失。请确认完整全职顺序，保存后再次点击生成顺序。", "The internal order is uninitialized or history is missing. Confirm the complete full-time order, save, then generate the order again.")}</p>}
-      {readOnly && <p className="field-help">{text("所选日期已日结或属于历史日期，内部顺序只读；仍可修改每周出勤设置。", "The selected date is closed or historical. Its internal order is read-only; weekly attendance can still be edited.")}</p>}
+      {rotationEnabled && readOnly && <p className="field-help">{text("所选日期已日结或属于历史日期，内部顺序只读；仍可修改每周出勤设置。", "The selected date is closed or historical. Its internal order is read-only; weekly attendance can still be edited.")}</p>}
       <p className="field-help weekly-dispatch-scroll-hint">{text("左右滑动查看整周。", "Scroll horizontally to see the whole week.")}</p>
-      <div className="weekly-dispatch-table-wrap"><table className="weekly-dispatch-table"><thead><tr><th scope="col">{text("员工", "Employee")}</th><th scope="col">{text("全职／兼职", "Employment")}</th>{days.map(day => <th scope="col" key={day.key}>{text(day.label, day.english)}</th>)}</tr></thead><tbody ref={orderMotion} data-motion-list>{ordered.map(member => <tr key={member.id} data-motion-item={member.id} data-full-time-id={member.employmentType === "FULL_TIME" ? member.id : undefined} className={dragging === member.id ? "weekly-dispatch-row--dragging" : undefined}
+      <div className="weekly-dispatch-table-wrap"><table className="weekly-dispatch-table"><thead><tr><th scope="col">{text("员工", "Employee")}</th>{rotationEnabled && <th scope="col">{text("全职／兼职", "Employment")}</th>}{days.map(day => <th scope="col" key={day.key}>{text(day.label, day.english)}</th>)}</tr></thead><tbody ref={orderMotion} data-motion-list>{ordered.map(member => <tr key={member.id} data-motion-item={member.id} data-full-time-id={rotationEnabled && member.employmentType === "FULL_TIME" ? member.id : undefined} className={dragging === member.id ? "weekly-dispatch-row--dragging" : undefined}
         onPointerDown={event => {
-          if (member.employmentType !== "FULL_TIME" || readOnly || busy || disabled || !event.isPrimary || event.button !== 0 || (event.target as HTMLElement).closest("input, label")) return;
+          if (!rotationEnabled || member.employmentType !== "FULL_TIME" || readOnly || busy || disabled || !event.isPrimary || event.button !== 0 || (event.target as HTMLElement).closest("input, label")) return;
           drag.current = { id: member.id, initial: fullOrder, pointerId: event.pointerId }; setDragging(member.id);
           event.currentTarget.setPointerCapture?.(event.pointerId);
         }} onPointerMove={event => {
@@ -122,14 +124,14 @@ export function BoardWeeklyDispatch({ storeId, businessDate, members, disabled, 
           const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("tr[data-full-time-id]");
           if (target && event.currentTarget.closest("tbody")?.contains(target)) move(drag.current.id, target.dataset.fullTimeId!);
         }} onPointerUp={() => { drag.current = null; setDragging(null); }} onPointerCancel={() => { if (drag.current) setFullOrder(drag.current.initial); drag.current = null; setDragging(null); }}>
-        <th scope="row">{member.employmentType === "FULL_TIME" && <button className="weekly-order-handle" type="button" disabled={busy || readOnly || disabled} aria-label={text(`调整 ${member.displayName} 的全职顺序`, `Reorder ${member.displayName}`)} onKeyDown={event => {
+        <th scope="row">{rotationEnabled && member.employmentType === "FULL_TIME" && <button className="weekly-order-handle" type="button" disabled={busy || readOnly || disabled} aria-label={text(`调整 ${member.displayName} 的全职顺序`, `Reorder ${member.displayName}`)} onKeyDown={event => {
           if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
           event.preventDefault(); const target = fullOrder[fullOrder.indexOf(member.id) + (event.key === "ArrowUp" ? -1 : 1)]; if (target) move(member.id, target);
-        }}>↕</button>}{member.displayName}</th><td>{member.employmentType === "FULL_TIME" ? text("全职", "Full-time") : member.employmentType === "PART_TIME" ? text("兼职", "Part-time") : text("未设置", "Not set")}</td>{days.map(day => <td key={day.key}><label aria-label={`${member.displayName} ${text(day.label, day.english)}`}><input type="checkbox" checked={schedule[day.key].includes(member.id)} disabled={busy} onChange={() => toggle(day.key, member.id)} /></label></td>)}</tr>)}</tbody></table></div>
+        }}>↕</button>}{member.displayName}</th>{rotationEnabled && <td>{member.employmentType === "FULL_TIME" ? text("全职", "Full-time") : member.employmentType === "PART_TIME" ? text("兼职", "Part-time") : text("未设置", "Not set")}</td>}{days.map(day => <td key={day.key}><label aria-label={`${member.displayName} ${text(day.label, day.english)}`}><input type="checkbox" checked={schedule[day.key].includes(member.id)} disabled={busy} onChange={() => toggle(day.key, member.id)} /></label></td>)}</tr>)}</tbody></table></div>
       {employees.length === 0 && <p className="empty-state">{text("目前没有在职的上班人员。", "No active service providers.")}</p>}
       {error && <p className="form-error" role="alert">{error}<br /><span>{text("请取消后重新打开，核对最新设置再保存。", "Cancel and reopen to review the latest settings before saving.")}</span></p>}
       <div className="modal-actions">
-        {!readOnly && automaticOrder && <button className="secondary-action" type="button" disabled={busy} onClick={() => { setFullOrder(automaticOrder); setRestoreAutomatic(true); }}>{text("恢复自动轮转", "Restore automatic rotation")}</button>}
+        {rotationEnabled && !readOnly && automaticOrder && <button className="secondary-action" type="button" disabled={busy} onClick={() => { setFullOrder(automaticOrder); setRestoreAutomatic(true); }}>{text("恢复自动轮转", "Restore automatic rotation")}</button>}
         <button className="primary-action" type="button" disabled={busy} onClick={() => void save()}>{busy ? text("正在保存…", "Saving…") : text("保存设置", "Save settings")}</button>
       </div>
     </dialog>

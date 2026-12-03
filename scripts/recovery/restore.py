@@ -344,15 +344,6 @@ def select_backup(drive, name):
     return chosen
 
 
-def download_bundle(config, output, name=None):
-    drive = Drive(config)
-    backup = select_backup(drive, name)
-    bundle = download_file(drive, backup.name, backup.sha256, backup.size, output)
-    for reference in (backup.images or {}).values():
-        download_file(drive, reference["name"], image_archive_digest(reference), reference["bytes"], output)
-    return bundle
-
-
 def restore_committed(drive, backup, downloads, root, age, identity, port, drill):
     bundle = download_file(drive, backup.name, backup.sha256, backup.size, downloads)
     return restore(bundle, root, age, identity, port, drill, drive=drive, download_directory=downloads,

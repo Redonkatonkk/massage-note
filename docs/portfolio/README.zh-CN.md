@@ -63,10 +63,6 @@
 
 **[打开页面](https://redonkatonkk.github.io/massage-note/manage/?tab=store)** · 营业规则、默认提成与集成设置。
 
-### 记工机器人
-
-**[打开页面](https://redonkatonkk.github.io/massage-note/manage/?tab=work-bot)** · 别名配置、群绑定与操作历史。
-
 ### 回收站
 
 **[打开页面](https://redonkatonkk.github.io/massage-note/manage/?tab=recovery)** · 分别展示删除的记工与礼卡销售恢复列表。

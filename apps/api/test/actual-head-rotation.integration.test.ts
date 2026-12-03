@@ -1,5 +1,6 @@
+import { fullTimePartTimeDispatchRule } from "@massage-note/contracts";
 import { randomInt, randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "@massage-note/database";
 import { rankingExplanationSchema } from "@massage-note/contracts";
 import { PrismaService } from "../src/database/prisma.service.js";
@@ -40,6 +41,7 @@ async function reorder(date: string, ids: string[]) {
 
 describe.skipIf(!enabled).sequential("rotation by the actual first employee", () => {
   beforeEach(async () => {
+    vi.stubEnv("DISPATCH_ROTATION_STORE_ID", storeId);
     await prisma.user.create({ data: { id: userId, firebaseUid: `head-${userId}`, phoneE164: `+1917${randomInt(10000000, 99999999)}` } });
     const schedule = Object.fromEntries(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].map(day => [day, all]));
     await prisma.store.create({ data: { id: storeId, storeCode: String(randomInt(0, 1000000)).padStart(6, "0"), name: "Actual head rotation", timezone: "UTC", businessCutoffLocal: "00:00", globalCommissionBps: 5000, status: "ACTIVE", automaticDispatchEnabled: true, weeklyDispatchJson: schedule, weeklyDispatchEffectiveFrom: new Date("2027-01-01") } });
@@ -48,6 +50,7 @@ describe.skipIf(!enabled).sequential("rotation by the actual first employee", ()
     await board("2027-01-31", all, full); // Prior attendance, without a new-rule marker.
   });
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await prisma.storeDataImportPreview.deleteMany({ where: { storeId } });
     await prisma.auditLog.deleteMany({ where: { storeId } });
     await prisma.domainOutbox.deleteMany({ where: { storeId } });
@@ -214,6 +217,7 @@ describe.skipIf(!enabled).sequential("rotation by the actual first employee", ()
     await storeData.confirm(actor, storeId, { backup, previewId: preview.previewId, confirmName: preview.targetName }, randomUUID(), randomUUID());
     const imported = await read("2027-02-02");
     const mapped = explanation(imported).fullTimeRotation!;
+    expect(explanation(imported).ruleId).toBe(fullTimePartTimeDispatchRule);
     expect(mapped.rule).toBe(basis.rule);
     expect(mapped.referenceHead).toMatchObject({ businessDate: "2027-02-01", employmentType: "FULL_TIME" });
     expect(mapped.referenceHead!.membershipId).not.toBe(b);

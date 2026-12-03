@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`1.69.1`
+> 适用版本：`1.70.0`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -93,7 +93,7 @@
 | POST | `/stores/:storeId/payroll-settlements/:settlementId/restore` | 恢复工资结算 |
 | GET | `/stores/:storeId/employee-settlements/preview` | Owner/Manager 按 `membershipId`、`dateFrom`、`dateTo` 和 `paymentScope=CASH|NON_CASH|ALL` 及可选 `amountType=SERVICE|TIP|ALL`（默认 `ALL`）预览员工区间结算；只含已确认且未删除记工，最多 999 笔 |
 | GET | `/stores/:storeId/employee-settlements/calendar` | Owner/Manager 按 `membershipId`、`month=YYYY-MM` 查询该月有已确认记工日期的现金/非现金状态 |
-| POST | `/stores/:storeId/employee-settlements/confirm` | Owner/Manager 依据预览 revision 和抵扣金额确认结清，原子登记实际支付与范围确认；要求幂等键 |
+| POST | `/stores/:storeId/employee-settlements/confirm` | Owner/Manager 依据预览 revision 登记本次付款，要求幂等键。 |
 | POST | `/stores/:storeId/employee-settlements/shares` | Owner／Manager 创建 14 天不可变分享，要求 Idempotency-Key；返回 token、时间、employeeName、dateFrom、dateTo、totalIncomeCents，供复制分享消息。 |
 | GET | `/public/employee-settlements/:token` | 无需登录；返回 snapshot、createdAt 和 expiresAt，未知或失效链接返回 404；响应禁止缓存及索引。 |
 | DELETE | `/stores/:storeId/employee-settlements/deliveries/:deliveryId` | 取消仍在排队的员工小计发送任务 |
@@ -261,13 +261,13 @@ Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提�
 
 这些字段采用当前日期、员工、付款方式、金额类型和高亮筛选口径。`finance/summary.employees[]` 还返回员工当前 `defaultCommissionBps` 和是否存在不同项目专属设置的 `hasDifferentItemCommission`；Web 与员工小计短信直接显示该设置，不再用筛选后的工资反推比例。Web 的每日小计位于经营分析，使用分析响应的日期边界与当前高光条件请求汇总/明细，付款和金额类型固定为全部、员工不限定；日期后显示按当前界面语言本地化的星期。财务汇总的员工范围继续使用复选框多选，空选择表示全部员工。保留原因：同一筛选应对应一致的汇总、明细和支付事实，历史未知值不能猜测。
 
-工资结算列表支持成员和 `includeDeleted=true`；每条记录返回 `paymentScope`（`CASH` / `NON_CASH` / `ALL`，历史未指定为 `null`）。新增 `POST /stores/:storeId/payroll-settlements` 的简化请求为 `{ membershipId, periodStart, periodEnd, totalPaidCents, paymentScope, amountType? }`，总额使用非负整数美分，登记日期自动按设备时区自然日期记录。手工登记不生成结清确认。列表与详情额外返回可空 `confirmation`（`payrollSettlementId`、`unsettledCents`、`deductionCents`、`createdAt`）。修改 `PATCH` 接受同样字段并要求 `version`，保留原登记日期；来源与旧金额拆分不能混为同一总额请求。旧客户端的拆分字段仍兼容，旧来源不回填猜测值。审计列表支持 `dateFrom`、`dateTo`、`entityType`、`action`、`actorUserId` 与游标分页。保留原因：同一筛选应对应一致的汇总、明细和支付事实，历史未知值不能猜测。
+工资结算列表支持成员和 `includeDeleted=true`；每条记录返回 `paymentScope`（`CASH` / `NON_CASH` / `ALL`，历史未指定为 `null`）。新增 `POST /stores/:storeId/payroll-settlements` 的简化请求为 `{ membershipId, periodStart, periodEnd, totalPaidCents, paymentScope, amountType? }`，总额使用非负整数美分，登记日期自动按设备时区自然日期记录。手工登记不生成结清确认。列表与详情额外返回可空 `confirmation`（`payrollSettlementId`、`unsettledCents`、`deductionCents`、`amountBased`、`createdAt`）。修改 `PATCH` 接受同样字段并要求 `version`，保留原登记日期；来源与旧金额拆分不能混为同一总额请求。旧客户端的拆分字段仍兼容，旧来源不回填猜测值。审计列表支持 `dateFrom`、`dateTo`、`entityType`、`action`、`actorUserId` 与游标分页。保留原因：同一筛选应对应一致的汇总、明细和支付事实，历史未知值不能猜测。
 
 员工区间预览保留完整 `records` / `summary`，增加 `payment: { unsettledCents, fullyConfirmed, revision }`；金额为整数美分，revision 为服务端生成的 64 位十六进制修订值。日历响应为 `{ membershipId, month, days }`，各日包含 `businessDate`、`hasCash`、`hasNonCash`、`cashSettled`、`nonCashSettled`、`cashConfirmed`、`nonCashConfirmed`、`cashUnsettledCents`、`nonCashUnsettledCents`。黄色状态与现金工资缺口可以同时存在。保留原因：同一筛选应对应一致的汇总、明细和支付事实，历史未知值不能猜测。
 
 预览、确认、分享及简化工资请求支持 `amountType=SERVICE|TIP|ALL`，旧客户端省略时默认 `ALL`。响应与不可变发送快照保留类型，工资 PATCH 可修改类型。确认只覆盖所选工资类型，每日现金按大费／小费组成扣减。缺少新字段的旧备份在校验原校验值后补齐。保留原因：支付小费不能同时结清未付的大费。
 
-付款确认请求为 `{ membershipId, dateFrom, dateTo, paymentScope, amountType?, deductionCents, revision }`，服务端不接受客户端指定实付。响应为带 `confirmation` 的工资账本记录，本次实付由服务端重新计算为未结金额减抵扣。可实付 $0；空记工、店主、抵扣超额或已全部结清的范围拒绝。旧 revision 返回 `409 SETTLEMENT_DATA_CHANGED`，已结范围返回 `409 SETTLEMENT_ALREADY_CONFIRMED`，抵扣超额返回 `400 SETTLEMENT_DEDUCTION_TOO_LARGE`。失败重试保持相同请求与幂等键，重新生成后使用新键。关联账本修改、软删除及恢复即时改变有效确认，不改变旧单据和已保存分享快照。保留原因：同一筛选应对应一致的汇总、明细和支付事实，历史未知值不能猜测。
+付款请求为 `{ membershipId, dateFrom, dateTo, paymentScope, amountType?, paidCents, deductionCents?, revision }`。金额使用整数美分，抵扣默认零。响应为已保存的账本记录，`confirmation.amountBased=true`。每次登记后重新读取预览，获取新余额和 revision。旧客户端可省略 `paidCents`，继续以未结减抵扣作为整笔实付，并确认整个所选范围。旧 revision 返回 `409 SETTLEMENT_DATA_CHANGED`，已结范围返回 `409 SETTLEMENT_ALREADY_CONFIRMED`。超额付款、空记工、店主付款，以及有未结余额却无实付也无抵扣的请求均被拒绝。重试同一请求使用原幂等键。
 
 ## 错误与排查
 
@@ -429,14 +429,15 @@ Web 营业额日历直接消费当前 `finance/analytics.days[].revenueCents`，
 
 ### 每周排工模板
 
-- `GET /stores/:storeId/weekly-dispatch?businessDate=YYYY-MM-DD`：管理者读取每周 `{ version, effectiveFrom, schedule }`，及所选日期的 `{ businessDate, boardVersion, fullTimeOrder, savedFullTimeOrder, automaticFullTimeOrder, missingDate, orderReadOnly }`。计算结果包含请假返岗调整。可编辑日期有人工顺序时同时返回原保存顺序，历史完整时也返回自动顺序预览。无表版本为 0，无法推算的顺序为 null。省略日期使用设备当前日。
+- 店铺详情返回有效开关 `automaticDispatchEnabled`、可空的 `dispatchRuleId` 和该店的 `availableDispatchRules`。版本化店铺 PATCH 可提交开关和所选规则，开启时必须有可用规则。原店旧启用配置解析为 `FULL_TIME_PART_TIME_ROTATION`。新排位解释包含 `ruleId`。每周出勤始终可编辑，单日全职顺序仅在轮转启用时可修改。
+- `GET /stores/:storeId/weekly-dispatch?businessDate=YYYY-MM-DD`：管理者读取每周 `{ version, effectiveFrom, schedule }`，及所选日期的 `{ rotationEnabled, businessDate, boardVersion, fullTimeOrder, savedFullTimeOrder, automaticFullTimeOrder, missingDate, orderReadOnly }`。计算结果包含请假返岗调整。可编辑日期有人工顺序时同时返回原保存顺序，历史完整时也返回自动顺序预览。无表版本为 0，无法推算的顺序为 null。省略日期使用设备当前日。
 - `PUT /stores/:storeId/weekly-dispatch`：仅保存出勤时提交 `{ version, schedule }`。修改当日顺序时同时提交 `businessDate`、`boardVersion`、`fullTimeOrder`。数组必须完整包含全部在职全职且不重复。历史支持自动轮转时，可传 `null` 清除人工顺序。营业日锁、店铺及表格版本、成员权限／归属／日结检查后，原子保存全部设置及审计/outbox。保存或清除当日人工顺序均标记待生成，保留员工行及解释快照。历史／已日结日期内部顺序只读，省略这三字段仍可保存每周出勤。
 - “应用”及一次性覆盖接口已移除。`POST /stores/:storeId/boards/:businessDate/apply-weekly-dispatch` 保留供加载时同步名单；过去、已日结及已初始化今日跳过，未来按模板同步无记工／班次的自动行，手动名单和人工顺序保护保留，新增行追加。待生成日期只同步名单、不重排；无变化不递增版本或重复发送 outbox。历史 `overwritten` 审计继续兼容。
 - `POST /stores/:storeId/boards/:businessDate/rank` 主动生成后解除待生成状态。缺少完整全职基准或遇缺表返回 409 `DAILY_RANKING_SETUP_REQUIRED` 并提供 `missingDate`，Web 打开每周排工进行初始化。新人、兼职占位、全职轮转共用领域排序；新日期仅在基准和历史完整时自动生成。
 
 v3 生成只采用前一非空营业日的 v3 标记及最终可见第一名，包含人工调行。兼职打头保留全职轮次；全职打头将队首至该人员的前缀移末，其次日休息仍照算。再处理成员变化、请假返岗，最后将前日打头的全职排至最末（包括全职新人之后），只交换全职位置、保留兼职位置。当日人工内部顺序跳过打头调整，仍处理返岗。旧版／未生成营业日不提供依据，空表日跳过，缺表保留初始化错误。新规则首日回退原有单步计算，旧中间日期不追溯套用。读取、主动及自动生成共用计算，沿用保存、生成与日结边界。保留原因：实际打头才消耗轮次，快照版本提供可随备份迁移的启用边界。
 
-迁移 `20261031010000_independent_full_time_rotation` 添加 `daily_boards.full_time_order`、`full_time_order_override`、`ranking_pending`，旧值默认空／false。已有空表跳过、缺表停止推算；人工基准当日直接使用，后续营业日轮转，休息者保留在内部队列。备份和撤销支持新字段，旧备份补默认值，匿名化及导入映射队列成员 ID。保留原因：完整内部队列、人工确认与实际生成必须分开持久化，保存不能意外重排当前表格。
+迁移 `20261031010000_independent_full_time_rotation` 添加 `daily_boards.full_time_order`、`full_time_order_override`、`ranking_pending`，旧值默认空／false。已有空表跳过、缺表停止推算；人工基准当日直接使用，后续营业日轮转，休息者保留在内部队列。备份包含新字段，旧备份补默认值，匿名化及导入映射队列成员 ID。保留原因：完整内部队列、人工确认与实际生成必须分开持久化，保存不能意外重排当前表格。
 
 新发生的当天／未来移除、隐藏事务，在在职全职服务人员被生效周模板安排上班时，记录 `afterJson.isFullTimeLeave: true`；固定休息、兼职、未配置／未生效模板及历史补改不新增请假。认定按操作时设置保存，不受后来模板修改影响。最终可见出勤取消当天请假或确定下一次返岗，撤销审计不参与。返岗当天，每周顺序读取、主动及自动生成均在正常轮转或人工内部顺序之后，将返岗者保持相对顺序移至完整全职队尾；中途人工基准不丢失待返岗状态，后续沿新队列轮转。v2 排位解释新增可选 `leaveStartDate`，旧快照继续兼容。保留原生成时机、版本／营业日锁和日结保护，无新增请求字段或迁移。保留原因：请假需要有意改变一次独立队列，不能从旧缺行反推请假。
 
@@ -474,7 +475,7 @@ v3 生成只采用前一非空营业日的 v3 标记及最终可见第一名，�
 
 ## 店铺数据操作
 
-只有在职店长可使用 `/stores/:storeId/data`；经理仍可读取审计列表并撤销符合条件的操作。共享文件契约见 [`store-data.ts`](../../packages/contracts/src/store-data.ts)。
+只有在职店长可使用 `/stores/:storeId/data`。经理仍可读取操作历史及已完成的撤销记录。共享文件契约见 [`store-data.ts`](../../packages/contracts/src/store-data.ts)。
 
 | 方法与路径 | 请求及结果 |
 | --- | --- |
@@ -488,13 +489,19 @@ v3 生成只采用前一非空营业日的 v3 标记及最终可见第一名，�
 
 保留目标店铺 ID、编号和当前店长账号，将来源店长档案绑定该账号，其他成员档案不绑定登录。关闭发送、撤销发送凭据、解除机器人群绑定，并取消待执行 AI 变更。目标原有审计继续保留，导入历史按来源 ID 去重，通过操作人快照保留可读姓名。仅导入完成审计触发全量客户端刷新，历史行不逐条产生事件。备份范围和恢复步骤见[运维指南](../operations/OPERATIONS.zh-CN.md#店铺数据文件)。
 
+### 店铺工资发放规则
+
+`PATCH /stores/:storeId` 可传 `payrollPayoutRules`，包含 `CASH_SERVICE`、`CASH_TIP`、`NON_CASH_SERVICE`、`NON_CASH_TIP` 四项。每项用 `null` 沿用原规则，或传 `{ cashTiming, checkBps }`。现金时间为 `DAILY` 或 `PERIOD`，现金小费还可用 `DIRECT`。比例用 0 到 10000 的整数万分比。GET 和 PATCH 返回最新的 `payrollPayoutSettings: { effectiveFrom, rules }` 或 `null`。历史按各营业日的生效版本读取。创建店铺时，在首个营业日写入默认规则：两项现金来源当天日结，支票比例为 0；两项刷卡来源随工资周期发，支票比例为 10000 万分比。
+
+有配置的工资预览返回 `payment.payout`，包括 `cashCents`、`checkCents`、`dailyCashCents`、`legacyCents` 和 `directCents`。确认时沿用预览的工资范围和 revision，已配置项目附 `payoutChannel: "CASH" | "CHECK"`，沿用原规则的项目省略渠道。现金结算行和个人日结预览返回 `payout.revision`，供同一确认接口登记单日 `dailyCashOnly: true` 现金。账本保留实际发放方式和日结标记。
+
 ### 店内现金结算与首页余额
 
 `GET/PATCH /stores/:storeId` 包含 `cashSettlementEnabled`（默认 false）、`cashSettlementCycle`（默认 `WEEKLY`，可选 `MONTHLY`）、`cashResetWeekday`（周一=1 至周日=7，默认 1）、`cashResetMonthDay`（1–31，默认 1）和 `cashResetAmountCents`（非负安全整数美分，默认 0）。PATCH 五项一起提交，沿用版本、设置权限、幂等和审计保护。重置发生在营业开始时，短月取最后一天。完整／演示备份保留设置；校验通过的旧备份五项全部缺失时默认关闭，部分缺失则拒绝。
 
 `GET /stores/:storeId/boards/:businessDate` 为所选日期和可查看的员工行返回 `rows[].cashSettled` 和 `rows[].cashUnsettled`。日结后，普通员工按日结预览口径有应结金额且缺少有效结清记录时，`cashUnsettled` 为真。店长和经理查看当前或已日结日期时得到 `statistics.cashBalance`，结构为 `{ enabled, resetDate, balanceCents, missingClosingDates }`。开启时，在同一个可重复读事务中查询重置日到所选日期的有效已确认现金大费、卖卡现金及普通员工有效的 `SETTLED` 支付，含首尾两天。旧日结同样读取这些来源，`missingClosingDates` 保留为空列表以兼容旧客户端。累计余额按查询实时计算。
 
-`statistics.cashChangeCents` 和日结 `storeTotals.cashChangeCents` 保留预计变动的旧口径及冻结快照，供既有客户端读取。现金余额按实际结清扣减，普通结清使用实际取得的现金工资，每日全额结清使用保存的大费工资和刷卡／礼卡小费。店长经理工资和现金小费不扣除。保留原因：日结后补结仍要更新余额，同时保留日结时的快照。
+`statistics.cashChangeCents` 和日结 `storeTotals.cashChangeCents` 保留预计变动的旧口径及冻结快照，供既有客户端读取。沿用原规则时，普通结清扣除实际取得的现金工资，每日全额结清扣除保存的大费工资和刷卡／礼卡小费，店长经理工资和现金小费不扣除。已配置的项目计入店铺保管的现金小费，并按登记日扣除实际发放的现金工资。保留原因：日结后补结仍要更新余额，同时保留日结时的快照。
 
 AI 金额文本在两种语言下统一使用 `$`，兼容并移除模型输出的 `US$` 前缀，沿用现有整美元舍入规则。币种代码、以美分表示的 API 字段及用户自填内容保持原样。保留原因：展示格式化不能改写财务数据或用户内容。
 

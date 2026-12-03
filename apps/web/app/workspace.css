@@ -330,10 +330,43 @@ html:root .store-settings-layout > .store-device { padding: var(--sheet-gutter);
 .store-setting-rule__header .inline-check { flex: none; min-height: 44px; }
 .store-setting-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .store-setting-fields small { overflow-wrap: anywhere; }
-.store-setting-example { display: grid; gap: 4px; }
 .store-setting-result { padding-block-start: 10px; border-top: 1px solid var(--line); font-size: 0.875rem; }
 .store-setting-result p { margin: 0; }
 .store-setting-result strong { margin-inline-start: 4px; }
+.payroll-payout-settings { display: grid; gap: 16px; min-width: 0; padding: 14px; border-radius: var(--radius-panel); background: var(--surface-soft); }
+.payroll-payout-settings h3 { margin: 0; font-size: 1rem; }
+.payroll-payout-settings p { margin: 0; color: var(--muted); font-size: .85rem; line-height: 1.5; }
+.payroll-payout-settings header p { margin-top: 4px; }
+.payroll-payout-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 16px 24px; }
+.payroll-payout-columns, .payroll-payout-row { display: grid; grid-template-columns: minmax(4.5rem, 1fr) minmax(0, 1.8fr) 5.5rem; align-items: center; gap: 12px; }
+.payroll-payout-columns { padding-bottom: 4px; color: var(--muted); font-size: .8rem; }
+.payroll-payout-columns > :first-child { grid-column: 2; }
+.payroll-payout-group { min-width: 0; padding: 0; margin: 0; border: 0; }
+.payroll-payout-group legend { padding: 0 0 6px; font-size: .9rem; font-weight: 600; }
+.payroll-payout-row { border-top: 1px solid var(--line); padding-block: 6px; }
+.payroll-payout-row > strong { font-size: .875rem; font-weight: 500; }
+.payroll-payout-row > label { display: grid; min-width: 0; gap: 4px; }
+.payroll-payout-row :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  min-height: var(--control-height);
+  padding-block: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background-color: var(--surface);
+  color: var(--ink);
+}
+.payroll-payout-row select { padding-inline-start: 8px; }
+.payroll-payout-row .payroll-payout-mobile-label { display: none; }
+.payroll-payout-percent { position: relative; display: grid; min-width: 0; }
+.payroll-payout-percent input { padding-inline: 6px 1.55rem; text-align: end; font-variant-numeric: tabular-nums; }
+.payroll-payout-percent > span { position: absolute; inset-inline-end: 7px; inset-block-start: 50%; translate: 0 -50%; color: var(--muted); font-size: .85rem; pointer-events: none; }
+.payroll-payout-example { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 20px; padding-top: 12px; border-top: 1px solid var(--line); }
+.payroll-payout-example strong { font-size: .85rem; font-weight: 600; }
+.payroll-payout-example dl { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0; }
+.payroll-payout-example dl > div { display: grid; gap: 2px; }
+.payroll-payout-example dt { color: var(--muted); font-size: .8rem; }
+.payroll-payout-example dd { margin: 0; font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .store-settings-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 20px; }
 .store-settings-actions > p { flex: 1 1 200px; margin: 0; }
 .store-device .manage-heading { flex-wrap: wrap; row-gap: 8px; }
@@ -342,6 +375,12 @@ html:root .store-settings-layout > .store-device { padding: var(--sheet-gutter);
 .store-device > label input { width: 100%; }
 @media (max-width: 760px) {
   .store-setting-fields { grid-template-columns: 1fr; }
+  .payroll-payout-grid { grid-template-columns: minmax(0, 1fr); }
+  .payroll-payout-columns { display: none; }
+  .payroll-payout-row { grid-template-columns: minmax(0, 1fr) minmax(4.5rem, 6rem); align-items: start; gap: 4px 10px; }
+  .payroll-payout-row > strong { grid-column: 1 / -1; }
+  .payroll-payout-row .payroll-payout-mobile-label { display: block; color: var(--muted); font-size: .8rem; }
+  .payroll-payout-row :is(input, select) { font-size: 1rem; }
   .store-settings-actions > button { width: 100%; }
 }
 html:root .members-master-detail { gap: var(--sheet-gap); }

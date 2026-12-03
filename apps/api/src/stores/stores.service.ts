@@ -5,10 +5,12 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { Prisma, type User } from "@massage-note/database";
-import type {
-  CreateJoinRequestInput,
-  CreateStore,
+import {
+  defaultPayrollPayoutRules,
+  type CreateJoinRequestInput,
+  type CreateStore,
 } from "@massage-note/contracts";
+import { businessDateFor } from "@massage-note/domain";
 import { PrismaService } from "../database/prisma.service.js";
 import { normalizeDisplayName, profileDisplayName } from "./display-name.js";
 
@@ -57,6 +59,9 @@ export class StoresService {
 
     try {
       return await this.prisma.$transaction(async (transaction) => {
+          const effectiveFrom = businessDateFor({
+            startAt: new Date(), timezone: input.timezone,
+          });
           const store = await transaction.store.create({
             data: {
               storeCode: input.storeCode,
@@ -64,6 +69,7 @@ export class StoresService {
               timezone: input.timezone,
               businessCutoffLocal: input.businessCutoffLocal,
               globalCommissionBps: input.globalCommissionBps,
+              payrollPayoutRules: [{ effectiveFrom, rules: defaultPayrollPayoutRules }],
               status: "ACTIVE",
             },
           });

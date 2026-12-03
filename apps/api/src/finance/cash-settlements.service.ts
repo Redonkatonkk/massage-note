@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import {
   BadRequestException,
@@ -20,9 +21,10 @@ import { lockBusinessDay } from "../common/business-day-lock.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
-import { cashSettlementRecordAmounts } from "./cash-settlement-changes.js";
+import { cashSettlementRecordAmounts, inheritedCashSettlementAmounts } from "./cash-settlement-changes.js";
+import { payrollPayoutHistory, payrollPayoutRulesOn } from "./payroll-payout-rules.js";
+import { dailyPayout } from "./settlement-payout-state.js";
 
-const dateAtUtc = (date: string) => new Date(`${date}T00:00:00.000Z`);
 type FinanceClient = Prisma.TransactionClient | PrismaService;
 
 interface CalculatedCashRow {
@@ -49,6 +51,7 @@ interface CalculatedCashRow {
   settledAt: Date | null;
   version: number;
   settlementId: string | null;
+  payout?: NonNullable<Awaited<ReturnType<typeof dailyPayout>>>;
 }
 
 @Injectable()
@@ -65,13 +68,19 @@ export class CashSettlementsService {
       membership.role,
       "CASH_SETTLEMENT_MANAGE",
     );
-    const rows = await this.calculateRows(this.prisma, storeId, businessDate);
+    const rows = await this.calculateRows(this.prisma, storeId, businessDate, mayReadAll ? undefined : membership.id);
     return {
       storeId,
       businessDate,
-      rows: mayReadAll
-        ? rows
-        : rows.filter((row) => row.membershipId === membership.id),
+      rows: await Promise.all(rows.map(async ({ configuredPayout, configuredCashTips, ...row }) => {
+        const payout = configuredPayout && row.role !== "OWNER"
+          ? await dailyPayout(this.prisma, storeId, row.membershipId, businessDate) : undefined;
+        const directCashTips = BigInt(payout?.directCents ?? 0);
+        return { ...row, ...(payout ? { payout, cashTipCents: row.cashTipCents + configuredCashTips,
+          cashReceivedCents: row.cashReceivedCents + configuredCashTips,
+          cashRetainedCents: row.cashRetainedCents + directCashTips,
+          cashToSubmitToStoreCents: row.cashToSubmitToStoreCents + configuredCashTips - directCashTips } : {}) };
+      })),
     };
   }
 
@@ -320,7 +329,7 @@ export class CashSettlementsService {
       const alreadyPaid = await transaction.payrollSettlement.findFirst({
         where: { storeId, membershipId: row.membershipId, deletedAt: null,
           periodStart: { lte: dateAtUtc(businessDate) }, periodEnd: { gte: dateAtUtc(businessDate) },
-          confirmation: { isNot: null } },
+          confirmation: { is: { payoutChannel: null } } },
         select: { id: true },
       });
       if (alreadyPaid) {
@@ -417,10 +426,11 @@ export class CashSettlementsService {
     client: FinanceClient,
     storeId: string,
     businessDate: string,
-  ): Promise<CalculatedCashRow[]> {
+    membershipId?: string,
+  ): Promise<Array<CalculatedCashRow & { configuredPayout: boolean; configuredCashTips: bigint }>> {
     const store = await client.store.findFirst({
       where: { id: storeId, status: "ACTIVE", deletedAt: null },
-      select: { timezone: true, businessCutoffLocal: true },
+      select: { timezone: true, payrollPayoutRules: true },
     });
     if (!store) {
       throw new NotFoundException({
@@ -431,7 +441,6 @@ export class CashSettlementsService {
     const currentDate = businessDateFor({
       startAt: deviceNow(),
       timezone: store.timezone,
-      cutoffLocal: store.businessCutoffLocal,
     });
     if (businessDate > currentDate) {
       throw new BadRequestException({
@@ -439,6 +448,7 @@ export class CashSettlementsService {
         messageZh: "不能结算未来营业日的现金",
       });
     }
+    const rules = payrollPayoutRulesOn(payrollPayoutHistory(store.payrollPayoutRules), businessDate);
     // Serialize mode changes with settlement snapshots, including settle-all.
     await client.$queryRaw`SELECT id FROM store_memberships WHERE store_id = ${storeId}::uuid ORDER BY id FOR SHARE`;
     const [records, existing, allStoreMemberships] = await Promise.all([
@@ -448,6 +458,7 @@ export class CashSettlementsService {
           status: { not: "PLACEHOLDER" },
           businessDate: dateAtUtc(businessDate),
           deletedAt: null,
+          ...(membershipId ? { employeeMembershipId: membershipId } : {}),
         },
         orderBy: { startAt: "asc" },
         select: {
@@ -469,6 +480,7 @@ export class CashSettlementsService {
           storeId,
           businessDate: dateAtUtc(businessDate),
           deletedAt: null,
+          ...(membershipId ? { membershipId } : {}),
         },
       }),
       client.storeMembership.findMany({
@@ -508,14 +520,18 @@ export class CashSettlementsService {
             record.status === "CONFIRMED",
         )
         .map(cashSettlementRecordAmounts);
-      const calculated = calculateDailyCashSettlement(memberRecords);
+      const inherited = memberRecords.map(record => inheritedCashSettlementAmounts(record, rules));
+      const calculated = calculateDailyCashSettlement(inherited);
       const stored = storedByMembership.get(membership.id);
       const amounts = stored?.status === "SETTLED" ? stored : calculated;
-      const dailySettlementEnabled = stored?.status === "SETTLED" ? stored.dailySettlementEnabled : membership.dailySettlementEnabled;
-      const daily = calculateDailyFullSettlement(memberRecords);
+      const dailySettlementEnabled = stored?.status === "SETTLED" ? stored.dailySettlementEnabled
+        : membership.dailySettlementEnabled && (!rules || Object.values(rules).some(rule => rule === null));
+      const daily = calculateDailyFullSettlement(inherited);
       const additionalServiceWagePaidCents = stored?.status === "SETTLED" ? stored.additionalServiceWagePaidCents : dailySettlementEnabled ? daily.additionalServiceWagePaidCents : 0n;
       const nonCashTipPaidCents = stored?.status === "SETTLED" ? stored.nonCashTipPaidCents : dailySettlementEnabled ? daily.nonCashTipPaidCents : 0n;
       return {
+        configuredPayout: Boolean(rules),
+        configuredCashTips: rules?.CASH_TIP ? memberRecords.reduce((sum, record) => sum + record.cashTipCents, 0n) : 0n,
         dailySettlementEnabled,
         additionalServiceWagePaidCents,
         nonCashTipPaidCents,

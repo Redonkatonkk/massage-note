@@ -22,13 +22,26 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
-  config = { version: 4, boardVersion: 7, businessDate: "2026-11-02", effectiveFrom: null, fullTimeOrder: ["B", "A"], missingDate: null, orderReadOnly: false, schedule: { monday: ["B"], tuesday: [], wednesday: [], thursday: [], friday: [], saturday: [], sunday: [] } };
+  config = { rotationEnabled: true, version: 4, boardVersion: 7, businessDate: "2026-11-02", effectiveFrom: null, fullTimeOrder: ["B", "A"], missingDate: null, orderReadOnly: false, schedule: { monday: ["B"], tuesday: [], wednesday: [], thursday: [], friday: [], saturday: [], sunday: [] } };
   requestSetup = 0;
   request.mockReset().mockImplementation(async (_path, options) => options?.method === "PUT" ? {} : config as never);
   saved.mockClear(); container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.restoreAllMocks(); });
 describe("weekly settings and full-time order", () => {
+  it("edits attendance without a rotation queue when automatic ordering is off", async () => {
+    config.rotationEnabled = false;
+    config.fullTimeOrder = null;
+    await render(); await click(button("每周排工"));
+    expect(rows()).toEqual(["P", "A", "B"]);
+    expect(container.querySelector(".weekly-order-handle")).toBeNull();
+    expect(container.textContent).not.toContain("内部顺序尚未初始化");
+    await click(container.querySelector<HTMLInputElement>('label[aria-label="B 星期一"] input')!);
+    await click(button("保存设置"));
+    expect(request.mock.calls.find(([, options]) => options?.method === "PUT")![1]!.body).toEqual({
+      version: 4, schedule: { ...config.schedule, monday: [] },
+    });
+  });
   it("groups employment types and saves all settings once without generating", async () => {
     await render(); await click(button("每周排工"));
     expect(rows()).toEqual(["B", "A", "P"]);

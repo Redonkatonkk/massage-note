@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, type StoreMembership, type User } from "@massage-note/database";
 import type { CreateLostCustomerInput, DeleteLostCustomerInput, UpdateLostCustomerInput } from "@massage-note/contracts";
@@ -8,7 +9,6 @@ import { IdempotencyService } from "../common/idempotency.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 
-const dateAtUtc = (date: string) => new Date(`${date}T00:00:00.000Z`);
 const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
 
 @Injectable()
@@ -17,9 +17,9 @@ export class LostCustomersService {
 
   async list(actor: User, storeId: string, query: { businessDate: string }) {
     const membership = await this.access.requireActiveMembership(actor.id, storeId);
-    const store = await this.prisma.store.findFirst({ where: { id: storeId, status: "ACTIVE", deletedAt: null }, select: { timezone: true, businessCutoffLocal: true } });
+    const store = await this.prisma.store.findFirst({ where: { id: storeId, status: "ACTIVE", deletedAt: null }, select: { timezone: true } });
     if (!store) throw new NotFoundException({ code: "STORE_NOT_FOUND", messageZh: "店铺不存在或已停用" });
-    const currentDate = businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone), cutoffLocal: store.businessCutoffLocal });
+    const currentDate = businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone) });
     const personalHistory = query.businessDate !== currentDate && !hasStoreCapability(membership.role, "FINANCE_READ_STORE");
     if (personalHistory) throw new ForbiddenException({ code: "LOST_CUSTOMER_HISTORY_FORBIDDEN", messageZh: "普通员工只能查看当前营业日的跑客记录" });
     const rows = await this.prisma.lostCustomer.findMany({ where: { storeId, businessDate: dateAtUtc(query.businessDate), deletedAt: null }, orderBy: [{ occurredTime: "asc" }, { createdAt: "asc" }] });
@@ -67,11 +67,11 @@ export class LostCustomersService {
   private async assertCanWrite(tx: Prisma.TransactionClient, membership: StoreMembership, storeId: string, businessDate: string) {
     await lockBusinessDay(tx, storeId, businessDate);
     const [store, closing] = await Promise.all([
-      tx.store.findFirst({ where: { id: storeId, status: "ACTIVE", deletedAt: null }, select: { timezone: true, businessCutoffLocal: true } }),
+      tx.store.findFirst({ where: { id: storeId, status: "ACTIVE", deletedAt: null }, select: { timezone: true } }),
       tx.businessDayClosing.findFirst({ where: { storeId, businessDate: dateAtUtc(businessDate), status: "CLOSED" }, select: { id: true } }),
     ]);
     if (!store) throw new NotFoundException({ code: "STORE_NOT_FOUND", messageZh: "店铺不存在或已停用" });
-    const current = businessDateFor({ startAt: deviceNow(), timezone: store.timezone, cutoffLocal: store.businessCutoffLocal });
+    const current = businessDateFor({ startAt: deviceNow(), timezone: store.timezone });
     if (businessDate > current) throw new BadRequestException({ code: "LOST_CUSTOMER_FUTURE_DATE", messageZh: "不能记录尚未发生的营业日" });
     if (!canWriteWorkRecord({ role: membership.role, isCurrentBusinessDay: current === businessDate, isDayClosed: Boolean(closing) })) {
       throw new ConflictException({ code: closing ? "BUSINESS_DAY_CLOSED" : "LOST_CUSTOMER_WRITE_FORBIDDEN", messageZh: closing ? "该营业日已经日结，请先取消日结再修改跑客记录" : "普通员工只能修改当前营业日的跑客记录" });

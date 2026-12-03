@@ -3,7 +3,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { ConflictException, ForbiddenException } from "@nestjs/common";
 import type { User } from "@massage-note/database";
 import { rankingExplanationSchema } from "@massage-note/contracts";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { BoardsService } from "../src/boards/boards.service.js";
 import { DailyRankingService } from "../src/boards/daily-ranking.service.js";
 import { IdempotencyService } from "../src/common/idempotency.service.js";
@@ -31,6 +31,7 @@ describe.skipIf(!enabled).sequential("每周排工", () => {
   });
 
   beforeAll(async () => {
+    vi.stubEnv("DISPATCH_ROTATION_STORE_ID", storeId);
     await prisma.user.createMany({
       data: [ownerId, employeeId].map((id, index) => ({
         id,
@@ -78,6 +79,7 @@ describe.skipIf(!enabled).sequential("每周排工", () => {
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     if (enabled) {
       await prisma.auditLog.deleteMany({ where: { storeId } });
       await prisma.domainOutbox.deleteMany({ where: { storeId } });

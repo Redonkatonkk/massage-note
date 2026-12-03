@@ -27,6 +27,13 @@ const quoted = (params: URLSearchParams): EmployeeSettlementPreview => ({
 function checkbox(label: string) { return [...container.querySelectorAll("label")].find(node => node.textContent === label)!.querySelector<HTMLInputElement>("input")!; }
 async function toggle(label: string) { await act(async () => checkbox(label).click()); }
 async function click(label: string) { await act(async () => [...container.querySelectorAll("button")].find(node => node.textContent === label)!.click()); }
+async function enterPayment(value: string) {
+  await act(async () => {
+    const input = container.querySelector<HTMLInputElement>('.settlement-payment-amounts input')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
 async function render(busy = false) { await act(async () => root.render(<EmployeeSettlementPanel storeId="store" businessDate="2026-10-25" members={[member]} settlements={[]} busy={busy} run={async action => action()} onSettled={async () => {}} />)); }
 beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -52,13 +59,13 @@ describe("工资结算复选框", () => {
     expect(workspace.querySelectorAll('input[type="checkbox"]')).toHaveLength(4);
     expect(workspace.querySelector(".settlement-calendar")).not.toBeNull();
     expect(workspace.querySelector("select")).toBeNull();
-    for (const label of ["已付款", "复制分享链接"]) expect([...workspace.querySelectorAll("button")].find(node => node.textContent === label)?.disabled).toBe(true);
+    for (const label of ["登记付款", "复制分享链接"]) expect([...workspace.querySelectorAll("button")].find(node => node.textContent === label)?.disabled).toBe(true);
     await click("生成结算单");
     expect(workspace.querySelector('input[inputmode="decimal"]')).not.toBeNull();
-    for (const label of ["生成结算单", "已付款", "复制分享链接"]) {
+    for (const label of ["生成结算单", "登记付款", "复制分享链接"]) {
       const button = [...workspace.querySelectorAll("button")].find(node => node.textContent === label)!;
       expect(button.closest("details")).toBeNull();
-      expect(button.disabled).toBe(false);
+      expect(button.disabled).toBe(label === "登记付款");
     }
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="下个月"]')!.click());
     expect(workspace.querySelectorAll(".settlement-calendar-days > *")).toHaveLength(42);
@@ -127,7 +134,7 @@ describe("工资结算复选框", () => {
     await click("生成结算单");
     expect(container.querySelector(".settlement-ledger-total strong")?.textContent).toBe("$0.00");
     expect(container.textContent).toContain("当前范围没有符合条件的已确认记工");
-    for (const label of ["已付款", "复制分享链接"]) expect([...container.querySelectorAll("button")].find(node => node.textContent === label)?.disabled).toBe(true);
+    for (const label of ["登记付款", "复制分享链接"]) expect([...container.querySelectorAll("button")].find(node => node.textContent === label)?.disabled).toBe(true);
   });
 
   it("Owner 结算仅供核对，不展示付款登记", async () => {
@@ -159,9 +166,42 @@ describe("工资结算复选框", () => {
     expect(container.textContent).not.toContain("短信发送长图");
     expect(container.textContent).not.toContain("生成图片");
     expect(request.mock.calls.find(([path, options]) => path.endsWith("/shares") && options?.method === "POST")?.[1]?.body).toMatchObject({ amountType: "TIP", paymentScope: "NON_CASH" });
-    await click("已付款");
+    await enterPayment("23");
+    await click("登记付款");
     expect(request.mock.calls.find(([path]) => path.endsWith("/confirm"))?.[1]?.body).toMatchObject({ amountType: "TIP", paymentScope: "NON_CASH", revision: "a".repeat(64) });
     await toggle("现金"); expect(container.querySelector('[aria-label="结算单汇总"]')).toBeNull();
+  });
+
+  it("保留未结余额，刷新付款版本，余额归零后才显示已确认结清", async () => {
+    const fallback = request.getMockImplementation()!;
+    let balance = 2300;
+    let revision = "a".repeat(64);
+    request.mockImplementation(async (path, options) => {
+      if (path.endsWith("/confirm")) {
+        const body = options?.body as { paidCents: number; revision: string };
+        expect(body.revision).toBe(revision);
+        balance -= body.paidCents;
+        revision = (balance ? "b" : "c").repeat(64);
+        return {};
+      }
+      const result = await fallback(path, options);
+      if (!path.includes("/preview?")) return result;
+      return { ...(result as EmployeeSettlementPreview), payment: { unsettledCents: balance, fullyConfirmed: balance === 0, revision } };
+    });
+    await click("生成结算单");
+    const button = (label: string) => [...container.querySelectorAll("button")].find(node => node.textContent === label);
+    expect(button("登记付款")?.disabled).toBe(true);
+    await enterPayment("23.01");
+    expect(button("登记付款")?.disabled).toBe(true);
+    await enterPayment("10.25");
+    expect(container.querySelector(".settlement-remaining-amount")?.textContent).toContain("$12.75");
+    await click("登记付款");
+    expect(container.querySelector(".payroll-payment-status")?.textContent).toBe("待付款确认");
+    expect(container.querySelector(".settlement-payment-amounts article")?.textContent).toContain("$12.75");
+    await enterPayment("12.75");
+    await click("登记付款");
+    expect(container.querySelector(".payroll-payment-status")?.textContent).toBe("已确认结清");
+    expect(button("已确认结清")?.disabled).toBe(true);
   });
 
   it("剪贴板被拒绝后保留可手动复制的链接", async () => {

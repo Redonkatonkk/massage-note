@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  businessDateSchema,
   commissionBpsSchema,
   moneyCentsSchema,
   versionSchema,
@@ -55,6 +56,35 @@ export const cashSettlementSettingsSchema = z.object({
   cashResetAmountCents: moneyCentsSchema,
 });
 
+const payrollPayoutRuleSchema = z.object({
+  cashTiming: z.enum(["DAILY", "PERIOD", "DIRECT"]),
+  checkBps: commissionBpsSchema,
+}).strict();
+
+const deferredPayoutRule = payrollPayoutRuleSchema.extend({ cashTiming: z.enum(["DAILY", "PERIOD"]) }).nullable();
+
+export const payrollPayoutRulesSchema = z.object({
+  CASH_SERVICE: deferredPayoutRule,
+  CASH_TIP: payrollPayoutRuleSchema.nullable(),
+  NON_CASH_SERVICE: deferredPayoutRule,
+  NON_CASH_TIP: deferredPayoutRule,
+}).strict();
+
+export const payrollPayoutHistorySchema = z.array(z.object({
+  effectiveFrom: businessDateSchema,
+  rules: payrollPayoutRulesSchema,
+}).strict()).refine(entries => entries.every((entry, index) =>
+  index === 0 || entries[index - 1]!.effectiveFrom < entry.effectiveFrom));
+export type PayrollPayoutRules = z.infer<typeof payrollPayoutRulesSchema>;
+export type PayrollPayoutRevision = z.infer<typeof payrollPayoutHistorySchema>[number];
+
+export const defaultPayrollPayoutRules = {
+  CASH_SERVICE: { cashTiming: "DAILY", checkBps: 0 },
+  CASH_TIP: { cashTiming: "DAILY", checkBps: 0 },
+  NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 10_000 },
+  NON_CASH_TIP: { cashTiming: "PERIOD", checkBps: 10_000 },
+} as const satisfies PayrollPayoutRules;
+
 export const dispatchSmsSettingsSchema = z.object({
   enabled: z.boolean(),
   sendTimeLocal: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "发送时间必须使用 HH:mm 格式"),
@@ -66,9 +96,14 @@ export const dispatchSmsSettingsSchema = z.object({
 
 export type DispatchSmsSettings = z.infer<typeof dispatchSmsSettingsSchema>;
 
+export const fullTimePartTimeDispatchRule = "FULL_TIME_PART_TIME_ROTATION";
+export const dispatchRuleIdSchema = z.enum([fullTimePartTimeDispatchRule]);
+export type DispatchRuleId = z.infer<typeof dispatchRuleIdSchema>;
+
 export const updateStoreSchema = z
   .object({
     ...cashSettlementSettingsSchema.partial().shape,
+    payrollPayoutRules: payrollPayoutRulesSchema.optional(),
     version: versionSchema,
     name: z.string().trim().min(1, "店铺名称不能为空").max(100).optional(),
     timezone: timezoneSchema.optional(),
@@ -82,6 +117,7 @@ export const updateStoreSchema = z
     giftCardAutoDiscountBps: commissionBpsSchema.optional(),
     closingDefaultLocale: closingImageLocaleSchema.optional(),
     automaticDispatchEnabled: z.boolean().optional(),
+    dispatchRuleId: dispatchRuleIdSchema.nullable().optional(),
     dispatchSms: dispatchSmsSettingsSchema.optional(),
   })
   .superRefine((value, context) => {
@@ -184,6 +220,7 @@ export const updateStoreSchema = z
   .refine(
     (value) =>
       value.cashSettlementEnabled !== undefined ||
+      value.payrollPayoutRules !== undefined ||
       value.name !== undefined ||
       value.timezone !== undefined ||
       value.businessCutoffLocal !== undefined ||
@@ -191,6 +228,7 @@ export const updateStoreSchema = z
       value.mondayThursdayAutoDiscountEnabled !== undefined ||
       value.giftCardAutoDiscountEnabled !== undefined ||
       value.automaticDispatchEnabled !== undefined ||
+      value.dispatchRuleId !== undefined ||
       value.closingDefaultLocale !== undefined,
     "至少需要修改一个店铺字段",
   );

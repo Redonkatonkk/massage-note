@@ -18,7 +18,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { LatestRequest } from "../../lib/latest-request";
 import { ApiError, apiRequest, errorMessage } from "../../lib/api";
 import { hasBlockingClosingWarnings, hasUnsettledClosingCash } from "../../lib/closing";
-import { formatUsd } from "../../lib/money";
+import { formatUsd, formatUsdPrecise } from "../../lib/money";
+import { registerDailyPayrollCash } from "../../lib/payroll-settlement";
 import type {
   CashSettlementResponse,
   CashSettlementRow,
@@ -404,6 +405,14 @@ export function FinancePageClient() {
     });
   }
 
+  async function payDailyCash(row: CashSettlementRow) {
+    if (!membership || !row.payout?.dailyCashCents) return;
+    const payout = row.payout;
+    const value = await decision.prompt(`${row.displayName} 当天待发现金 ${formatUsdPrecise(payout.dailyCashCents)}。请输入实付金额（美元）。`, { action: "登记日结现金", required: true });
+    if (!value || dayScope.current !== currentDayScope) return;
+    await mutateCash(() => registerDailyPayrollCash(membership.store.id, row.membershipId, cashDate, payout, value));
+  }
+
   function openWarningRecord(recordId: string) {
     void run(async () => {
       setEditingRecord(
@@ -528,6 +537,7 @@ export function FinancePageClient() {
                 await apiRequest(`/stores/${membership.store.id}/cash-settlements/${cashDate}/settle-all`, { method: "POST", idempotent: true, body: { settlements: cashData.rows.map(row => ({ membershipId: row.membershipId, version: row.version, dailySettlementEnabled: row.dailySettlementEnabled ?? false, ...(row.note ? { note: row.note } : {}) })) } });
               }))}
               onToggleCash={row => void run(() => toggleCash(row))}
+              onRegisterPayout={row => void run(() => payDailyCash(row))}
             />
           </ClosingWorkspace>
         </section>
@@ -540,7 +550,7 @@ export function FinancePageClient() {
             <h2 className="table-title">现金结算</h2>
             <p className="field-help">普通员工仍有现金待结时，须结清或确认强制日结。强制日结后仍可结清现金。</p>
             {cashData ? cashData.rows.filter(row => row.membershipId === membership.id).map(row => <div key={row.membershipId}>
-              <p>{row.status === "SETTLED" ? "已全部结清" : "未结清"}</p>
+              <p>{row.payout ? `当天待发现金 ${formatUsdPrecise(row.payout.dailyCashCents)}` : row.status === "SETTLED" ? "已全部结清" : "未结清"}</p>
               <dl className="personal-cash-amounts"><div><dt>应提交店铺</dt><dd>{money(row.cashToSubmitToStoreCents)}</dd></div><div><dt>员工应保留</dt><dd>{money(row.cashRetainedCents)}</dd></div></dl>
               <CashSettlementDetails row={row} />
             </div>) : <p className="field-help">{cashLoadFailed ? "现金结算暂不可用" : "正在加载现金结算…"}{cashLoadFailed && <button className="secondary-action compact" type="button" disabled={busy} onClick={() => void run(loadCash)}>重新加载现金</button>}</p>}
@@ -556,7 +566,7 @@ export function FinancePageClient() {
       )}
 
       {tab === "payroll" && (
-        <PayrollPanel storeId={membership.store.id} businessDate={day.businessDate} canManage={canManage} members={members} settlements={payroll} busy={busy} run={run} reload={async () => { await loadPayroll(); await loadSummary(); }} />
+        <PayrollPanel storeId={membership.store.id} businessDate={day.businessDate} canManage={canManage} members={members} settlements={payroll} busy={busy} run={run} reload={async () => { await loadPayroll(); await loadSummary(); }} configuredPayout={!!storeDetails?.payrollPayoutSettings && Object.values(storeDetails.payrollPayoutSettings.rules).some(Boolean)} />
       )}
 
       {details && <FinanceDetailsDialog details={details} title={detailsTitle} onClose={() => setDetails(null)} />}
@@ -589,11 +599,11 @@ function ClosingWorkspace({ delivery, children }: { delivery: ReactNode; childre
   </div>;
 }
 
-function PayrollPanel({ storeId, businessDate, canManage, members, settlements, busy, run, reload }: { storeId: string; businessDate: string; canManage: boolean; members: StoreMember[]; settlements: PayrollSettlement[]; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; reload: () => Promise<void> }) {
+function PayrollPanel({ storeId, businessDate, canManage, members, settlements, busy, run, reload, configuredPayout }: { storeId: string; businessDate: string; canManage: boolean; members: StoreMember[]; settlements: PayrollSettlement[]; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; reload: () => Promise<void>; configuredPayout: boolean }) {
   const decision = useDecision();
   const [editing, setEditing] = useState<PayrollSettlement | null>(null);
   return <section className="finance-section payroll-page" data-motion-content>
-    {canManage && <EmployeeSettlementPanel key={storeId} storeId={storeId} businessDate={businessDate} members={members} settlements={settlements} busy={busy} run={run} onSettled={reload} />}
+    {canManage && <EmployeeSettlementPanel key={`${storeId}:${configuredPayout}`} storeId={storeId} businessDate={businessDate} members={members} settlements={settlements} busy={busy} run={run} onSettled={reload} configuredPayout={configuredPayout} />}
     <section className="payroll-ledger-panel" aria-label="工资结算账本">
       <header className="payroll-ledger-heading"><h2>工资结算账本</h2><p>已登记的实付工资与历史调整。</p></header>
       {canManage && <details className="finance-metric-group finance-metric-disclosure payroll-entry">

@@ -1,3 +1,4 @@
+import { dateAtUtc } from "./utc-date.js";
 export interface MondayThursdayAutoDiscountSettings {
   mondayThursdayAutoDiscountEnabled: boolean;
   mondayThursdayAutoDiscountThresholdCents: bigint;
@@ -10,7 +11,7 @@ export function automaticDiscounts(
   grossFeeBaseCents: bigint,
   position = 0,
 ) {
-  const weekday = new Date(`${businessDate}T00:00:00.000Z`).getUTCDay();
+  const weekday = dateAtUtc(businessDate).getUTCDay();
   const threshold = settings.mondayThursdayAutoDiscountThresholdCents;
   const amount = settings.mondayThursdayAutoDiscountAmountCents;
   if (!settings.mondayThursdayAutoDiscountEnabled || weekday < 1 || weekday > 4

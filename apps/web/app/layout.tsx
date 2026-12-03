@@ -7,7 +7,7 @@ import "./responsive.css";
 import "./workspace.css";
 import "./work-record-motion.css";
 import "./interaction-motion.css";
-import { WorkspaceMenu } from "./workspace-menu";
+import { StandaloneToolbar } from "./workspace-menu";
 import { WorkRecordFeedbackProvider } from "./work-record-feedback";
 import { DecisionProvider } from "./decision-dialog";
 import { isAppLocale } from "../lib/i18n";
@@ -43,7 +43,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <LanguageProvider initialLocale={initialLocale}>
           <DecisionProvider>
             {isPortfolioDemo && <DemoBanner />}
-            <WorkspaceMenu />
+            <StandaloneToolbar />
             <NetworkStatus />
             <ScrollBoundaryGuard />
             <WorkRecordFeedbackProvider>{children}</WorkRecordFeedbackProvider>

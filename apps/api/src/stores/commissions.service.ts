@@ -1,3 +1,4 @@
+import { dateAtUtc } from "../common/utc-date.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import {
   ConflictException,
@@ -276,7 +277,6 @@ export class CommissionsService {
       where: { id: storeId, status: "ACTIVE", deletedAt: null },
       select: {
         timezone: true,
-        businessCutoffLocal: true,
         globalCommissionBps: true,
       },
     });
@@ -284,9 +284,8 @@ export class CommissionsService {
     const businessDate = businessDateFor({
       startAt: deviceNow(),
       timezone: store.timezone,
-      cutoffLocal: store.businessCutoffLocal,
     });
-    const businessDateValue = new Date(`${businessDate}T00:00:00.000Z`);
+    const businessDateValue = dateAtUtc(businessDate);
     await lockBusinessDay(transaction, storeId, businessDate);
     const activeClosing = await transaction.businessDayClosing.findFirst({
       where: { storeId, businessDate: businessDateValue, status: "CLOSED" },

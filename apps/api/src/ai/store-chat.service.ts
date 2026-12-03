@@ -276,10 +276,10 @@ export class StoreChatService {
   private async run(actor: User, storeId: string, member: StoreMembership, row: AiQueryLog, summary: Prisma.JsonValue | null, input: TurnInput): Promise<Result> {
     const english = input.locale === "en-US";
     if (!this.model.isConfigured()) return { answer: english ? "The AI assistant is unavailable. You can still use the store workspace." : "AI 助手尚未配置，仍可在工作台直接操作。" };
-    const store = await this.prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { name: true, timezone: true, businessCutoffLocal: true } });
+    const store = await this.prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { timezone: true } });
     const timezone = deviceTimezone(store.timezone);
     const now = deviceNow();
-    const businessDate = businessDateFor({ startAt: now, timezone, cutoffLocal: store.businessCutoffLocal });
+    const businessDate = businessDateFor({ startAt: now, timezone });
     const instructions = [
       "You are a store operations assistant. Reply in " + (english ? "English." : "Simplified Chinese."),
       "Use this turn's business date/time for relative dates. Use only authenticated store tools. Calculate financial totals through existing finance tools and use integer cents in tools.",

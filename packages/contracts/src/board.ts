@@ -1,3 +1,4 @@
+import { dispatchRuleIdSchema } from "./store.js";
 import { z } from "zod";
 import {
   businessDateSchema,
@@ -81,6 +82,7 @@ export const fullTimeRotationBasisSchema = z.object({
 });
 
 export const rankingExplanationSchema = z.object({
+  ruleId: dispatchRuleIdSchema.optional(),
   schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   generatedAt: z.string(),
   fullTimeOrder: z.array(z.string()).optional(),

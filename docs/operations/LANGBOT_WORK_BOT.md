@@ -6,6 +6,8 @@
 
 Plug-in **1.5.0** uses protocol 2. Live dispatch and chat confirmation require Massage Note API **1.63.0** or later. The plug-in and the application ship separately.
 
+The Web settings, in-app help and portfolio demo entry are temporarily hidden. Set `showWorkBot` to `true` and rebuild Web to restore them. This switch only controls Web. [Web visibility setting](../../apps/web/lib/work-bot-visibility.ts)
+
 After adding the @bot in the group, each message is combined with the store’s real-time catalog and natural language description and handed over to the model for understanding. Final writes, permissions and queries are performed by the Massage Note backend, with the database being the only source of amounts.
 
 The Work bot settings page follows the app’s Chinese/English language selection, including group/member counts, activity labels, input hints, confirmation prompts, and timestamps. Store instructions, employee identities, original group messages, and bot replies retain their original content. Binding examples retain the actual Chinese commands, with translated placeholders. Reason: interface language must not rewrite business instructions or message history.
@@ -46,6 +48,8 @@ Explicit routine writes execute immediately. Historical or paid-record changes a
 
 ## Verify identity and enable data access
 
+Restore the Web entry before following these steps.
+
 1. Complete binding within the group.
 2. The store owner or manager logs in to the web page → Store Management → Work Record Robot → Bind the WeChat group and check the WeChat senderId and the employee himself.
 3. Click "Verify identity and enable data access". The query results will be sent to the WeChat group.
@@ -72,7 +76,7 @@ Before verification, only ordinary employee-level work records of the day are al
 
 Upgrade APIs that meet the current minimum requirements and apply any existing migrations before building and installing the current plugin. The configuration fields, packaging and verification commands are subject to the [Plug-in Development Guide](../../integrations/langbot-plugin/DEVELOPMENT.md) and the Chinese and English instructions included with the package. Reason: Just installing the old plugin or just updating the API does not mean that the full functionality is online; the old step-by-step upgrade steps no longer apply to the current installation.
 
-Keep the work record turnover line only triggered by @ group messages, and the dedicated robot and plug-in configuration remain unchanged. The new version of the plug-in checks the backend protocol to avoid mistakenly connecting to the old version of the API. After installation, check the `mounted` and `initialized` logs, and enable the real WeChat identity that needs to be audited on the management page. Reason: The plug-in listener will not judge by itself, and the turnover line is required to limit the handoff scope; protocol and identity checks prevent mistaken connections to old services or wrong accounts.
+Configure the workflow to trigger only on group messages that mention the bot. The plug-in checks the backend protocol to avoid connecting to older APIs. After installation, check the `mounted` and `initialized` logs. To grant financial access, follow the identity verification steps above. This limits which messages the plug-in handles and verifies the account's current permissions.
 
 Verification covers amount and payment definition, permissions and revocation, business day and daylight saving time, paging, discount/add-on, highlight, atomic hybrid payment, failure rollback, soft deletion recovery, duplicate events and concurrent work.
 

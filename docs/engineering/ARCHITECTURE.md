@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](ARCHITECTURE.zh-CN.md)**
 
-> Verified against version: `1.69.0`
+> Verified against version: `1.69.1`
 
 Massage note is a TypeScript modular monolith managed by the pnpm workspace. Web, API and shared packages are developed and tested in the same repository. Production can be run as a Web/API dual container or simultaneously in a Synology single image.
 
@@ -170,7 +170,7 @@ The domain function `calculateCashChange` computes expected drawer movement for 
 - The production authentication link is Firebase Phone Auth or password exchange for Custom Token. Finally, Firebase ID token is used to establish a server-side `HttpOnly` session. Reason: Both logins must ultimately accept the same session and revocation checks.
 - Cookie write request verification is accurate `Origin`; there is also double submission of CSRF during login initialization. Reason: Cookies will be carried automatically, and writing requires additional verification of the request source.
 - Each business service revalidates active members, role capabilities, object `storeId` and business day status. Reason: Effective membership and object ownership together enforce current tenant isolation.
-- The database migration account is separated from the application account; the application account cannot DDL, nor can it rewrite audit, AI log, and outbox history. Reason: The current member, object scope, and running account are the current isolation mechanisms.
+- The database migration account owns the schema. The application role can update only the outcome, latency, and redacted result of an AI turn. PostgreSQL protects the original message and identity fields and keeps audit and outbox rows append-only for this role.
 - PostgreSQL RLS which relies on connection session variables is not currently used; see [`SECURITY.md`](../operations/SECURITY.md) for the complete boundary. Reason: Connection pooling does not have request-level session variable guarantees, and the old RLS plan does not represent implementation.
 
 <a id="运行与部署形态"></a>

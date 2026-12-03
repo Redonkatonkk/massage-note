@@ -2,7 +2,7 @@
 
 **[English](ARCHITECTURE.md)** | **简体中文**
 
-> 状态：与 `1.69.0` 代码结构核对。
+> 状态：与 `1.69.1` 代码结构核对。
 
 Massage note 是一个 pnpm workspace 管理的 TypeScript 模块化单体。Web、API 和共享包在同一仓库开发与测试，生产可以按 Web/API 双容器运行，也可以在群晖单镜像中同时运行。
 
@@ -152,7 +152,7 @@ Web 表单
 - 生产认证链路为 Firebase Phone Auth 或密码换 Custom Token，最后都用 Firebase ID token 建立服务端 `HttpOnly` 会话。保留原因：两种登录入口最终必须接受相同会话和撤销检查。
 - Cookie 写请求校验精确 `Origin`；登录初始化另有双提交 CSRF。保留原因：Cookie 会自动携带，写入需额外验证请求来源。
 - 每个业务 Service 重新验证活跃成员、角色能力、对象 `storeId` 和营业日状态。保留原因：有效成员与对象归属共同执行当前租户隔离。
-- 数据库迁移账号与应用账号分离；应用账号不能 DDL，也不能改写审计、AI 日志和 outbox 历史。保留原因：当前成员、对象作用域和运行账号才是现行隔离机制。
+- 数据库迁移账号拥有数据库结构。应用账号只能更新 AI 对话的处理状态、耗时和脱敏结果。PostgreSQL 保护消息原文和身份字段，审计与 outbox 对应用账号仅允许追加。
 - 当前不使用依赖连接会话变量的 PostgreSQL RLS；完整边界见 [`SECURITY.md`](../operations/SECURITY.zh-CN.md)。保留原因：连接池没有请求级会话变量保证，旧 RLS 计划不代表已实施。
 
 ## 运行与部署形态

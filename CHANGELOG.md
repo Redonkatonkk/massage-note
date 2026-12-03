@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.69.1 — 2026-12-02
+
+- Allow the NAS application role to finish AI chat turns and persist replies and tool results. AI message text and identity fields remain protected.
+
 ## 1.69.0 — 2026-12-02
 
 - Stop capturing private `audit_row_changes` snapshots and retire new reversals from operation history. Preserve business data, scheduling markers, previously completed reversals, and existing snapshots.

@@ -20,5 +20,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE massage_note_admin IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO massage_note_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE audit_logs FROM massage_note_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE ai_query_logs FROM massage_note_app;
+-- The store assistant reserves a turn before it can save the final response.
+GRANT UPDATE (outcome, latency_ms, tool_results_redacted_json) ON TABLE ai_query_logs TO massage_note_app;
 REVOKE UPDATE, DELETE, TRUNCATE ON TABLE domain_outbox FROM massage_note_app;
 SQL

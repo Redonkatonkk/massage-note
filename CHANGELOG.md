@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.73.3 — 2026-12-03
+
+- Update the mobile profile checks to match the current account layout and catch multi-column regressions.
+
 ## 1.73.2 — 2026-12-03
 
 - Add a question mark beside the daily opening order rule in Store settings. Each rule has a day-by-day queue diagram that explains rotation, days off and newcomers.

@@ -31,6 +31,7 @@ test("mobile checks reject layout and control regressions even when colors use t
   const issues = checkMobileUi([...sources, { name: "regression.css", css: `
     @media (max-width: 600px) {
       .board-store-projects { grid-template-columns: 1fr 1fr !important; }
+      .profile-layout, .profile-account .profile-password-grid { grid-template-columns: 1fr 1fr; }
       html:root .section-tabs button { border-radius: var(--radius-control); }
       .payroll-statement .settlement-payment-amounts { grid-template-columns: repeat(3, 1fr); }
       .payroll-statement-actions .employee-settlement-send-actions > button { min-height: 38px; }
@@ -41,7 +42,7 @@ test("mobile checks reject layout and control regressions even when colors use t
       .analytics-grid > .analytics-income-bars { contain: size; overflow-y: auto; }
     }
   ` }], [390]);
-  for (const selector of [".board-store-projects", ".section-tabs button", ".settlement-payment-amounts", ".employee-settlement-send-actions button", ".gift-card-ledger__summary strong", ".member-settings-grid label", "成员目录 input", ".analytics-hero", ".analytics-overview__metrics", ".analytics-grid > .analytics-income-bars"]) {
+  for (const selector of [".board-store-projects", ".profile-layout", ".profile-password-grid", ".section-tabs button", ".settlement-payment-amounts", ".employee-settlement-send-actions button", ".gift-card-ledger__summary strong", ".member-settings-grid label", "成员目录 input", ".analytics-hero", ".analytics-overview__metrics", ".analytics-grid > .analytics-income-bars"]) {
     assert.ok(issues.some((issue) => issue.includes(selector)), `Did not detect regression: ${selector}`);
   }
 });

@@ -350,6 +350,8 @@ model ServiceItemPriceOption {
   serviceItemId   String   @map("service_item_id") @db.Uuid
   durationMinutes Int      @map("duration_minutes")
   priceCents      BigInt   @map("price_cents")
+  automaticDiscountAmountCents BigInt? @map("automatic_discount_amount_cents")
+  automaticDiscountRateBps     Int?    @map("automatic_discount_rate_bps")
   position        Int
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -612,6 +614,8 @@ model WorkRecordServiceSnapshot {
   shortName           String  @map("short_name")
   amountCents         BigInt  @map("amount_cents")
   durationMinutes     Int     @map("duration_minutes")
+  automaticDiscountAmountCents BigInt? @map("automatic_discount_amount_cents")
+  automaticDiscountRateBps     Int?    @map("automatic_discount_rate_bps")
   commissionBps       Int     @map("commission_bps")
   commissionSource    String  @map("commission_source")
   wageCents           BigInt  @map("wage_cents")

@@ -850,7 +850,7 @@ export class WorkBotService {
     const employeeDefaultBps = await this.resolveEmployeeDefaultCommission(transaction, store.id, employee.id, employee.defaultCommissionBps, startAt);
     const employeeItemBps = await this.resolveEmployeeItemCommission(transaction, store.id, employee.id, alias.serviceItem.id, startAt);
     const commission = resolveCommission({ employeeItemBps, itemDefaultBps: alias.serviceItem.defaultCommissionBps, employeeDefaultBps, storeDefaultBps: store.globalCommissionBps });
-    const discounts = automaticDiscounts(store, businessDate, option.priceCents);
+    const discounts = automaticDiscounts(store, businessDate, { ...option, amountCents: option.priceCents });
     const discountTotal = discounts.reduce((sum, discount) => sum + discount.amountCents, 0n);
     const wage = multiplyByBps(option.priceCents, commission.bps);
     const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
@@ -869,6 +869,8 @@ export class WorkBotService {
       serviceSnapshot: { create: {
         sourceServiceItemId: alias.serviceItem.id, isCustom: false, name: alias.serviceItem.fullName,
         shortName: alias.serviceItem.shortName, amountCents: option.priceCents, durationMinutes,
+        automaticDiscountAmountCents: option.automaticDiscountAmountCents,
+        automaticDiscountRateBps: option.automaticDiscountRateBps,
         commissionBps: commission.bps, commissionSource: commission.source, wageCents: wage,
       } },
       ...(discounts.length ? { discountSnapshots: { create: discounts } } : {}),

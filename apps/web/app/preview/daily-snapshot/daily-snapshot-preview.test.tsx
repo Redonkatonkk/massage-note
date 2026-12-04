@@ -40,7 +40,7 @@ async function chooseDate(date: string) {
 
 it("opens the sample daily card, switches the entire day and respects date boundaries without API requests", async () => {
   await render();
-  expect(host.textContent).toContain("设计预览 · 示例数据");
+  expect(host.querySelector(".daily-snapshot-share-bar small")?.textContent).toBe("示例数据");
   expect(host.querySelector("h1")!.textContent).toContain("Lily");
   expect(selectedDate()).toBe("2026-11-15");
   expect(host.querySelector('input[type="date"]')).toBeNull();
@@ -107,7 +107,7 @@ it("preserves the selected date when the language changes and translates the car
   await render();
   expect(selectedDate()).toBe("2026-11-16");
   expect(earnings()).toBe("$124.00");
-  expect(host.textContent).toContain("Design preview · sample data");
+  expect(host.querySelector(".daily-snapshot-share-bar small")?.textContent).toBe("Sample data");
   expect(host.querySelector("h1")!.textContent).toContain("Daily work card");
   expect(host.textContent).toContain("Confirmed earnings");
   expect(host.textContent).toContain("2 confirmed");

@@ -24,7 +24,7 @@ export function DailySnapshotPreview() {
   }
 
   return <main className="daily-snapshot-page" translate="no">
-    <p className="daily-snapshot-preview-note">{en ? "Design preview · sample data" : "设计预览 · 示例数据"}</p>
+    <div className="daily-snapshot-share-bar"><span>Massage note</span><small>{en ? "Sample data" : "示例数据"}</small></div>
     <DailySnapshotView
       storeName={snapshot.storeName} employeeName={snapshot.employee.displayName} date={snapshot.businessDate}
       minDate={firstDate} maxDate={lastDate} locale={locale} calendarData={calendarData} onSelectDate={selectDate}

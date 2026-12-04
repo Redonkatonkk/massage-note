@@ -56,6 +56,10 @@ export function RankingExplanationButton({ board, readOnly = false }: { board: B
         : text("尚未生成所选日期顺序。生成后，这里会逐人说明排位原因。", "No order has been generated for this date. Generate it to see an explanation for each employee.")}</p> : <>
         <p className="field-help">{board.businessDate}</p>
         <p className="field-help">{text("生成时间：", "Generated: ")}{new Date(snapshot.generatedAt).toLocaleString(locale, { hour12: false })}</p>
+        {(snapshot.schemaVersion === 4 || snapshot.schemaVersion === 5) && snapshot.referenceHead && <p className="field-help">{text(
+          `参考 ${snapshot.referenceHead.businessDate} 的最终可见顺序，打头员工为 ${snapshot.referenceHead.displayName}。`,
+          `Based on the final visible order on ${snapshot.referenceHead.businessDate}, led by ${snapshot.referenceHead.displayName}.`,
+        )}</p>}
         {changed && <p className="ranking-change-notice" role="status">{text("生成后名单或顺序已调整。下方区分当前位置与生成时名次；原排序依据保持不变。", "The list or order has changed since generation. Current and generated positions are shown separately; the original explanation is preserved.")}</p>}
         <div className="ranking-explanation-list">
           {ids.map((id) => {
@@ -67,7 +71,7 @@ export function RankingExplanationButton({ board, readOnly = false }: { board: B
             return <article className="ranking-explanation-entry" key={id}>
               <h3>{name}<span>{status}</span></h3>
               {entry ? <>
-                <p className="field-help">{text(`生成时第 ${entry.generatedPosition} · ${entry.employmentType === "FULL_TIME" ? "全职" : "兼职"}`, `Generated position ${entry.generatedPosition} · ${entry.employmentType === "FULL_TIME" ? "Full-time" : "Part-time"}`)}{entry.displayName !== name && text(` · 生成时姓名：${entry.displayName}`, ` · Name at generation: ${entry.displayName}`)}</p>
+                <p className="field-help">{text(`生成时第 ${entry.generatedPosition}`, `Generated position ${entry.generatedPosition}`)}{"employmentType" in entry && (entry.employmentType === "FULL_TIME" ? text(" · 全职", " · Full-time") : text(" · 兼职", " · Part-time"))}{entry.displayName !== name && text(` · 生成时姓名：${entry.displayName}`, ` · Name at generation: ${entry.displayName}`)}</p>
                 {position > 0 && position !== entry.generatedPosition && <p>{text("当前位置已因生成后的名单或顺序调整而改变，不是原自动排位结果。", "The current position reflects later list or order changes, not the original generated result.")}</p>}
                 <ul>{rankingReason(entry, snapshot, en).map((reason, index) => <li key={index}>{reason}</li>)}</ul>
               </> : <p>{text("未参与上次生成（可能是之后新增、恢复显示，或当时已隐藏），没有本次自动排序依据。", "Not included in the last generation (added later, restored, or hidden then). No saved ranking explanation is available.")}</p>}

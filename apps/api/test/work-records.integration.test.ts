@@ -581,6 +581,60 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
     expect(withoutAddon.actualDurationMinutes).toBe(60);
   });
 
+  it("按项目时长保存自动折扣并保留既有记工的规则快照", async () => {
+    const owner = actor(ownerId);
+    const priceOptions = [
+      { durationMinutes: 30, priceCents: 6_000 },
+      { durationMinutes: 60, priceCents: 10_005, automaticDiscountRateBps: 1_000 },
+      { durationMinutes: 90, priceCents: 15_000, automaticDiscountAmountCents: 2_000 },
+    ];
+    const item = await catalog.createItem(owner, storeId, {
+      type: "SERVICE", fullName: "时长折扣项目", shortName: "时长折扣", priceOptions,
+    }, randomUUID(), randomUUID());
+    expect((await catalog.list(actor(employeeId), storeId)).serviceItems.find(row => row.id === item.id)?.priceOptions)
+      .toMatchObject([
+        { automaticDiscountAmountCents: null, automaticDiscountRateBps: null },
+        { automaticDiscountAmountCents: null, automaticDiscountRateBps: 1_000 },
+        { automaticDiscountAmountCents: 2_000n, automaticDiscountRateBps: null },
+      ]);
+    const startAt = "2026-07-17T16:00:00.000Z";
+    const create = (serviceDurationMinutes: number) => workRecords.create(owner, storeId, {
+      employeeMembershipId, startAt, serviceItemId: item.id, serviceDurationMinutes,
+    }, randomUUID(), randomUUID());
+    const undiscounted = await create(30);
+    expect(undiscounted.discountSnapshots).toEqual([]);
+    const hourly = await create(60);
+    expect(hourly).toMatchObject({
+      mainServiceWageCents: 5_503n, discountedFeePerformanceCents: 9_004n,
+      discountSnapshots: [{ name: "项目时长自动折扣", isAutomatic: true, amountCents: 1_001n }],
+    });
+    expect((await create(90)).discountTotalCents).toBe(2_000n);
+
+    await catalog.updateItem(owner, storeId, item.id, {
+      type: "SERVICE", version: item.version, priceOptions: priceOptions.map((option) =>
+        option.durationMinutes === 60 ? { ...option, automaticDiscountRateBps: null } : option),
+    }, randomUUID(), randomUUID());
+    expect((await create(60)).discountTotalCents).toBe(0n);
+    const suppress = await workRecords.update(owner, storeId, hourly.id, {
+      version: hourly.version, automaticDiscountSuppressed: true,
+    }, randomUUID(), randomUUID());
+    expect(suppress.discountSnapshots).toEqual([]);
+    const restored = await workRecords.update(owner, storeId, hourly.id, {
+      version: suppress.version, automaticDiscountSuppressed: false, isHighlighted: true,
+      addons: [{ isCustom: true, name: "加项", shortName: "加项", amountCents: 2_000 }],
+    }, randomUUID(), randomUUID());
+    expect(restored).toMatchObject({
+      discountTotalCents: 1_001n, discountedFeePerformanceCents: 11_004n,
+      serviceSnapshot: { automaticDiscountRateBps: 1_000 },
+    });
+    const switched = await workRecords.update(owner, storeId, hourly.id, {
+      version: restored.version, serviceItemId: item.id, serviceDurationMinutes: 90,
+    }, randomUUID(), randomUUID());
+    expect(switched).toMatchObject({
+      discountTotalCents: 2_000n, serviceSnapshot: { automaticDiscountAmountCents: 2_000n, automaticDiscountRateBps: null },
+    });
+  });
+
   it("周一至周四达到大费门槛会自动折扣且不减少员工收入", async () => {
     await prisma.store.update({
       where: { id: storeId },

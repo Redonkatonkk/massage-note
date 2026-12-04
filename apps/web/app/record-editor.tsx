@@ -8,7 +8,7 @@ import { useAutoDismissState } from "./use-auto-dismiss-state";
 import { useWorkRecordFeedback } from "./work-record-feedback";
 import { GiftCardIdentityField } from "./gift-card-identity-field";
 
-import { calculateDiscountAmount, parseDiscountInput } from "@massage-note/domain";
+import { calculateDiscountAmount, calculateWorkRecordAutomaticDiscounts, parseDiscountInput } from "@massage-note/domain";
 import { createPortal } from "react-dom";
 import { WorkTimeInput } from "./work-time-input";
 import { automaticRecordEnd, sameDayRecordTimeAfterDuration, recordTimeError } from "../lib/record-time";
@@ -17,7 +17,7 @@ import { browserStorage } from "../lib/browser-storage";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { allowsMotion, useOverlayExitRef } from "./ui/interaction-motion";
 import { ApiError, apiRequest, errorMessage } from "../lib/api";
-import { formatMoneyInput, formatUsd } from "../lib/money";
+import { formatMoneyInput, formatUsd, formatUsdPrecise } from "../lib/money";
 import { closedRecordBusinessDate, reopenRecordBusinessDay } from "../lib/record-closing";
 import { shouldConfirmPaymentOnSave } from "../lib/record-payment";
 import { absorbWorkRecordDialog, beginWorkRecordSaveMotion, cancelWorkRecordSaveMotion, preloadWorkRecordSaveMotion } from "../lib/work-record-save-motion";
@@ -105,7 +105,9 @@ function cents(value: string, label: string): number {
 }
 
 function draftCents(value: string): number | null {
-  return /^\d+(?:\.\d{0,2})?$/.test(value.trim()) ? Math.round(Number(value) * 100) : null;
+  if (!/^\d+(?:\.\d{0,2})?$/.test(value.trim())) return null;
+  const amount = Math.round(Number(value) * 100);
+  return Number.isSafeInteger(amount) ? amount : null;
 }
 
 function serviceDurationValue(value: string): number | null {
@@ -849,19 +851,35 @@ export function RecordEditor({
       return Number(calculateDiscountAmount(BigInt(draftGross), BigInt(parsed.amountCents), parsed.rateBps));
     } catch { return null; }
   });
-  const weekday = new Date(`${businessDate}T00:00:00.000Z`).getUTCDay();
-  const draftAutomaticDiscount =
-    !isHighlighted &&
-    !automaticDiscountSuppressed &&
-    draftGross !== null &&
-    autoDiscountSettings.mondayThursdayAutoDiscountEnabled &&
-    weekday >= 1 && weekday <= 4 &&
-    draftGross >= autoDiscountSettings.mondayThursdayAutoDiscountThresholdCents
-      ? autoDiscountSettings.mondayThursdayAutoDiscountAmountCents
-      : 0;
-  const draftDiscountTotal = draftDiscountAmounts.every((value) => value !== null)
-    ? draftDiscountAmounts.reduce<number>((sum, value) => sum + (value ?? 0), 0) + draftAutomaticDiscount
+  const selectedCatalogService = catalog.serviceItems.find((item) => item.id === serviceChoice);
+  const selectedOption = selectedCatalogService?.priceOptions.find((option) => option.durationMinutes === Number(serviceDuration));
+  const serviceDiscountRule = service && service.sourceServiceItemId === serviceChoice && service.durationMinutes === Number(serviceDuration)
+    ? service
+    : selectedOption;
+  const manualDiscountTotal = draftDiscountAmounts.every((value) => value !== null)
+    ? draftDiscountAmounts.reduce<number>((sum, value) => sum + (value ?? 0), 0)
     : null;
+  const { weekdayCents, serviceCents } = !automaticDiscountSuppressed && serviceChoice !== "__unassigned__" &&
+    draftMainAmount !== null && draftGross !== null && manualDiscountTotal !== null
+    ? calculateWorkRecordAutomaticDiscounts({
+        settings: {
+          ...autoDiscountSettings,
+          mondayThursdayAutoDiscountThresholdCents: BigInt(autoDiscountSettings.mondayThursdayAutoDiscountThresholdCents),
+          mondayThursdayAutoDiscountAmountCents: BigInt(autoDiscountSettings.mondayThursdayAutoDiscountAmountCents),
+        },
+        businessDate: startAt.slice(0, 10) || businessDate,
+        grossFeeBaseCents: BigInt(draftGross),
+        service: {
+          amountCents: BigInt(draftMainAmount),
+          automaticDiscountAmountCents: BigInt(serviceDiscountRule?.automaticDiscountAmountCents ?? 0),
+          automaticDiscountRateBps: serviceDiscountRule?.automaticDiscountRateBps ?? null,
+        },
+        manualDiscountTotalCents: BigInt(manualDiscountTotal),
+        isHighlighted,
+      })
+    : { weekdayCents: 0n, serviceCents: 0n };
+  const draftAutomaticDiscount = Number(weekdayCents + serviceCents);
+  const draftDiscountTotal = manualDiscountTotal === null ? null : manualDiscountTotal + draftAutomaticDiscount;
   const draftDiscounted = draftGross !== null && draftDiscountTotal !== null ? draftGross - draftDiscountTotal : null;
   const draftCashService = draftCents(cashService || "0");
   const draftCardService = draftCents(cardService || "0");
@@ -871,12 +889,7 @@ export function RecordEditor({
     : null;
   const [timeNotice, setTimeNotice] = useAutoDismissState<string | null>(null);
   useEffect(() => { setTimeNotice(recordTimeError(startAt, endAt)); }, [startAt, endAt, setTimeNotice]);
-  const selectedCatalogService = catalog.serviceItems.find(
-    (item) => item.id === serviceChoice,
-  );
-  const hasCurrentDuration = selectedCatalogService?.priceOptions.some(
-    (option) => option.durationMinutes.toString() === serviceDuration,
-  );
+  const hasCurrentDuration = Boolean(selectedOption);
 
   const serviceSection = (
     <section className="record-service-section" aria-labelledby="record-service-title">
@@ -935,7 +948,7 @@ export function RecordEditor({
     <section className="record-payment-section" aria-labelledby="record-payment-title">
       <h3 id="record-payment-title" tabIndex={-1}>客人付款</h3>
       <dl className="amount-explainer" aria-label="本单金额摘要">
-        <div><dt>折后应收</dt><dd data-record-detail-part={record.status === "PENDING_PAYMENT" ? "payment" : undefined}>{draftDiscounted === null ? "未填写" : formatUsd(draftDiscounted)}</dd></div>
+        <div><dt>折后应收</dt><dd data-record-detail-part={record.status === "PENDING_PAYMENT" ? "payment" : undefined}>{draftDiscounted === null ? "未填写" : serviceCents > 0n && draftDiscounted % 100 !== 0 ? formatUsdPrecise(draftDiscounted) : formatUsd(draftDiscounted)}</dd></div>
         <div><dt>实收服务费</dt><dd data-record-detail-part={record.status === "CONFIRMED" ? "payment" : undefined}>{draftServicePaid === null ? "未填写" : formatUsd(draftServicePaid)}</dd></div>
         <div><dt>折扣前大费</dt><dd data-record-detail-part="gross">{draftGross === null ? (serviceChoice === "__unassigned__" ? "未填写" : "请检查金额") : formatUsd(draftGross)}</dd></div>
         <div><dt>已保存员工大费工资</dt><dd>{service ? formatUsd(record.totalLargeFeeWageCents) : "未填写"}</dd></div>
@@ -961,7 +974,6 @@ export function RecordEditor({
         <label className="field-label">礼物卡大费（美元）<NumericInput inputMode="decimal" placeholder="可填 0" value={giftCardService} onChange={(event) => setGiftCardService(event.target.value)} /></label>
         <label className="field-label">礼物卡小费（美元）<NumericInput inputMode="decimal" placeholder="可填 0" value={giftCardTip} onChange={(event) => setGiftCardTip(event.target.value)} /></label>
       </div>}
-      <p className="record-save-help">实收为 0 或留空时保存为待结账。结账至少填写一项大费。</p>
     </section>
   );
 
@@ -1006,19 +1018,21 @@ export function RecordEditor({
             <div className="section-heading"><h3 id="record-discounts-title" tabIndex={-1}>折扣</h3><button type="button" onClick={() => { setDraftDirty(true); setDiscounts((current) => [...current, catalog.discountItems[0] ? discountFromItem(catalog.discountItems[0]) : { key: crypto.randomUUID(), sourceItemId: "__custom__", name: "自定义折扣", amount: "0" }]); }}>＋ 添加</button></div>
             {automaticDiscountSuppressed ? (
               <div className="automatic-discount-line automatic-discount-line--removed">
-                <div><strong>本单已手动移除自动折扣</strong><small>只影响这笔记工，不会关闭店铺的周一至周四自动折扣规则</small></div>
+                <div><strong>本单已手动移除自动折扣</strong><small>仅停用本单的自动折扣。</small></div>
                 <button className="secondary-action compact" type="button" onClick={() => { setDraftDirty(true); setAutomaticDiscountSuppressed(false); }}>恢复自动折扣</button>
               </div>
-            ) : isHighlighted ? (
-              <p className="field-help">高亮记工不应用周一至周四自动折扣。</p>
             ) : draftAutomaticDiscount > 0 && (
               <div className="automatic-discount-line">
-                <div><strong>周一至周四自动折扣</strong><small>保存时将按当前店铺规则重新应用</small></div>
-                <span>-{dollars(draftAutomaticDiscount)}</span>
-                <button className="danger-link" type="button" onClick={removeAutomaticDiscount}>移除</button>
+                <div>
+                  {serviceCents > 0n && <div className="automatic-discount-entry"><strong>项目时长自动折扣</strong><span>−{formatUsdPrecise(Number(serviceCents))}</span></div>}
+                  {weekdayCents > 0n && <div className="automatic-discount-entry"><strong>周一至周四自动折扣</strong><span>−{formatUsdPrecise(Number(weekdayCents))}</span></div>}
+                </div>
+                <button className="danger-link" type="button" onClick={removeAutomaticDiscount}>移除自动折扣</button>
               </div>
             )}
-            <p className="field-help">可输入金额或百分比（如 10%）；百分比按大费与全部加项合计计算。</p>
+            {isHighlighted && !automaticDiscountSuppressed && autoDiscountSettings.mondayThursdayAutoDiscountEnabled &&
+              <p className="field-help">高亮记工不应用周一至周四自动折扣。</p>}
+            {discounts.some(item => item.amount.trim().endsWith("%")) && <p className="field-help">百分比按大费与加项合计计算。</p>}
             {discounts.length === 0 && draftAutomaticDiscount === 0 && !automaticDiscountSuppressed && <p className="empty-note">本单没有折扣</p>}
             {discounts.map((item) => (
               <div className="line-item" key={item.key} data-motion-content>
@@ -1057,6 +1071,7 @@ export function RecordEditor({
           </button>}
           <div className="editor-save-actions">
             {dayClosed && canManage && <button className="secondary-action" type="button" disabled={busy} onClick={() => run(reopenDay)}>取消日结</button>}
+            {!dayClosed && <span className="record-save-status" role="status">{willConfirmPayment ? "保存后已结账" : "保存后待结账"}</span>}
             <button className="primary-action" type="button" aria-keyshortcuts="Enter" disabled={busy || dayClosed} onClick={() => run(saveRecord)}>{busy ? "处理中…" : "保存"}</button>
           </div>
         </footer>

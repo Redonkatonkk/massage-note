@@ -40,13 +40,12 @@ export function DailySnapshotView({
     </section>}
     <div className="daily-snapshot-overview">
       <section className="daily-snapshot-calendar" aria-labelledby="daily-snapshot-calendar-title">
-        <h2 id="daily-snapshot-calendar-title">{en ? "Choose a date" : "选择日期"}</h2>
+        <h2 id="daily-snapshot-calendar-title">{en ? "Daily earnings (USD)" : "每日收入（美元）"}</h2>
         <BusinessDatePicker
           inline storeId="daily-snapshot" value={date} min={minDate} max={maxDate} locale={locale}
           calendarData={calendarData} calendarLoading={calendarLoading ?? false} ariaLabel={calendarLabel}
           onChange={onSelectDate} {...(onMonthChange && { onMonthChange })}
         />
-        <p>{en ? "Amounts below dates are daily earnings in USD." : "日期下方为当日收入，单位为美元。"}</p>
         {calendarRetry && <p role="status"><button className="secondary-action" type="button" onClick={calendarRetry}>{en ? "Reload earnings calendar" : "重新读取日历收入"}</button></p>}
       </section>
       {data ? <DailySnapshotSources key={date} snapshot={data.snapshot} monthToDate={data.monthToDate} locale={locale} /> : <section className="daily-snapshot-sources" aria-busy={!dayRetry}>

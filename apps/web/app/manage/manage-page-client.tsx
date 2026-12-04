@@ -1,8 +1,9 @@
 "use client";
 
-import { fullTimePartTimeDispatchRule, type DispatchRuleId, type DispatchSmsSettings } from "@massage-note/contracts";
+import { firstToLastDispatchRule, fullTimePartTimeDispatchRule, type DispatchRuleId, type DispatchSmsSettings } from "@massage-note/contracts";
 import { DispatchSmsRule, dispatchSmsDraft, dispatchSmsPayload, MacMessagesDevice } from "./store-message-settings";
 import { StoreSettingRule } from "./store-setting-rule";
+import { DispatchRuleHelp } from "./dispatch-rule-help";
 import { NumericInput } from "../numeric-input";
 
 import { CashSettlementSettings, cashSettlementDraft, cashSettlementPayload } from "./cash-settlement-settings";
@@ -18,6 +19,7 @@ import { browserStorage } from "../../lib/browser-storage";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { apiRequest, errorMessage } from "../../lib/api";
+import { dispatchRuleLabels } from "../../lib/dispatch-rules";
 import { formatMoneyInput, formatUsd } from "../../lib/money";
 import type {
   AddonItem,
@@ -49,6 +51,7 @@ import { UiIcon } from "../ui/primitives";
 import { MembersPanel } from "./members-panel";
 import { manageNavigationTabs, resolveManageTab, type ManageTab } from "../../lib/app-navigation";
 import { useNavigationTab } from "../use-navigation-tab";
+import { newPriceOption, priceOptionPayload, PriceOptionSummary, savedPriceOption, ServicePriceOptions } from "./service-price-options";
 
 type CatalogKind = "SERVICE" | "ADDON" | "DISCOUNT";
 type CatalogItem = ServiceItem | AddonItem | DiscountItem;
@@ -268,14 +271,6 @@ export function ManagePageClient({ timezones }: { timezones: readonly string[] }
   }
 
   const tabs = manageNavigationTabs(membership.role);
-  const pageDescriptions: Record<ManageTab, string> = {
-    store: canManage ? "维护门店资料、营业规则和发送设备。" : "查看门店资料与当前营业规则。",
-    members: "从员工名册进入档案，统一管理权限、工资和日结。",
-    catalog: "维护服务价格、加项与折扣，历史账目保留原有快照。",
-    "work-bot": "设置群内用语，核对绑定身份与机器人操作。",
-    recovery: "核对删除原因，按需恢复记工与礼物卡销售。",
-    audit: "导入或导出店铺数据，按时间、成员和操作查找变更记录。",
-  };
   async function changeTab(value: string) {
     if (value === tab) return;
     if (memberDirty && !await decision.confirm(t("有未保存的修改，确认放弃吗？"))) return;
@@ -285,7 +280,7 @@ export function ManagePageClient({ timezones }: { timezones: readonly string[] }
   return (
     <Workspace className="app-shell manage-shell" navigation={{ active: "manage", storeId: store.id, role: membership.role, activeTab: tab, onTabChange: changeTab }}>
       <header className="topbar">
-        <div><p className="eyebrow">{store.name}</p><h1>{tabs.find(([value]) => value === tab)?.[1]}</h1><p className="business-date">{pageDescriptions[tab]} <span className={`sync-status ${realtimeState === "网络已断开" ? "offline" : ""}`}>{realtimeState}</span></p></div>
+        <div><p className="eyebrow">{store.name}</p><h1>{tabs.find(([value]) => value === tab)?.[1]}</h1><p className="business-date"><span className={`sync-status ${realtimeState === "网络已断开" ? "offline" : ""}`}>{realtimeState}</span></p></div>
         <div className="topbar-actions"><a className="store-switcher header-link" href={appHref("/help")}>使用帮助</a><a className="store-switcher header-link" href={appHref("/")}>返回今日记工</a></div>
       </header>
       <nav ref={tabIndicator} className="section-tabs" aria-label="管理页面">{tabs.map(([value, label]) => <button type="button" key={value} className={tab === value ? "active" : ""} aria-pressed={tab === value} onClick={() => changeTab(value)}>{label}</button>)}</nav>
@@ -300,10 +295,6 @@ export function ManagePageClient({ timezones }: { timezones: readonly string[] }
   );
 }
 
-
-const dispatchRuleLabels: Record<DispatchRuleId, string> = {
-  [fullTimePartTimeDispatchRule]: "全职／兼职轮转",
-};
 
 export function StorePanel({ store, timezones, membership, members, busy, run, reload }: { store: StoreDetails; timezones: readonly string[]; membership: MembershipSummary; members: StoreMember[]; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; reload: () => Promise<void> }) {
   const decision = useDecision();
@@ -400,7 +391,7 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
           <label>个人日结默认语言<select disabled={fieldsDisabled} value={closingDefaultLocale} onChange={(event) => setClosingDefaultLocale(event.target.value as "zh_CN" | "en_US")}><option value="zh_CN">中文</option><option value="en_US">English</option></select></label>
           <label>当前店主<input disabled value={store.ownerMembership?.displayName ?? "—"} /></label>
         </div>
-        <p className="field-help">提成优先顺序：员工项目专属比例 → 员工默认比例 → 项目默认比例 → 全店默认比例。保存员工提成后会重算未日结的当前营业日；已日结和历史记工继续使用原快照。</p>
+        <details className="support-details"><summary>提成优先级</summary><p>员工项目专属比例 → 员工默认比例 → 项目默认比例 → 全店默认比例。</p><p>保存员工提成后会重算未日结的当前营业日。已日结和历史记工保留原快照。</p></details>
       </section>
       <section className="store-settings-group">
         <h2>排工与通知</h2>
@@ -412,18 +403,20 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
           }}>
           {automaticDispatchEnabled && canUseDispatch && <>
             <div className="manage-form-grid store-setting-fields">
-              <label>排位规则
-                <select name="dispatchRuleId" disabled={fieldsDisabled} required value={dispatchRuleId}
-                  onChange={event => setDispatchRuleId(event.target.value as DispatchRuleId | "")}>
-                  <option value="" disabled>请选择排位规则</option>
-                  {availableDispatchRules.map(rule => <option key={rule} value={rule}>{dispatchRuleLabels[rule]}</option>)}
-                </select>
-              </label>
+              <div className="dispatch-rule-field">
+                <label>排位规则
+                  <select name="dispatchRuleId" disabled={fieldsDisabled} required value={dispatchRuleId}
+                    aria-describedby={dispatchRuleId ? "dispatch-rule-help" : undefined}
+                    onChange={event => setDispatchRuleId(event.target.value as DispatchRuleId | "")}>
+                    <option value="" disabled>请选择排位规则</option>
+                    {availableDispatchRules.map(rule => <option key={rule} value={rule}>{dispatchRuleLabels[rule]}</option>)}
+                  </select>
+                </label>
+                <DispatchRuleHelp rules={dispatchRuleId ? [dispatchRuleId] : availableDispatchRules} />
+              </div>
             </div>
-            {dispatchRuleId === fullTimePartTimeDispatchRule && <>
-              <p className="field-help">兼职先占位，全职按内部顺序轮转填空，新人排在最后。请先在成员管理中为所有参与记工的在职人员设置全职或兼职。</p>
-              <p className="field-help">保存设置后，可在今日看板生成顺序。</p>
-            </>}
+            {dispatchRuleId === firstToLastDispatchRule && <p id="dispatch-rule-help" className="field-help">以前一有排工日的可见顺序轮转，首位移到队尾。上次缺席者按各自最近的出勤名次追加，同名次时较早出勤者在前，无历史者排最后。</p>}
+            {dispatchRuleId === fullTimePartTimeDispatchRule && <p id="dispatch-rule-help" className="field-help">兼职先占位，全职按内部队列填空。请先在成员管理中为所有参与记工的在职人员设置全职或兼职。</p>}
           </>}
         </StoreSettingRule>
         {canManage && automaticDispatchEnabled && <DispatchSmsRule storeId={store.id} timezone={timezone}
@@ -439,7 +432,7 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
         <StoreSettingRule title="礼物卡自动折扣" description="卖卡达到面值门槛后，自动按比例计算折扣和客人应付金额。"
           enabled={giftCardDiscountEnabled} disabled={fieldsDisabled} onChange={setGiftCardDiscountEnabled}>
           <div className="manage-form-grid store-setting-fields"><label>礼物卡满多少（美元）<NumericInput disabled={fieldsDisabled || !giftCardDiscountEnabled} required={giftCardDiscountEnabled} inputMode="decimal" placeholder="例如 100" value={giftCardDiscountThreshold} onChange={(event) => setGiftCardDiscountThreshold(event.target.value)} /></label><label>自动折扣（%）<NumericInput disabled={fieldsDisabled || !giftCardDiscountEnabled} required={giftCardDiscountEnabled} inputMode="decimal" placeholder="例如 5" value={giftCardDiscountPercent} onChange={(event) => setGiftCardDiscountPercent(event.target.value)} /></label></div>
-          <p className="field-help">例如设置“满 $100、折扣 5%”，录入 $100 面值礼物卡时，系统会要求现金和刷卡合计为 $95。历史记录保留售出时的折扣规则快照。</p>
+          <p className="field-help">历史记录保留售出时的折扣规则。</p>
         </StoreSettingRule>
       </section>
       <section className="store-settings-group">
@@ -471,18 +464,6 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
   </section>;
 }
 
-interface PriceOptionDraft {
-  key: string;
-  duration: string;
-  amount: string;
-}
-
-const newPriceOption = (duration = "60", amount = ""): PriceOptionDraft => ({
-  key: crypto.randomUUID(),
-  duration,
-  amount,
-});
-
 export function CatalogPanel({ storeId, canManage, catalog, busy, run, reload }: { storeId: string; canManage: boolean; catalog: CatalogResponse; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; reload: () => Promise<void> }) {
   const active = [...catalog.serviceItems, ...catalog.addonItems, ...catalog.discountItems].filter((item) => !item.deletedAt && item.isEnabled).length;
   const reordering = useRef(false);
@@ -511,11 +492,10 @@ export function CatalogPanel({ storeId, canManage, catalog, busy, run, reload }:
   }
 
   return <section className="manage-section"><section className="manage-card">
-    <div className="manage-heading"><div><p className="eyebrow">价格与规则</p><h2>项目目录</h2></div><span className="status-chip">{active} 项启用</span></div>
-    <p className="field-help">{canManage ? "按住项目名称左侧的手柄，上下拖动可调整同类项目的顺序。今日记工与详情选择框会同步采用新顺序。" : "按分类维护服务。调整项目顺序后，今日记工与详情选择框会同步采用新顺序。"}</p>
-    <CatalogGroup title="主要项目" description="一个项目可维护多组时长与价格；快速记工默认选择首个启用项目，显示所选项目的时长。" type="SERVICE" items={catalog.serviceItems} emptyText="还没有主要项目。" storeId={storeId} canManage={canManage} busy={busy} run={run} reload={reload} moveItem={moveItem} />
-    <CatalogGroup title="额外项目" description="维护热石等服务加项的金额、时长与默认提成。" type="ADDON" items={catalog.addonItems} emptyText="还没有额外项目。" storeId={storeId} canManage={canManage} busy={busy} run={run} reload={reload} moveItem={moveItem} />
-    <CatalogGroup title="折扣项目" description="可设置固定金额或百分比折扣；折扣由店铺承担，不会降低员工项目提成。" type="DISCOUNT" items={catalog.discountItems} emptyText="还没有折扣项目。" storeId={storeId} canManage={canManage} busy={busy} run={run} reload={reload} moveItem={moveItem} />
+    <div className="manage-heading"><span className="status-chip">{active} 项启用</span></div>
+    <CatalogGroup title="主要项目" type="SERVICE" items={catalog.serviceItems} emptyText="还没有主要项目。" storeId={storeId} canManage={canManage} busy={busy} run={run} reload={reload} moveItem={moveItem} />
+    <CatalogGroup title="额外项目" type="ADDON" items={catalog.addonItems} emptyText="还没有额外项目。" storeId={storeId} canManage={canManage} busy={busy} run={run} reload={reload} moveItem={moveItem} />
+    <CatalogGroup title="折扣项目" type="DISCOUNT" items={catalog.discountItems} emptyText="还没有折扣项目。" storeId={storeId} canManage={canManage} busy={busy} run={run} reload={reload} moveItem={moveItem} />
   </section></section>;
 }
 
@@ -525,12 +505,12 @@ type CatalogDrop = { itemId: string; targetId: string; edge: "before" | "after" 
 function catalogEditorKey(item: CatalogItem) {
   // Reordering changes positions and versions while leaving the editor's inputs intact.
   const values = "priceOptions" in item
-    ? [item.fullName, item.defaultCommissionBps, item.priceOptions.map(({ durationMinutes, priceCents }) => [durationMinutes, priceCents])]
+    ? [item.fullName, item.defaultCommissionBps, item.priceOptions.map(({ durationMinutes, priceCents, automaticDiscountAmountCents, automaticDiscountRateBps }) => [durationMinutes, priceCents, automaticDiscountAmountCents, automaticDiscountRateBps])]
     : [item.name, item.amountCents, "rateBps" in item ? item.rateBps : [item.durationMinutes, item.defaultCommissionBps]];
   return JSON.stringify([item.id, item.shortName, item.isEnabled, item.deletedAt, ...values]);
 }
 
-function CatalogGroup({ title, description, type, items, emptyText, storeId, canManage, busy, run, reload, moveItem }: { title: string; description: string; type: CatalogKind; items: CatalogItem[]; emptyText: string; storeId: string; canManage: boolean; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; reload: () => Promise<void>; moveItem: (type: CatalogKind, items: CatalogItem[], itemId: string, targetId: string) => void }) {
+function CatalogGroup({ title, type, items, emptyText, storeId, canManage, busy, run, reload, moveItem }: { title: string; type: CatalogKind; items: CatalogItem[]; emptyText: string; storeId: string; canManage: boolean; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; reload: () => Promise<void>; moveItem: (type: CatalogKind, items: CatalogItem[], itemId: string, targetId: string) => void }) {
   const { locale } = useLanguage();
   const [showCreate, setShowCreate] = useState(false);
   const activeItems = items.filter((item) => !item.deletedAt);
@@ -615,7 +595,7 @@ function CatalogGroup({ title, description, type, items, emptyText, storeId, can
 
   return <section className="catalog-group">
     <div className="catalog-group-heading">
-      <div className="catalog-group-title"><p className="eyebrow">独立维护</p><h3>{title}</h3><p>{description}</p></div>
+      <div className="catalog-group-title"><h2>{title}</h2></div>
       <div className="catalog-group-tools">
         <span>{`${enabledItems.length} 项启用 · ${activeItems.length} 项`}</span>
         {canManage && <button className="secondary-action compact catalog-add-toggle" type="button" aria-expanded={showCreate} onClick={() => setShowCreate((current) => !current)}>{showCreate ? "收起新增" : `＋ 新增${title}`}</button>}
@@ -661,13 +641,12 @@ function CatalogCreateForm({ storeId, kind, busy, run, reload, onCreated }: { st
   const [amount, setAmount] = useState("");
   const [percentage, setPercentage] = useState(false);
   const [duration, setDuration] = useState("");
-  const [priceOptions, setPriceOptions] = useState<PriceOptionDraft[]>([newPriceOption()]);
+  const [priceOptions, setPriceOptions] = useState(() => [newPriceOption()]);
   const [commission, setCommission] = useState("");
   const label = kind === "SERVICE" ? "主要项目" : kind === "ADDON" ? "额外项目" : "折扣项目";
-  const updatePriceOption = (key: string, changes: Partial<PriceOptionDraft>) => setPriceOptions((current) => current.map((option) => option.key === key ? { ...option, ...changes } : option));
   return <form className={`catalog-create catalog-create--${kind.toLowerCase()}`} data-motion-content onSubmit={(event) => { event.preventDefault(); void run(async () => {
     const body = kind === "SERVICE"
-      ? { type: kind, fullName: name, shortName, priceOptions: priceOptions.map((option) => ({ durationMinutes: Number(option.duration), priceCents: parseMoney(option.amount, `${option.duration} 分钟价格`) })) }
+      ? { type: kind, fullName: name, shortName, priceOptions: priceOptions.map(priceOptionPayload) }
       : kind === "ADDON"
         ? { type: kind, name, shortName, amountCents: parseMoney(amount, "项目金额"), durationMinutes: duration.trim() ? Number(duration) : null }
         : { type: kind, name, shortName, amountCents: percentage ? 0 : parseMoney(amount, "折扣金额"), ...(percentage ? { rateBps: parsePercent(amount, "折扣比例") } : {}) };
@@ -677,16 +656,13 @@ function CatalogCreateForm({ storeId, kind, busy, run, reload, onCreated }: { st
     await reload();
     onCreated();
   }); }}>
-    <div className="catalog-create-heading"><div><p className="eyebrow">新增</p><h4>{`新增${label}`}</h4></div><button className="close-button" type="button" onClick={onCreated}>关闭</button></div>
+    <div className="catalog-create-heading"><h3>{`新增${label}`}</h3><button className="close-button" type="button" onClick={onCreated}>关闭</button></div>
     <label className="catalog-field catalog-field--name"><span>{kind === "SERVICE" ? "项目全名" : "名称"}</span><input required aria-label={`${label}名称`} placeholder={kind === "SERVICE" ? "例如 Body Massage" : "填写名称"} value={name} onChange={(event) => setName(event.target.value)} /></label>
     <label className="catalog-field catalog-field--short-name"><span>简称</span><input required aria-label={`${label}简称`} maxLength={30} placeholder="记工卡片上显示" value={shortName} onChange={(event) => setShortName(event.target.value)} /></label>
-    {kind === "SERVICE" ? <div className="catalog-field catalog-field--price-options catalog-price-options-edit"><span>时长与价格</span>{priceOptions.map((option, index) => <div className="catalog-price-option-row" key={option.key} data-motion-content>
-      <NumericInput required min="1" max="720" inputMode="numeric" aria-label={`第 ${index + 1} 个时长`} placeholder="分钟" value={option.duration} onChange={(event) => updatePriceOption(option.key, { duration: event.target.value })} />
-      <NumericInput required inputMode="decimal" aria-label={`第 ${index + 1} 个价格`} placeholder="价格（美元）" value={option.amount} onChange={(event) => updatePriceOption(option.key, { amount: event.target.value })} />
-      {priceOptions.length > 1 && <button className="danger-link" type="button" onClick={() => setPriceOptions((current) => current.filter((candidate) => candidate.key !== option.key))}>移除</button>}
-    </div>)}<button className="secondary-action compact" type="button" onClick={() => setPriceOptions((current) => [...current, newPriceOption("")])}>＋ 添加时长价格</button></div> : <>{kind === "DISCOUNT" && <label className="catalog-field"><span>折扣类型</span><select value={percentage ? "percentage" : "fixed"} onChange={(event) => setPercentage(event.target.value === "percentage")}><option value="fixed">固定金额</option><option value="percentage">按百分比</option></select></label>}<label className="catalog-field catalog-field--amount"><span>{kind === "DISCOUNT" ? percentage ? "折扣比例（%）" : "折扣金额（美元）" : "金额（美元）"}</span><NumericInput required aria-label={`${label}${percentage ? "比例" : "金额"}`} inputMode="decimal" placeholder={percentage ? "例如 10" : "0.00"} value={amount} onChange={(event) => setAmount(event.target.value)} /></label></>}
+    {kind !== "SERVICE" && <>{kind === "DISCOUNT" && <label className="catalog-field"><span>折扣类型</span><select value={percentage ? "percentage" : "fixed"} onChange={(event) => setPercentage(event.target.value === "percentage")}><option value="fixed">固定金额</option><option value="percentage">按百分比</option></select></label>}<label className="catalog-field catalog-field--amount"><span>{kind === "DISCOUNT" ? percentage ? "折扣比例（%）" : "折扣金额（美元）" : "金额（美元）"}</span><NumericInput required aria-label={`${label}${percentage ? "比例" : "金额"}`} inputMode="decimal" placeholder={percentage ? "例如 10" : "0.00"} value={amount} onChange={(event) => setAmount(event.target.value)} /></label></>}
     {kind === "ADDON" && <label className="catalog-field catalog-field--duration"><span>时间（分钟）</span><NumericInput aria-label="额外项目分钟" inputMode="numeric" placeholder="可留空" value={duration} onChange={(event) => setDuration(event.target.value)} /></label>}
     {kind !== "DISCOUNT" && <label className="catalog-field catalog-field--commission"><span>默认提成（%）</span><NumericInput aria-label={`${label}默认提成`} inputMode="decimal" placeholder="可留空" value={commission} onChange={(event) => setCommission(event.target.value)} /></label>}
+    {kind === "SERVICE" && <ServicePriceOptions options={priceOptions} setOptions={setPriceOptions} />}
     <div className="catalog-form-actions"><button className="primary-action compact" disabled={busy} type="submit">{`新增${label}`}</button></div>
   </form>;
 }
@@ -701,16 +677,13 @@ function CatalogItemEditor({ storeId, type, item, canManage, busy, run, reload, 
   const [amount, setAmount] = useState(discount?.rateBps != null ? (discount.rateBps / 100).toString() : formatMoneyInput(addon?.amountCents ?? discount?.amountCents ?? 0));
   const [percentage, setPercentage] = useState(discount?.rateBps != null);
   const [duration, setDuration] = useState((addon?.durationMinutes ?? "").toString());
-  const [priceOptions, setPriceOptions] = useState<PriceOptionDraft[]>(
-    service?.priceOptions.map((option) => newPriceOption(option.durationMinutes.toString(), formatMoneyInput(option.priceCents))) ?? [],
-  );
+  const [priceOptions, setPriceOptions] = useState(() => service?.priceOptions.map(savedPriceOption) ?? []);
   const savedCommission = service?.defaultCommissionBps === null || addon?.defaultCommissionBps === null ? "" : ((service?.defaultCommissionBps ?? addon?.defaultCommissionBps ?? 0) / 100).toString();
   const [commission, setCommission] = useState(savedCommission);
   const [isEnabled, setIsEnabled] = useState(item.isEnabled);
   const [editing, setEditing] = useState(false);
   const deleted = Boolean(item.deletedAt);
   const amountCents = addon?.amountCents ?? discount?.amountCents ?? 0;
-  const updatePriceOption = (key: string, changes: Partial<PriceOptionDraft>) => setPriceOptions((current) => current.map((option) => option.key === key ? { ...option, ...changes } : option));
 
   function cancelEditing() {
     setName(service?.fullName ?? addon?.name ?? discount?.name ?? "");
@@ -718,7 +691,7 @@ function CatalogItemEditor({ storeId, type, item, canManage, busy, run, reload, 
     setPercentage(discount?.rateBps != null);
     setAmount(discount?.rateBps != null ? (discount.rateBps / 100).toString() : formatMoneyInput(addon?.amountCents ?? discount?.amountCents ?? 0));
     setDuration((addon?.durationMinutes ?? "").toString());
-    setPriceOptions(service?.priceOptions.map((option) => newPriceOption(option.durationMinutes.toString(), formatMoneyInput(option.priceCents))) ?? []);
+    setPriceOptions(service?.priceOptions.map(savedPriceOption) ?? []);
     setCommission(savedCommission);
     setIsEnabled(item.isEnabled);
     setEditing(false);
@@ -731,7 +704,7 @@ function CatalogItemEditor({ storeId, type, item, canManage, busy, run, reload, 
       <div className="catalog-summary">
         <div className="catalog-summary-name">{moveHandle}<div className="catalog-summary-title"><strong>{item.shortName}</strong><span>{service?.fullName ?? addon?.name ?? discount?.name}</span></div></div>
         <div className="catalog-summary-facts">
-          {service ? service.priceOptions.map((option) => <em key={option.id}>{option.durationMinutes} 分钟 · {money(option.priceCents)}</em>) : <em>{type === "DISCOUNT" ? discount?.rateBps != null ? `-${discount.rateBps / 100}%` : `-${money(amountCents)}` : money(amountCents)}</em>}
+          {service ? service.priceOptions.map((option) => <PriceOptionSummary key={option.id} option={option} />) : <em>{type === "DISCOUNT" ? discount?.rateBps != null ? `-${discount.rateBps / 100}%` : `-${money(amountCents)}` : money(amountCents)}</em>}
           {addon && <em>{addon.durationMinutes === null ? "不增加时长" : `${addon.durationMinutes} 分钟`}</em>}
           {type !== "DISCOUNT" && <em>{savedCommission ? `默认提成 ${savedCommission}%` : "无项目默认提成"}</em>}
           <small className={deleted || !item.isEnabled ? "inactive" : ""}>{deleted ? "已删除，可恢复" : item.isEnabled ? "启用中" : "已停用"}</small>
@@ -746,21 +719,14 @@ function CatalogItemEditor({ storeId, type, item, canManage, busy, run, reload, 
     {canManage && !deleted && editing && <div className={`catalog-edit-panel catalog-edit-panel--${type.toLowerCase()}`} data-motion-content>
       <label className="catalog-field catalog-field--name"><span>{service ? "项目全名" : "名称"}</span><input aria-label={`${item.shortName}名称`} value={name} onChange={(event) => setName(event.target.value)} /></label>
       <label className="catalog-field catalog-field--short-name"><span>简称</span><input aria-label={`${item.shortName}简称`} value={shortName} onChange={(event) => setShortName(event.target.value)} /></label>
-      {service ? <div className="catalog-field catalog-field--price-options catalog-price-options-edit">
-        <span>时长与价格</span>
-        {priceOptions.map((option, index) => <div className="catalog-price-option-row" key={option.key} data-motion-content>
-          <NumericInput min="1" max="720" inputMode="numeric" aria-label={`${item.shortName}第 ${index + 1} 个时长`} value={option.duration} onChange={(event) => updatePriceOption(option.key, { duration: event.target.value })} />
-          <NumericInput inputMode="decimal" aria-label={`${item.shortName}第 ${index + 1} 个价格`} value={option.amount} onChange={(event) => updatePriceOption(option.key, { amount: event.target.value })} />
-          {priceOptions.length > 1 && <button className="danger-link" type="button" onClick={() => setPriceOptions((current) => current.filter((candidate) => candidate.key !== option.key))}>移除</button>}
-        </div>)}
-        <button className="secondary-action compact" type="button" onClick={() => setPriceOptions((current) => [...current, newPriceOption("")])}>＋ 添加时长价格</button>
-      </div> : <>{discount && <label className="catalog-field"><span>折扣类型</span><select value={percentage ? "percentage" : "fixed"} onChange={(event) => setPercentage(event.target.value === "percentage")}><option value="fixed">固定金额</option><option value="percentage">按百分比</option></select></label>}<label className="catalog-field catalog-field--amount"><span>{discount ? percentage ? "折扣比例（%）" : "折扣金额（美元）" : "金额（美元）"}</span><NumericInput aria-label={`${item.shortName}${percentage ? "比例" : "金额"}`} inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} /></label></>}
+      {!service && <>{discount && <label className="catalog-field"><span>折扣类型</span><select value={percentage ? "percentage" : "fixed"} onChange={(event) => setPercentage(event.target.value === "percentage")}><option value="fixed">固定金额</option><option value="percentage">按百分比</option></select></label>}<label className="catalog-field catalog-field--amount"><span>{discount ? percentage ? "折扣比例（%）" : "折扣金额（美元）" : "金额（美元）"}</span><NumericInput aria-label={`${item.shortName}${percentage ? "比例" : "金额"}`} inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} /></label></>}
       {addon && <label className="catalog-field catalog-field--duration"><span>时间（分钟）</span><NumericInput aria-label={`${item.shortName}分钟`} inputMode="numeric" placeholder="可留空" value={duration} onChange={(event) => setDuration(event.target.value)} /></label>}
       {type !== "DISCOUNT" && <label className="catalog-field catalog-field--commission"><span>默认提成（%）</span><NumericInput aria-label={`${item.shortName}提成`} inputMode="decimal" placeholder="可留空" value={commission} onChange={(event) => setCommission(event.target.value)} /></label>}
       <label className="catalog-enabled-toggle"><input type="checkbox" checked={isEnabled} onChange={(event) => setIsEnabled(event.target.checked)} /><span>启用</span></label>
+      {service && <ServicePriceOptions options={priceOptions} setOptions={setPriceOptions} itemName={item.shortName} />}
       <div className="catalog-form-actions"><button className="primary-action compact" disabled={busy} type="button" onClick={() => void run(async () => {
         const body = service
-          ? { type, version: item.version, fullName: name, shortName, priceOptions: priceOptions.map((option) => ({ durationMinutes: Number(option.duration), priceCents: parseMoney(option.amount, `${option.duration} 分钟价格`) })), defaultCommissionBps: parsePercent(commission, "项目默认提成", true), isEnabled }
+          ? { type, version: item.version, fullName: name, shortName, priceOptions: priceOptions.map(priceOptionPayload), defaultCommissionBps: parsePercent(commission, "项目默认提成", true), isEnabled }
           : addon
             ? { type, version: item.version, name, shortName, amountCents: parseMoney(amount, "项目金额"), durationMinutes: duration.trim() ? Number(duration) : null, defaultCommissionBps: parsePercent(commission, "项目默认提成", true), isEnabled }
             : { type, version: item.version, name, shortName, amountCents: percentage ? 0 : parseMoney(amount, "折扣金额"), rateBps: percentage ? parsePercent(amount, "折扣比例") : null, isEnabled };
@@ -799,7 +765,7 @@ export function AuditPanel({ storeId, members }: { storeId: string; members: Sto
     finally { if (request === generation.current && mounted.current) setLoading(false); }
   }, [storeId, params, cursor]);
   useEffect(() => { void load(false); }, [params]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <section className="manage-section"><section className="manage-card"><div className="manage-heading"><div><p className="eyebrow">不可篡改的操作历史</p><h2>操作历史</h2></div></div><div className="audit-filters"><label>开始营业日<input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label><label>结束营业日<input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label><label>操作类型<select value={action} onChange={(event) => setAction(event.target.value)}><option value="">全部操作</option>{Object.entries(actionText).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label>对象类型<select value={entityType} onChange={(event) => setEntityType(event.target.value)}><option value="">全部对象</option>{Object.entries(entityText).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label>操作人<select value={actor} onChange={(event) => setActor(event.target.value)}><option value="">全部成员</option>{members.map((member) => <option key={member.id} value={member.id}>{member.displayName}</option>)}</select></label><button className="secondary-action compact" type="button" disabled={loading} onClick={() => void load(false)}>刷新</button></div>{error && <p className="form-error" role="alert">{error}</p>}<div className="audit-list">{items.map((item) => <article key={item.id}>
+  return <section className="manage-section"><section className="manage-card"><div className="manage-heading"><h2>操作历史</h2></div><div className="audit-filters"><label>开始营业日<input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label><label>结束营业日<input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label><label>操作类型<select value={action} onChange={(event) => setAction(event.target.value)}><option value="">全部操作</option>{Object.entries(actionText).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label>对象类型<select value={entityType} onChange={(event) => setEntityType(event.target.value)}><option value="">全部对象</option>{Object.entries(entityText).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label>操作人<select value={actor} onChange={(event) => setActor(event.target.value)}><option value="">全部成员</option>{members.map((member) => <option key={member.id} value={member.id}>{member.displayName}</option>)}</select></label><button className="secondary-action compact" type="button" disabled={loading} onClick={() => void load(false)}>刷新</button></div>{error && <p className="form-error" role="alert">{error}</p>}<div className="audit-list">{items.map((item) => <article key={item.id}>
         <div className="audit-record-heading"><span className="audit-icon" aria-hidden="true"><UiIcon name="log" /></span>
           <div className="audit-record-summary"><strong>{actionText[item.action] ?? "其他系统操作"}</strong><span>{item.actor?.displayName ?? "系统"} · {formatTime(item.createdAt)}{item.businessDate ? ` · 营业日 ${item.businessDate.slice(0, 10)}` : ""}</span></div>
           <div className="audit-record-actions">

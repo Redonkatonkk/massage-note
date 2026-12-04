@@ -63,7 +63,7 @@ body { background-image: none; }
 .danger-button, .delete-record { border-radius: var(--radius-control); }
 input, select, textarea { accent-color: var(--brand); transition: border-color var(--motion-fast), box-shadow var(--motion-fast); }
 :is(input, select, textarea):focus-visible { border-color: var(--brand); box-shadow: 0 0 0 3px var(--focus-soft); }
-.manage-form-grid, .profile-name-grid, .password-form-grid, .payroll-fields { align-items: start; }
+.manage-form-grid, .payroll-fields { align-items: start; }
 .manage-form-grid label, .audit-filters label, .payroll-fields label, .filter-panel label { display: flex; flex-direction: column; align-self: start; gap: 6px; }
 .section-tabs { width: 100%; max-width: 100%; }
 .section-tabs button { padding: 10px 0; font-weight: 500; box-shadow: none; }
@@ -204,9 +204,6 @@ input, select, textarea { accent-color: var(--brand); transition: border-color v
 .manage-heading .eyebrow { color: var(--muted); font-size: .75rem; }
 .manage-card > .primary-action { margin-top: 12px; }
 .catalog-group { border: 0; border-radius: 0; padding: 24px 0 0; background: transparent; }
-.catalog-group-title > .eyebrow { display: none; }
-.catalog-group-title h3 { color: var(--ink); }
-.catalog-group-title p { max-width: 66ch; }
 .catalog-item { border-radius: var(--radius-control); box-shadow: none; }
 .catalog-summary { background: var(--surface); }
 .catalog-create { border-color: var(--line-strong); background: var(--surface-soft); border-radius: var(--radius-panel); }
@@ -245,9 +242,7 @@ input, select, textarea { accent-color: var(--brand); transition: border-color v
 
 /* Monthly finance uses the shared ledger surfaces and semantic chart palette. */
 .monthly-finance { min-width: 0; }
-.monthly-finance__toolbar h2 { margin: 4px 0 8px; color: var(--ink); font-size: 1.75rem; font-weight: 600; letter-spacing: -.03em; }
-.monthly-finance__toolbar p, .monthly-finance__context p { margin: 0; color: var(--muted); font-size: .875rem; line-height: 1.6; }
-.monthly-finance__toolbar .eyebrow { color: var(--brand); font-size: .75rem; letter-spacing: .1em; }
+.monthly-finance__toolbar p { margin: 0; color: var(--muted); font-size: .875rem; line-height: 1.6; }
 .monthly-finance__month-picker button { font-size: 1.5rem; padding-inline: 14px; }
 .monthly-finance__month-picker input { width: 100%; min-width: 0; min-height: var(--control-height); }
 .monthly-finance__actions .export-link { gap: 8px; }
@@ -262,14 +257,14 @@ input, select, textarea { accent-color: var(--brand); transition: border-color v
 .monthly-finance__metric > button:disabled { opacity: 1; cursor: default; }
 .monthly-finance__metric > button:focus-visible { outline: 2px solid var(--brand); outline-offset: 6px; border-radius: var(--radius-control); }
 .monthly-finance__metric > button > span { display: flex; align-items: center; gap: 10px; min-height: 32px; color: var(--muted); font-size: .875rem; line-height: 1.5; }
-.monthly-finance__metric .ui-icon { box-sizing: content-box; width: 18px; height: 18px; padding: 6px; border-radius: var(--radius-control); background: var(--brand-soft); color: var(--brand); }
+.monthly-finance__metric .ui-icon { flex: none; width: 16px; height: 16px; margin-left: auto; }
+.monthly-finance__metric button:enabled:hover > span { color: var(--ink); }
 .monthly-finance__metric strong { display: block; margin-top: 14px; font-size: clamp(1.5rem, 2.1vw, 2rem); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.04em; line-height: 1.25; overflow-wrap: anywhere; }
 .monthly-finance__metric-comparison { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .monthly-finance__metric-comparison small { color: var(--muted); font-size: .8125rem; }
 .monthly-finance__change { padding: 3px 7px; border-radius: var(--radius-control); background: var(--surface-soft); font-size: .8125rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .monthly-finance__change.is-up { background: var(--success-soft); color: var(--success); }
 .monthly-finance__change.is-down { background: var(--danger-soft); color: var(--danger); }
-.monthly-finance__metric > p { margin: 10px 0 0; color: var(--muted); font-size: .8125rem; line-height: 1.6; }
 .monthly-finance__panel { padding: 24px; }
 .monthly-finance__panel h2 { margin: 0 0 8px; font-size: 1rem; font-weight: 600; }
 .monthly-finance__panel header > p, .monthly-finance__note { margin: 0; color: var(--muted); font-size: .875rem; line-height: 1.6; }
@@ -304,6 +299,10 @@ input, select, textarea { accent-color: var(--brand); transition: border-color v
 .analytics-context summary::after { content: "+"; }
 .analytics-context details[open] summary::after { content: "−"; }
 .analytics-context details > p { padding: 8px 0; }
+.support-details { border-top: 1px solid var(--line); color: var(--muted); font-size: .875rem; line-height: 1.5; }
+.support-details > summary { align-content: center; min-height: 44px; cursor: pointer; }
+.support-details p { margin: 0 0 10px; }
+.support-details ol { margin: 0 0 10px; padding-inline-start: 1.5em; }
 .hourly-details, .hourly-details__list, .hourly-details__period { border-color: var(--line); }
 .analytics-card .hourly-details > summary, .hourly-details__period header strong { color: var(--ink); }
 .hourly-details__period li strong { color: var(--brand); }
@@ -333,20 +332,8 @@ input, select, textarea { accent-color: var(--brand); transition: border-color v
 .bottom-nav__item > .app-nav-label { display: inline; width: auto; height: auto; background: transparent; color: inherit; font: inherit; line-height: 1.35; }
 .bottom-nav__item:focus-visible { outline-offset: -3px; }
 .login-brand { display: flex; align-items: center; gap: 12px; color: var(--ink); font-size: 1.3rem; font-weight: 600; letter-spacing: -.03em; }
-.login-intro .login-kicker { margin-bottom: 16px; color: var(--brand); font-size: .875rem; font-weight: 500; letter-spacing: .03em; }
-.login-intro h1 { color: var(--ink); font-weight: 600; line-height: 1.18; }
-.login-intro > p:not(.eyebrow) { max-width: 46ch; font-size: 1rem; line-height: 1.8; }
-.login-workflow { display: flex; align-items: flex-start; gap: 16px; border-top: 1px solid var(--line); }
-.login-workflow > div { display: grid; min-width: 0; flex: 1; gap: 5px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
-.login-workflow > div > .ui-icon { width: 22px; height: 22px; margin-bottom: 10px; color: var(--brand); }
-.login-workflow strong { color: var(--ink); font-size: .875rem; font-weight: 550; }
-.login-workflow span { color: var(--muted); font-size: .8rem; }
-.login-workflow > .ui-icon { display: none; }
-.login-device-note { display: flex; align-items: center; gap: 8px; margin-top: 24px; color: var(--muted); font-size: .8rem; }
-.login-device-note .ui-icon { width: 16px; height: 16px; }
 .login-card { border: 1px solid var(--line); border-radius: var(--radius-panel); }
-.login-step { letter-spacing: .04em; font-size: .75rem; }
-.login-card h2 { color: var(--ink); font-size: 1.5rem; font-weight: 600; }
+.login-card h1 { margin: 0; color: var(--ink); font-size: 1.5rem; font-weight: 600; }
 .phone-field { border-radius: var(--radius-control); background: var(--surface); }
 .login-notice { border-color: var(--line); border-radius: var(--radius-control); background: var(--surface-soft); }
 @keyframes mn-fade { from { opacity: 0; } to { opacity: 1; } }
@@ -564,11 +551,8 @@ input, select, textarea { accent-color: var(--brand); transition: border-color v
 .member-detail-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 12px 24px; border-bottom: 1px solid var(--line); }
 .member-detail-tabs button { min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--radius-control); background: transparent; color: var(--muted); font: inherit; font-size: .875rem; cursor: pointer; }
 .member-detail-tabs button[aria-pressed="true"] { background: var(--brand-soft); color: var(--brand); font-weight: 550; }
-.member-detail__empty { display: grid; align-content: center; justify-items: center; min-height: 460px; padding: 32px; text-align: center; }
-.member-detail__empty > .ui-icon { width: 32px; height: 32px; color: var(--line-strong); margin-bottom: 16px; }
-.member-detail__empty h2 { margin: 8px 0; font-size: 1.25rem; }
-.member-detail__empty p { max-width: 36ch; margin: 0; color: var(--muted); font-size: .875rem; line-height: 1.65; }
-.member-detail__empty > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 20px; margin-top: 32px; color: var(--muted); font-size: .75rem; }
+.member-detail__empty { padding: 24px; color: var(--muted); }
+.member-detail__empty h2 { margin: 0; font-size: .9375rem; font-weight: 500; }
 .member-detail__inactive, .member-account { padding: 24px; }
 .member-account section + section { padding-top: 24px; margin-top: 24px; border-top: 1px solid var(--line); }
 .member-account h3 { margin: 0 0 16px; font-size: 1rem; }
@@ -632,14 +616,6 @@ input, select, textarea { accent-color: var(--brand); transition: border-color v
 .members-filter-tabs button:focus-visible, .members-requests summary:focus-visible, .member-setting-toggle input:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 
 /* Page-specific information hierarchy. */
-.profile-summary { align-self: start; padding: 28px 24px; border: 1px solid var(--line); border-radius: var(--radius-panel); }
-.profile-avatar { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 24px; border-radius: var(--radius-avatar); background: var(--brand-soft); color: var(--brand); font-size: 1.5rem; }
-.profile-summary h2 { margin: 8px 0; font-size: 1.25rem; overflow-wrap: anywhere; }
-.profile-summary > p { color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
-.profile-summary > div:not(.profile-avatar) { display: grid; gap: 8px; margin-block: 24px; padding-block: 20px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.profile-summary strong { font-weight: 500; overflow-wrap: anywhere; }
-.profile-summary span { font-size: .8rem; color: var(--muted); }
-.profile-summary > a { display: inline-flex; justify-content: center; width: 100%; text-decoration: none; }
 .help-topics { display: flex; flex-wrap: wrap; margin-bottom: 24px; border-bottom: 1px solid var(--line); }
 .help-topics a { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); text-decoration: none; font-size: .875rem; }
 .help-topics a:hover { background: var(--brand-soft); border-color: var(--line-strong); }
@@ -654,7 +630,6 @@ input, select, textarea { accent-color: var(--brand); transition: border-color v
 .help-hero h1 { color: var(--ink); }
 .help-card h2 { font-size: 1.25rem; }
 .help-card p, .help-card li { font-size: .9375rem; }
-.help-definition-list h3 { font-size: .9375rem; color: var(--ink); }
 .chat-panel { border-radius: var(--radius-panel); border-color: var(--line); box-shadow: none; }
 .chat-message.assistant > div { background: var(--surface-soft); }
 .chat-message.user > div { background: var(--brand-soft); }
@@ -662,7 +637,6 @@ input, select, textarea { accent-color: var(--brand); transition: border-color v
 .expenses-toolbar > button:not(.primary-action) { min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-control); color: var(--ink); background: var(--surface); font: inherit; cursor: pointer; }
 .employee-settlement-summary article.total { background: var(--brand-soft); color: var(--brand-dark); border-color: var(--line-strong); }
 .employee-settlement-summary article.total span { color: var(--brand); }
-.login-intro h1 { white-space: pre-line; }
 .assistant-examples { border-radius: var(--radius-panel); }
 .assistant-examples button { border-radius: var(--radius-control); background: var(--surface-soft); font-size: .875rem; }
 .chat-message > span { background: var(--surface-soft); color: var(--muted); border-radius: var(--radius-avatar); }
@@ -671,7 +645,6 @@ input, select, textarea { accent-color: var(--brand); transition: border-color v
 .ai-preview { border-color: var(--line-strong); border-radius: var(--radius-panel); }
 .ai-preview header { background: var(--surface-soft); }
 .ai-preview header em { background: var(--pending); color: var(--pending-ink); border-radius: 4px; }
-.login-intro h1 > span { display: block; }
 
 /* Finance analysis reuses the work-board month grid and revenue typography. */
 .analytics-revenue-calendar .business-date-picker { max-width: 420px; margin-inline: auto; }

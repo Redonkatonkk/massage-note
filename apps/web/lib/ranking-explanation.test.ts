@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { firstToLastDispatchRule } from "@massage-note/contracts";
 import type { RankingExplanation } from "@massage-note/contracts";
 import { rankingOrderChanged, rankingReason } from "./ranking-explanation";
 
@@ -52,5 +53,17 @@ describe("ranking explanation presentation", () => {
     expect(rankingReason(current.entries[0]!, current).join(" ")).toContain("因此排在该人员之前");
     expect(rankingReason(current.entries[0]!, current, true).join(" ")).toContain("ahead of the previous full-time head");
     expect(rankingReason(current.entries[1]!, current).join(" ")).toContain("只调整全职之间的顺序");
+  });
+  it("explains a returning employee by their own attendance and keeps archived weekly-schedule explanations", () => {
+    const returned = { membershipId: "D", displayName: "D", lastBusinessDate: "2026-09-18", lastPosition: 2, generatedPosition: 3 };
+    const explanation = {
+      ruleId: firstToLastDispatchRule, schemaVersion: 5, generatedAt: snapshot.generatedAt,
+      referenceHead: { membershipId: "A", displayName: "A", businessDate: "2026-09-20" }, entries: [returned],
+    } satisfies RankingExplanation;
+    expect(rankingReason(returned, explanation).join(" ")).toContain("2026-09-18，当时排第 2");
+    expect(rankingReason(returned, explanation, true).join(" ")).toContain("earlier attendance date first");
+    const noHistory = { ...returned, lastPosition: null, lastBusinessDate: null };
+    expect(rankingReason(noHistory, explanation).join(" ")).toContain("没有历史名次");
+    expect(rankingReason(noHistory, { ...explanation, schemaVersion: 4 }).join(" ")).toContain("每周排工名单顺序");
   });
 });

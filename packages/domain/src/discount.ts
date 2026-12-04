@@ -1,4 +1,4 @@
-import { cents, multiplyByBps } from "./money.js";
+import { cents, minCents, multiplyByBps } from "./money.js";
 
 /** A plain number is USD; a trailing percent sign is a discount rate. */
 export function parseDiscountInput(value: string): { amountCents: number; rateBps: number | null } {
@@ -16,4 +16,46 @@ export function parseDiscountInput(value: string): { amountCents: number; rateBp
 /** Rates apply to the combined main service and all add-ons, before any discounts. */
 export function calculateDiscountAmount(grossCents: bigint, amountCents: bigint, rateBps?: number | null): bigint {
   return rateBps == null ? cents(amountCents) : multiplyByBps(grossCents, rateBps);
+}
+
+export interface ServiceAutomaticDiscount {
+  automaticDiscountAmountCents?: bigint | null;
+  automaticDiscountRateBps?: number | null;
+}
+
+export function calculateServiceAutomaticDiscount(serviceAmountCents: bigint, rule: ServiceAutomaticDiscount): bigint {
+  return minCents(serviceAmountCents, calculateDiscountAmount(
+    serviceAmountCents,
+    rule.automaticDiscountAmountCents ?? 0n,
+    rule.automaticDiscountRateBps,
+  ));
+}
+
+export interface MondayThursdayAutoDiscountSettings {
+  mondayThursdayAutoDiscountEnabled: boolean;
+  mondayThursdayAutoDiscountThresholdCents: bigint;
+  mondayThursdayAutoDiscountAmountCents: bigint;
+}
+
+export function calculateWorkRecordAutomaticDiscounts({
+  settings, businessDate, grossFeeBaseCents, service, manualDiscountTotalCents, isHighlighted,
+}: {
+  settings: MondayThursdayAutoDiscountSettings;
+  businessDate: string;
+  grossFeeBaseCents: bigint;
+  service: ServiceAutomaticDiscount & { amountCents: bigint };
+  manualDiscountTotalCents: bigint;
+  isHighlighted: boolean;
+}): { weekdayCents: bigint; serviceCents: bigint } {
+  const weekday = new Date(`${businessDate}T00:00:00.000Z`).getUTCDay();
+  const threshold = settings.mondayThursdayAutoDiscountThresholdCents;
+  const amount = settings.mondayThursdayAutoDiscountAmountCents;
+  const weekdayCents = !isHighlighted && settings.mondayThursdayAutoDiscountEnabled &&
+    weekday >= 1 && weekday <= 4 && threshold > 0n && amount > 0n && amount <= threshold && grossFeeBaseCents >= threshold
+    ? amount : 0n;
+  const remaining = grossFeeBaseCents - manualDiscountTotalCents - weekdayCents;
+  const serviceCents = remaining > 0n
+    ? minCents(remaining, calculateServiceAutomaticDiscount(service.amountCents, service))
+    : 0n;
+  return { weekdayCents, serviceCents };
 }

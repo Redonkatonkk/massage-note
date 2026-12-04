@@ -91,6 +91,10 @@ export function validateBackup(input: unknown): StoreBackup {
       }
       // Older snapshots predate the optional customer classification.
       if (table === "workRecord" && !("customerType" in row)) row.customerType = null;
+      if (table === "serviceItemPriceOption" || table === "workRecordServiceSnapshot") {
+        if (!("automaticDiscountAmountCents" in row)) row.automaticDiscountAmountCents = null;
+        if (!("automaticDiscountRateBps" in row)) row.automaticDiscountRateBps = null;
+      }
       // Backups created before earnings-type selection cover both types.
       if (table === "payrollSettlement" && !("amountType" in row)) {
         row.amountType = "ALL";

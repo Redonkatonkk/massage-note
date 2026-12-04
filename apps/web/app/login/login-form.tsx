@@ -311,16 +311,16 @@ export function LoginForm() {
   }
 
   const heading = {
-    phone: ["登录", "输入手机号码"],
-    password: ["密码登录", "输入密码"],
-    code: ["验证身份", "输入短信验证码"],
-    register: ["新用户注册", "填写姓名并设置密码"],
-    "setup-password": ["账号升级", "设置登录密码"],
+    phone: "手机号登录",
+    password: "密码登录",
+    code: "输入短信验证码",
+    register: "新用户注册",
+    "setup-password": "设置登录密码",
   }[step];
 
   return (
-    <section className="login-card" aria-label="手机号登录">
-      <div key={step} data-motion-content><p className="login-step">{heading[0]}</p><h2>{heading[1]}</h2></div>
+    <section className="login-card" aria-labelledby="login-heading">
+      <h1 id="login-heading" key={step} data-motion-content>{heading}</h1>
 
       {step === "phone" && <>
         <label className="field-label" htmlFor="phone-number">美国手机号码</label>

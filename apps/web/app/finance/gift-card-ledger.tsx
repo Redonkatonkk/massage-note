@@ -59,11 +59,6 @@ export function GiftCardLedger({ ledger }: { ledger: GiftCardLedgerResponse }) {
         <article><span>已登记使用</span><strong>{money(totalUsedCents)}</strong></article>
         <article className="balance-card"><span>下一张序列号</span><strong>{ledger.nextSerialNumber || "自动号码已用完"}</strong></article>
       </div>
-      <div>
-        <p className="eyebrow">礼物卡台账</p>
-        <h2 className="table-title">按序列号或用户名自动排序</h2>
-        <p className="field-help">使用记录来自普通记账中的礼物卡付款；实体卡与网上卖卡在同一台账分区展示，网上卖卡按用户名归组。</p>
-      </div>
       {ledgerRows.length > 0 || onlineAccounts.length > 0 ? (
         <ResponsiveDataView desktop={<div className="table-scroll">
           <table className="data-table gift-card-ledger__table" aria-label="礼物卡台账">

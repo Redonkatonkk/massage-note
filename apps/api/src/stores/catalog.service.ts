@@ -6,6 +6,7 @@ import {
 import { Prisma, type User } from "@massage-note/database";
 import type {
   CreateCatalogItemInput,
+  CatalogServicePriceOption,
   CatalogListQuery,
   DeleteCatalogItemInput,
   InitializeCatalog,
@@ -24,6 +25,16 @@ type CatalogItemResult = {
   deletedAt: Date | null;
   [key: string]: unknown;
 };
+
+function priceOptionData(option: CatalogServicePriceOption, position: number) {
+  return {
+    durationMinutes: option.durationMinutes,
+    priceCents: BigInt(option.priceCents),
+    automaticDiscountAmountCents: option.automaticDiscountAmountCents == null ? null : BigInt(option.automaticDiscountAmountCents),
+    automaticDiscountRateBps: option.automaticDiscountRateBps ?? null,
+    position,
+  };
+}
 
 @Injectable()
 export class CatalogService {
@@ -116,11 +127,7 @@ export class CatalogService {
             defaultCommissionBps: item.defaultCommissionBps ?? null,
             position,
             priceOptions: {
-              create: item.priceOptions.map((option, optionPosition) => ({
-                durationMinutes: option.durationMinutes,
-                priceCents: BigInt(option.priceCents),
-                position: optionPosition,
-              })),
+              create: item.priceOptions.map(priceOptionData),
             },
           },
         });
@@ -228,11 +235,7 @@ export class CatalogService {
               defaultCommissionBps: input.defaultCommissionBps ?? null,
               position: input.position ?? (maximum._max.position ?? -1) + 1,
               priceOptions: {
-                create: input.priceOptions.map((option, position) => ({
-                  durationMinutes: option.durationMinutes,
-                  priceCents: BigInt(option.priceCents),
-                  position,
-                })),
+                create: input.priceOptions.map(priceOptionData),
               },
             },
             include: { priceOptions: { orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] } },
@@ -351,9 +354,7 @@ export class CatalogService {
             await transaction.serviceItemPriceOption.createMany({
               data: input.priceOptions.map((option, position) => ({
                 serviceItemId: itemId,
-                durationMinutes: option.durationMinutes,
-                priceCents: BigInt(option.priceCents),
-                position,
+                ...priceOptionData(option, position),
               })),
             });
           }

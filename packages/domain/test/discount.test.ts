@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateDiscountAmount, parseDiscountInput } from "../src/index.js";
+import { calculateDiscountAmount, calculateServiceAutomaticDiscount, calculateWorkRecordAutomaticDiscounts, parseDiscountInput } from "../src/index.js";
 
 describe("记工百分比折扣", () => {
   it("支持金额、半角/全角百分号和两位小数", () => {
@@ -19,5 +19,32 @@ describe("记工百分比折扣", () => {
     expect(calculateDiscountAmount(12000n, 500n, 0)).toBe(0n);
     expect(calculateDiscountAmount(12000n, 0n, 10000)).toBe(12000n);
     expect(calculateDiscountAmount(10005n, 0n, 1000)).toBe(1001n);
+  });
+});
+
+describe("项目时长自动折扣", () => {
+  const settings = {
+    mondayThursdayAutoDiscountEnabled: true,
+    mondayThursdayAutoDiscountThresholdCents: 10_000n,
+    mondayThursdayAutoDiscountAmountCents: 1_000n,
+  };
+  const input = {
+    settings, businessDate: "2026-08-10", grossFeeBaseCents: 12_005n,
+    service: { amountCents: 10_005n, automaticDiscountRateBps: 1_000 },
+    manualDiscountTotalCents: 0n, isHighlighted: false,
+  };
+
+  it("比例只按主要项目计算并保留美分舍入", () => {
+    expect(calculateWorkRecordAutomaticDiscounts(input)).toEqual({ weekdayCents: 1_000n, serviceCents: 1_001n });
+    expect(calculateServiceAutomaticDiscount(500n, { automaticDiscountAmountCents: 600n })).toBe(500n);
+  });
+
+  it("先计手动折扣与工作日优惠，再应用余额范围内的项目折扣", () => {
+    expect(calculateWorkRecordAutomaticDiscounts({ ...input, manualDiscountTotalCents: 10_505n })).toEqual({
+      weekdayCents: 1_000n, serviceCents: 500n,
+    });
+    expect(calculateWorkRecordAutomaticDiscounts({ ...input, isHighlighted: true })).toEqual({
+      weekdayCents: 0n, serviceCents: 1_001n,
+    });
   });
 });

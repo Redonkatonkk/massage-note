@@ -93,6 +93,7 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
+  const composerInput = useRef<HTMLTextAreaElement>(null);
   const retry = useRef<{ conversationId: string; text: string; clientMessageId: string } | null>(null);
   const voice = useAiVoiceInput({ storeId, locale, enabled: true, onText: setInput, onError: setError });
   const processing = turns.some(turn => turn.outcome === "PROCESSING");
@@ -225,8 +226,8 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
         setNextBefore(history.nextBefore);
       })}>{en ? "Load earlier messages" : "加载更早消息"}</button>}
       {!loading && !turns.length && !pending && <div className="store-ai-chat__empty">
-        <p>{isPortfolioDemo ? (en ? "AI chat is unavailable in the demo." : "演示版未启用 AI 聊天。") : en ? "Ask about this store or tell the assistant what to change." : "可以查询本店数据，也可以告诉助手要修改什么。"}</p>
-        {!isPortfolioDemo && <div className="floating-ai-examples">{quick.map(example => <button key={example} type="button" onClick={() => setInput(example)}>{example}</button>)}</div>}
+        {isPortfolioDemo && <p>{en ? "AI chat is unavailable in the demo." : "演示版未启用 AI 聊天。"}</p>}
+        {!isPortfolioDemo && <div className="floating-ai-examples">{quick.map(example => <button key={example} type="button" onClick={() => { setInput(example); composerInput.current?.focus(); }}>{example}</button>)}</div>}
       </div>}
       {turns.map(turn => <Fragment key={turn.id}>
         {turn.text && <article className="chat-message user"><span aria-hidden="true">{en ? "You" : "你"}</span><div><p>{turn.text}</p></div></article>}
@@ -250,8 +251,8 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
     </div>
     {error && <p className="form-error floating-ai-error" role="alert">{error}</p>}
     <form className={`chat-composer${floating ? " floating-ai-composer" : ""}`} onSubmit={event => { event.preventDefault(); void send(); }}>
-      <textarea aria-label={label} disabled={isPortfolioDemo} maxLength={4000} rows={floating ? 2 : 3} placeholder={label} value={input} onChange={event => setInput(event.target.value)} />
-      <div><span>{input.length}/4000</span><div className="composer-actions">
+      <textarea ref={composerInput} aria-label={label} disabled={isPortfolioDemo} maxLength={4000} rows={floating ? 2 : 3} placeholder={label} value={input} onChange={event => setInput(event.target.value)} />
+      <div><span>{input.length > 0 && `${input.length.toLocaleString(locale)}/4,000`}</span><div className="composer-actions">
         <button className={`voice-button${voice.recording ? " recording" : ""}`} type="button" disabled={disabled || voice.transcribing || voice.finishingRecording} onClick={voice.recording ? voice.stopRecording : () => void voice.startRecording()}>
           {voice.transcribing ? (en ? "Transcribing…" : "正在转写…") : voice.finishingRecording ? (en ? "Finishing recording…" : "正在完成录音…") : voice.recording ? (en ? "Stop and transcribe" : "停止并转写") : (en ? "Record audio" : "语音输入")}
         </button>

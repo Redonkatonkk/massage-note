@@ -261,6 +261,8 @@ export interface ServicePriceOption {
   id: string;
   durationMinutes: number;
   priceCents: number;
+  automaticDiscountAmountCents?: number | null;
+  automaticDiscountRateBps?: number | null;
   position: number;
 }
 
@@ -314,6 +316,8 @@ export interface ServiceSnapshot {
   shortName: string;
   amountCents: number;
   durationMinutes: number;
+  automaticDiscountAmountCents?: number | null;
+  automaticDiscountRateBps?: number | null;
   commissionBps: number;
   commissionSource: string;
   wageCents: number;

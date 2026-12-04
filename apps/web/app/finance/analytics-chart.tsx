@@ -9,9 +9,10 @@ import { useContentMotion } from "../ui/interaction-motion";
 export type ChartPoint = { label: string; value: number | null; secondary?: number | null; lostCount?: number; detail: string; dailyDetails?: { date: string; count: number }[]; dailyRevenueDetails?: { date: string; revenue: string; revenues?: string[] }[] };
 
 export type ChartSeries = { id: string; label?: string; color: string; dash?: string; values: (number | null)[] };
+type ChartKey = { label: string; color: string; dash?: string };
 
 export function Chart({ title, description, points, bars = false, horizontalBars = false, currency = false, legend, series, controls, className = "", fitToData = false, scrollLabel }: {
-  title: string; description: string; points: ChartPoint[]; bars?: boolean; currency?: boolean; legend?: string | undefined;
+  title: string; description?: string; points: ChartPoint[]; bars?: boolean; currency?: boolean; legend?: ChartKey[] | undefined;
   series?: ChartSeries[]; controls?: ReactNode; className?: string; horizontalBars?: boolean; fitToData?: boolean; scrollLabel?: string;
 }) {
   const { locale } = useLanguage();
@@ -80,8 +81,12 @@ export function Chart({ title, description, points, bars = false, horizontalBars
   const labelIndices = new Set(Array.from({ length: labelCount }, (_, index) => Math.round(index * (points.length - 1) / Math.max(1, labelCount - 1))));
   const tickCount = peak && currency ? Math.min(5, Math.max(2, Math.round((ceiling - floor) * 100) + 1)) : 5;
   return <section className={`analytics-card ${className}`.trim()} aria-label={scrollLabel} tabIndex={scrollLabel ? 0 : undefined}>
-    <h2>{title}</h2><p className="analytics-description">{description}</p>
-    {legend && <p className="analytics-legend">{legend}</p>}
+    <h2>{title}</h2>
+    {legend && <ul className="analytics-income-legend" aria-label={en ? "Chart legend" : "图例"}>{legend.map(item => <li key={item.label}>
+      <svg width="20" height="12" aria-hidden="true">{bars
+        ? <rect x="4" width="12" height="12" fill={item.color} />
+        : <line x1="0" x2="20" y1="6" y2="6" stroke={item.color} strokeWidth="2.5" strokeDasharray={item.dash} />}</svg>{item.label}
+    </li>)}</ul>}
     {controls}
     {points.length === 0 && <p className="empty-state">{en ? "No service records in this range." : "当前范围没有记工。"}</p>}
     <div className={horizontalBars ? "analytics-plot analytics-horizontal-bars" : bars ? "analytics-scroll" : "analytics-plot"} ref={plot} tabIndex={bars ? 0 : undefined} aria-label={bars ? title : undefined}>
@@ -124,15 +129,12 @@ export function Chart({ title, description, points, bars = false, horizontalBars
     {peak && <p className="analytics-description analytics-peak" role="status">{en ? "Highest average revenue" : "最高平均营业额"} <strong>{label(peak.value)}</strong> · {points[peak.index]?.label} · {peak.curve.label}</p>}
     {points.length > 0 && <div className="analytics-inspection">
       {!bars && <label>
-        <span>{en ? "Inspect period" : "查看时段"}</span>
-        <select value={selectedPoint?.label ?? ""} onChange={event => setSelected(event.currentTarget.value)}>
+        <select aria-label={en ? "Inspect period" : "查看时段"} value={selectedPoint?.label ?? ""} onChange={event => setSelected(event.currentTarget.value)}>
           <option value="" disabled>{en ? "Choose a period" : "选择时段"}</option>
           {points.map(point => <option key={point.label} value={point.label}>{point.label}</option>)}
         </select>
       </label>}
-      <p className="analytics-readout" aria-live="polite">{selectedPoint?.detail ?? (bars
-        ? en ? "Tap or focus a point to see its value." : "点击或聚焦图中位置查看具体数值。"
-        : en ? "Choose a period or tap the chart to see its value." : "选择时段或点击图表查看数值。")}</p>
+      <p className="analytics-readout" aria-live="polite">{selectedPoint?.detail ?? ""}</p>
     </div>}
     {points.some(point => point.dailyDetails !== undefined) ? <details className="hourly-details" ref={hourlyTable}>
       <summary>{en ? "Selected hour record details" : "我选择的时段记工明细"}<span>{en ? "Dates with service starts only" : "仅显示有上工的日期"}</span></summary>
@@ -155,5 +157,6 @@ export function Chart({ title, description, points, bars = false, horizontalBars
         <tbody>{revenuePoint.dailyRevenueDetails?.map(day => <tr key={day.date}><td><time dateTime={day.date}>{day.date}</time></td>{(day.revenues ?? [day.revenue]).map((value, index) => <td key={index}>{value}</td>)}</tr>)}</tbody>
       </table></div>}
     </details> : <details><summary>{en ? "View data table" : "查看数据表"}</summary><div className="table-scroll"><table className="data-table"><thead><tr><th>{en ? "Period" : "时间"}</th><th>{en ? "Details" : "统计明细"}</th></tr></thead><tbody>{points.map(p => <tr key={p.label}><td>{p.label}</td><td>{p.detail}</td></tr>)}</tbody></table></div></details>}
+    {description && <details className="support-details"><summary>{en ? "Calculation details" : "统计口径"}</summary><p>{description}</p></details>}
   </section>;
 }

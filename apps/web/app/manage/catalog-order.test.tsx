@@ -31,6 +31,35 @@ function handle(id: string) {
   return row(id).querySelector<HTMLButtonElement>(".catalog-move-handle")!;
 }
 
+it("previews each duration and saves the changed discount alongside its price", async () => {
+  catalog.serviceItems[0]!.priceOptions = [
+    { id: "30", position: 0, durationMinutes: 30, priceCents: 5_500, automaticDiscountAmountCents: 500 },
+    { id: "60", position: 1, durationMinutes: 60, priceCents: 8_500, automaticDiscountRateBps: 1_500 },
+  ];
+  await act(async () => render());
+  const service = row("service");
+  expect(service.textContent).toContain("$72.25");
+  const click = (label: string) => [...service.querySelectorAll("button")].find(button => button.textContent === label)!.click();
+  await act(async () => click("修改"));
+  const inputs = [...service.querySelectorAll<HTMLInputElement>('input[aria-label$="自动折扣"]')];
+  expect(inputs.map(input => input.value)).toEqual(["5", "15%"]);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(inputs[1], "10%");
+    inputs[1]!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect([...service.querySelectorAll("output")].map(output => output.value)).toEqual(["$50.00", "$76.50"]);
+  await act(async () => click("保存修改"));
+  expect(request).toHaveBeenCalledExactlyOnceWith("/stores/store/catalog/items/service", {
+    method: "PATCH", idempotent: true,
+    body: expect.objectContaining({
+      priceOptions: [
+        { durationMinutes: 30, priceCents: 5_500, automaticDiscountAmountCents: 500, automaticDiscountRateBps: null },
+        { durationMinutes: 60, priceCents: 8_500, automaticDiscountAmountCents: null, automaticDiscountRateBps: 1_000 },
+      ],
+    }),
+  });
+});
+
 function pointer(target: HTMLElement, type: string, clientY: number, pointerId = 1) {
   const event = new MouseEvent(type, { bubbles: true, button: 0, clientY });
   Object.assign(event, { isPrimary: true, pointerId, pointerType: "touch" });

@@ -9,7 +9,7 @@ import {
 } from "@nestjs/common";
 import { Prisma, type User } from "@massage-note/database";
 import type { RankBoardInput } from "@massage-note/contracts";
-import { rotationContext } from "./rotation-context.js";
+import { dispatchRankingContext } from "./dispatch-ranking-context.js";
 import { lockBusinessDay } from "../common/business-day-lock.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
@@ -63,7 +63,7 @@ export class DailyRankingService {
           });
         }
         const rule = activeDispatchRule(store);
-        if (rule !== fullTimePartTimeDispatchRule) {
+        if (!rule) {
           throw new ConflictException({
             code: "DAILY_RANKING_DISABLED",
             messageZh: "请先在店铺设置中开启每日开门排位",
@@ -103,7 +103,7 @@ export class DailyRankingService {
           },
           include: {
             rows: {
-              orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+              orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
               include: {
                 membership: {
                   select: { displayName: true, employmentType: true },
@@ -136,7 +136,7 @@ export class DailyRankingService {
         const missingTypes = activeRows.filter(
           (row) => !row.membership.employmentType,
         );
-        if (missingTypes.length > 0) {
+        if (rule === fullTimePartTimeDispatchRule && missingTypes.length > 0) {
           throw new ConflictException({
             code: "DAILY_RANKING_EMPLOYMENT_TYPE_REQUIRED",
             messageZh: `请先设置全职或兼职：${missingTypes
@@ -145,10 +145,11 @@ export class DailyRankingService {
           });
         }
 
-        const context = await rotationContext(transaction, storeId, businessDate, activeRows);
-        if (!context.entries || !context.order) throw new ConflictException({ code: "DAILY_RANKING_SETUP_REQUIRED", messageZh: "请在每周排工中确认所选日期的全职内部顺序，保存后再次生成", missingDate: context.missingDate });
-        const explained = context.entries;
-        const visibleOrder = explained.map((entry) => entry.membershipId);
+        const { explanation, missingDate } = await dispatchRankingContext(
+          transaction, storeId, businessDate, rule, activeRows,
+        );
+        if (!explanation) throw new ConflictException({ code: "DAILY_RANKING_SETUP_REQUIRED", messageZh: "请在每周排工中确认所选日期的全职内部顺序，保存后再次生成", missingDate });
+        const visibleOrder = explanation.entries.map((entry) => entry.membershipId);
         const hiddenOrder = board.rows
           .filter((row) => row.isHidden)
           .map((row) => row.membershipId);
@@ -160,15 +161,11 @@ export class DailyRankingService {
           where: { id: board.id, version: input.version },
           data: {
             rankedAt,
-            fullTimeOrder: context.order,
+            ...(explanation.schemaVersion === 3 ? { fullTimeOrder: explanation.fullTimeOrder } : {}),
             rankingPending: false,
             rankingExplanation: {
-              ruleId: rule,
-              schemaVersion: 3,
-              fullTimeOrder: context.order,
-              fullTimeRotation: context.fullTimeRotation,
+              ...explanation,
               generatedAt: rankedAt.toISOString(),
-              entries: explained,
             },
             version: { increment: 1 },
           },

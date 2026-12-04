@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fullTimePartTimeDispatchRule } from "@massage-note/contracts";
+import { firstToLastDispatchRule, fullTimePartTimeDispatchRule } from "@massage-note/contracts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -141,16 +141,20 @@ async function fillInput(name: string, value: string) {
   });
 }
 
-it.each(["6465550123", "+1 (646) 555-0123"])("shows dispatch SMS controls and saves %s with +1", async (phone) => {
-  await mount();
+it.each([
+  ["6465550123", fullTimePartTimeDispatchRule, "兼职先占位"],
+  ["+1 (646) 555-0123", firstToLastDispatchRule, "上次缺席者按各自最近的出勤名次追加"],
+] as const)("shows dispatch SMS controls and saves %s with +1 for %s", async (phone, ruleId, description) => {
+  await mount("OWNER", false, { ...store, availableDispatchRules: [ruleId] });
   expect(smsGroup()).toBeNull();
   await act(async () => checkbox("每日开门排位").click());
   expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
   const rule = container.querySelector<HTMLSelectElement>('select[name="dispatchRuleId"]')!;
   await act(async () => {
-    rule.value = fullTimePartTimeDispatchRule;
+    rule.value = ruleId;
     rule.dispatchEvent(new Event("change", { bubbles: true }));
   });
+  expect(container.textContent).toContain(description);
   expect(smsGroup()).not.toBeNull();
   expect(smsGroup()!.querySelector('input[type="tel"]')).toBeNull();
   await act(async () => checkbox("自动发送明日排工").click());
@@ -165,7 +169,7 @@ it.each(["6465550123", "+1 (646) 555-0123"])("shows dispatch SMS controls and sa
   await fillInput("dispatchSmsTime", "19:45");
   await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(request).toHaveBeenCalledWith("/stores/store", expect.objectContaining({ method: "PATCH", body: expect.objectContaining({
-    version: 3, automaticDispatchEnabled: true, dispatchRuleId: fullTimePartTimeDispatchRule, dispatchSms: { enabled: true, sendTimeLocal: "19:45", phoneE164: "+16465550123" },
+    version: 3, automaticDispatchEnabled: true, dispatchRuleId: ruleId, dispatchSms: { enabled: true, sendTimeLocal: "19:45", phoneE164: "+16465550123" },
   }) }));
   expect(container.textContent).toContain("店铺设置已保存");
 });
@@ -210,4 +214,42 @@ it("explains unavailable automatic ordering while allowing other store settings 
   const write = request.mock.calls.find(([, options]) => options?.method === "PATCH")!;
   expect(write[1]!.body).toMatchObject({ automaticDispatchEnabled: false });
   expect(write[1]!.body).not.toHaveProperty("dispatchRuleId");
+});
+
+it("previews the available ordering rules and follows the unsaved selection without submitting settings", async () => {
+  await mount("OWNER", false, { ...store, automaticDispatchEnabled: true, availableDispatchRules: [fullTimePartTimeDispatchRule, firstToLastDispatchRule] });
+  const field = container.querySelector<HTMLSelectElement>('select[name="dispatchRuleId"]')!;
+  const trigger = container.querySelector<HTMLButtonElement>('[aria-label="查看排位规则说明"]')!;
+  const dialog = container.querySelector<HTMLDialogElement>(".dispatch-rule-help-dialog")!;
+  Object.defineProperties(dialog, {
+    showModal: { value: () => { dialog.open = true; } },
+    close: { value: () => { dialog.open = false; } },
+  });
+  const close = dialog.querySelector<HTMLButtonElement>(".close-button")!;
+  const queues = () => [...dialog.querySelectorAll("ol")].map(queue => [...queue.querySelectorAll("li")].map(item => item.textContent));
+  expect(trigger.type).toBe("button");
+  expect(field.value).toBe("");
+  await act(async () => trigger.click());
+  expect(dialog.open).toBe(true);
+  expect(queues()).toHaveLength(8);
+  await act(async () => close.click());
+  expect(dialog.open).toBe(false);
+
+  for (const [rule, title, lastOrder] of [
+    [fullTimePartTimeDispatchRule, "全职／兼职轮转", ["1 凯文", "2 莉莉", "3 米娅", "4 安娜", "5 博文"]],
+    [firstToLastDispatchRule, "首位轮到队尾", ["1 安娜", "2 米娅", "3 凯文", "4 博文"]],
+  ] as const) {
+    await act(async () => {
+      field.value = rule;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+      trigger.click();
+    });
+    expect(dialog.querySelector("h2")?.textContent).toBe(title);
+    expect(queues()).toHaveLength(4);
+    expect(queues().at(-1)).toEqual(lastOrder);
+    await act(async () => dialog.dispatchEvent(new Event("cancel", { cancelable: true })));
+    expect(dialog.open).toBe(false);
+    expect(field.value).toBe(rule);
+  }
+  expect(request.mock.calls.some(([, options]) => options?.method === "PATCH")).toBe(false);
 });

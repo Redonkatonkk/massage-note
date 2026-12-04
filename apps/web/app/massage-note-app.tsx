@@ -18,7 +18,6 @@ import type {
   BoardResponse,
   CatalogResponse,
   CurrentBusinessDay,
-  JoinStoreResponse,
   MeResponse,
   MembershipSummary,
   StoreDetails,
@@ -30,6 +29,7 @@ import { boardRefreshScope } from "../lib/realtime-scope";
 import { Workspace } from "./app-nav";
 import { FloatingAiAssistant } from "./floating-ai-assistant";
 import { BusinessDatePicker } from "./business-date-picker";
+import { StoreAccessForm, type StoreAccessMode } from "./store-access-form";
 
 const wideWorkLayoutQuery = "(min-width: 1200px)";
 function subscribeWideWorkLayout(onChange: () => void) {
@@ -92,73 +92,35 @@ function ProfileSetup({ onDone }: { onDone: () => Promise<void> }) {
   );
 }
 
-function StoreSetup({ me, onDone }: { me: MeResponse; onDone: () => Promise<void> }) {
-  const [mode, setMode] = useState<"choose" | "create" | "join">("choose");
-  const [name, setName] = useState("");
-  const [timezone, setTimezone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone || "America/New_York");
-  const [commission, setCommission] = useState("50");
-  const [storeCode, setStoreCode] = useState("");
-  const [resolvedStore, setResolvedStore] = useState<{ id: string; name: string; storeCode: string } | null>(null);
-  const [displayName, setDisplayName] = useState(me.firstName?.trim() || `${me.firstName ?? ""} ${me.lastName ?? ""}`.trim());
+function StoreSetup({ me, onDone }: { me: MeResponse; onDone: (storeId?: string) => Promise<void> }) {
+  const [mode, setMode] = useState<StoreAccessMode | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useAutoDismissState("");
-
-  async function createStore() {
-    const percent = Number(commission);
-    if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new Error("全店默认提成必须在 0% 到 100% 之间");
-    await apiRequest("/stores", { method: "POST", idempotent: true, body: { storeCode, name, timezone, businessCutoffLocal: "00:00", globalCommissionBps: Math.round(percent * 100) } });
-    await onDone();
-  }
-
-  async function requestJoin() {
-    if (!resolvedStore) {
-      setResolvedStore(await apiRequest<{ id: string; name: string; storeCode: string }>(`/stores/resolve-code/${storeCode}`));
-      return;
-    }
-    const result = await apiRequest<JoinStoreResponse>(`/stores/${resolvedStore.id}/join-requests`, { method: "POST", body: { displayName } });
-    if (result.autoMatched) {
-      await onDone();
-      return;
-    }
-    setSubmitted(true);
-  }
-
-  function run(action: () => Promise<void>) {
-    setBusy(true); setError("");
-    action().catch((caught) => setError(errorMessage(caught))).finally(() => setBusy(false));
-  }
 
   return (
     <main className="center-page">
       <section className="setup-card">
-        <p className="eyebrow">店铺设置</p>
-        {submitted ? (
-          <><h1>加入申请已提交</h1><p className="field-help">店长或经理批准后，这家店会自动出现在你的店铺列表中。</p><button className="secondary-action" type="button" onClick={() => onDone()}>检查审批结果</button></>
-        ) : mode === "choose" ? (
-          <><h1>创建或加入店铺</h1><p className="field-help">如果你是店主，请创建新店；如果你是员工，请使用店长提供的 6 位店铺代码。</p><div className="choice-grid" data-motion-content><button type="button" onClick={() => setMode("create")}><strong>创建新店</strong><span>设置项目、提成和营业日</span></button><button type="button" onClick={() => setMode("join")}><strong>加入已有店铺</strong><span>提交后等待店长批准</span></button></div></>
-        ) : mode === "create" ? (
-          <form key="create" data-motion-content onSubmit={(event) => { event.preventDefault(); run(createStore); }}>
-            <div className="modal-heading"><div><h1>创建新店</h1></div><button className="close-button" type="button" onClick={() => setMode("choose")}>返回</button></div>
-            <div className="editor-grid">
-              <label className="field-label">店铺名称<input required maxLength={100} value={name} onChange={(event) => setName(event.target.value)} /></label>
-              <label className="field-label">6 位店铺代码<input inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={storeCode} onChange={(event) => setStoreCode(event.target.value.replace(/\D/g, "").slice(0, 6))} /><small>由你自己设置，今后员工使用这个代码申请加入</small></label>
-              <label className="field-label">时区<input required value={timezone} onChange={(event) => setTimezone(event.target.value)} /></label>
-              <label className="field-label">全店默认提成（%）<NumericInput inputMode="decimal" required value={commission} onChange={(event) => setCommission(event.target.value)} /></label>
-            </div>
-            {error && <p className="form-error" role="alert">{error}</p>}
-            <button className="primary-action" type="submit" disabled={busy}>{busy ? "正在创建…" : "创建店铺"}</button>
-          </form>
-        ) : (
-          <form key="join" data-motion-content onSubmit={(event) => { event.preventDefault(); run(requestJoin); }}>
-            <div className="modal-heading"><div><h1>加入已有店铺</h1></div><button className="close-button" type="button" onClick={() => setMode("choose")}>返回</button></div>
-            <label className="field-label">6 位店铺代码<input disabled={Boolean(resolvedStore)} inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={storeCode} onChange={(event) => { setStoreCode(event.target.value.replace(/\D/g, "").slice(0, 6)); setResolvedStore(null); }} /></label>
-            {resolvedStore && <div className="resolved-store" data-motion-content role="status"><strong>{resolvedStore.name}</strong><span>店铺代码 {resolvedStore.storeCode}</span><button className="table-action" type="button" onClick={() => setResolvedStore(null)}>不是这家店</button></div>}
-            {resolvedStore && <label className="field-label">店内显示名称<input required maxLength={80} value={displayName} onChange={(event) => setDisplayName(event.target.value)} /><small>如果店长或经理已用这个名字创建了员工，提交后会自动关联原有记工和资料。</small></label>}
-            {error && <p className="form-error" role="alert">{error}</p>}
-            <button className="primary-action" type="submit" disabled={busy}>{busy ? "正在处理…" : resolvedStore ? "确认并提交加入申请" : "查找店铺"}</button>
-          </form>
-        )}
+        {submitted ? <>
+          <h1>加入申请已提交</h1>
+          <p className="field-help">店主或经理批准后，可检查审批结果来更新店铺列表。</p>
+          <button className="secondary-action" type="button" disabled={busy} onClick={() => {
+            setBusy(true);
+            void onDone().finally(() => setBusy(false));
+          }}>{busy ? "正在检查…" : "检查审批结果"}</button>
+        </> : mode ? <>
+          <div className="modal-heading">
+            <h1>{mode === "create" ? "创建新店" : "加入已有店铺"}</h1>
+            <button className="close-button" type="button" disabled={busy} onClick={() => setMode(null)}>返回</button>
+          </div>
+          <StoreAccessForm key={mode} mode={mode} firstName={me.firstName?.trim() ?? ""}
+            onBusyChange={setBusy} onGranted={store => onDone(store.id)} onPending={() => setSubmitted(true)} />
+        </> : <>
+          <h1>创建或加入店铺</h1>
+          <div className="choice-grid" data-motion-content>
+            <button type="button" onClick={() => setMode("create")}><strong>创建新店</strong><span>设置项目、提成和营业日</span></button>
+            <button type="button" onClick={() => setMode("join")}><strong>加入已有店铺</strong><span>使用 6 位店铺代码</span></button>
+          </div>
+        </>}
       </section>
     </main>
   );
@@ -195,7 +157,7 @@ function CatalogSetup({ membership, onDone, storeSwitcher }: { membership: Membe
           apiRequest(`/stores/${membership.store.id}/catalog/setup`, { method: "POST", idempotent: true, body: { serviceItems, addonItems, discountItems } }).then(onDone).catch((caught) => setError(errorMessage(caught))).finally(() => setBusy(false));
         } catch (caught) { setError(errorMessage(caught)); setBusy(false); }
       }}>
-        <p className="eyebrow">首次设置</p><div className="today-heading"><h1>设置店铺项目</h1>{storeSwitcher}</div><p className="field-help">主要项目至少一项；额外项目和折扣可以现在添加，也可以稍后在“店铺设置”中维护。底部可以进入财务、店铺设置和个人页面；记工和财务页面的导航栏都有 AI 助手固定入口。</p>
+        <p className="eyebrow">首次设置</p><div className="today-heading"><h1>设置店铺项目</h1>{storeSwitcher}</div>
         <h2 className="setup-section-title">主要项目</h2>
         <div className="setup-lines">
           {services.map((item, index) => <div className="setup-line setup-line--service" key={item.key}>
@@ -253,13 +215,13 @@ function MassageNotePage() {
     setCalendarRevision(current => current + 1);
   }, [calendarCache]);
 
-  const loadMe = useCallback(async () => {
+  const loadMe = useCallback(async (storeId?: string) => {
     try {
       const profile = await apiRequest<MeResponse>("/me");
       setMe(profile);
       if (profile.memberships.length > 0) {
         const params = new URL(window.location.href).searchParams;
-        const requestedStore = params.get("store");
+        const requestedStore = storeId ?? params.get("store");
         const remembered = browserStorage.getItem("massage_note_store_id");
         const selected = profile.memberships.find((item) => item.store.id === requestedStore) ?? profile.memberships.find((item) => item.store.id === remembered) ?? profile.memberships[0]!;
         const requestedDate = params.get("date");

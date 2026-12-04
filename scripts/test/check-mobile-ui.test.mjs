@@ -90,7 +90,7 @@ test("analytics overview breakpoints and main chart proportions preserve natural
   const { JSDOM } = createRequire(resolve(import.meta.dirname, "../../apps/web/package.json"))("jsdom");
   const sources = await Promise.all(uiStyleFiles.map(async name => ({ name, css: await readFile(resolve(import.meta.dirname, "../../apps/web/app", name), "utf8") })));
   for (const width of [320, 599, 600, 1099, 1100, 1440]) {
-    const dom = new JSDOM(`<style>${stylesAtWidth(sources, width)}</style><section class="analytics-panel"><dl class="analytics-overview__metrics"></dl><div class="analytics-hero"><section class="analytics-card analytics-average-revenue"></section><section class="analytics-card analytics-revenue-calendar"></section></div><div class="analytics-grid"><section class="analytics-card analytics-weekday-revenue"></section><section class="analytics-card analytics-income-bars"><p class="analytics-income-scroll-hint"></p></section><section class="analytics-card analytics-daily-revenue"></section><section class="analytics-card analytics-heatmap"></section></div></section>`);
+    const dom = new JSDOM(`<style>${stylesAtWidth(sources, width)}</style><section class="analytics-panel"><dl class="analytics-overview__metrics"></dl><div class="analytics-hero"><section class="analytics-card analytics-average-revenue"></section><section class="analytics-card analytics-revenue-calendar"></section></div><div class="analytics-grid"><section class="analytics-card analytics-weekday-revenue"></section><section class="analytics-card analytics-income-bars"></section><section class="analytics-card analytics-daily-revenue"></section><section class="analytics-card analytics-heatmap"></section></div></section>`);
     try {
       const style = selector => dom.window.getComputedStyle(dom.window.document.querySelector(selector));
       const columns = width < 600 ? "minmax(0, 1fr)" : `repeat(${width < 1100 ? 2 : 4}, minmax(0, 1fr))`;
@@ -101,7 +101,6 @@ test("analytics overview breakpoints and main chart proportions preserve natural
       assert.ok(["", "auto"].includes(style(".analytics-card").height));
       assert.ok((width >= 1100 ? ["size"] : ["", "none"]).includes(style(".analytics-income-bars").contain));
       assert.ok((width >= 1100 ? ["auto"] : ["", "visible"]).includes(style(".analytics-income-bars").overflowY));
-      assert.equal(style(".analytics-income-scroll-hint").display, width >= 1100 ? "block" : "none");
       assert.ok(["", "none"].includes(style(".analytics-weekday-revenue").contain));
       if (width >= 1100) {
         assert.equal(style(".analytics-daily-revenue").gridColumn, "1 / -1");

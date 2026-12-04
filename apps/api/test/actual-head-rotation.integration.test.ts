@@ -1,6 +1,6 @@
 import { fullTimePartTimeDispatchRule } from "@massage-note/contracts";
 import { randomInt, randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "@massage-note/database";
 import { rankingExplanationSchema } from "@massage-note/contracts";
 import { PrismaService } from "../src/database/prisma.service.js";
@@ -22,7 +22,11 @@ const full = [a, b, c, d], all = [...full, k];
 const actor = { id: userId } as User;
 const at = <T>(date: string, action: () => T) => deviceTimeContext.run({ timezone: "UTC", now: new Date(`${date}T12:00:00Z`) }, action);
 const read = (date: string) => prisma.dailyBoard.findUniqueOrThrow({ where: { storeId_businessDate: { storeId, businessDate: new Date(date) } }, include: { rows: { orderBy: { position: "asc" } } } });
-const explanation = (board: { rankingExplanation: unknown }) => rankingExplanationSchema.parse(board.rankingExplanation);
+function explanation(board: { rankingExplanation: unknown }) {
+  const snapshot = rankingExplanationSchema.parse(board.rankingExplanation);
+  assert(!("referenceHead" in snapshot));
+  return snapshot;
+}
 async function board(date: string, ids = all, anchor?: string[]) {
   return prisma.dailyBoard.create({ data: { storeId, businessDate: new Date(date), ...(anchor ? { fullTimeOrderOverride: anchor } : {}), rows: { create: ids.map((membershipId, index) => ({ storeId, membershipId, position: index + 1, addedBy: userId })) } } });
 }

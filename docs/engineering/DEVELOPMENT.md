@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](DEVELOPMENT.zh-CN.md)**
 
-> Applies to version: `1.70.0`
+> Applies to version: `1.73.2`
 
 This guide describes the current repository’s development workflow. See [`PRODUCT.md`](../product/PRODUCT.md) for business rules, [`ARCHITECTURE.md`](ARCHITECTURE.md) for code boundaries, and [`API.md`](API.md) for HTTP details.
 
@@ -30,7 +30,7 @@ pnpm db:deploy
 pnpm dev
 ```
 
-For local rotation testing, set `DISPATCH_ROTATION_STORE_ID` in the root `.env` to the local store UUID. Leave it blank to exercise attendance and manual ordering.
+Any local store can select either built-in dispatch rule. To test legacy settings with automatic ordering enabled and no saved rule ID, set `DISPATCH_ROTATION_STORE_ID` in the root `.env` to that store’s UUID.
 
 Web uses `http://localhost:3000`; confirm availability with `curl --fail` without opening a browser by default. Reason: the user prefers code/command-line validation and a stable acceptance port. API liveness and readiness endpoints are:
 

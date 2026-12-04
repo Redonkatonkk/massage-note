@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`1.70.0`
+> 适用版本：`1.73.2`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -31,7 +31,7 @@
 | GET | `/me` | 当前账号、资料状态和有效店铺成员关系 |
 | PATCH | `/me/profile`、`/me/password` | 更新姓名资料、设置或修改密码 |
 | GET | `/stores` | 列出当前用户的有效店铺 |
-| POST | `/stores` | 创建店铺；店主填写全局唯一 6 位代码 |
+| POST | `/stores` | 使用全局唯一 6 位代码创建店铺，可指定开门排位规则 |
 | GET | `/stores/resolve-code/:code` | 加入前解析店铺代码并显示店名供确认 |
 | GET/PATCH/DELETE | `/stores/:storeId` | 店铺详情、设置与软删除；设置包含记工和礼物卡自动折扣 |
 | POST | `/stores/:storeId/owner-transfer` | 原子转移店主身份 |
@@ -83,7 +83,7 @@
 | POST | `/stores/:storeId/closings/:businessDate/deliveries/members/:membershipId` | 单独发送或补发一位员工的个人日结；未日结也可发送，按营业日和请求键保存当时快照 |
 | GET/POST/DELETE | `/stores/:storeId/closing-delivery-agent/status`、`credential` | 查看代理状态、生成一次性代理令牌或撤销令牌 |
 | GET | `/stores/:storeId/dispatch-sms/status` | 店主或经理查看最近一次排工短信结果。店铺详情仅向这两个角色返回 `dispatchSms`，可在带版本的店铺 PATCH 中提交可选的 `dispatchSms: {enabled, sendTimeLocal, phoneE164}`。 |
-| GET/POST | `/dispatch-sms-agent/jobs/*` | 共用 Mac 代理令牌，领取任务、准备文本、授权提交、回写完成与失败、核对回执。 |
+| GET/POST | `/dispatch-sms-agent/jobs/*` | 共用 Mac 代理令牌，领取任务、准备文本、授权提交、回写完成与失败、核对回执。`POST jobs/:id/authorize` 接受 `{ leaseToken, startDispatch: true }` 或旧格式 `{ leaseToken }`，并记录发送检查点。 |
 | POST | `/closing-delivery-agent/jobs/claim`、`jobs/:id/authorize`、`complete`、`fail`、`heartbeat` | Mac 代理使用 Bearer 令牌领取租约任务、发送前复核并回写结果 |
 | GET | `/stores/:storeId/cash-settlements/:businessDate` | 当日现金结算列表，只含当日有记工的员工，供财务日结表现金列读取；员工仅返回本人 |
 | POST | `/stores/:storeId/cash-settlements/:businessDate/settle-all` | 批量结清未结清员工 |
@@ -176,6 +176,8 @@ Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提�
 
 额外项目 `addons[].durationMinutes` 明确提交数字时保存本单加时，`null` 表示不加时；只有省略该字段时才使用预设项目的目录分钟数。
 
+目录初始化及 `SERVICE` 新建、更新时，每条 `priceOptions[]` 可传 `automaticDiscountAmountCents`（不超过 `priceCents` 的非负整数美分）或 `automaticDiscountRateBps`（0–10000 的整数）。两项均设为 `null` 可清除规则。更新时提交 `priceOptions` 会替换整个时长列表，某行省略两项即代表该时长无自动折扣。目录响应返回这两个可空字段。记工服务快照保留选中的规则，正数折扣在 `discountSnapshots` 中以 `isAutomatic: true` 返回。
+
 记工详情可通过 `PATCH /stores/:storeId/work-records/:recordId` 为单笔记录停用或恢复自动折扣：
 
 ```json
@@ -185,11 +187,11 @@ Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提�
 }
 ```
 
-设为 `true` 后，服务端删除该笔自动折扣快照并持久保留停用状态，之后再次编辑也不会自动加回；设为 `false` 时按当前营业日、折前大费和店铺设置重新判断。该字段走既有记工权限、营业日锁、版本冲突、幂等、审计与现金结算回退规则。保留原因：调用方须遵循当前契约、权限和兼容语义，不能用旧流程推断写入结果。
+将 `automaticDiscountSuppressed` 设为 `true` 会移除本单两种自动折扣，并在后续编辑时保留停用状态。设为 `false` 时重新判断当前工作日优惠规则和记工保存的时长折扣规则。该写入沿用已有权限、营业日锁、版本校验、幂等、审计和现金结算规则。
 
 快速创建、PATCH 和 save.details 支持可选布尔字段 `isDispatchExcluded`（默认 `false`），响应和看板记录返回该字段；独立于 `isHighlighted`，只控制看板右侧混排，不改变记工数、自动折扣、财务高亮筛选、手续费或工资。省略更新字段保留原值，显式 `false` 可取消。占位创建禁止提交该字段，占位编辑继续只读；数据库前向迁移使旧记录默认 `false`，审计记录修改前后值。保留原因：排工展示不能借用具有金额含义的高亮标记，调用方需保留独立状态。
 
-快速记工和详情修改都可提交布尔字段 `isHighlighted`，用于灰绿色高亮卡片、财务筛选及信用卡手续费计算，同时排除周一至周四自动折扣。新建高亮记工不生成该自动折扣，编辑为高亮时删除既有自动折扣快照、保留手动折扣和实际付款；取消高亮后重新按当前规则判断，但不会解除 `automaticDiscountSuppressed`。该规则同样适用于机器人复用记工编辑服务的操作，不批量改写历史数据。手续费规则：未高亮刷卡金额按 2.5%，含刷卡付款的高亮记工每笔 $3。财务汇总、明细和 CSV 使用同一 `highlightFilter`。保留原因：领域层已有高亮手续费分支，旧说法“不进入任何金额公式”会误导财务查询和改动。
+快速记工和详情修改可提交 `isHighlighted`，用于卡片高亮、财务筛选和刷卡手续费。高亮记工跳过周一至周四折扣，仍应用项目时长折扣。取消高亮后重新判断工作日优惠，并保留单笔停用状态。手动折扣和实际付款继续保留。非高亮刷卡金额按 2.5% 计费，含刷卡付款的高亮记工每笔计 $3。财务汇总、明细和 CSV 使用同一 `highlightFilter`。
 
 确认付款可在原有现金与刷卡字段之外提交礼物卡拆分：
 
@@ -407,7 +409,9 @@ Web 营业额日历直接消费当前 `finance/analytics.days[].revenueCents`，
 
 `GET /stores/:storeId/boards/:businessDate` 的 `ranking.explanation` 返回最后一次生成时的解释快照，未保存时为 `null`。仅具有 `MEMBERSHIP_MANAGE` 能力的成员可读取，其他成员始终返回 `null`，包括个人历史视图。
 
-共享契约 `RankingExplanation` 支持 `schemaVersion: 1`、`2`、`3`。新生成写入 v3，可选 `fullTimeRotation: { rule, referenceHead?, movedMembershipIds }`；`referenceHead` 包含 `{ businessDate, membershipId, displayName, employmentType }`。规则为 `LEGACY_ONE_STEP`、`PART_TIME_HEAD`、`FULL_TIME_HEAD`、`MANUAL_ORDER` 或 `CLOSED_DAY`。新版保存完整 `fullTimeOrder`，每项保留姓名／类型、历史日期／位置、生成位置，新增 `targetPosition` 与 `fullTimePosition`，兼职同目标使用 `EARLIER_ATTENDANCE`；旧快照按原规则解释，不回填。
+共享契约 `RankingExplanation` 支持版本 1–5。全职／兼职轮转写入 v3，可选 `fullTimeRotation: { rule, referenceHead?, movedMembershipIds }`；`referenceHead` 包含 `{ businessDate, membershipId, displayName, employmentType }`。规则为 `LEGACY_ONE_STEP`、`PART_TIME_HEAD`、`FULL_TIME_HEAD`、`MANUAL_ORDER` 或 `CLOSED_DAY`。新版保存完整 `fullTimeOrder`，每项保留姓名／类型、历史日期／位置、生成位置，新增 `targetPosition` 与 `fullTimePosition`，兼职同目标使用 `EARLIER_ATTENDANCE`；旧快照按原规则解释，不回填。
+
+「首位轮到队尾」保存 v5，包含 `ruleId: FIRST_TO_LAST_ROTATION`、可空的 `referenceHead: { businessDate, membershipId, displayName }`，及条目字段 `membershipId`、`displayName`、`lastBusinessDate`、`lastPosition` 和 `generatedPosition`。条目记录各自最近一次可见出勤日期和名次，可早于参考看板。无历史名次者的日期和名次为空。v4 快照仍显示原有的每周排工解释。
 
 现有 `POST .../rank` 在原有营业日锁、版本检查和幂等事务中同时保存顺序与快照。重新生成替换快照，手动调序、员工行变化和成员资料变更不改写快照。前端根据当前名单对比展示变化，不能用当前资料重新推算当时原因。旧数据不回填推测解释。保留原因：解释应反映生成时决策，不能由当前资料推测旧原因。
 
@@ -429,11 +433,12 @@ Web 营业额日历直接消费当前 `finance/analytics.days[].revenueCents`，
 
 ### 每周排工模板
 
-- 店铺详情返回有效开关 `automaticDispatchEnabled`、可空的 `dispatchRuleId` 和该店的 `availableDispatchRules`。版本化店铺 PATCH 可提交开关和所选规则，开启时必须有可用规则。原店旧启用配置解析为 `FULL_TIME_PART_TIME_ROTATION`。新排位解释包含 `ruleId`。每周出勤始终可编辑，单日全职顺序仅在轮转启用时可修改。
+- `POST /stores` 接受可选 `dispatchRuleId`。省略或传 `null` 时使用手动排工，传入有效规则时开启每日开门排位。选 `FULL_TIME_PART_TIME_ROTATION` 时必须传 `ownerEmploymentType`（`FULL_TIME` 或 `PART_TIME`），并在同一事务中保存到新店主的成员关系。
+- 店铺详情返回有效开关 `automaticDispatchEnabled`、可空的 `dispatchRuleId` 和包含所有内置规则的 `availableDispatchRules`。版本化店铺 PATCH 可提交开关和所选规则，开启时必须选择规则。原店的旧启用配置在未保存规则时仍解析为 `FULL_TIME_PART_TIME_ROTATION`。新排位解释包含 `ruleId`。每周出勤始终可编辑，单日全职顺序仅在轮转启用时可修改。
 - `GET /stores/:storeId/weekly-dispatch?businessDate=YYYY-MM-DD`：管理者读取每周 `{ version, effectiveFrom, schedule }`，及所选日期的 `{ rotationEnabled, businessDate, boardVersion, fullTimeOrder, savedFullTimeOrder, automaticFullTimeOrder, missingDate, orderReadOnly }`。计算结果包含请假返岗调整。可编辑日期有人工顺序时同时返回原保存顺序，历史完整时也返回自动顺序预览。无表版本为 0，无法推算的顺序为 null。省略日期使用设备当前日。
 - `PUT /stores/:storeId/weekly-dispatch`：仅保存出勤时提交 `{ version, schedule }`。修改当日顺序时同时提交 `businessDate`、`boardVersion`、`fullTimeOrder`。数组必须完整包含全部在职全职且不重复。历史支持自动轮转时，可传 `null` 清除人工顺序。营业日锁、店铺及表格版本、成员权限／归属／日结检查后，原子保存全部设置及审计/outbox。保存或清除当日人工顺序均标记待生成，保留员工行及解释快照。历史／已日结日期内部顺序只读，省略这三字段仍可保存每周出勤。
 - “应用”及一次性覆盖接口已移除。`POST /stores/:storeId/boards/:businessDate/apply-weekly-dispatch` 保留供加载时同步名单；过去、已日结及已初始化今日跳过，未来按模板同步无记工／班次的自动行，手动名单和人工顺序保护保留，新增行追加。待生成日期只同步名单、不重排；无变化不递增版本或重复发送 outbox。历史 `overwritten` 审计继续兼容。
-- `POST /stores/:storeId/boards/:businessDate/rank` 主动生成后解除待生成状态。缺少完整全职基准或遇缺表返回 409 `DAILY_RANKING_SETUP_REQUIRED` 并提供 `missingDate`，Web 打开每周排工进行初始化。新人、兼职占位、全职轮转共用领域排序；新日期仅在基准和历史完整时自动生成。
+- `POST /stores/:storeId/boards/:businessDate/rank` 主动生成后解除待生成状态。全职／兼职轮转缺少完整全职基准或遇缺表时返回 409 `DAILY_RANKING_SETUP_REQUIRED` 并提供 `missingDate`，Web 打开每周排工进行初始化。主动生成和自动准备共用所选规则。「首位轮到队尾」读取此前最近一个有可见员工的看板，无可用历史时沿用当天看板顺序。
 
 v3 生成只采用前一非空营业日的 v3 标记及最终可见第一名，包含人工调行。兼职打头保留全职轮次；全职打头将队首至该人员的前缀移末，其次日休息仍照算。再处理成员变化、请假返岗，最后将前日打头的全职排至最末（包括全职新人之后），只交换全职位置、保留兼职位置。当日人工内部顺序跳过打头调整，仍处理返岗。旧版／未生成营业日不提供依据，空表日跳过，缺表保留初始化错误。新规则首日回退原有单步计算，旧中间日期不追溯套用。读取、主动及自动生成共用计算，沿用保存、生成与日结边界。保留原因：实际打头才消耗轮次，快照版本提供可随备份迁移的启用边界。
 

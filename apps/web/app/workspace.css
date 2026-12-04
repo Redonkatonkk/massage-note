@@ -312,7 +312,7 @@ html:root .payroll-statement-actions { padding-block: 12px; border-top: 1px soli
 html:root .payroll-ledger-heading { padding-bottom: 12px; }
 
 /* Settings, directory and queues share the same reading edges. */
-html:root :is(.manage-heading, .catalog-group-heading, .work-bot-intro, .members-page-heading) { align-items: baseline; gap: 12px; }
+html:root :is(.manage-heading, .catalog-group-heading, .members-page-heading) { align-items: baseline; gap: 12px; }
 html:root :is(.manage-heading, .catalog-group-heading) h2 { font-size: 1.125rem; }
 html:root .store-settings-layout > form { padding: var(--sheet-gutter); }
 html:root .store-settings-layout > .danger-zone { background: var(--surface); border-top: 3px solid var(--danger-line); }
@@ -330,6 +330,29 @@ html:root .store-settings-layout > .store-device { padding: var(--sheet-gutter);
 .store-setting-rule__header .inline-check { flex: none; min-height: 44px; }
 .store-setting-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .store-setting-fields small { overflow-wrap: anywhere; }
+.dispatch-rule-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; min-width: 0; }
+.dispatch-rule-field .dispatch-rule-help-button { width: 44px; min-height: 44px; }
+.dispatch-rule-help-button:hover { background: var(--brand-soft); }
+.dispatch-rule-help-dialog .modal-heading { position: sticky; top: 0; z-index: 1; margin-bottom: 16px; padding-bottom: 12px; background: var(--surface); }
+.dispatch-rule-guide { display: grid; gap: 12px; line-height: 1.55; }
+.dispatch-rule-guide + .dispatch-rule-guide { margin-top: 24px; }
+.dispatch-rule-guide > :is(h3, h4, p, ul) { margin: 0; }
+.dispatch-rule-guide > :is(h3, h4) { font-size: 1rem; }
+.dispatch-rule-guide > ul { display: grid; gap: 8px; padding-inline-start: 20px; }
+.dispatch-rule-example { display: grid; gap: 14px; margin: 0; padding: 12px; border-radius: var(--radius-panel); background: var(--surface-soft); }
+.dispatch-rule-example figcaption { display: grid; gap: 2px; }
+.dispatch-rule-example figcaption span, .dispatch-rule-example-day p { color: var(--muted); font-size: .875rem; }
+.dispatch-rule-example-day { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); gap: 8px; }
+.dispatch-rule-example-day > strong { padding-block-start: 4px; font-size: .875rem; }
+.dispatch-rule-example-day ol { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.dispatch-rule-example-day li { display: inline-flex; align-items: baseline; gap: 4px; padding: 4px 6px; border-radius: var(--radius-control); background: var(--surface); font-size: .875rem; }
+.dispatch-rule-example-day li span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.dispatch-rule-example-day li.is-highlighted { background: var(--brand-soft); color: var(--brand-dark); font-weight: 650; }
+.dispatch-rule-example-day p { margin: 4px 0 0; }
+@media (max-width: 480px) {
+  .dispatch-rule-example-day { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .dispatch-rule-example-day > strong { padding-block-start: 0; }
+}
 .store-setting-result { padding-block-start: 10px; border-top: 1px solid var(--line); font-size: 0.875rem; }
 .store-setting-result p { margin: 0; }
 .store-setting-result strong { margin-inline-start: 4px; }
@@ -375,6 +398,7 @@ html:root .store-settings-layout > .store-device { padding: var(--sheet-gutter);
 .store-device > label input { width: 100%; }
 @media (max-width: 760px) {
   .store-setting-fields { grid-template-columns: 1fr; }
+  .dispatch-rule-field select { font-size: 16px; }
   .payroll-payout-grid { grid-template-columns: minmax(0, 1fr); }
   .payroll-payout-columns { display: none; }
   .payroll-payout-row { grid-template-columns: minmax(0, 1fr) minmax(4.5rem, 6rem); align-items: start; gap: 4px 10px; }
@@ -391,9 +415,98 @@ html:root .catalog-group { padding-block: 16px; border-top: 1px solid var(--line
 html:root :is(.catalog-list, .work-bot-groups, .work-bot-operations) { gap: 8px; }
 html:root :is(.work-bot-group-body, .data-operations-grid) { background: var(--surface-soft); }
 html:root :is(.work-bot-operation, .audit-details) { border-radius: var(--radius-control); }
-html:root .profile-summary { background: var(--surface-soft); border-color: var(--line); box-shadow: none; }
+/* The store workspace leads, with account settings on the same sheet. */
+.profile-layout { display: grid; gap: var(--sheet-gap); align-items: start; }
+.profile-layout > * { min-width: 0; }
+.profile-stores :is(h3, strong), .profile-identity { overflow-wrap: anywhere; }
+.profile-stores h3, .profile-account h3 { margin: 0; font-size: .9375rem; font-weight: 650; }
+.profile-current-store {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 16px;
+  background: var(--surface-soft);
+  border-radius: var(--radius-panel);
+}
+.profile-current-store > div { flex: 1 1 12rem; min-width: 0; }
+.profile-current-store .button-link { margin: 0; }
+.profile-current-store__label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--brand);
+  font-size: .875rem;
+  font-weight: 650;
+}
+.profile-current-store__label .ui-icon { width: 16px; height: 16px; }
+.profile-current-store h3 { margin-top: 4px; font-size: clamp(1.125rem, 2vw, 1.375rem); }
+.profile-current-store p, .profile-identity p { margin: 3px 0 0; color: var(--muted); font-size: .875rem; }
+.profile-store-actions { display: grid; gap: 8px; margin-top: 12px; }
+.profile-store-action, .profile-other-store {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 12px;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+}
+.profile-store-action {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+.profile-store-action:hover, .profile-other-store:hover { background: var(--surface-soft); }
+.profile-store-action:active, .profile-other-store:active { background: var(--brand-soft); }
+.profile-store-action > span, .profile-other-store > span:first-child { flex: 1; min-width: 0; }
+.profile-store-action strong, .profile-other-store strong { display: block; font-size: .9375rem; font-weight: 650; }
+.profile-store-action small, .profile-other-store small { display: block; color: var(--muted); font-size: .8125rem; }
+.profile-store-action .ui-icon, .profile-other-store .ui-icon { flex: none; width: 16px; height: 16px; color: var(--muted); }
+.profile-store-requests, .profile-other-stores, .profile-account-group { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.profile-store-requests ul { margin: 6px 0; padding-inline-start: 1.25rem; overflow-wrap: anywhere; }
+.profile-other-stores ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.profile-other-stores li + li { border-top: 1px solid var(--line); }
+.profile-other-store { border-radius: var(--radius-control); }
+.profile-other-store__action { display: inline-flex; align-items: center; gap: 6px; font-size: .875rem; }
+.profile-identity { margin-bottom: 4px; }
+.profile-identity p:first-child { color: var(--ink); }
+.profile-account-group h3 { margin-bottom: 10px; }
+.profile-account-group .manage-form-grid { margin: 0; }
+.profile-account-group .secondary-action { margin-top: 12px; }
+.profile-account .profile-name-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.profile-account .profile-password-grid { grid-template-columns: minmax(0, 1fr); }
+
+.store-access-dialog {
+  width: min(560px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: var(--sheet-gutter);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  color: var(--ink);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.store-access-dialog::backdrop { background: var(--member-backdrop); }
+body:has(.store-access-dialog[open]) { overflow: hidden; }
+.store-access-dialog .modal-heading { align-items: center; }
+.store-access-form, .store-access-fields { display: grid; gap: 12px; }
+.store-access-form .field-label { min-width: 0; margin: 0; }
+.store-access-form :is(.resolved-store, .form-error) { margin: 0; }
+.store-access-form .table-action { justify-self: start; min-height: var(--control-height); padding: 0; }
+.store-access-form .primary-action { justify-self: start; }
+
+@media (min-width: 520px) {
+  .profile-store-actions, .store-access-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (min-width: 980px) {
-  html:root .profile-layout { grid-template-columns: minmax(220px, 1fr) minmax(0, 2.5fr); align-items: start; }
+  .profile-layout { grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); }
 }
 
 /* Standalone surfaces use the same sheet with their own content measure. */
@@ -412,11 +525,8 @@ html:root .assistant-examples button { overflow-wrap: anywhere; }
 html:root .help-topics { gap: 4px 16px; padding-bottom: 12px; }
 html:root .help-topics a { padding-inline: 2px; border-color: transparent; }
 html:root .help-shell .help-grid { gap: 12px; }
-html:root .login-page { min-height: auto; align-items: start; gap: var(--sheet-gap); }
-html:root .login-brand { margin-bottom: 16px; }
-html:root .login-intro h1 { max-width: 22ch; margin-block: 8px; font-size: clamp(1.5rem, 3vw, 2rem); letter-spacing: -.025em; }
-html:root .login-workflow { margin-top: 16px; padding-top: 16px; }
-html:root .login-workflow > div > .ui-icon { display: none; }
+html:root .login-page { display: grid; grid-template-columns: minmax(0, 1fr); width: min(460px, calc(100% - 2 * var(--sheet-inset))); gap: 16px; margin-top: clamp(24px, 8vh, 80px); }
+html:root .login-brand { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 html:root .login-card { background: var(--surface-soft); }
 html:root .center-page { padding-top: 24px; }
 html:root .setup-card .setup-section-title { padding-top: 16px; border-top: 1px solid var(--line); }
@@ -477,16 +587,13 @@ html:root .decision-actions { display: flex; flex-wrap: wrap; justify-content: f
     color: var(--brand-dark);
   }
   html:root .business-date-picker__popover[role="dialog"] { border-color: var(--brand); }
-  html:root :is(.assistant-shell, .help-shell, .login-page, .settlement-share) { width: 100%; border-inline: 0; border-radius: 0; }
-  html:root .login-workflow { display: none; }
-  html:root .login-device-note { margin-block: 12px 0; }
+  html:root :is(.assistant-shell, .help-shell, .settlement-share) { width: 100%; border-inline: 0; border-radius: 0; }
   html:root .section-tabs { gap: 12px; }
   html:root .workspace-menu { width: min(340px, calc(100% - 20px)); }
   html:root .decision-dialog-body { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 }
 
 /* Results and related actions keep a stable position as their contents change. */
-html:root .monthly-finance__metric button .ui-icon { display: none; }
 html:root .monthly-finance__metric button > strong { font-size: clamp(1.25rem, 2.5vw, 1.75rem); font-weight: 550; }
 html:root .monthly-finance__filters { padding: 8px 12px; background: var(--surface-soft); border-radius: var(--radius-control); }
 html:root .expenses-region { padding-top: 12px; }
@@ -506,16 +613,12 @@ html:root .gift-card-sale-total { background: var(--surface-soft); }
 html:root .gift-card-sale-actions { border-top: 1px solid var(--line); padding-top: 12px; }
 html:root .member-sheet__body { padding-block: 16px; }
 
-@media (min-width: 761px) {
-  html:root .login-page { grid-template-columns: minmax(0, 1fr) minmax(300px, 460px); }
-}
 @media (min-width: 1200px) {
   html:root .store-settings-layout--managed { grid-template-columns: minmax(0, 2.4fr) minmax(270px, 1fr); }
   html:root .data-operations-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 @media (max-width: 760px) {
   html:root .finance-details__heading { flex-wrap: wrap; }
-  html:root .profile-layout { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Review precedes delivery during daily closing. */

@@ -28,7 +28,9 @@ import {
   calculateBoardTotalIncome,
   hasStoreCapability,
 } from "@massage-note/domain";
-import { fullTimeContext, orderIds, rotationContext } from "./rotation-context.js";
+import { fullTimeContext, orderIds } from "./rotation-context.js";
+import { dispatchRankingContext } from "./dispatch-ranking-context.js";
+import { scheduledMembershipIds, weeklyDays, weeklyDispatchFromJson } from "./weekly-dispatch.js";
 import type { UpdateWeeklyDispatchInput } from "@massage-note/contracts";
 import { ensureBoardRow } from "../common/ensure-board-row.js";
 import { lockBusinessDay } from "../common/business-day-lock.js";
@@ -39,18 +41,6 @@ import { personalClosingCashDue, personalClosingPaymentRecord } from "../finance
 import { payrollPayoutHistory, payrollPayoutRulesOn } from "../finance/payroll-payout-rules.js";
 import { dailyPayout } from "../finance/settlement-payout-state.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
-
-const weeklyDays = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
-const emptyWeeklyDispatch = (): Record<(typeof weeklyDays)[number], string[]> => ({ monday: [], tuesday: [], wednesday: [], thursday: [], friday: [], saturday: [], sunday: [] });
-function weeklyDispatchFromJson(value: Prisma.JsonValue | null): Record<(typeof weeklyDays)[number], string[]> {
-  const empty = emptyWeeklyDispatch();
-  if (!value || typeof value !== "object" || Array.isArray(value)) return empty;
-  for (const day of weeklyDays) {
-    const members = (value as Record<string, unknown>)[day];
-    if (Array.isArray(members)) empty[day] = members.filter((item): item is string => typeof item === "string");
-  }
-  return empty;
-}
 
 interface BoardStatistics {
   recordCount: number;
@@ -141,7 +131,7 @@ export class BoardsService {
       await transaction.auditLog.create({ data: {
         storeId, actorUserId: actor.id, actorMembershipId: manager.id, source: "api",
         action: "board.weekly_dispatch_updated", entityType: "store", entityId: storeId,
-        beforeJson: { schedule: store.weeklyDispatchJson ?? emptyWeeklyDispatch(), effectiveFrom: store.weeklyDispatchEffectiveFrom?.toISOString().slice(0, 10) ?? null },
+        beforeJson: { schedule: store.weeklyDispatchJson ?? weeklyDispatchFromJson(null), effectiveFrom: store.weeklyDispatchEffectiveFrom?.toISOString().slice(0, 10) ?? null },
         afterJson: { schedule, effectiveFrom, version: updated.version, ...(input.businessDate ? { businessDate: input.businessDate, fullTimeOrder: input.fullTimeOrder } : {}) }, requestId,
       } });
       await transaction.domainOutbox.create({ data: { storeId, topic: "board.weekly_dispatch_updated", aggregateType: "store", aggregateId: storeId, payloadJson: { version: updated.version, effectiveFrom } } });
@@ -178,7 +168,6 @@ export class BoardsService {
     requestId: string,
   ) {
     const storeId = currentStore.id;
-    const weekday = weeklyDays[(dateAtUtc(businessDate).getUTCDay() + 6) % 7]!;
     const effectiveFrom = currentStore.weeklyDispatchEffectiveFrom?.toISOString().slice(0, 10);
     if (!effectiveFrom || businessDate < effectiveFrom) return { applied: false, rankingReady: null };
     const closings = await transaction.businessDayClosing.findFirst({ where: { storeId, businessDate: dateAtUtc(businessDate), status: "CLOSED" }, select: { id: true } });
@@ -204,7 +193,7 @@ export class BoardsService {
       seenMembershipIds.add(membershipId);
       if (change.action === "board.row_removed") excludedMembershipIds.add(membershipId);
     }
-    const ids = weeklyDispatchFromJson(currentStore.weeklyDispatchJson)[weekday].filter((id) => !excludedMembershipIds.has(id));
+    const ids = scheduledMembershipIds(currentStore, businessDate).filter((id) => !excludedMembershipIds.has(id));
     const board = await transaction.dailyBoard.upsert({
       where: { storeId_businessDate: { storeId, businessDate: dateAtUtc(businessDate) } },
       create: { storeId, businessDate: dateAtUtc(businessDate) }, update: {},
@@ -250,36 +239,35 @@ export class BoardsService {
         await transaction.dailyEmployeeRow.create({ data: { boardId: board.id, storeId, membershipId, position, addedBy: actor.userId } });
       }
     }
-    const rows = await transaction.dailyEmployeeRow.findMany({ where: { boardId: board.id }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], include: { membership: { select: { displayName: true, employmentType: true } } } });
+    const rows = await transaction.dailyEmployeeRow.findMany({ where: { boardId: board.id }, orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }], include: { membership: { select: { displayName: true, employmentType: true } } } });
     const visible = rows.filter((row) => !row.isHidden);
     let explanation: Prisma.InputJsonValue | undefined;
+    let fullTimeOrder: string[] | undefined;
     let rankedAt: Date | undefined;
     const rule = activeDispatchRule(currentStore);
     const preserveManualOrder = isFuture && rule !== null &&
       await this.hasManualDispatchOrder(transaction, storeId, board.id, activeHistory);
     let rankingReady = visible.length === 0 || (preserveManualOrder && !fresh.rankingPending);
-    if (!fresh.rankingPending && !preserveCurrentRows && !preserveManualOrder && rule === fullTimePartTimeDispatchRule && visible.length && visible.every((row) => row.membership.employmentType)) {
-      const context = await rotationContext(transaction, storeId, businessDate, visible);
-      if (context.entries && context.order) {
+    if (!fresh.rankingPending && !preserveCurrentRows && !preserveManualOrder && rule && visible.length
+      && (rule !== fullTimePartTimeDispatchRule || visible.every((row) => row.membership.employmentType))) {
+      const { explanation: snapshot } = await dispatchRankingContext(transaction, storeId, businessDate, rule, visible);
+      if (snapshot) {
         rankingReady = true;
-        const explained = context.entries;
-        const order = explained.map((entry) => entry.membershipId);
+        const order = snapshot.entries.map((entry) => entry.membershipId);
         const hidden = rows.filter((row) => row.isHidden).map((row) => row.membershipId);
         const completeOrder = [...order, ...hidden];
-        const entries = explained;
         const previousExplanation = rankingExplanationSchema.safeParse(fresh.rankingExplanation).data;
-        if ((previousExplanation?.ruleId ?? fullTimePartTimeDispatchRule) !== rule
+        const previousSnapshot = previousExplanation && { ...previousExplanation, ruleId: previousExplanation.ruleId ?? fullTimePartTimeDispatchRule };
+        if (!isDeepStrictEqual(previousSnapshot, { ...snapshot, generatedAt: previousSnapshot?.generatedAt })
           || completeOrder.some((id, index) => id !== rows[index]?.membershipId)
-          || !isDeepStrictEqual(fresh.fullTimeOrder, context.order)
-          || !isDeepStrictEqual(previousExplanation?.fullTimeRotation, context.fullTimeRotation)
-          || !isDeepStrictEqual(previousExplanation?.entries, entries)) {
+          || (snapshot.schemaVersion === 3 && !isDeepStrictEqual(fresh.fullTimeOrder, snapshot.fullTimeOrder))) {
           for (const [index, id] of completeOrder.entries()) {
             const row = rows.find((item) => item.membershipId === id)!;
             await transaction.dailyEmployeeRow.update({ where: { id: row.id }, data: { position: new Prisma.Decimal(index + 1), version: { increment: 1 } } });
           }
           rankedAt = new Date();
-          explanation = { ruleId: rule, schemaVersion: 3, generatedAt: rankedAt.toISOString(), fullTimeOrder: context.order, fullTimeRotation: context.fullTimeRotation, entries };
-          await transaction.dailyBoard.update({ where: { id: board.id }, data: { fullTimeOrder: context.order } });
+          explanation = { ...snapshot, generatedAt: rankedAt.toISOString() };
+          if (snapshot.schemaVersion === 3) fullTimeOrder = snapshot.fullTimeOrder;
         }
       }
     }
@@ -288,7 +276,11 @@ export class BoardsService {
     const updateData: Prisma.DailyBoardUpdateInput = {
       weeklyDispatchAppliedAt: new Date(), version: { increment: 1 },
     };
-    if (rankedAt && explanation) { updateData.rankedAt = rankedAt; updateData.rankingExplanation = explanation; }
+    if (rankedAt && explanation) {
+      updateData.rankedAt = rankedAt;
+      updateData.rankingExplanation = explanation;
+      if (fullTimeOrder) updateData.fullTimeOrder = fullTimeOrder;
+    }
     const updated = await transaction.dailyBoard.update({ where: { id: board.id }, data: updateData });
     await transaction.auditLog.create({ data: {
       storeId, actorUserId: actor.membershipId ? actor.userId : null, actorMembershipId: actor.membershipId, source: actor.membershipId ? "api" : "scheduler",
@@ -423,7 +415,7 @@ export class BoardsService {
           ...(personalHistoryMembershipId
             ? { where: { membershipId: personalHistoryMembershipId } }
             : {}),
-          orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+          orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
           include: {
             membership: {
               select: {
@@ -1318,10 +1310,7 @@ export class BoardsService {
   ) {
     if (!usesFullTimeRotation(store)) return false;
     const today = businessDateFor({ startAt: deviceNow(), timezone: store.timezone });
-    const effectiveFrom = store.weeklyDispatchEffectiveFrom?.toISOString().slice(0, 10);
-    if (businessDate < today || !effectiveFrom || businessDate < effectiveFrom) return false;
-    const weekday = weeklyDays[(dateAtUtc(businessDate).getUTCDay() + 6) % 7]!;
-    if (!weeklyDispatchFromJson(store.weeklyDispatchJson)[weekday].includes(membershipId)) return false;
+    if (businessDate < today || !scheduledMembershipIds(store, businessDate).includes(membershipId)) return false;
     return !!await transaction.storeMembership.findFirst({
       where: { id: membershipId, storeId: store.id, status: "ACTIVE", deletedAt: null, isServiceProvider: true, employmentType: "FULL_TIME" },
       select: { id: true },

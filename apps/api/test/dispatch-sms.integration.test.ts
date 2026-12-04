@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { fullTimePartTimeDispatchRule, type UpdateStoreInput } from "@massage-note/contracts";
 import type { User } from "@massage-note/database";
 import { BoardsService } from "../src/boards/boards.service.js";
+import { DispatchSmsAgentController } from "../src/boards/dispatch-sms-deliveries.controller.js";
 import { DispatchSmsDeliveriesService } from "../src/boards/dispatch-sms-deliveries.service.js";
 import { DispatchSmsScheduler } from "../src/boards/dispatch-sms-scheduler.service.js";
 import { dispatchSmsClock, firstDispatchDate } from "../src/common/dispatch-sms-time.js";
@@ -110,8 +111,11 @@ describe.skipIf(process.env.DATABASE_INTEGRATION_TESTS !== "1").sequential("auto
     expect(job.body).toContain("Alex");
     expect(job.body).toContain("Sam");
     const lease = (await deliveries.claim(auth))!;
-    expect(await deliveries.prepare(auth, job.id, lease.leaseToken)).toEqual({ authorized: true, text: job.body });
-    const authorized = await Promise.all(Array.from({ length: 2 }, () => deliveries.authorize(auth, job.id, lease.leaseToken)));
+    const agent = new DispatchSmsAgentController(deliveries);
+    const leaseBody = { leaseToken: lease.leaseToken };
+    expect(await agent.prepare(auth, job.id, leaseBody)).toEqual({ authorized: true, text: job.body });
+    expect(() => agent.authorize(auth, job.id, { ...leaseBody, startDispatch: false })).toThrow();
+    const authorized = await Promise.all(Array.from({ length: 2 }, () => agent.authorize(auth, job.id, { ...leaseBody, startDispatch: true })));
     expect(authorized.filter(value => value.authorized)).toEqual([{ authorized: true, dispatchRecorded: true }]);
 
     at("2026-11-25T05:01:00Z");

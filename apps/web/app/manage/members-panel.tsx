@@ -125,7 +125,7 @@ export function MembersPanel({ storeId, dailyRankingEnabled, members, requests, 
     </div>
     {notice && <p className="success-banner" role="status">{notice}</p>}
     {error && !dialog && <p className="form-error" role="alert">{error}</p>}
-    {pending.length > 0 && <details className="members-requests"><summary><span><UiIcon name="user" />加入申请<span className="members-badge members-badge--pending">{pending.length}</span></span><span className="field-help">核对账号后批准加入</span></summary><div className="members-requests__list">{pending.map((request) => <article key={request.id}><div className="member-avatar" aria-hidden="true">{Array.from(request.requestedDisplayName)[0]}</div><div className="members-identity"><strong>{request.requestedDisplayName}</strong><span><span>账号姓名</span>：{[request.user.firstName, request.user.lastName].filter(Boolean).join(" ") || t("未填写")}</span><span>{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(request.createdAt))}</span></div><button className="secondary-action compact" type="button" disabled={disabled} onClick={() => open({ kind: "review", request })}>处理申请</button></article>)}</div></details>}
+    {pending.length > 0 && <details className="members-requests"><summary><span><UiIcon name="user" />加入申请<span className="members-badge members-badge--pending">{pending.length}</span></span></summary><div className="members-requests__list">{pending.map((request) => <article key={request.id}><div className="member-avatar" aria-hidden="true">{Array.from(request.requestedDisplayName)[0]}</div><div className="members-identity"><strong>{request.requestedDisplayName}</strong><span><span>账号姓名</span>：{[request.user.firstName, request.user.lastName].filter(Boolean).join(" ") || t("未填写")}</span><span>{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(request.createdAt))}</span></div><button className="secondary-action compact" type="button" disabled={disabled} onClick={() => open({ kind: "review", request })}>处理申请</button></article>)}</div></details>}
     <div className={`members-master-detail${selectedMember ? " has-selection" : ""}`}>
       <section className="members-directory" aria-label="成员列表">
         <MembersToolbar query={query} filter={filter} role={role} counts={counts} onQuery={setQuery} onFilter={setFilter} onRole={setRole} />
@@ -141,7 +141,7 @@ export function MembersPanel({ storeId, dailyRankingEnabled, members, requests, 
         {selectedMember && current ? <>
           <header className="member-detail__heading">
             <button className="table-action member-detail__back" type="button" disabled={disabled} onClick={() => choose(null)}>返回员工列表</button>
-            <div className="members-person"><span className="member-avatar" aria-hidden="true">{Array.from(current.displayName)[0]}</span><div><p className="eyebrow">员工档案</p><h2 ref={detailHeading} tabIndex={-1}>{current.displayName}</h2><p><span>{roleText[current.role]}</span> · <span>{current.status === "ACTIVE" ? current.isServiceProvider ? "参与记工" : "不参与记工" : "已离职/停用"}</span></p></div></div>
+            <div className="members-person"><span className="member-avatar" aria-hidden="true">{Array.from(current.displayName)[0]}</span><div><h2 ref={detailHeading} tabIndex={-1}>{current.displayName}</h2><p><span>{roleText[current.role]}</span> · <span>{current.status === "ACTIVE" ? current.isServiceProvider ? "参与记工" : "不参与记工" : "已离职/停用"}</span></p></div></div>
           </header>
           {selectedMember.status === "ACTIVE" && latest ? <>
             <nav ref={detailIndicator} className="member-detail-tabs" aria-label="员工设置">{([["settings", "资料与工资"], ["commission", "项目专属提成"], ["account", "账号与状态"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={detailTab === value} disabled={disabled} onClick={async () => {
@@ -156,7 +156,7 @@ export function MembersPanel({ storeId, dailyRankingEnabled, members, requests, 
             {detailTab === "commission" && !dialog && <ItemCommissionForm key={`${selectedMember.id}-${editorRevision}`} storeId={storeId} member={selectedMember} latest={latest} catalog={catalog} busy={disabled} onDirty={setDirty} onCancel={discard} act={act} onSaved={async () => { await finish("项目提成已保存。"); setEditorRevision((revision) => revision + 1); }} />}
             {detailTab === "account" && <MemberAccount member={current} busy={disabled} onDeactivate={() => open({ kind: "deactivate", member: current })} />}
           </> : <div className="member-detail__inactive"><p className="member-info-note">{latest ? "停用成员的历史记工与财务记录会保留。" : "此成员已不在当前名单中，请重新选择。"}</p>{latest && current.role !== "OWNER" && <button className="primary-action" type="button" disabled={disabled} onClick={() => open({ kind: "restore", member: current })}>恢复成员</button>}</div>}
-        </> : <div className="member-detail__empty"><UiIcon name="user" /><p className="eyebrow">团队管理</p><h2>先选择一位员工</h2><p>从员工列表选择已有成员，再查看和更改详细设置。</p><div><span>01 · 选择员工</span><span>02 · 调整设置</span><span>03 · 保存修改</span></div></div>}
+        </> : <div className="member-detail__empty"><h2>先选择一位员工</h2></div>}
       </section>
     </div>
     {dialog && <MemberSheet title={title} name={"member" in dialog ? dialog.member.displayName : dialog.kind === "review" ? dialog.request.requestedDisplayName : undefined} busy={disabled} error={error} onClose={close}>
@@ -195,7 +195,7 @@ function MemberSheet({ title, name, children, busy, error, onClose }: { title: s
     return () => { if (previous?.isConnected) previous.focus({ preventScroll: true }); };
   }, []);
   return <dialog ref={dialogRef} className="member-sheet" aria-labelledby="member-sheet-title" aria-describedby={name ? "member-sheet-name" : undefined} onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}>
-    <header className="member-sheet__heading"><div><p className="eyebrow">成员管理</p><h2 id="member-sheet-title">{title}</h2>{name && <p id="member-sheet-name">{name}</p>}</div><button className="close-button" type="button" disabled={busy} onClick={onClose}>关闭</button></header>
+    <header className="member-sheet__heading"><div><h2 id="member-sheet-title">{title}</h2>{name && <p id="member-sheet-name">{name}</p>}</div><button className="close-button" type="button" disabled={busy} onClick={onClose}>关闭</button></header>
     {error && <p className="form-error member-sheet__error" role="alert">{error}</p>}
     {children}
   </dialog>;

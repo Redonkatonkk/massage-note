@@ -1,6 +1,7 @@
 import { Prisma, type User } from "@massage-note/database";
 import { ConflictException } from "@nestjs/common";
 import { businessDateFor } from "@massage-note/domain";
+import { firstToLastDispatchRule, fullTimePartTimeDispatchRule } from "@massage-note/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaService } from "../src/database/prisma.service.js";
 import { StoresService } from "../src/stores/stores.service.js";
@@ -35,7 +36,11 @@ describe("创建店铺", () => {
     globalCommissionBps: 5_000,
   };
 
-  it("完整保留店主输入的 6 位代码并创建店主关系", async () => {
+  it.each([
+    [undefined, undefined],
+    [firstToLastDispatchRule, undefined],
+    [fullTimePartTimeDispatchRule, "FULL_TIME"],
+  ] as const)("创建店铺时保留店铺代码和所选排位规则 %s", async (dispatchRuleId, ownerEmploymentType) => {
     const store = { id: "00000000-0000-4000-8000-000000000111", ...input, version: 1 };
     const membership = {
       id: "00000000-0000-4000-8000-000000000112",
@@ -60,11 +65,13 @@ describe("创建店铺", () => {
       $transaction: vi.fn(async (callback) => callback(transaction)),
     } as unknown as PrismaService);
 
-    const result = await service.create(user, input, "create-store-request");
+    const result = await service.create(user, { ...input, dispatchRuleId, ownerEmploymentType }, "create-store-request");
 
     expect(result.store.storeCode).toBe("120034");
     expect(storeCreate).toHaveBeenCalledWith({ data: expect.objectContaining({
       storeCode: "120034",
+      dispatchRuleId: dispatchRuleId ?? null,
+      automaticDispatchEnabled: dispatchRuleId !== undefined,
       payrollPayoutRules: [{
         effectiveFrom: businessDateFor({ startAt: new Date(), timezone: input.timezone }),
         rules: {
@@ -77,7 +84,7 @@ describe("创建店铺", () => {
     }) });
     expect(membershipCreate).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ role: "OWNER", isServiceProvider: true }),
+        data: expect.objectContaining({ role: "OWNER", isServiceProvider: true, employmentType: ownerEmploymentType ?? null }),
       }),
     );
     expect(auditCreate).toHaveBeenCalledOnce();
@@ -107,6 +114,8 @@ describe("创建店铺", () => {
       status: "ACTIVE",
       deletedAt: null,
       ownerMembershipId: "00000000-0000-4000-8000-000000000122",
+      dispatchRuleId: fullTimePartTimeDispatchRule,
+      automaticDispatchEnabled: true,
       version: 1,
     };
     const existingMembership = {
@@ -116,6 +125,7 @@ describe("创建店铺", () => {
       role: "OWNER",
       status: "ACTIVE",
       deletedAt: null,
+      employmentType: "FULL_TIME",
     };
     const service = new StoresService({
       $transaction: vi.fn().mockRejectedValue(storeCodeConflict()),
@@ -123,10 +133,13 @@ describe("创建店铺", () => {
       storeMembership: { findFirst: vi.fn().mockResolvedValue(existingMembership) },
     } as unknown as PrismaService);
 
-    await expect(service.create(user, input, "replayed-create-request")).resolves.toEqual({
+    const selection = { ...input, dispatchRuleId: fullTimePartTimeDispatchRule, ownerEmploymentType: "FULL_TIME" } as const;
+    await expect(service.create(user, selection, "replayed-create-request")).resolves.toEqual({
       store: existingStore,
       membership: existingMembership,
     });
+    await expect(service.create(user, { ...selection, dispatchRuleId: firstToLastDispatchRule }, "changed-rule")).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.create(user, { ...selection, ownerEmploymentType: "PART_TIME" }, "changed-employment-type")).rejects.toBeInstanceOf(ConflictException);
   });
 });
 

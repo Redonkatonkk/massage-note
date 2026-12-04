@@ -23,7 +23,6 @@ export function AnalyticsRevenueCalendar({ data, disabled, onDate }: {
   const title = new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", timeZone: "UTC" }).format(first);
   return <section className="analytics-card analytics-revenue-calendar">
     <h2>{en ? "Daily revenue calendar" : "每日营业额日历"}</h2>
-    <p className="analytics-description">{en ? "Revenue follows the selected dates and highlight filter. Open days show a dash; empty closed days show zero. Select a date to view its details." : "营业额按所选日期和高光条件显示；未日结显示 —，空日结显示 0。点击日期查看当天明细。"}</p>
     <div className="business-date-picker business-date-picker--inline">
       <section className="business-date-picker__popover" role="group" aria-label={en ? "Daily revenue calendar" : "每日营业额日历"}>
         <header>
@@ -48,6 +47,10 @@ export function AnalyticsRevenueCalendar({ data, disabled, onDate }: {
           })}
         </div>
       </section>
+    </div>
+    <div className="analytics-calendar-key">
+      <span><strong>—</strong> {en ? "Open day" : "未日结"}</span>
+      <span><strong>0</strong> {en ? "Closed at zero" : "已日结，零营业额"}</span>
     </div>
   </section>;
 }

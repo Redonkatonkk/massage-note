@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "@massage-note/database";
 import { rankingExplanationSchema } from "@massage-note/contracts";
 import { PrismaService } from "../src/database/prisma.service.js";
@@ -56,7 +56,11 @@ async function save(date: string, order?: string[], weekly = schedule()) {
     ...(order ? { businessDate: date, boardVersion: config.boardVersion, fullTimeOrder: order } : {}),
   }, randomUUID(), randomUUID()));
 }
-const explanation = (value: { rankingExplanation: unknown }) => rankingExplanationSchema.parse(value.rankingExplanation);
+function explanation(value: { rankingExplanation: unknown }) {
+  const snapshot = rankingExplanationSchema.parse(value.rankingExplanation);
+  assert(!("referenceHead" in snapshot));
+  return snapshot;
+}
 
 describe.skipIf(!enabled).sequential("full-time leave returns", () => {
   beforeEach(async () => {

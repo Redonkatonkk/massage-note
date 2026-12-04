@@ -56,6 +56,9 @@ export class StoresService {
         messageZh: "请先填写姓名，再创建店铺",
       });
     }
+    const dispatchRuleId = input.dispatchRuleId ?? null;
+    const automaticDispatchEnabled = dispatchRuleId !== null;
+    const employmentType = input.ownerEmploymentType ?? null;
 
     try {
       return await this.prisma.$transaction(async (transaction) => {
@@ -69,6 +72,8 @@ export class StoresService {
               timezone: input.timezone,
               businessCutoffLocal: input.businessCutoffLocal,
               globalCommissionBps: input.globalCommissionBps,
+              dispatchRuleId,
+              automaticDispatchEnabled,
               payrollPayoutRules: [{ effectiveFrom, rules: defaultPayrollPayoutRules }],
               status: "ACTIVE",
             },
@@ -81,6 +86,7 @@ export class StoresService {
               displayName,
               displayNameNormalized: normalizeDisplayName(displayName),
               isServiceProvider: true,
+              employmentType,
             },
           });
           const activeStore = await transaction.store.update({
@@ -102,6 +108,8 @@ export class StoresService {
                 timezone: activeStore.timezone,
                 businessCutoffLocal: activeStore.businessCutoffLocal,
                 globalCommissionBps: activeStore.globalCommissionBps,
+                dispatchRuleId,
+                automaticDispatchEnabled,
               },
               requestId,
             },
@@ -134,7 +142,9 @@ export class StoresService {
           existingStore.name === input.name &&
           existingStore.timezone === input.timezone &&
           existingStore.businessCutoffLocal === input.businessCutoffLocal &&
-          existingStore.globalCommissionBps === input.globalCommissionBps
+          existingStore.globalCommissionBps === input.globalCommissionBps &&
+          existingStore.dispatchRuleId === dispatchRuleId &&
+          existingStore.automaticDispatchEnabled === automaticDispatchEnabled
         ) {
           const existingMembership = await this.prisma.storeMembership.findFirst({
             where: {
@@ -145,7 +155,7 @@ export class StoresService {
               deletedAt: null,
             },
           });
-          if (existingMembership) {
+          if (existingMembership && (input.ownerEmploymentType === undefined || existingMembership.employmentType === employmentType)) {
             return { store: existingStore, membership: existingMembership };
           }
         }

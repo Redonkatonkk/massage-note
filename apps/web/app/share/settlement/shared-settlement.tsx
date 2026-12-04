@@ -55,7 +55,7 @@ export function SharedSettlement() {
           <p>{en ? "Earnings from confirmed work records. This statement does not confirm payment." : "收入来自已确认记工；结算单不代表工资已支付。"}</p>
         </section>
         <SettlementRecords preview={statement} />
-        <footer className="settlement-share-footer"><p>{en ? "Statement generated" : "结算单生成于"} {stamp(statement.generatedAt)}</p><p>{en ? "Link expires" : "链接有效期至"} {stamp(value.expiresAt)}</p><p>{en ? "This is a saved statement. Later ledger changes are not reflected here." : "这是生成时保存的结算单，后续账目修改不会同步。"}</p></footer>
+        <footer className="settlement-share-footer"><p>{en ? "Saved statement" : "结算单快照"} <time dateTime={statement.generatedAt}>{stamp(statement.generatedAt)}</time></p><p>{en ? "Link expires" : "链接有效期至"} {stamp(value.expiresAt)}</p></footer>
       </> : <section className="settlement-share-state" data-motion-content>
         <h1>{en ? "Payroll statement" : "工资结算单"}</h1>
         {state === "loading" ? <p role="status">{en ? "Loading statement…" : "正在读取结算单…"}</p> : state === "unavailable" ? <p>{en ? "This link has expired or does not exist. Ask the sender for a new link." : "分享链接已过期或不存在，请联系发送人重新生成。"}</p> : <><p role="alert">{en ? "Unable to load the statement. Please try again." : "暂时无法读取结算单，请重试。"}</p><button className="secondary-action" type="button" onClick={() => setAttempt(value => value + 1)}>{en ? "Retry" : "重试"}</button></>}

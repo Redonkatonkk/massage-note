@@ -45,9 +45,9 @@ export function DataOperationsPanel({ storeId, memberIds, onImported, importOnly
     });
   }
   return <section className="data-operations manage-card" aria-label="数据导入导出">
-    {!importOnly && <div className="manage-heading"><div><p className="eyebrow">单店铺数据文件</p><h2>导入与导出</h2></div></div>}
+    {!importOnly && <div className="manage-heading"><h2>导入与导出</h2></div>}
     <div className={importOnly ? undefined : "data-operations-grid"}>
-      {!importOnly && <section><h3>导出数据</h3><p className="field-help">下载一个 JSON 文件，可在另一套部署中导入。</p>
+      {!importOnly && <section><h3>导出数据</h3>
         <label>导出内容<select value={mode} disabled={busy} onChange={event => setMode(event.target.value as StoreBackupMode)}><option value="anonymized">脱敏演示数据</option><option value="full">完整数据</option></select></label>
         <p className="field-help">{mode === "anonymized" ? "替换姓名、电话、备注和身份标识；金额和日期保留真实值。" : "包含真实业务资料，请妥善保存完整备份。"}</p>
         <button type="button" className="secondary-action" disabled={busy} onClick={event => void withButtonMotion(event.currentTarget, () => run(async signal => { await downloadStoreBackup(storeId, mode, signal); if (!signal.aborted) setNotice("数据文件已准备下载"); }))}>下载数据文件</button>

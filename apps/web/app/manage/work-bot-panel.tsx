@@ -35,28 +35,28 @@ export function WorkBotPanel({ storeId, catalog, settings, busy, run, reload }: 
   const services = catalog.serviceItems.filter((item) => item.isEnabled && !item.deletedAt);
 
   return <section className="manage-section work-bot-panel" data-motion-content>
-    <header className="work-bot-intro">
-      <div><p className="eyebrow">微信群 · 智能记工</p><h2>让机器人听懂店里的话</h2><p>写下大家常用的说法，机器人会结合店铺项目理解群消息。</p></div>
-      <span className="status-chip">{settings.groups.length ? t(`已接入 ${settings.groups.length} 个群`) : "等待绑定微信群"}</span>
-    </header>
-
     <section className="manage-card">
-      <div className="manage-heading"><div><p className="eyebrow">店铺专属说明</p><h2>记工黑话</h2></div><span className="work-bot-tag">自然语言</span></div>
-      <p className="field-help">像教新同事一样，描述黑话、简称和记工习惯。保存后，机器人会在处理下一条消息时读取这些说明。</p>
+      <div className="manage-heading"><h2 id="work-bot-instructions-label">记工黑话</h2></div>
       <form className="work-bot-editor" onSubmit={(event) => { event.preventDefault(); void run(async () => {
         await apiRequest(`/stores/${storeId}/work-bot/instructions`, { method: "PATCH", body: { instructions, version: draft?.version ?? settings.instructionsVersion } });
         await reload(); setDraft(null); setSaved(true);
       }); }}>
-        <label htmlFor="work-bot-instructions">店里怎么说，就在这里怎么写</label>
-        <textarea id="work-bot-instructions" maxLength={12000} rows={10} disabled={busy} value={instructions} placeholder={'例如：\n大家说“大力”或 deep 时，通常指深层组织按摩。\n“脚”是足疗，“加石头”是添加热石项目。\n“评论”指评论折扣；没有提到时不要自动添加。\n如果说法不明确，先请员工补充信息。'} onChange={(event) => { setDraft({ text: event.target.value, version: draft?.version ?? settings.instructionsVersion }); setSaved(false); }} />
-        <div className="work-bot-editor-footer"><span className="field-help" role="status">{saved ? "说明已保存" : dirty ? "有未保存的修改" : "说明会与项目、员工、折扣和加项一起提供给机器人"} · {instructions.length.toLocaleString(locale)} / 12,000</span><button className="primary-action compact" disabled={busy || !dirty} type="submit">{busy ? "处理中…" : "保存说明"}</button></div>
+        <textarea id="work-bot-instructions" aria-labelledby="work-bot-instructions-label" maxLength={12000} rows={10} disabled={busy} value={instructions} placeholder={'例如：\n大家说“大力”或 deep 时，通常指深层组织按摩。\n“脚”是足疗，“加石头”是添加热石项目。\n“评论”指评论折扣；没有提到时不要自动添加。\n如果说法不明确，先请员工补充信息。'} onChange={(event) => { setDraft({ text: event.target.value, version: draft?.version ?? settings.instructionsVersion }); setSaved(false); }} />
+        <div className="work-bot-editor-footer"><span className="field-help">{instructions.length.toLocaleString(locale)} / 12,000</span><span className="field-help" role="status">{saved ? "说明已保存" : dirty ? "有未保存的修改" : ""}</span><button className="primary-action compact" disabled={busy || !dirty} type="submit">{busy ? "处理中…" : "保存说明"}</button></div>
       </form>
       <details className="work-bot-reference"><summary>机器人可用的项目 <span>{t(`${services.length} 项`)}</span></summary><p className="field-help">名称、价格和可用时长以项目设置为准。说明里的项目应能在这里找到。</p><div className="work-bot-services">{services.map((item) => <div key={item.id}><strong>{item.shortName}</strong><span>{item.fullName}</span><small>{item.priceOptions.map((option) => t(`${option.durationMinutes} 分钟`)).join(" / ")}</small></div>)}</div>{!services.length && <p className="empty-state">请先在项目设置中添加服务项目。</p>}</details>
     </section>
 
     <section className="manage-card">
-      <div className="manage-heading"><div><p className="eyebrow">连接与成员</p><h2>微信群绑定</h2></div><span className="work-bot-tag">{t(`${settings.groups.length} 个群`)}</span></div>
-      <p className="work-bot-hint">在群里发送 <strong>绑定店铺 6位店铺代码</strong>，然后让员工发送 <strong>绑定 员工姓名</strong>。核对下方微信身份后开启数据访问：店主和经理可查全店，员工只能查自己的历史财务。查询结果会回复到本群；未核实身份仅可操作当日记工。</p>
+      <div className="manage-heading"><h2>微信群绑定</h2><span className="work-bot-tag">{t(`${settings.groups.length} 个群`)}</span></div>
+      <details className="support-details" open={settings.groups.length === 0}>
+        <summary>{locale === "en-US" ? "Binding commands and data access" : "绑定指令与数据访问"}</summary>
+        <ol>
+          <li>{locale === "en-US" ? "In the group, send" : "在群里发送"} <code translate="no">绑定店铺</code> <span>{locale === "en-US" ? "+ 6-digit store code" : "＋ 6 位店铺代码"}</span></li>
+          <li>{locale === "en-US" ? "Each employee sends" : "员工发送"} <code translate="no">绑定</code> <span>{locale === "en-US" ? "+ employee name" : "＋ 员工姓名"}</span></li>
+        </ol>
+        <p>{locale === "en-US" ? "Unverified employees can work on today’s records. After verification, owners and managers can query the store and employees can query their own history. Replies appear in the group." : "未核实身份时可操作当日记工。核实后，店主和经理可查全店，员工可查自己的历史财务。结果会发到群里。"}</p>
+      </details>
       {!settings.groups.length ? <div className="empty-state">还没有绑定的微信群。完成绑定后，可在这里管理群和员工。</div> : <div className="work-bot-groups">{settings.groups.map((group) => <details className="work-bot-group" key={group.id}>
         <summary><span><strong>微信群</strong><small translate="no">{group.groupId}</small></span><span className="work-bot-tag">{t(`${group.memberBindings.length} 位员工`)}</span></summary>
         <div className="work-bot-group-body"><p className="field-help">机器人：<span translate="no">{group.botId}</span> · 更新于 {formatTime(group.updatedAt, locale)}</p>
@@ -68,7 +68,7 @@ export function WorkBotPanel({ storeId, catalog, settings, busy, run, reload }: 
     </section>
 
     <section className="manage-card">
-      <div className="manage-heading"><div><p className="eyebrow">最近动态</p><h2>机器人操作</h2></div><span className="work-bot-tag">{t(`最近 ${Math.min(settings.operations.length, 100)} 条`)}</span></div>
+      <div className="manage-heading"><h2>机器人操作</h2><span className="work-bot-tag">{t(`最近 ${Math.min(settings.operations.length, 100)} 条`)}</span></div>
       <div className="work-bot-operations">{settings.operations.slice(0, 100).map((item) => <details className="work-bot-operation" key={item.id}><summary><span className="work-bot-operation-meta"><strong>{intentLabels[item.intent] ?? "机器人消息"}</strong><time dateTime={item.createdAt}>{formatTime(item.createdAt, locale)}</time></span><span className="work-bot-preview" translate="no">{item.rawText}</span><span className="work-bot-operation-result">{item.errorCode ? "处理异常" : "查看回复"}</span></summary><div className="work-bot-message"><span>原消息</span><p translate="no">{item.rawText}</p><span>机器人回复</span><p translate="no">{item.reply}</p><small>结果：<span translate="no">{item.outcome}</span></small></div></details>)}</div>
       {!settings.operations.length && <p className="empty-state">还没有机器人操作。群里的记工消息会显示在这里。</p>}
     </section>

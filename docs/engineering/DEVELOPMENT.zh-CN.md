@@ -2,7 +2,7 @@
 
 **[English](DEVELOPMENT.md)** | **简体中文**
 
-> 适用版本：`1.70.0`
+> 适用版本：`1.73.2`
 
 本文只记录当前仓库的开发流程。业务含义看 [`PRODUCT.md`](../product/PRODUCT.zh-CN.md)，代码边界看 [`ARCHITECTURE.md`](ARCHITECTURE.zh-CN.md)，HTTP 细节看 [`API.md`](API.zh-CN.md)。
 
@@ -24,7 +24,7 @@ pnpm db:deploy
 pnpm dev
 ```
 
-本地测试自动轮转时，在根目录 `.env` 中将 `DISPATCH_ROTATION_STORE_ID` 设为本地店铺 UUID。留空可测试每周出勤和手动调序。
+任何本地店铺均可选择两种内置排位规则。如需测试已启用自动排位但尚未保存规则 ID 的旧配置，在根目录 `.env` 中将 `DISPATCH_ROTATION_STORE_ID` 设为该店铺 UUID。
 
 Web 固定使用 `http://localhost:3000`，用 `curl --fail` 确认可访问，不默认调用浏览器。保留原因：遵循用户的代码验证偏好，并确保验收端口稳定。API 存活与就绪检查分别是：
 

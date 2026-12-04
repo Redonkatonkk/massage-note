@@ -22,12 +22,12 @@ describe("dated full-time settings contracts", () => {
   });
   it("preserves the optional leave date and rejects invalid dates", () => {
     const snapshot = { schemaVersion: 2, generatedAt: "2026-11-05", entries: [{ membershipId: id, displayName: "A", employmentType: "FULL_TIME", lastPosition: 1, lastBusinessDate: "2026-11-01", generatedPosition: 3, fullTimePosition: 3, ties: [], leaveStartDate: "2026-11-02" }] };
-    expect(rankingExplanationSchema.parse(snapshot).entries[0]?.leaveStartDate).toBe("2026-11-02");
+    expect(rankingExplanationSchema.parse(snapshot)).toMatchObject({ entries: [{ leaveStartDate: "2026-11-02" }] });
     expect(rankingExplanationSchema.safeParse({ ...snapshot, entries: [{ ...snapshot.entries[0], leaveStartDate: "yesterday" }] }).success).toBe(false);
   });
   it("preserves version three rotation references and rejects invalid reference types", () => {
     const snapshot = { schemaVersion: 3, generatedAt: "2027-02-02", fullTimeOrder: [id], entries: [], fullTimeRotation: { rule: "PART_TIME_HEAD", referenceHead: { membershipId: id, displayName: "K", employmentType: "PART_TIME", businessDate: "2027-02-01" }, movedMembershipIds: [] } };
-    expect(rankingExplanationSchema.parse(snapshot).fullTimeRotation).toEqual(snapshot.fullTimeRotation);
+    expect(rankingExplanationSchema.parse(snapshot)).toMatchObject({ fullTimeRotation: snapshot.fullTimeRotation });
     expect(rankingExplanationSchema.safeParse({ ...snapshot, fullTimeRotation: { ...snapshot.fullTimeRotation, referenceHead: { ...snapshot.fullTimeRotation.referenceHead, employmentType: "UNKNOWN" } } }).success).toBe(false);
   });
 });

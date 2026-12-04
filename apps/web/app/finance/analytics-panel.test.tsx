@@ -288,6 +288,12 @@ it("摘要在前，平均曲线与日历为主图，其余六图及全部明细�
   expect(container.querySelector(".analytics-daily-revenue")).not.toBeNull();
   expect(container.querySelector(".hourly-details")).not.toBeNull();
   expect(container.querySelector(".analytics-heat-table")).not.toBeNull();
+  const heatmap = container.querySelector(".analytics-heatmap")!;
+  const heatCell = heatmap.querySelector("button")!;
+  expect(heatCell.getAttribute("aria-pressed")).toBe("false");
+  await act(async () => heatCell.focus());
+  expect(heatCell.getAttribute("aria-pressed")).toBe("true");
+  expect(heatmap.querySelector(".analytics-readout")?.textContent).toBe(heatCell.getAttribute("aria-label"));
   expect([...report.querySelectorAll("button")].some(button => button.textContent === "显示全部列")).toBe(true);
 });
 

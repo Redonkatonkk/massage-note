@@ -1,4 +1,4 @@
-import { dispatchRuleIdSchema } from "./store.js";
+import { firstToLastDispatchRule, fullTimePartTimeDispatchRule } from "./store.js";
 import { z } from "zod";
 import {
   businessDateSchema,
@@ -81,19 +81,22 @@ export const fullTimeRotationBasisSchema = z.object({
   movedMembershipIds: z.array(z.string()),
 });
 
-export const rankingExplanationSchema = z.object({
-  ruleId: dispatchRuleIdSchema.optional(),
+const visibleRankingEntrySchema = z.object({
+  membershipId: z.string(),
+  displayName: z.string(),
+  lastPosition: z.number().int().positive().nullable(),
+  lastBusinessDate: z.string().nullable(),
+  generatedPosition: z.number().int().positive(),
+});
+
+const fullTimeRankingExplanationSchema = z.object({
+  ruleId: z.literal(fullTimePartTimeDispatchRule).optional(),
   schemaVersion: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   generatedAt: z.string(),
   fullTimeOrder: z.array(z.string()).optional(),
   fullTimeRotation: fullTimeRotationBasisSchema.optional(),
-  entries: z.array(z.object({
-    membershipId: z.string(),
-    displayName: z.string(),
+  entries: z.array(visibleRankingEntrySchema.extend({
     employmentType: z.enum(["FULL_TIME", "PART_TIME"]),
-    lastPosition: z.number().int().positive().nullable(),
-    lastBusinessDate: z.string().nullable(),
-    generatedPosition: z.number().int().positive(),
     targetPosition: z.number().int().positive().nullable().optional(),
     fullTimePosition: z.number().int().positive().nullable().optional(),
     leaveStartDate: businessDateSchema.optional(),
@@ -104,4 +107,21 @@ export const rankingExplanationSchema = z.object({
     })),
   })),
 });
+
+const firstToLastRankingExplanationSchema = z.object({
+  ruleId: z.literal(firstToLastDispatchRule),
+  schemaVersion: z.union([z.literal(4), z.literal(5)]),
+  generatedAt: z.string(),
+  referenceHead: z.object({
+    businessDate: businessDateSchema,
+    membershipId: z.string(),
+    displayName: z.string(),
+  }).nullable(),
+  entries: z.array(visibleRankingEntrySchema),
+});
+
+export const rankingExplanationSchema = z.union([
+  fullTimeRankingExplanationSchema,
+  firstToLastRankingExplanationSchema,
+]);
 export type RankingExplanation = z.infer<typeof rankingExplanationSchema>;

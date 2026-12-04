@@ -7,12 +7,12 @@ import { apiBase, apiRequest, errorMessage } from "../../lib/api";
 import { formatUsdPrecise } from "../../lib/money";
 import type { FinanceSummaryResponse } from "../../lib/types";
 import { useLanguage } from "../language-provider";
-import { UiIcon, type IconName } from "../ui/primitives";
+import { UiIcon } from "../ui/primitives";
 import { Chart } from "./analytics-chart";
 import { monthlyAverageDays, monthlyChange, monthlyComparisonPeriods, monthlyQuery, monthlyRanges, shiftMonth, type MonthlyHighlightFilter } from "./monthly-summary";
 
 type Totals = FinanceSummaryResponse["totals"];
-type Metric = { key: keyof Totals; label: string; caption: string; icon: IconName };
+type Metric = { key: keyof Totals; label: string };
 
 function useMonthlyRequest<T>(path: string | null, revision: FinanceSummaryResponse | null) {
   const [result, setResult] = useState<{ path: string; data: T | null; error: string; loading: boolean } | null>(null);
@@ -62,10 +62,10 @@ export function MonthlySummaryDashboard({ storeId, today, month, highlightFilter
   const averageResult = useMonthlyRequest<FinanceAnalyticsResponse>(canViewStoreTrend ? `/stores/${storeId}/finance/analytics?${new URLSearchParams({ dateFrom: ranges.previousFrom, dateTo: ranges.dateTo, highlightFilter })}` : null, current);
   const previous = previousResult.data;
   const metrics: Metric[] = [
-    { key: "totalTurnoverCents", label: t("月度总流水", "Monthly turnover"), caption: t("折后大费＋卖卡－礼卡核销", "Discounted services + card sales − redemptions"), icon: "wallet" },
-    { key: "storeIncomeCents", label: t("月度店铺收入", "Monthly store income"), caption: t("店铺经营收入，已含礼卡净收支", "Store earnings, including net gift card flows"), icon: "store" },
-    { key: "totalIncomeCents", label: t("月度总收入", "Monthly total income"), caption: t("店铺＋店长／经理收入－刷卡手续费", "Store + owner/manager earnings − card fees"), icon: "chart" },
-    { key: "recordCount", label: t("服务单数", "Service records"), caption: t("含待结账记工，不含卖卡", "Includes pending services; excludes card sales"), icon: "log" },
+    { key: "totalTurnoverCents", label: t("月度总流水", "Monthly turnover") },
+    { key: "storeIncomeCents", label: t("月度店铺收入", "Monthly store income") },
+    { key: "totalIncomeCents", label: t("月度总收入", "Monthly total income") },
+    { key: "recordCount", label: t("服务单数", "Service records") },
   ];
   const changeText = (value: number, baseline: number, count = false) => {
     const change = monthlyChange(value, baseline);
@@ -109,7 +109,7 @@ export function MonthlySummaryDashboard({ storeId, today, month, highlightFilter
 
   return <section className="monthly-finance" data-motion-content aria-label={t("月度汇总", "Monthly summary")} aria-busy={loading}>
     <header className="monthly-finance__toolbar">
-      <div><p className="eyebrow">{t("每月经营账本", "MONTHLY FINANCES")}</p><h2>{t("月度汇总", "Monthly summary")}</h2><p>{ranges.dateFrom} — {ranges.dateTo}{ranges.partial ? t(" · 本月至今", " · Month to date") : t(" · 完整自然月", " · Full calendar month")}</p></div>
+      <div><p>{ranges.dateFrom} — {ranges.dateTo}{ranges.partial ? t(" · 本月至今", " · Month to date") : ""}</p></div>
       <div className="monthly-finance__actions">
         <button className="secondary-action" type="button" disabled={busy || loading} onClick={onRetry}>{t("刷新", "Refresh")}</button>
         <div className="monthly-finance__month-picker">
@@ -132,7 +132,6 @@ export function MonthlySummaryDashboard({ storeId, today, month, highlightFilter
       <button className="secondary-action" type="submit" disabled={busy || loading || !hasSelection}>{t("查询", "Search")}</button>
       {!hasSelection && <p role="status">{t("请至少选择一项。", "Select at least one option.")}</p>}
     </form>
-    <div className="monthly-finance__context"><p>{t("对比范围", "Comparison")}: {periods.slice(1).map(period => `${period.dateFrom} — ${period.dateTo}`).join(" · ")}{ranges.partial ? t(" · 同期（按日历日期对齐）", " · Same day-of-month ranges") : t(" · 完整自然月", " · Full calendar months")}</p><p>{t("汇总金额含未日结记录；均线仅使用已日结样本。总收入尚未扣除固定支出。", "Summary amounts include open days; averages use closed-day samples only. Total income is before operating expenses.")}</p></div>
     {current && current.totals.incompleteRecordCount > 0 && <div className="monthly-finance__status"><p>{t(`${current.totals.incompleteRecordCount} 单尚未结账，收入可能继续变化。`, `${current.totals.incompleteRecordCount} services await payment; amounts may change.`)}</p><button className="secondary-action" type="button" disabled={busy} onClick={() => onViewDetails(t("待结账记工", "Pending service records"))}>{t("核对记工", "Review services")}</button></div>}
     {failed && <div className="monthly-finance__status" role="alert"><p>{t("本月财务暂时无法读取。", "Monthly finances are unavailable.")}</p><button type="button" className="secondary-action" onClick={onRetry}>{t("重新加载", "Retry")}</button></div>}
     {!current && !failed && <p className="monthly-finance__status" role="status">{t("正在读取本月财务…", "Loading monthly finances…")}</p>}
@@ -141,9 +140,8 @@ export function MonthlySummaryDashboard({ storeId, today, month, highlightFilter
       {metrics.map(metric => {
         const value = current?.totals[metric.key], baseline = previous?.totals[metric.key];
         return <article className="monthly-finance__metric" key={metric.key}>
-          <button type="button" disabled={!current || busy} onClick={() => onViewDetails(metric.label)}><span><UiIcon name={metric.icon} />{metric.label}</span><strong key={value ?? "empty"} data-motion-change>{valueText(value, metric.key === "recordCount")}</strong></button>
+          <button type="button" disabled={!current || busy} onClick={() => onViewDetails(metric.label)}><span>{metric.label}{current && !busy && <UiIcon name="arrow" />}</span><strong key={value ?? "empty"} data-motion-change>{valueText(value, metric.key === "recordCount")}</strong></button>
           <div className="monthly-finance__metric-comparison">{value != null && baseline != null ? <><span className={`monthly-finance__change ${value > baseline ? "is-up" : value < baseline ? "is-down" : ""}`}>{changeText(value, baseline, metric.key === "recordCount")}</span><small>{t("较上月", "vs. previous month")}</small></> : <small>{previousResult.loading ? t("正在读取对比…", "Loading comparison…") : t("暂无可用对比", "Comparison unavailable")}</small>}</div>
-          <p>{metric.caption}</p>
         </article>;
       })}
     </div>
@@ -162,13 +160,13 @@ export function MonthlySummaryDashboard({ storeId, today, month, highlightFilter
         <dl className="monthly-finance__payment-list">{paymentSources.map(source => <div key={source.label}><dt><i style={{ background: source.color }} />{source.label}</dt><dd>{money(source.value)}<small>{paymentTotal > 0 ? `${(source.value / paymentTotal * 100).toFixed(1)}%` : "—"}</small></dd></div>)}</dl>{paymentTotal === 0 && <p className="monthly-finance__note">{t("本月暂无已录入的服务收款。", "No service payments recorded this month.")}</p>}</> : <p className="empty-state">{t("等待本月数据", "Waiting for monthly data")}</p>}
       </section>
     </div>
-    <section className="monthly-finance__panel monthly-finance__comparison"><header><h2>{t("月度指标对照", "Monthly comparison")}</h2><p>{t("所选月及前两个月 · 相同统计口径，金额保留美分", "Selected month and the two preceding months · Consistent definitions and exact cents")}</p></header>
+    <section className="monthly-finance__panel monthly-finance__comparison"><header><h2>{t("月度指标对照", "Monthly comparison")}</h2></header>
       <div className="monthly-finance__comparison-table"><table><thead><tr><th scope="col">{t("指标", "Metric")}</th>{periods.map(period => <th key={period.month} scope="col">{period.month}<small>{period.dateFrom.slice(5)} — {period.dateTo.slice(5)}</small></th>)}<th scope="col">{t("较上月", "vs. previous month")}</th></tr></thead><tbody>{monthlyRows.map(row => {
         const value = current?.totals[row.key], baseline = previous?.totals[row.key];
         return <tr key={row.key}><th scope="row">{row.label}</th>{[current, previous, earlierResult.data].map((data, index) => <td key={periods[index]!.month} data-label={`${periods[index]!.month} (${periods[index]!.dateFrom.slice(8)}–${periods[index]!.dateTo.slice(8)})`}>{valueText(data?.totals[row.key], row.count)}</td>)}<td data-label={t("较上月", "vs. previous month")}>{value != null && baseline != null ? changeText(value, baseline, row.count) : "—"}</td></tr>;
       })}</tbody></table></div><p className="monthly-finance__note">{t("日均营业额仅按各自范围内已日结天数计算；无日结显示 —。折扣和手续费增加仅表示金额变化。", "Average revenue uses each period’s closed days; no closed days shows —. Higher discounts or fees only indicate an amount change.")}</p>
     </section>
-    <details className="monthly-finance__definitions"><summary>{t("查看财务口径", "Financial definitions")}</summary><p>{t("总流水＝折后大费＋礼物卡销售－礼物卡核销（大费和小费）。店铺收入沿用原有服务端口径，礼物卡净收支只计一次。总收入＝店铺收入＋店长记工收入＋经理记工收入－刷卡手续费，尚未扣除房租等固定支出。员工收入包含所有记工人员的大费工资和小费，不等于已发工资。", "Turnover = discounted service performance + gift card sales − gift card redemptions (service fees and tips). Store income follows existing server calculations, counting gift card net flows once. Total income = store income + owner service earnings + manager service earnings − card fees, before rent and other operating expenses. Employee earnings include service wages and tips for all service providers and do not represent wages already paid.")}</p></details>
+    <details className="monthly-finance__definitions"><summary>{t("查看财务口径", "Financial definitions")}</summary><p>{t("汇总金额含未日结记录。总流水＝折后大费＋礼物卡销售－礼物卡核销（大费和小费）。店铺收入沿用原有服务端口径，礼物卡净收支只计一次。总收入＝店铺收入＋店长记工收入＋经理记工收入－刷卡手续费，尚未扣除房租等固定支出。员工收入包含所有记工人员的大费工资和小费，不等于已发工资。", "Summary amounts include open days. Turnover = discounted service performance + gift card sales − gift card redemptions (service fees and tips). Store income follows existing server calculations, counting gift card net flows once. Total income = store income + owner service earnings + manager service earnings − card fees, before rent and other operating expenses. Employee earnings include service wages and tips for all service providers and do not represent wages already paid.")}</p></details>
     {current && children}
   </section>;
 }

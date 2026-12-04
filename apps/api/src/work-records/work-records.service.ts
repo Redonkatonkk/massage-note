@@ -1,5 +1,5 @@
 import { dateAtUtc } from "../common/utc-date.js";
-import { automaticDiscounts, type MondayThursdayAutoDiscountSettings } from "../common/automatic-discounts.js";
+import { automaticDiscounts } from "../common/automatic-discounts.js";
 import { businessDateFor, deviceNow, deviceTimezone } from "../common/device-time.js";
 import type { SaveWorkRecordInput } from "@massage-note/contracts";
 import { isGiftCardUsername } from "@massage-note/contracts";
@@ -29,6 +29,7 @@ import {
   multiplyByBps,
   resolveCommission,
   resolveCustomItemCommission,
+  type ServiceAutomaticDiscount,
 } from "@massage-note/domain";
 import { PrismaService } from "../database/prisma.service.js";
 import { ensureBoardRow } from "../common/ensure-board-row.js";
@@ -37,7 +38,7 @@ import { IdempotencyService } from "../common/idempotency.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 import { reopenChangedCashSettlements, type CashSettlementChange } from "../finance/cash-settlement-changes.js";
 
-interface DesiredServiceSnapshot {
+interface DesiredServiceSnapshot extends ServiceAutomaticDiscount {
   sourceServiceItemId: string | null;
   isCustom: boolean;
   name: string;
@@ -217,6 +218,7 @@ export class WorkRecordsService {
       let commissionBps: number;
       let commissionSource: string;
       let isCustom: boolean;
+      let serviceDiscount: ServiceAutomaticDiscount = {};
 
       if (input.serviceItemId) {
         const { item, option } = await this.resolveServiceSelection(
@@ -243,6 +245,10 @@ export class WorkRecordsService {
         serviceName = item.fullName;
         shortName = item.shortName;
         amountCents = option.priceCents;
+        serviceDiscount = {
+          automaticDiscountAmountCents: option.automaticDiscountAmountCents,
+          automaticDiscountRateBps: option.automaticDiscountRateBps,
+        };
         durationMinutes = option.durationMinutes;
         commissionBps = commission.bps;
         commissionSource = commission.source;
@@ -270,9 +276,10 @@ export class WorkRecordsService {
       }
 
       const wageCents = multiplyByBps(amountCents, commissionBps);
-      const discounts = this.applyMondayThursdayAutoDiscount(
+      const discounts = automaticDiscounts(
         store,
         businessDate,
+        { amountCents, ...serviceDiscount },
         amountCents,
         [],
         input.isHighlighted ?? false,
@@ -314,6 +321,7 @@ export class WorkRecordsService {
               shortName,
               amountCents,
               durationMinutes,
+              ...serviceDiscount,
               commissionBps,
               commissionSource,
               wageCents,
@@ -582,15 +590,17 @@ export class WorkRecordsService {
           const automaticDiscountSuppressed =
             input.automaticDiscountSuppressed ??
             record.automaticDiscountSuppressed;
-          const discounts = automaticDiscountSuppressed || service === null
-            ? manualDiscounts
-            : this.applyMondayThursdayAutoDiscount(
+          const discounts = [
+            ...manualDiscounts,
+            ...(automaticDiscountSuppressed || service === null ? [] : automaticDiscounts(
                 store,
                 businessDate,
+                service,
                 grossFeeBaseCents,
                 manualDiscounts,
                 input.isHighlighted ?? record.isHighlighted,
-              );
+            )),
+          ];
           let manualPriceFlag = record.manualPriceFlag;
           if (service?.isCustom) {
             manualPriceFlag = false;
@@ -1272,7 +1282,7 @@ export class WorkRecordsService {
     employee: StoreMembership,
     employeeDefaultBps: number | null,
     effectiveAt: Date,
-    current: {
+    current: (ServiceAutomaticDiscount & {
       sourceServiceItemId: string | null;
       isCustom: boolean;
       name: string;
@@ -1281,7 +1291,7 @@ export class WorkRecordsService {
       durationMinutes: number;
       commissionBps: number;
       commissionSource: string;
-    } | null,
+    }) | null,
     input: UpdateWorkRecordInput,
     employeeOrTimeChanged: boolean,
     mayOverrideCommission: boolean,
@@ -1309,6 +1319,8 @@ export class WorkRecordsService {
       ? (current?.amountCents ?? 0n)
       : BigInt(input.mainServiceAmountCents);
     let durationMinutes = current?.durationMinutes ?? 0;
+    let automaticDiscountAmountCents = current?.automaticDiscountAmountCents ?? null;
+    let automaticDiscountRateBps = current?.automaticDiscountRateBps ?? null;
     let commissionBps = current?.commissionBps ?? 0;
     let commissionSource = current?.commissionSource ?? "";
 
@@ -1333,6 +1345,10 @@ export class WorkRecordsService {
         employeeDefaultBps,
         storeDefaultBps,
       });
+      if (sourceServiceItemId !== item.id || durationMinutes !== option.durationMinutes) {
+        automaticDiscountAmountCents = option.automaticDiscountAmountCents;
+        automaticDiscountRateBps = option.automaticDiscountRateBps;
+      }
       sourceServiceItemId = item.id;
       isCustom = false;
       name = item.fullName;
@@ -1350,6 +1366,8 @@ export class WorkRecordsService {
       });
       sourceServiceItemId = null;
       isCustom = true;
+      automaticDiscountAmountCents = null;
+      automaticDiscountRateBps = null;
       name = input.customService.name;
       shortName = input.customService.shortName;
       amountCents = input.mainServiceAmountCents === undefined
@@ -1403,6 +1421,8 @@ export class WorkRecordsService {
       shortName,
       amountCents,
       durationMinutes,
+      automaticDiscountAmountCents,
+      automaticDiscountRateBps,
       commissionBps,
       commissionSource,
       wageCents: multiplyByBps(amountCents, commissionBps),
@@ -1611,24 +1631,6 @@ export class WorkRecordsService {
       });
     }
     return result;
-  }
-
-  private applyMondayThursdayAutoDiscount(
-    settings: MondayThursdayAutoDiscountSettings,
-    businessDate: string,
-    grossFeeBaseCents: bigint,
-    manualDiscounts: DesiredDiscountSnapshot[],
-    isHighlighted: boolean,
-  ): DesiredDiscountSnapshot[] {
-    const discounts = manualDiscounts.map((discount, position) => ({
-      ...discount,
-      isAutomatic: false,
-      position,
-    }));
-    return [
-      ...discounts,
-      ...(isHighlighted ? [] : automaticDiscounts(settings, businessDate, grossFeeBaseCents, discounts.length)),
-    ];
   }
 
   private reopenChangedCash(

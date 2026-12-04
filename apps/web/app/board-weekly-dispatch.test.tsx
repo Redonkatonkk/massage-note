@@ -35,7 +35,7 @@ describe("weekly settings and full-time order", () => {
     await render(); await click(button("每周排工"));
     expect(rows()).toEqual(["P", "A", "B"]);
     expect(container.querySelector(".weekly-order-handle")).toBeNull();
-    expect(container.textContent).not.toContain("内部顺序尚未初始化");
+    expect(container.textContent).not.toContain("待确认顺序");
     await click(container.querySelector<HTMLInputElement>('label[aria-label="B 星期一"] input')!);
     await click(button("保存设置"));
     expect(request.mock.calls.find(([, options]) => options?.method === "PUT")![1]!.body).toEqual({
@@ -46,6 +46,7 @@ describe("weekly settings and full-time order", () => {
     await render(); await click(button("每周排工"));
     expect(rows()).toEqual(["B", "A", "P"]);
     expect(button("应用")).toBeUndefined();
+    expect(container.querySelector("th[data-selected-weekday]")?.textContent).toBe("星期一");
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="调整 B 的全职顺序"]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
     expect(rows()).toEqual(["A", "B", "P"]);
     await click(container.querySelector<HTMLInputElement>('label[aria-label="B 星期一"] input')!);
@@ -102,7 +103,7 @@ describe("weekly settings and full-time order", () => {
     config.fullTimeOrder = null; requestSetup = 1;
     await render();
     expect(container.querySelector("dialog")!.open).toBe(true);
-    expect(container.textContent).toContain("内部顺序尚未初始化");
+    expect(container.textContent).toContain("待确认顺序");
     request.mockRejectedValueOnce(new Error("表格已变化"));
     await click(button("保存设置"));
     expect(container.querySelector("dialog")!.open).toBe(true);
@@ -112,7 +113,9 @@ describe("weekly settings and full-time order", () => {
   it("keeps closed-day order read-only while saving weekly attendance", async () => {
     config.orderReadOnly = true;
     await render(); await click(button("每周排工"));
-    expect(container.querySelector<HTMLButtonElement>('.weekly-order-handle')!.disabled).toBe(true);
+    expect(container.querySelector(".weekly-order-handle")).toBeNull();
+    expect(container.querySelector(".weekly-dispatch-context [role=status]")?.textContent).toBe("顺序只读");
+    expect(container.querySelector<HTMLInputElement>(".weekly-dispatch-table input")?.disabled).toBe(false);
     await click(button("保存设置"));
     expect(request.mock.calls.find(([, options]) => options?.method === "PUT")![1]!.body).toEqual({ version: 4, schedule: config.schedule });
   });

@@ -429,14 +429,6 @@ export function FinancePageClient() {
   }
 
   const financeTabs = financeNavigationTabs(membership.role);
-  const pageDescriptions = {
-    summary: "按月查看收入、月度对比与员工小计。",
-    analytics: "查看营业趋势、服务时段与每周客流分布。",
-    expenses: "按月核对固定支出、周期预算与实际账单。",
-    closing: canManage ? "逐项核对记工与员工现金，再完成营业日日结。" : "查看自己的当日收入、现金与服务明细。",
-    giftCards: "从销售到核销，追踪每张礼物卡的完整记录。",
-    payroll: canManage ? "选择员工与日期范围，核对工资后记录支付。" : "查看自己的工资结算与支付明细。",
-  };
   const closingHasBlockingWarnings = closing
     ? hasBlockingClosingWarnings(closing.warnings.filter(warning => warning.code !== "CASH_UNSETTLED"))
     : false;
@@ -447,7 +439,7 @@ export function FinancePageClient() {
   return (
     <Workspace className={`app-shell finance-shell${tab === "payroll" ? " finance-shell--payroll" : ""}`} navigation={{ active: "finance", storeId: membership.store.id, role: membership.role, activeTab: tab, onTabChange: selectTab, assistant: <FloatingAiAssistant key={`finance-ai-${membership.store.id}`} storeId={membership.store.id} timezone={membership.store.timezone} type="finance" /> }}>
       <header className="topbar">
-        <div><p className="eyebrow">{membership.store.name}</p><h1>{financeTabs.find(([value]) => value === tab)?.[1]}</h1><p className="business-date">{pageDescriptions[tab]} {!isReport && <span className={`sync-status ${realtimeState === "网络已断开" ? "offline" : ""}`}>{realtimeState}</span>}</p></div>
+        <div><p className="eyebrow">{membership.store.name}</p><h1>{financeTabs.find(([value]) => value === tab)?.[1]}</h1>{!isReport && <p className="business-date"><span className={`sync-status ${realtimeState === "网络已断开" ? "offline" : ""}`}>{realtimeState}</span></p>}</div>
         <a className="store-switcher header-link" href={appHref("/")}>返回今日记工</a>
       </header>
 
@@ -520,7 +512,7 @@ export function FinancePageClient() {
           </div>
           {closing.warnings.length > 0 && <div className="warning-list" data-motion-content>{closing.warnings.map((warning) => <article key={warning.code}><div className="warning-list__heading"><strong>{warning.labelZh}</strong><span>{warning.count} <span>{warning.code === "CASH_UNSETTLED" ? "位员工" : "条记录"}</span></span></div>{warning.blocking === false && <p className="warning-list__notice">仅提醒，不影响正常日结</p>}{warning.recordIds.length > 0 && <div className="warning-record-links">{warning.recordIds.map((recordId, index) => <button className="secondary-action compact" key={recordId} type="button" disabled={busy} onClick={() => openWarningRecord(recordId)} aria-label={`查看${warning.labelZh}第 ${index + 1} 单`}>查看第 {index + 1} 单</button>)}</div>}</article>)}</div>}
           <ClosingWorkspace delivery={<section className="closing-delivery-panel">
-              <div><strong>员工个人日结短信</strong><p>{!closing.isClosed ? "未日结也可从个人日结逐人发送，发送状态显示在下方。" : closingDeliveries?.batchBlockedReason ?? "直接排队所有已开启接收、号码有效且当天有记工的员工。"}</p></div>
+              <div><strong>员工个人日结短信</strong>{!closing.isClosed ? <p>日结前可逐人发送。</p> : closingDeliveries?.batchBlockedReason && <p>{closingDeliveries.batchBlockedReason}</p>}</div>
               {closing.isClosed && <button className="primary-action" type="button" disabled={busy || closingDeliveries?.batchAllowed === false} onClick={() => run(queueClosingDeliveries)}>{closingDeliveries?.batchAllowed === false ? "仅可逐人补发" : "发送员工小结"}</button>}
               {closingDeliveries && <ClosingDeliveryQueue value={closingDeliveries} busy={busy} onCancel={(delivery) => void run(() => cancelClosingDelivery(delivery))} />}
           </section>}>
@@ -548,7 +540,6 @@ export function FinancePageClient() {
           <div className="date-toolbar"><div className="business-date-field"><span>营业日</span><BusinessDatePicker storeId={membership.store.id} value={cashDate} max={day.businessDate} ariaLabel="选择日结营业日" onChange={setCashDate} /></div><button className="secondary-action" type="button" disabled={busy} onClick={event => void withButtonMotion(event.currentTarget, () => run(async () => { await Promise.all([loadClosing(), loadCash()]); }))}>重新加载</button></div>
           <section className="personal-cash-settlement">
             <h2 className="table-title">现金结算</h2>
-            <p className="field-help">普通员工仍有现金待结时，须结清或确认强制日结。强制日结后仍可结清现金。</p>
             {cashData ? cashData.rows.filter(row => row.membershipId === membership.id).map(row => <div key={row.membershipId}>
               <p>{row.payout ? `当天待发现金 ${formatUsdPrecise(row.payout.dailyCashCents)}` : row.status === "SETTLED" ? "已全部结清" : "未结清"}</p>
               <dl className="personal-cash-amounts"><div><dt>应提交店铺</dt><dd>{money(row.cashToSubmitToStoreCents)}</dd></div><div><dt>员工应保留</dt><dd>{money(row.cashRetainedCents)}</dd></div></dl>
@@ -556,7 +547,6 @@ export function FinancePageClient() {
             </div>) : <p className="field-help">{cashLoadFailed ? "现金结算暂不可用" : "正在加载现金结算…"}{cashLoadFailed && <button className="secondary-action compact" type="button" disabled={busy} onClick={() => void run(loadCash)}>重新加载现金</button>}</p>}
             {cashData?.rows.length === 0 && <p className="empty-state">当日没有记工，无需现金结算。</p>}
           </section>
-          <p className="employee-closing-privacy">这里只显示你自己的收入、现金大费和非现金分红，不会加载或展示全店及其他员工日结。</p>
           {myClosing?.storeId === membership.store.id && myClosing.businessDate === cashDate ? <EmployeeClosingSummary key={`${myClosing.businessDate}-${myClosing.employee.membershipId}`} preview={myClosing} /> : <div className="loading-card"><span className="spinner" /><strong>正在加载个人日结…</strong></div>}
         </section>
       )}
@@ -605,7 +595,7 @@ function PayrollPanel({ storeId, businessDate, canManage, members, settlements, 
   return <section className="finance-section payroll-page" data-motion-content>
     {canManage && <EmployeeSettlementPanel key={`${storeId}:${configuredPayout}`} storeId={storeId} businessDate={businessDate} members={members} settlements={settlements} busy={busy} run={run} onSettled={reload} configuredPayout={configuredPayout} />}
     <section className="payroll-ledger-panel" aria-label="工资结算账本">
-      <header className="payroll-ledger-heading"><h2>工资结算账本</h2><p>已登记的实付工资与历史调整。</p></header>
+      <header className="payroll-ledger-heading"><h2>工资结算账本</h2></header>
       {canManage && <details className="finance-metric-group finance-metric-disclosure payroll-entry">
         <summary><strong>登记已付工资</strong><span>展开填写</span></summary>
         <PayrollEntryForm storeId={storeId} businessDate={businessDate} members={members} busy={busy} run={run} onSaved={reload} />

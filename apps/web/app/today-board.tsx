@@ -665,14 +665,14 @@ function TodayBoardContent({
       </section>}
 
 
-      {board.isClosed && <p className="closed-banner" role="status">{canChangeRowVisibility ? "这个营业日已经日结。可隐藏或恢复员工出勤，影响后续生成顺序；修改记工或员工顺序仍须先取消日结。" : "这个营业日已经日结。记工、员工顺序和显示状态均为只读；如需修改请先取消日结。"}</p>}
+      {board.isClosed && <p className="closed-banner" role="status">{canChangeRowVisibility ? t("已日结 · 仅可隐藏或恢复员工") : t("已日结 · 只读")}</p>}
       {feedback}
 
       <div className="board-section-heading"><h2>员工记工</h2><span>{visibleRows.length} <span>位员工</span></span></div>
       {employeeRosterActions}
       <section className={visibleRows.length > 0 ? "board board-panel" : "board"} id="today" ref={boardMotion} data-motion-list data-work-record-motion="true" aria-label={isCurrentBusinessDay ? "今日员工记工表" : canManage ? "历史员工记工表" : "我的历史记工表"}>
         {visibleRows.length === 0 && (
-          <div className="board-panel board-empty-state empty-state"><strong>{isCurrentBusinessDay ? "今日表格还是空的" : canManage ? "这个营业日没有记工" : "这个营业日没有你的记工"}</strong><p>{showEmployeeClockIn ? "点击上方“上班”，把自己加入今日表格。" : isCurrentBusinessDay ? "店长或经理可以把参与记工的员工加入今日表格。" : canManage ? "可以选择其他营业日继续查看。" : "这里只会显示你自己的历史记录，可以选择其他营业日继续查看。"}</p></div>
+          <div className="board-panel board-empty-state empty-state"><strong>{isCurrentBusinessDay ? "今日表格还是空的" : canManage ? "这个营业日没有记工" : "这个营业日没有你的记工"}</strong></div>
         )}
         {visibleRows.map((row) => {
           const entranceIndex = entranceOrder.get(row.id);
@@ -861,7 +861,8 @@ function TodayBoardContent({
       /></div>}
 
       {hiddenRows.length > 0 && <section className="hidden-rows-panel" aria-label="已隐藏员工管理">
-        <header><div><strong>已隐藏员工 · {hiddenRows.length}</strong><p>隐藏后排工视为该日未上班，后续生成顺序会跳过该日；记工和财务保留。恢复后重新计入出勤，今日已有顺序需重新生成。</p></div><button className="secondary-action compact" type="button" onClick={() => setShowHidden((value) => !value)}>{showHidden ? "收起隐藏内容" : "查看隐藏内容"}</button></header>
+        <header><strong>已隐藏员工 · {hiddenRows.length}</strong><button className="secondary-action compact" type="button" aria-pressed={showHidden} onClick={() => setShowHidden((value) => !value)}>{showHidden ? "收起隐藏内容" : "查看隐藏内容"}</button></header>
+        <details className="support-details"><summary>{t("对排工的影响")}</summary><p>{t("隐藏后排工视为该日未上班，后续生成顺序会跳过该日；记工和财务保留。恢复后重新计入出勤，今日已有顺序需重新生成。")}</p></details>
         <div data-motion-content>{hiddenRows.map((row) => <article key={row.id}><span className="employee-avatar" aria-hidden="true">{row.membership.displayName.slice(0, 1)}</span><div><strong>{row.membership.displayName}</strong><small>{serviceRecordCount(row.workRecords)} 条记工</small></div><button className="primary-action compact" type="button" disabled={busy || !canChangeRowVisibility} onClick={event => { const target = event.currentTarget.closest<HTMLElement>("article"); void run(() => setRowHidden(row, false, target)); }}>恢复显示</button></article>)}</div>
       </section>}
 

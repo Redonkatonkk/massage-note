@@ -76,8 +76,8 @@ describe("work bot language switching", () => {
   it("translates the populated page, attributes, counts, all intents and timestamps", async () => {
     await render();
     const text = container.textContent!;
-    for (const label of ["Help the bot understand your team", "Team terminology", "Linked WeChat groups", "Bot activity",
-      "1 group connected", "1 group", "1 employee", "Latest 10 entries", "60 minutes / 90 minutes", "Bot: bot · Updated",
+    for (const label of ["Team terminology", "Binding commands and data access", "Linked WeChat groups", "Bot activity",
+      "1 group", "1 employee", "Latest 10 entries", "60 minutes / 90 minutes", "Bot: bot · Updated",
       "Link store", "Link employee", "Start work", "Finish work", "Adjust work record", "Query records", "Manage work records",
       "Batch operation", "Help", "Bot message", "Processing error", "View reply", "Original message", "Bot reply", "Result:"]) {
       expect(text).toContain(label);
@@ -95,16 +95,16 @@ describe("work bot language switching", () => {
 
   it("switches Chinese to English and back while preserving an unsaved instruction", async () => {
     await render("zh-CN");
-    expect(container.textContent).toContain("让机器人听懂店里的话");
+    expect(container.textContent).toContain("记工黑话");
     await edit("店内自定义说明：大力 60");
     await click("English");
-    expect(container.textContent).toContain("Help the bot understand your team");
+    expect(container.textContent).toContain("Team terminology");
     expect(container.textContent).toContain("Unsaved changes");
     expect(container.querySelector(".work-bot-member__identity strong")?.textContent).toBe("今日");
     expect(container.querySelector("textarea")?.value).toBe("店内自定义说明：大力 60");
     await click("中文");
-    expect(container.textContent).toContain("让机器人听懂店里的话");
-    expect(container.textContent).toContain("已接入 1 个群");
+    expect(container.textContent).toContain("记工黑话");
+    expect(container.textContent).toContain("1 个群");
     expect(container.textContent).toContain("60 分钟 / 90 分钟");
     expect(container.querySelector("time")?.textContent).toBe(new Intl.DateTimeFormat("zh-CN", { dateStyle: "short", timeStyle: "short" }).format(new Date(timestamp)));
     expect(container.querySelector("textarea")?.value).toBe("店内自定义说明：大力 60");
@@ -116,7 +116,7 @@ describe("work bot language switching", () => {
     catalog.serviceItems = [];
     try {
       await render();
-      expect(container.textContent).toContain("Waiting for a WeChat group");
+      expect(container.querySelector<HTMLDetailsElement>(".work-bot-panel .support-details")?.open).toBe(true);
       expect(container.textContent).toContain("No WeChat groups are linked yet.");
       expect(container.textContent).toContain("No bot activity yet.");
       expect(container.textContent).toContain("Add services in service settings first.");

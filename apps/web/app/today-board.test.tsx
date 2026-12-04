@@ -627,7 +627,7 @@ describe("历史员工出勤隐藏", () => {
     props.board.isClosed = true;
     props.board.rows[0]!.workRecords = [ordinary];
     await render();
-    expect(document.querySelector(".closed-banner")!.textContent).toContain("影响后续生成顺序");
+    expect(document.querySelector(".closed-banner")!.textContent).toContain("仅可隐藏或恢复员工");
     expect(document.querySelector(".row-actions")!.textContent).toBe("隐藏");
     expect(document.querySelector('.row-actions [aria-label="上移"], .row-actions [aria-label="下移"]')).toBeNull();
     expect(document.querySelector(".add-record")).toBeNull();
@@ -1356,8 +1356,9 @@ describe("详细记工新建与零实收", () => {
   });
   it("已结账记录四项清零后走原子保存并清除旧付款", async () => {
     await editor(false);
+    expect(document.querySelector(".record-save-status")?.textContent).toBe("保存后已结账");
     for (const input of document.querySelectorAll<HTMLInputElement>(".payment-method-rows input")) await inputValue(input, "0");
-    expect(document.querySelector(".record-save-help")!.textContent).toContain("待结账");
+    expect(document.querySelector(".record-save-status")?.textContent).toBe("保存后待结账");
     await click("保存");
     expect(writes()).toEqual([["/stores/store/work-records/ordinary/save", expect.objectContaining({ body: expect.objectContaining({ payment: { version: ordinary.version, cashServiceCents: 0, cardServiceCents: 0, cashTipCents: 0, cardTipCents: 0, giftCardServiceCents: 0, giftCardTipCents: 0, giftCardSerialNumber: null } }) })]]);
   });

@@ -1,10 +1,13 @@
 import { Body, Controller, Get, Headers, Param, Post, UseGuards } from "@nestjs/common";
 import { closingDeliveryCompleteSchema, closingDeliveryFailureSchema, closingDeliveryReceiptSchema, prepareClosingTextSchema, uuidSchema } from "@massage-note/contracts";
+import { z } from "zod";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import { SessionAuthGuard } from "../auth/session-auth.guard.js";
 import { parseRequest } from "../common/zod-request.js";
 import { DispatchSmsDeliveriesService } from "./dispatch-sms-deliveries.service.js";
+
+const authorizeDispatchSmsSchema = prepareClosingTextSchema.extend({ startDispatch: z.literal(true).optional() });
 
 @Controller("stores/:storeId/dispatch-sms")
 @UseGuards(SessionAuthGuard)
@@ -33,7 +36,7 @@ export class DispatchSmsAgentController {
 
   @Post(":id/authorize")
   authorize(@Headers("authorization") auth: string | undefined, @Param("id") id: string, @Body() body: unknown) {
-    return this.deliveries.authorize(auth, parseRequest(uuidSchema, id), parseRequest(prepareClosingTextSchema, body).leaseToken);
+    return this.deliveries.authorize(auth, parseRequest(uuidSchema, id), parseRequest(authorizeDispatchSmsSchema, body).leaseToken);
   }
 
   @Post(":id/complete")

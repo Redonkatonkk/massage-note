@@ -18,9 +18,9 @@ export function AnalyticsAverageRevenue({ data }: { data: FinanceAnalyticsRespon
   const selected = options.filter(option => visible.includes(option.id));
   const money = (cents: string | null) => cents === null ? "—" : formatUsdPrecise(Number(cents), locale);
   return <Chart className="analytics-average-revenue" title={en ? "Average revenue curves" : "平均营业额曲线"}
-    description={en ? "30/7-day averages use closed days in the trailing calendar window, including dates before the selected start. Cumulative average runs from the selected start through each date. Open days are gaps; empty closed days count as zero. Dates follow the selected range. The vertical axis follows the lowest and highest visible values; the maximum is marked with its amount and date." : "近30天／7天按当日及此前窗口内的已日结日期取平均，包含所选起日前的样本；全日期平均从所选起日累计到当天。未日结留空，空日结计零；横轴为所选日期，纵轴按已勾选曲线的最低／最高值缩放，并标注最高值金额与日期。"}
+    description={en ? "30/7-day averages use closed days in each trailing window, including dates before the selected start. Cumulative average runs from the selected start through each date. Open days are gaps; empty closed days count as zero." : "近30天／7天均值使用各自窗口内的已日结日期，包含所选起日前的样本。累计均值从所选起日算到当天。未日结留空，空日结计零。"}
     currency fitToData controls={<fieldset className="analytics-curve-options">
-      <legend>{en ? "Select curves · multiple allowed" : "选择曲线 · 可同时显示"}</legend>
+      <legend>{en ? "Select curves" : "选择曲线"}</legend>
       {options.map(option => <label key={option.id}>
         <input type="checkbox" checked={visible.includes(option.id)} onChange={event => setVisible(current => event.target.checked ? [...current, option.id] : current.filter(id => id !== option.id))} />
         <svg width="24" height="12" viewBox="0 0 24 12" aria-hidden="true"><line x1="0" y1="6" x2="24" y2="6" stroke={option.color} strokeWidth="2.5" strokeDasharray={"dash" in option ? option.dash : undefined} /></svg>

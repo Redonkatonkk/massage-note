@@ -30,6 +30,11 @@ export const businessCutoffSchema = z
 
 export const closingImageLocaleSchema = z.enum(["zh_CN", "en_US"]);
 export const employmentTypeSchema = z.enum(["FULL_TIME", "PART_TIME"]);
+export const fullTimePartTimeDispatchRule = "FULL_TIME_PART_TIME_ROTATION";
+export const firstToLastDispatchRule = "FIRST_TO_LAST_ROTATION";
+export const dispatchRuleIdSchema = z.enum([fullTimePartTimeDispatchRule, firstToLastDispatchRule]);
+export type DispatchRuleId = z.infer<typeof dispatchRuleIdSchema>;
+
 export const optionalE164PhoneSchema = z
   .string()
   .trim()
@@ -42,6 +47,11 @@ export const createStoreSchema = z.object({
   timezone: timezoneSchema,
   businessCutoffLocal: businessCutoffSchema.default("22:00"),
   globalCommissionBps: commissionBpsSchema,
+  dispatchRuleId: dispatchRuleIdSchema.nullable().optional(),
+  ownerEmploymentType: employmentTypeSchema.optional(),
+}).refine(value => value.dispatchRuleId !== fullTimePartTimeDispatchRule || value.ownerEmploymentType !== undefined, {
+  path: ["ownerEmploymentType"],
+  message: "请选择店主用工类型",
 });
 
 export const createJoinRequestSchema = z.object({
@@ -95,10 +105,6 @@ export const dispatchSmsSettingsSchema = z.object({
 });
 
 export type DispatchSmsSettings = z.infer<typeof dispatchSmsSettingsSchema>;
-
-export const fullTimePartTimeDispatchRule = "FULL_TIME_PART_TIME_ROTATION";
-export const dispatchRuleIdSchema = z.enum([fullTimePartTimeDispatchRule]);
-export type DispatchRuleId = z.infer<typeof dispatchRuleIdSchema>;
 
 export const updateStoreSchema = z
   .object({

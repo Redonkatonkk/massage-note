@@ -3,6 +3,8 @@ import {
   approveJoinRequestSchema,
   createEmployeeSchema,
   createStoreSchema,
+  firstToLastDispatchRule,
+  fullTimePartTimeDispatchRule,
   storeCodeSchema,
   transferOwnerSchema,
   updateStoreSchema,
@@ -38,6 +40,14 @@ describe("门店输入契约", () => {
       }).success,
     ).toBe(false);
     expect(storeCodeSchema.safeParse("12345").success).toBe(false);
+  });
+
+  it("允许新店任选排位规则，全职／兼职轮转要求店主用工类型", () => {
+    const input = { storeCode: "123456", name: "新店", timezone: "America/New_York", globalCommissionBps: 5_000 };
+    expect(createStoreSchema.safeParse({ ...input, dispatchRuleId: firstToLastDispatchRule }).success).toBe(true);
+    expect(createStoreSchema.safeParse({ ...input, dispatchRuleId: fullTimePartTimeDispatchRule, ownerEmploymentType: "PART_TIME" }).success).toBe(true);
+    expect(createStoreSchema.safeParse({ ...input, dispatchRuleId: fullTimePartTimeDispatchRule }).success).toBe(false);
+    expect(createStoreSchema.safeParse({ ...input, dispatchRuleId: "UNKNOWN" }).success).toBe(false);
   });
 
   it("审批申请时默认建立参与记工的员工", () => {

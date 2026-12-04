@@ -121,7 +121,6 @@ export function ExpensesPanel({ storeId, today }: { storeId: string; today: stri
         <button type="button" className="secondary-action" disabled={busy} onClick={() => setMonth(today.slice(0, 7))}>{t("本月", "This month")}</button>
         <button type="button" className="primary-action" disabled={busy || loading || !data} onClick={() => setEditor({ mode: "create" })}>{t("新增支出", "Add expense")}</button>
       </div>
-      <p className="expenses-description">{t("按自然月分摊周期费用；常用金额每期自动沿用，当期修改覆盖完整周期。", "Recurring costs are allocated by calendar month. Each period uses the usual amount unless you change that full period.")}</p>
     </div>
     {loading && <p role="status">{t("正在更新支出…", "Updating expenses…")}</p>}
     {error && <p className="form-error" role="alert">{error} <button type="button" className="table-action" disabled={busy} onClick={() => void queue.current?.request()}>{t("刷新", "Refresh")}</button></p>}

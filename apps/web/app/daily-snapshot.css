@@ -12,7 +12,6 @@ body:has(.daily-snapshot-page--shared) > .utility-toolbar { display: none; }
 .daily-snapshot-page .daily-snapshot-state h1 { margin-bottom: 8px; font-size: 24px; }
 .daily-snapshot-state button { margin-top: 12px; }
 .daily-snapshot-page p, .daily-snapshot-page h1, .daily-snapshot-page h2, .daily-snapshot-page h3, .daily-snapshot-page dl, .daily-snapshot-page dd { margin: 0; }
-.daily-snapshot-page .daily-snapshot-preview-note { color: var(--muted); font-size: 12px; margin-bottom: 24px; }
 .daily-snapshot-page-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-bottom: 24px; }
 .daily-snapshot-page-heading > div:first-child { min-width: 0; }
 .daily-snapshot-page-heading p { color: var(--muted); margin-bottom: 4px; }
@@ -80,7 +79,6 @@ body:has(.daily-snapshot-page--shared) > .utility-toolbar { display: none; }
 .daily-snapshot-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 760px) {
   .daily-snapshot-page { padding: 76px 16px 32px; }
-  .daily-snapshot-page .daily-snapshot-preview-note { margin-bottom: 16px; }
   .daily-snapshot-page-heading { align-items: start; gap: 12px; margin-bottom: 16px; }
   .daily-snapshot-page-heading h1 { font-size: 22px; }
   .daily-snapshot-strip { grid-template-columns: minmax(0, 1fr); }

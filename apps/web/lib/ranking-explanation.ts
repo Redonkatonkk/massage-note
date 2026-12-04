@@ -1,6 +1,28 @@
 import type { RankingExplanation } from "@massage-note/contracts";
 
 export function rankingReason(entry: RankingExplanation["entries"][number], snapshot: RankingExplanation, english = false): string[] {
+  if (snapshot.schemaVersion === 4 || snapshot.schemaVersion === 5) {
+    if (!snapshot.referenceHead) return snapshot.schemaVersion === 5 ? [english
+      ? "No earlier attendance history. Keeps the board order."
+      : "没有历史排位，沿用当天看板顺序。"] : [english
+      ? "First ranking uses the weekly schedule, followed by manual additions."
+      : "首次排位沿用每周排工名单顺序，手动加入者排在其后。"];
+    if (entry.lastPosition === null) return snapshot.schemaVersion === 5 ? [english
+      ? "No previous position. Goes after employees with attendance history."
+      : "没有历史名次，排在有历史名次的员工之后。"] : [english
+      ? "Absent from the reference board. Appended in weekly schedule order, with manual additions after scheduled staff."
+      : "未出现在参考名单中。按每周排工名单顺序追加，手动加入者排在其后。"];
+    if (snapshot.schemaVersion === 5 && entry.lastBusinessDate !== snapshot.referenceHead.businessDate) return [english
+      ? `Last attended on ${entry.lastBusinessDate}, at position ${entry.lastPosition}. Employees absent from the reference board are appended by their last position, with the earlier attendance date first when positions match.`
+      : `最近一次出勤为 ${entry.lastBusinessDate}，当时排第 ${entry.lastPosition}。按历史名次追加，同名次时出勤日期较早者在前。`];
+    if (entry.lastPosition === 1) return [english
+      ? "Led the reference board. Rotates behind the other employees on that board who are working today."
+      : "上次打头，轮到参考名单中其他今日出勤者之后。"];
+    return [english
+      ? `Previously position ${entry.lastPosition}. Retains their place in the sequence after the first person moves to the end and today’s absences are removed.`
+      : `上次排第 ${entry.lastPosition}。首位移到队尾，筛掉今日休息者后，按原相对顺序排位。`];
+  }
+  if (!("employmentType" in entry)) return [];
   const reasons: string[] = [];
   if (snapshot.schemaVersion >= 2) {
     const rotation = snapshot.schemaVersion === 3 ? snapshot.fullTimeRotation : undefined;

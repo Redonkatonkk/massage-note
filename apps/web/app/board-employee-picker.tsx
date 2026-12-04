@@ -86,7 +86,6 @@ export function BoardEmployeePicker({ storeId, businessDate, members, allMembers
         <h2 id="employee-picker-title">选择今日上班员工</h2>
         <button className="close-button" type="button" disabled={busy} onClick={closeDialog}>取消</button>
       </div>
-      <p className="field-help">按点击顺序排列，取消后重新选择会排到最后。</p>
       <div className="employee-picker-options">
         {members.map((member) => {
           const index = selected.indexOf(member.id);
@@ -99,7 +98,7 @@ export function BoardEmployeePicker({ storeId, businessDate, members, allMembers
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="employee-picker-footer">
-        <span><span>已选择</span> {selected.length}</span>
+        <span role="status"><span>已选择</span> {selected.length}</span>
         <button className="primary-action" type="button" disabled={busy || disabled || selected.length === 0} onClick={() => void submit(selected, true)}>{busy ? "正在添加…" : "添加所选员工"}</button>
       </div>
     </dialog>

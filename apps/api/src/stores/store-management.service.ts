@@ -11,12 +11,12 @@ import type {
 } from "@massage-note/contracts";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { PrismaService } from "../database/prisma.service.js";
-import { fullTimePartTimeDispatchRule } from "@massage-note/contracts";
+import { dispatchRuleIdSchema, fullTimePartTimeDispatchRule } from "@massage-note/contracts";
 import { businessDateFor, hasStoreCapability } from "@massage-note/domain";
 import { lockBusinessDay } from "../common/business-day-lock.js";
 import { payrollPayoutHistory } from "../finance/payroll-payout-rules.js";
 import { dispatchSmsSettingsSelect, updateDispatchSmsSettings } from "./dispatch-sms-settings.js";
-import { activeDispatchRule, availableDispatchRules, selectedDispatchRule } from "./dispatch-rules.js";
+import { activeDispatchRule, selectedDispatchRule } from "./dispatch-rules.js";
 import { StoreAccessService } from "./store-access.service.js";
 
 function storeSnapshot(store: {
@@ -79,7 +79,7 @@ function dispatchSettings(store: { id: string; automaticDispatchEnabled: boolean
   return {
     automaticDispatchEnabled: activeDispatchRule(store) !== null,
     dispatchRuleId: selectedDispatchRule(store),
-    availableDispatchRules: availableDispatchRules(store.id),
+    availableDispatchRules: dispatchRuleIdSchema.options,
   };
 }
 
@@ -165,12 +165,8 @@ export class StoreManagementService {
               ? next.toISOString().slice(0, 10) : today;
           payoutRevision = { effectiveFrom, rules: input.payrollPayoutRules };
         }
-        const availableRules = availableDispatchRules(storeId);
         const ruleId = input.dispatchRuleId === undefined ? selectedDispatchRule(current) : input.dispatchRuleId;
         const enabled = input.automaticDispatchEnabled ?? (activeDispatchRule(current) !== null);
-        if ((ruleId !== null && !availableRules.includes(ruleId)) || (enabled && availableRules.length === 0)) {
-          throw new ConflictException({ code: "DISPATCH_RULE_UNAVAILABLE", messageZh: "当前店铺没有权限使用所选排位规则" });
-        }
         if (enabled && !ruleId) {
           throw new ConflictException({ code: "DISPATCH_RULE_REQUIRED", messageZh: "请先选择排位规则" });
         }

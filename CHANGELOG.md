@@ -4,6 +4,38 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.73.2 — 2026-12-03
+
+- Add a question mark beside the daily opening order rule in Store settings. Each rule has a day-by-day queue diagram that explains rotation, days off and newcomers.
+
+## 1.73.1 — 2026-12-03
+
+- Create or join another store from My, confirm the store by its six-digit code, and review approval or switch between memberships. The current store and role lead the page.
+
+## 1.73.0 — 2026-12-03
+
+- Configure fixed or percentage discounts independently for each service duration. Preview the discounted price in Services and commissions and apply the rule automatically to work records.
+
+## 1.72.0 — 2026-12-03
+
+- Let owners pick any existing dispatch rule during store creation. All stores can choose either rule in Store settings.
+
+## 1.71.3 — 2026-12-03
+
+- Streamline the Web workspace. Show dispatch and payment status beside their controls, give analytics compact filters and legends, and tighten settings, sign-in, help, and shared reports.
+
+## 1.71.2 — 2026-12-03
+
+- Fix tomorrow’s automatic dispatch text failing before submission because the API rejected the Mac agent’s send authorization request. Requires a NAS API update.
+
+## 1.71.1 — 2026-12-03
+
+- Order staff absent from the reference board by their most recent visible position. Earlier attendance breaks ties. Staff with no history go last.
+
+## 1.71.0 — 2026-12-03
+
+- Add First to last rotation as an optional daily opening order for every store. Rotate the previous visible head and append employees absent from that board in weekly schedule order.
+
 ## 1.70.0 — 2026-12-02
 
 - Combine shared store AI and retired audit capture with the local payroll payout rules, store-specific dispatch, and repository cleanup.

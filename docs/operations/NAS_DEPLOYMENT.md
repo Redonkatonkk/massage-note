@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](NAS_DEPLOYMENT.zh-CN.md)**
 
-> Current version: `1.70.0` · Mirror: `ghcr.io/redonkatonkk/massage-note`
+> Current version: `1.73.2` · Mirror: `ghcr.io/redonkatonkk/massage-note`
 > Historical version changes can be viewed in a unified manner [`CHANGELOG.md`](../../CHANGELOG.md) and will not be accumulated repeatedly in this manual.
 
 Standard release link:
@@ -285,7 +285,7 @@ If updating automatically via DSM API:
 
 - Each time the current ID is queried according to the project name `mn`, the temporary UUID is not permanently recorded. Reason: The temporary ID may change, and the fixed project name is the repositionable entry.
 - The current Compose response contains production secrets and can only write to temporary files with permissions `0600`, disabling full output. Reason: The complete response contains the environment secret, and temporary storage also requires restricted permissions.
-- For the store-specific ordering upgrade, set `DISPATCH_ROTATION_STORE_ID` to the original store’s UUID in the NAS runtime environment before starting the new API. Use the store details API’s `id` field. A blank value leaves the rotation unavailable. Apply the database migration through the usual upgrade workflow.
+- Retain the original store’s UUID in `DISPATCH_ROTATION_STORE_ID` while its legacy settings have automatic ordering enabled with no saved rule ID. Use the store details API’s `id` field. Any store can select and save either rule directly.
 - Only replace the application image tag, do not overwrite production passwords, domains, volumes or environments with repository examples. Reason: The sample configuration cannot cover the real domain name, credentials, and original volume.
 - `Project.update` may only save Compose and will not automatically replace the running container; after the update is successful, you must call the project build and wait for the build stream to clearly succeed or fail. Reason: Saving the configuration does not mean that the running container has been replaced, and the execution result is confirmed by the build stream.
 - The Compose text shows that the target label does not mean that the deployment is completed; read `Config.Image` from the project container details and confirm that the actual images of `app`, `migrate`, and `harden` are all target versions. Reason: Running the Config.Image of the container proves the actual product used.

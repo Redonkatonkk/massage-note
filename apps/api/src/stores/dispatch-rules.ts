@@ -1,19 +1,15 @@
-import { fullTimePartTimeDispatchRule, type DispatchRuleId } from "@massage-note/contracts";
+import { dispatchRuleIdSchema, fullTimePartTimeDispatchRule, type DispatchRuleId } from "@massage-note/contracts";
 
 type DispatchStore = { id: string; automaticDispatchEnabled: boolean; dispatchRuleId: string | null };
 
-export function availableDispatchRules(storeId: string): DispatchRuleId[] {
-  return storeId === process.env.DISPATCH_ROTATION_STORE_ID?.trim().toLowerCase()
-    ? [fullTimePartTimeDispatchRule]
-    : [];
-}
-
 export function selectedDispatchRule(store: DispatchStore): DispatchRuleId | null {
-  const [legacyRule] = availableDispatchRules(store.id);
-  if (!legacyRule) return null;
-  if (store.dispatchRuleId === legacyRule) return legacyRule;
+  const saved = dispatchRuleIdSchema.safeParse(store.dispatchRuleId).data;
+  if (saved) return saved;
   // Pre-upgrade enabled stores have no saved rule. Only the configured store may inherit one.
-  return store.dispatchRuleId === null && store.automaticDispatchEnabled ? legacyRule : null;
+  return store.dispatchRuleId === null && store.automaticDispatchEnabled &&
+    store.id === process.env.DISPATCH_ROTATION_STORE_ID?.trim().toLowerCase()
+    ? fullTimePartTimeDispatchRule
+    : null;
 }
 
 export function activeDispatchRule(store: DispatchStore): DispatchRuleId | null {

@@ -18,7 +18,18 @@ const catalogShortNameSchema = z
 export const catalogServicePriceOptionSchema = z.object({
   durationMinutes: z.number().int().min(1).max(720),
   priceCents: moneyCentsSchema,
+  automaticDiscountAmountCents: moneyCentsSchema.nullish(),
+  automaticDiscountRateBps: z.number().int().min(0).max(10_000, "自动折扣不能超过 100%").nullish(),
+}).superRefine((option, context) => {
+  if (option.automaticDiscountAmountCents != null && option.automaticDiscountRateBps != null) {
+    context.addIssue({ code: "custom", path: ["automaticDiscountRateBps"], message: "同一时长只能设置一种自动折扣" });
+  }
+  if (option.automaticDiscountAmountCents != null && option.automaticDiscountAmountCents > option.priceCents) {
+    context.addIssue({ code: "custom", path: ["automaticDiscountAmountCents"], message: "自动折扣金额不能超过该时长的原价" });
+  }
 });
+
+export type CatalogServicePriceOption = z.input<typeof catalogServicePriceOptionSchema>;
 
 const catalogServicePriceOptionsSchema = z
   .array(catalogServicePriceOptionSchema)

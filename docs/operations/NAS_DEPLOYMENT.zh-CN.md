@@ -2,7 +2,7 @@
 
 **[English](NAS_DEPLOYMENT.md)** | **简体中文**
 
-> 当前版本：`1.70.0` · 镜像：`ghcr.io/redonkatonkk/massage-note`
+> 当前版本：`1.73.2` · 镜像：`ghcr.io/redonkatonkk/massage-note`
 > 历史版本变化统一查看 [`CHANGELOG.md`](../../CHANGELOG.zh-CN.md)，不在本手册重复累积。
 
 标准发布链路：
@@ -253,7 +253,7 @@ Container Manager UI 的等价操作是打开 `mn` → 编辑 Compose/环境 →
 
 - 每次按项目名 `mn` 查询当前 ID，不永久记录临时 UUID。保留原因：临时 ID 可能变化，固定项目名才是可重复定位入口。
 - 当前 Compose 响应包含生产秘密，只能写入权限 `0600` 的临时文件，禁止完整输出。保留原因：完整响应包含环境秘密，临时保存也须限制权限。
-- 升级按店排位时，在启动新版 API 前将 NAS 运行环境中的 `DISPATCH_ROTATION_STORE_ID` 设为原店 UUID，可从店铺详情 API 的 `id` 字段取得。留空时全职／兼职轮转不可用。沿用常规升级流程应用数据库迁移。
+- 原店仍使用已启用自动排位但未保存规则 ID 的旧配置时，在 `DISPATCH_ROTATION_STORE_ID` 中保留原店 UUID，可从店铺详情 API 的 `id` 字段取得。任何店铺均可直接选择并保存两种排位规则中的任意一种。
 - 只替换应用镜像标签，不用仓库示例覆盖生产密码、域名、卷或环境。保留原因：示例配置不能覆盖真实域名、凭据及原卷。
 - `Project.update` 可能只保存 Compose，不会自动替换正在运行的容器；update 成功后必须调用项目 build，并等待 build stream 到明确成功或失败。保留原因：保存配置不代表运行容器已被替换，build stream 才确认执行结果。
 - Compose 文本显示目标标签不等于部署完成；从项目容器详情读取 `Config.Image`，确认 `app`、`migrate`、`harden` 的实际镜像均为目标版本。保留原因：运行容器的 Config.Image 才证明实际使用的产物。

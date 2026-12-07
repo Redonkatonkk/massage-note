@@ -224,6 +224,7 @@ model StoreMembership {
   employeeDefaultCommissions EmployeeDefaultCommission[]
   employeeItemCommissions EmployeeItemCommission[]
   workRecords           WorkRecord[]
+  handoffReceived      WorkRecord[] @relation("HandoffRecipient")
   operatedGiftCardSales GiftCardSale[]
   cashSettlements       DailyCashSettlement[]
   payrollSettlements    PayrollSettlement[]
@@ -489,6 +490,10 @@ model WorkRecord {
   isHighlighted                   Boolean          @default(false) @map("is_highlighted")
   isDispatchExcluded              Boolean          @default(false) @map("is_dispatch_excluded")
   manualPriceFlag                 Boolean          @default(false) @map("manual_price_flag")
+  handoffRecipientMembershipId    String?          @map("handoff_recipient_membership_id") @db.Uuid
+  handoffAmountCents              BigInt?          @map("handoff_amount_cents")
+  handoffPaidBusinessDate         DateTime?        @map("handoff_paid_business_date") @db.Date
+  handoffFromDrawer               Boolean?         @map("handoff_from_drawer")
   note                            String           @default("")
   version                         Int              @default(1)
   deletedAt                       DateTime?        @map("deleted_at") @db.Timestamptz(3)
@@ -501,6 +506,7 @@ model WorkRecord {
 
   store           Store                      @relation(fields: [storeId], references: [id])
   employee        StoreMembership            @relation(fields: [employeeMembershipId], references: [id])
+  handoffRecipient StoreMembership? @relation("HandoffRecipient", fields: [handoffRecipientMembershipId], references: [id], onDelete: Restrict, map: "work_records_handoff_recipient_fkey")
   serviceSnapshot WorkRecordServiceSnapshot?
   addonSnapshots  WorkRecordAddonSnapshot[]
   discountSnapshots WorkRecordDiscountSnapshot[]
@@ -512,6 +518,8 @@ model WorkRecord {
   @@index([storeId, employeeMembershipId, businessDate])
   @@index([storeId, isHighlighted, businessDate])
   @@index([storeId, status])
+  @@index([storeId, handoffPaidBusinessDate], map: "work_records_handoff_paid_idx")
+  @@index([storeId, handoffRecipientMembershipId, businessDate], map: "work_records_handoff_recipient_idx")
   @@map("work_records")
 }
 

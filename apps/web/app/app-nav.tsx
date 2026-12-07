@@ -4,8 +4,7 @@ import { appHref } from "../lib/demo-mode";
 
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { BrandMark, UiIcon, type IconName } from "./ui/primitives";
-import { LanguageSwitcher } from "./language-provider";
-import { WorkspaceMenu } from "./workspace-menu";
+import { LanguageSwitcher, useLanguage } from "./language-provider";
 import { financeNavigationTabs, manageNavigationTabs, navigationTabHref, type AppNavPage, type NavigationRole } from "../lib/app-navigation";
 
 interface NavigationProps {
@@ -28,14 +27,20 @@ function navigationItems(storeId?: string) {
   return items;
 }
 
-export function Workspace({ className, navigation, children }: { className: string; navigation: NavigationProps; children: ReactNode }) {
+export function Workspace({ className, navigation, mobileStoreSwitcher, children }: { className: string; navigation: NavigationProps; mobileStoreSwitcher?: ReactNode; children: ReactNode }) {
+  const { locale, setLocale } = useLanguage();
+  const nextLocale = locale === "zh-CN" ? "en-US" : "zh-CN";
+  const languageLabel = locale === "zh-CN" ? "切换为英文" : "Switch to Chinese";
   return <>
-    <WorkspaceMenu workspace links={<>
-      {navigationItems(navigation.storeId).map(item => <a key={item.page} href={appHref(item.href)} aria-current={navigation.active === item.page ? "page" : undefined}>
-        <UiIcon name={item.icon} />{item.label}
-      </a>)}
-      <a href={appHref("/help")}><UiIcon name="help" />使用帮助</a>
-    </>} />
+    <header className="app-utility-bar workspace-toolbar">
+      <a className="workspace-brand" href={appHref("/")}><BrandMark />Massage note</a>
+      <div className="workspace-utilities">
+        {mobileStoreSwitcher}
+        <button className="workspace-language-button" type="button" aria-label={languageLabel} title={languageLabel} translate="no" onClick={() => setLocale(nextLocale)}>
+          <UiIcon name="globe" />
+        </button>
+      </div>
+    </header>
     <main className={className}>{children}<AppNav {...navigation} /></main>
   </>;
 }

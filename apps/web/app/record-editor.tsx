@@ -265,6 +265,9 @@ export function RecordEditor({
   const [cashTip, setCashTip] = useState(dollars(record.cashTipCents));
   const [cardTip, setCardTip] = useState(dollars(record.cardTipCents));
   const [giftCardTip, setGiftCardTip] = useState(dollars(record.giftCardTipCents));
+  const [usesHandoff, setUsesHandoff] = useState(Boolean(record.handoffAmountCents));
+  const [handoffRecipient, setHandoffRecipient] = useState(record.handoffRecipientMembershipId ?? "");
+  const [handoffAmount, setHandoffAmount] = useState(dollars(record.handoffAmountCents ?? null));
   const [customerType, setCustomerType] = useState(record.customerType ?? null);
   const [note, setNote] = useState(record.note);
   const [busy, setBusy] = useState(false);
@@ -275,7 +278,7 @@ export function RecordEditor({
   const [newSessionId] = useState(() => sessionId ?? crypto.randomUUID());
   const draftKey = `massage_note_record_draft_${isNew ? newSessionId : record.id}`;
   function captureDraft(): Record<string, unknown> {
-    return { storeId, savedAt: Date.now(), recordVersion, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, customerType, note };
+    return { storeId, savedAt: Date.now(), recordVersion, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note };
   }
   function submitInBackground(path: string, method: "POST" | "PATCH", body: unknown) {
     if (!onSubmitSave) return false;
@@ -333,6 +336,9 @@ export function RecordEditor({
           if (typeof draft.cashTip === "string") setCashTip(draft.cashTip);
           if (typeof draft.cardTip === "string") setCardTip(draft.cardTip);
           if (typeof draft.giftCardTip === "string") setGiftCardTip(draft.giftCardTip);
+          if (typeof draft.usesHandoff === "boolean") setUsesHandoff(draft.usesHandoff);
+          if (typeof draft.handoffRecipient === "string") setHandoffRecipient(draft.handoffRecipient);
+          if (typeof draft.handoffAmount === "string") setHandoffAmount(draft.handoffAmount);
           if (draft.customerType === null || draft.customerType === "NEW" || draft.customerType === "RETURNING") setCustomerType(draft.customerType);
           if (typeof draft.note === "string") setNote(draft.note);
           setDraftDirty(true);
@@ -371,8 +377,8 @@ export function RecordEditor({
 
   useEffect(() => {
     if (isNew || !draftLoaded || !draftDirty) return;
-    browserStorage.setItem(draftKey, JSON.stringify({ storeId, savedAt: Date.now(), recordVersion: record.version, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, customerType, note }));
-  }, [isNew, draftLoaded, draftDirty, draftKey, storeId, record.version, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, customerType, note]);
+    browserStorage.setItem(draftKey, JSON.stringify({ storeId, savedAt: Date.now(), recordVersion: record.version, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note }));
+  }, [isNew, draftLoaded, draftDirty, draftKey, storeId, record.version, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note]);
 
   const initialAddonSignature = JSON.stringify(
     initialAddons.map(({ key: _key, ...item }) => item),
@@ -762,6 +768,17 @@ export function RecordEditor({
       }
       payment = { version: recordVersion, ...servicePayments, ...tipPayments, ...giftCardPayment };
     }
+    let handoffFields: { handoffSplit?: { recipientMembershipId: string; amountCents: number } | null } = {};
+    if (usesHandoff && willConfirmPayment) {
+      if (!handoffRecipient || handoffRecipient === employeeId) throw new Error("请选择另一位员工收取分成");
+      const amountCents = cents(handoffAmount, "分成实付金额");
+      if (amountCents <= 0) throw new Error("分成金额必须大于 0");
+      handoffFields = { handoffSplit: { recipientMembershipId: handoffRecipient, amountCents } };
+    } else if (usesHandoff && !record.handoffAmountCents) {
+      throw new Error("确认客人付款后才可登记接手分成");
+    } else if (record.handoffAmountCents) {
+      handoffFields = { handoffSplit: null };
+    }
     let saved: WorkRecord;
     if (isNew) {
       const body = {
@@ -778,6 +795,7 @@ export function RecordEditor({
         },
         details,
         ...(willConfirmPayment ? { payment } : {}),
+        ...handoffFields,
       };
       if (submitInBackground(`/stores/${storeId}/work-records/detailed`, "POST", body)) return;
       const motion = beginWorkRecordSaveMotion(editorElement.current);
@@ -786,10 +804,10 @@ export function RecordEditor({
       });
       if (saved?.id) motion?.prepareTarget?.(saved.id);
     } else {
-      if (submitInBackground(`/stores/${storeId}/work-records/${record.id}/save`, "POST", { details, payment })) return;
+      if (submitInBackground(`/stores/${storeId}/work-records/${record.id}/save`, "POST", { details, payment, ...handoffFields })) return;
       beginWorkRecordSaveMotion(editorElement.current);
       saved = await apiRequest<WorkRecord>(`/stores/${storeId}/work-records/${record.id}/save`, {
-        method: "POST", idempotent: true, body: { details, payment },
+        method: "POST", idempotent: true, body: { details, payment, ...handoffFields },
       });
     }
     await finish(saved?.id ?? (isNew ? undefined : record.id));
@@ -819,7 +837,7 @@ export function RecordEditor({
     if (!startTimeValid) throw new Error("请选择有效的开始时间");
     const timeError = recordTimeError(startAt, endAt);
     if (timeError) throw new Error(timeError);
-    if (isNew || willConfirmPayment || record.status === "CONFIRMED") {
+    if (isNew || usesHandoff || willConfirmPayment || record.status === "CONFIRMED") {
       await saveDetailedRecord();
       return;
     }
@@ -944,6 +962,12 @@ export function RecordEditor({
       {timeNotice && <p className="form-error" role="alert">{timeNotice}</p>}
     </section>
   );
+  const payerRole = members.find(member => member.id === employeeId)?.role;
+  const handoffFromDrawer = employeeId === record.employeeMembershipId && record.handoffFromDrawer != null
+    ? record.handoffFromDrawer
+    : payerRole === "OWNER" || payerRole === "MANAGER";
+  const handoffRecipients = members.filter(member => member.id !== employeeId &&
+    ((member.status === "ACTIVE" && member.isServiceProvider) || member.id === record.handoffRecipientMembershipId));
   const paymentSection = (
     <section className="record-payment-section" aria-labelledby="record-payment-title">
       <h3 id="record-payment-title" tabIndex={-1}>客人付款</h3>
@@ -973,6 +997,26 @@ export function RecordEditor({
         <GiftCardIdentityField value={giftCardSerialNumber} onChange={setGiftCardSerialNumber} disabled={busy} />
         <label className="field-label">礼物卡大费（美元）<NumericInput inputMode="decimal" placeholder="可填 0" value={giftCardService} onChange={(event) => setGiftCardService(event.target.value)} /></label>
         <label className="field-label">礼物卡小费（美元）<NumericInput inputMode="decimal" placeholder="可填 0" value={giftCardTip} onChange={(event) => setGiftCardTip(event.target.value)} /></label>
+      </div>}
+      <label className="gift-card-toggle">
+        <input type="checkbox" checked={usesHandoff} onChange={event => setUsesHandoff(event.target.checked)}
+          disabled={busy || dayClosed} aria-controls={usesHandoff ? "record-handoff-fields" : undefined} /> 接手分成
+      </label>
+      {usesHandoff && <div id="record-handoff-fields" className="editor-grid editor-grid--handoff" data-motion-content>
+        <label className="field-label">分给谁
+          <select value={handoffRecipient === employeeId ? "" : handoffRecipient} disabled={busy || dayClosed}
+            onChange={event => setHandoffRecipient(event.target.value)}>
+            <option value="">请选择收款员工</option>
+            {handoffRecipient && handoffRecipient !== employeeId && handoffRecipient === record.handoffRecipientMembershipId &&
+              !handoffRecipients.some(member => member.id === handoffRecipient) && <option value={handoffRecipient}>已保存的收款员工</option>}
+            {handoffRecipients.map(member => <option key={member.id} value={member.id}>{member.displayName}</option>)}
+          </select>
+        </label>
+        <label className="field-label">分成实付金额（美元）
+          <NumericInput inputMode="decimal" value={handoffAmount} disabled={busy || dayClosed}
+            onChange={event => setHandoffAmount(event.target.value)} />
+        </label>
+        <p className="empty-note">{handoffFromDrawer ? "实付后扣店内现金余额" : "实付后扣本单员工现金收入"}</p>
       </div>}
     </section>
   );

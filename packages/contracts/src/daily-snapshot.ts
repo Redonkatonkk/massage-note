@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { handoffEarningSchema } from "./work-record.js";
 import { businessDateSchema } from "./common.js";
 
 export const CLOSING_DELIVERY_TEXT_PROTOCOL = "text-v1";
@@ -29,7 +30,9 @@ export const publicDailySnapshotSchema = z.object({
     confirmedLargeFeeWageCents: cents,
     confirmedTipWageCents: cents,
     confirmedIncomeCents: cents,
+    handoffNetCents: cents.optional(),
   }),
+  handoffEarnings: z.array(handoffEarningSchema).optional(),
   records: z.array(z.object({
     serviceSelected: z.boolean().optional(),
     startAt: z.string().nullable(),

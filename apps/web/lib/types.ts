@@ -1,4 +1,4 @@
-import type { DispatchRuleId, DispatchSmsSettings, EmployeeSettlementAmountType, EmployeeSettlementPaymentScope, PayrollPayoutRevision, RankingExplanation, WeeklyDispatchInput } from "@massage-note/contracts";
+import type { DispatchRuleId, DispatchSmsSettings, EmployeeSettlementAmountType, EmployeeSettlementPaymentScope, HandoffEarning, PayrollPayoutRevision, RankingExplanation, WeeklyDispatchInput } from "@massage-note/contracts";
 import type { StoreRole } from "@massage-note/domain";
 
 export type { EmployeeSettlementPaymentScope } from "@massage-note/contracts";
@@ -136,6 +136,7 @@ export interface EmployeeSettlementRecord {
 }
 
 export interface EmployeeSettlementPreview {
+  handoffEarnings?: HandoffEarning[];
   storeId: string; storeName: string; storeTimezone: string;
   dateFrom: string; dateTo: string; paymentScope: EmployeeSettlementPaymentScope; amountType?: EmployeeSettlementAmountType;
   employee: { membershipId: string; displayName: string };
@@ -365,6 +366,10 @@ export interface WorkRecord {
   grossFeeBaseCents: number;
   discountTotalCents: number;
   discountedFeePerformanceCents: number;
+  handoffRecipientMembershipId?: string | null;
+  handoffAmountCents?: number | null;
+  handoffPaidBusinessDate?: string | null;
+  handoffFromDrawer?: boolean | null;
   cashServiceCents: number | null;
   cardServiceCents: number | null;
   giftCardSerialNumber: string | null;
@@ -705,6 +710,7 @@ export interface ClosingEmployeeTotals extends Omit<ClosingTotals,
   | "giftCardRedemptionCents"
   | "storeIncomeCents"
 > {
+  handoffEarnings?: HandoffEarning[];
   membershipId: string;
   displayName: string;
   role: StoreRole;
@@ -737,6 +743,7 @@ export interface ClosingPreview {
 }
 
 export interface EmployeeClosingPreview {
+  handoffEarnings?: HandoffEarning[];
   payout?: DailyPayrollPayout & { legacyDailyCashCents: number; cashHandoffCents: number };
   dailySettlementEnabled?: boolean;
   dailySettlementPayoutCents?: number;

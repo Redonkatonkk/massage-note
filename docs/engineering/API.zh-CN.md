@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`1.73.3`
+> 适用版本：`1.74.0`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -235,6 +235,8 @@ Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提�
 占位响应 `status: "PLACEHOLDER"`，`startAt` 仅用于日期归属与看板卡片顺序，必填金额为零，结束时间、时长及付款字段为空，项目快照为空、加项和折扣数组为空。看板 `workRecords` 保留占位，但工数及所有财务、日结、经营分析、工资、机器人查询和工作占用排除占位；仅有占位不产生财务日历标记。保留原因：占位要持久同步并能查看历史，不能形成服务或收款事实。
 
 占位使用原 DELETE 和 restore 接口，保留权限、营业日锁、版本、幂等、审计和 outbox，不回退现金结清；PATCH、save 和 confirm-payment 返回 `400 PLACEHOLDER_READ_ONLY`。回收站可由管理者恢复。数据库通过新增前向迁移扩展状态并限制占位的业务字段；旧服务记录及创建请求保持兼容。保留原因：删除恢复仍是受控写入，无业务内容的占位不能被普通编辑或付款入口补造成服务。
+
+**已付接手分成。** 详细新建和合并保存请求可传 `handoffSplit: { recipientMembershipId, amountCents }`。省略时保留，传 `null` 时清除。响应返回可空的 `handoffRecipientMembershipId`、`handoffAmountCents`、`handoffPaidBusinessDate` 和 `handoffFromDrawer`。服务端确定登记日及原单所属人员对应的现金来源。个人日结和区间结算预览以可选的 `handoffEarnings` 返回带正负号的现金收入及实付营业日。退回待结账时清空分成。软删除停止计入，恢复时沿用原实付日。
 
 ## 财务查询参数
 

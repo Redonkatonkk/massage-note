@@ -1,3 +1,4 @@
+import { readHandoffEarnings } from "./handoff-splits.js";
 import { dateAtUtc } from "../common/utc-date.js";
 import { createHash } from "node:crypto";
 import { Injectable, NotFoundException } from "@nestjs/common";
@@ -78,6 +79,10 @@ export class DailySnapshotSharesService {
           amounts.set(date, 0);
         }
       }
+      const splits = await readHandoffEarnings(tx, delivery.storeId, { gte: from, lte: delivery.businessDate, lt: nextMonth }, delivery.membershipId);
+      for (const entry of splits.get(delivery.membershipId)?.entries ?? []) {
+        amounts.set(entry.businessDate, snapshotEarningsCents(BigInt(amounts.get(entry.businessDate) ?? 0) + BigInt(entry.amountCents)));
+      }
       const closings = await tx.businessDayClosing.findMany({
         where: {
           storeId: delivery.storeId, status: "CLOSED",
@@ -88,7 +93,7 @@ export class DailySnapshotSharesService {
       const closed = new Set(closings.map(row => snapshotDateOnly(row.businessDate)));
       if (maxDate.startsWith(month)) {
         const anchor = publicDailySnapshot(delivery.snapshotJson);
-        if (anchor.records.length || anchor.isClosed) amounts.set(maxDate, anchor.employee.confirmedIncomeCents);
+        if (anchor.records.length || anchor.handoffEarnings?.length || anchor.isClosed) amounts.set(maxDate, anchor.employee.confirmedIncomeCents);
         else amounts.delete(maxDate);
         if (anchor.isClosed) closed.add(maxDate);
         else closed.delete(maxDate);

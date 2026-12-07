@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 
-export type IconName = "log" | "chart" | "store" | "user" | "arrow" | "arrow-up" | "arrow-down" | "grip" | "gift" | "discount" | "wallet" | "trend" | "clock" | "check" | "sparkles" | "help" | "plus" | "walk-in";
+export type IconName = "log" | "chart" | "store" | "user" | "arrow" | "arrow-up" | "arrow-down" | "grip" | "gift" | "discount" | "wallet" | "trend" | "clock" | "check" | "sparkles" | "help" | "plus" | "walk-in" | "globe";
 
 const iconPaths: Record<IconName, ReactNode> = {
   log: <><rect x="5" y="4" width="14" height="17" rx="3" /><path d="M9 4V2m6 2V2M9 10h6m-6 4h4" /></>,
   chart: <><path d="M4 3v17h17M8 15v-4m5 4V7m5 8V4" /></>,
   store: <><path d="m3 9 2-6h14l2 6M5 13v8h14v-8M9 21v-6h6v6" /><path d="M3 9v1a3 3 0 0 0 6 0V9m0 0v1a3 3 0 0 0 6 0V9m0 0v1a3 3 0 0 0 6 0V9" /></>,
   user: <><circle cx="12" cy="8" r="4" /><path d="M4 21v-2a8 8 0 0 1 16 0v2" /></>,
+  globe: <><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></>,
   arrow: <path d="M5 12h14m-5-5 5 5-5 5" />,
   "arrow-up": <path d="M12 19V5m-6 6 6-6 6 6" />,
   "arrow-down": <path d="M12 5v14m-6-6 6 6 6-6" />,

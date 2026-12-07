@@ -213,7 +213,7 @@ export function EmployeeSettlementPanel({ storeId, businessDate, members, settle
         {preview ? <section className="payroll-statement" data-motion-content aria-label="结算单汇总" aria-busy={previewLoading}>
           <header className="payroll-statement-heading">
             <h2>{preview.employee.displayName}</h2>
-            <span key={String(alreadyRegistered)} data-motion-change className={`payroll-payment-status${alreadyRegistered ? " is-confirmed" : ""}`}>{!preview.records.length ? "无可结算记工" : isOwnerPreview || !preview.payment ? "仅查看结算" : alreadyRegistered ? "已确认结清" : "待付款确认"}</span>
+            <span key={String(alreadyRegistered)} data-motion-change className={`payroll-payment-status${alreadyRegistered ? " is-confirmed" : ""}`}>{!preview.records.length ? (preview.handoffEarnings?.length ? "接手分成已付" : "无可结算记工") : isOwnerPreview || !preview.payment ? "仅查看结算" : alreadyRegistered ? "已确认结清" : "待付款确认"}</span>
           </header>
           <div className="payroll-statement-scope"><p><time dateTime={preview.dateFrom}>{preview.dateFrom}</time><span>至</span><time dateTime={preview.dateTo}>{preview.dateTo}</time><span>{locale === "en-US" ? `${preview.records.length} records` : `${preview.records.length} 笔记工`}</span></p></div>
           <SettlementSummary preview={preview} layout="ledger" />
@@ -249,7 +249,7 @@ export function EmployeeSettlementPanel({ storeId, businessDate, members, settle
           <div className="payroll-statement-actions">
             <div className="employee-settlement-send-actions">
               {!isOwnerPreview && preview.payment && <button className="primary-action" type="button" disabled={paymentDisabled || invalidAmounts || missingPayment} onClick={settle}>{alreadyRegistered ? "已确认结清" : "登记付款"}</button>}
-              <button className="secondary-action" type="button" disabled={busy || sharing || previewLoading || preview.records.length === 0} onClick={() => void share()}>{sharing ? "正在生成链接…" : "复制分享链接"}</button>
+              <button className="secondary-action" type="button" disabled={busy || sharing || previewLoading || (!preview.records.length && !preview.handoffEarnings?.length)} onClick={() => void share()}>{sharing ? "正在生成链接…" : "复制分享链接"}</button>
             </div>
             {shareMessage && <p className="employee-settlement-send-message" role="status">{t(shareMessage)}</p>}
             {shareError && <p className="employee-settlement-send-message" role="alert">{t(shareError)}</p>}

@@ -1,3 +1,4 @@
+import { netHandoffEarnings, readHandoffEarnings } from "./handoff-splits.js";
 import { dateAtUtc } from "../common/utc-date.js";
 import { idempotencyRequestHash } from "../common/idempotency.service.js";
 import { claimedDeliveryWhere, deliveryFailureState, dispatchCheckpointWhere, requireDeliveryLease } from "./delivery-lease.js";
@@ -348,6 +349,11 @@ export class EmployeeSettlementsService {
       include: { serviceSnapshot: { select: { name: true, shortName: true } }, addonSnapshots: { orderBy: { position: "asc" }, select: { name: true, shortName: true } } },
     });
     const amountType = query.amountType ?? "ALL";
+    const handoffGroups = query.paymentScope !== "NON_CASH" && amountType !== "TIP"
+      ? await readHandoffEarnings(client, storeId, { gte: dateAtUtc(query.dateFrom), lte: dateAtUtc(query.dateTo) }, member.id)
+      : undefined;
+    const handoffEarnings = handoffGroups?.get(member.id)?.entries ?? [];
+    const handoffNet = netHandoffEarnings(handoffEarnings);
     const records = rows.map((record) => {
       const cashLargeFeeWageCents = amountType === "TIP" ? 0n : record.cashAllocatedServiceWageCents ?? 0n;
       const nonCashLargeFeeWageCents = amountType === "TIP" ? 0n : record.totalLargeFeeWageCents - cashLargeFeeWageCents;
@@ -383,14 +389,15 @@ export class EmployeeSettlementsService {
         cashServiceCents: sum("cashServiceCents"), nonCashServiceCents: sum("nonCashServiceCents"),
         cashLargeFeeWageCents: sum("cashLargeFeeWageCents"), nonCashLargeFeeWageCents: sum("nonCashLargeFeeWageCents"),
         cashTipCents: sum("cashTipCents"), nonCashTipCents: sum("nonCashTipCents"),
-        cashIncomeCents: sum("cashIncomeCents"), nonCashIncomeCents: sum("nonCashIncomeCents"),
+        cashIncomeCents: this.safeNumber(BigInt(sum("cashIncomeCents")) + handoffNet), nonCashIncomeCents: sum("nonCashIncomeCents"),
         totalIncomeCents: query.paymentScope === "CASH"
-          ? sum("cashIncomeCents")
+          ? this.safeNumber(BigInt(sum("cashIncomeCents")) + handoffNet)
           : query.paymentScope === "NON_CASH"
             ? sum("nonCashIncomeCents")
-            : sum("totalIncomeCents"),
+            : this.safeNumber(BigInt(sum("totalIncomeCents")) + handoffNet),
       },
       records,
+      ...(handoffEarnings.length ? { handoffEarnings } : {}),
       generatedAt: new Date().toISOString(),
     };
   }

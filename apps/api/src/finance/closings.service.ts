@@ -1,3 +1,4 @@
+import { drawerHandoffPaidCents, netHandoffEarnings, readHandoffEarnings } from "./handoff-splits.js";
 import { dateAtUtc } from "../common/utc-date.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import { isE164Phone } from "./delivery-recipient.js";
@@ -149,6 +150,8 @@ export class ClosingsService {
       this.safeNumber(BigInt(employee.cashLargeFeeDividendCents) + BigInt(employee.cardLargeFeeDividendCents));
     const confirmedTipWageCents =
       this.safeNumber(BigInt(employee.cashTipDividendCents) + BigInt(employee.cardTipDividendCents));
+    const handoffEarnings = preview.employees[0]?.handoffEarnings ?? [];
+    const handoffNet = netHandoffEarnings(handoffEarnings);
     const payout = preview.employees[0]?.payout;
     const dailySettlementEnabled = cashSettlement?.status === "SETTLED" ? cashSettlement.dailySettlementEnabled
       : payout?.inheritsDailySettlement ?? target.dailySettlementEnabled;
@@ -172,11 +175,13 @@ export class ClosingsService {
         confirmedLargeFeeWageCents,
         confirmedTipWageCents,
         confirmedIncomeCents:
-          this.safeNumber(BigInt(confirmedLargeFeeWageCents) + BigInt(confirmedTipWageCents)),
+          this.safeNumber(BigInt(confirmedLargeFeeWageCents) + BigInt(confirmedTipWageCents) + handoffNet),
+        ...(handoffEarnings.length ? { handoffNetCents: this.safeNumber(handoffNet) } : {}),
       },
       cashSettlement: cashSettlement ? { status: cashSettlement.status, version: cashSettlement.version, settledAt: cashSettlement.settledAt, dailySettlementEnabled: cashSettlement.dailySettlementEnabled } : { status: "UNSETTLED", version: 0, settledAt: null },
       ...(payout ? { payout } : {}),
       records: preview.personalRecords ?? [],
+      ...(handoffEarnings.length ? { handoffEarnings } : {}),
     };
   }
 
@@ -305,7 +310,7 @@ export class ClosingsService {
         if (!previousInitialDelivery) {
           const members = await transaction.storeMembership.findMany({
             where: { storeId, status: "ACTIVE", deletedAt: null, closingDeliveryEnabled: true,
-              id: { in: preview.employees.filter(employee => employee.recordCount > 0).map(employee => employee.membershipId) } },
+              id: { in: preview.employees.filter(employee => employee.recordCount > 0 || employee.handoffEarnings?.length).map(employee => employee.membershipId) } },
             include: { user: { select: { phoneE164: true } }, store: { select: { closingDefaultLocale: true } } },
           });
           for (const member of members) {
@@ -472,7 +477,8 @@ export class ClosingsService {
       });
     }
     const payoutRules = payrollPayoutRulesOn(payrollPayoutHistory(store.payrollPayoutRules), businessDate);
-    const [records, giftCardSales, activeClosing, settlements] = await Promise.all([
+    const day = dateAtUtc(businessDate);
+    const [records, giftCardSales, activeClosing, settlements, handoffGroups, drawerHandoffPaid] = await Promise.all([
       client.workRecord.findMany({
         where: {
           storeId,
@@ -517,6 +523,8 @@ export class ClosingsService {
         },
         select: { membershipId: true },
       }),
+      readHandoffEarnings(client, storeId, { equals: day }, membershipId),
+      membershipId ? 0n : drawerHandoffPaidCents(client, storeId, { equals: day }),
     ]);
 
     const warningDefinitions: Array<{
@@ -570,37 +578,12 @@ export class ClosingsService {
       })
       .filter((warning) => warning.count > 0);
 
-    const employeeMap = new Map<
-      string,
-      {
-        membershipId: string;
-        displayName: string;
-        role: string;
-        dailySettlementEnabled: boolean;
-        recordCount: number;
-        grossFeeBaseCents: bigint;
-        discountTotalCents: bigint;
-        discountedFeePerformanceCents: bigint;
-        totalTipCents: bigint;
-        customerTotalPaidCents: bigint;
-        totalLargeFeeWageCents: bigint;
-        employeeIncomeCents: bigint;
-        personalClosingCashRecords: Array<{
-          grossFeeBaseCents: bigint;
-          cashServiceCents: bigint;
-        }>;
-        personalClosingPaymentRecords: PersonalClosingPaymentRecord[];
-        cashReceiptsCents: bigint;
-        cashAcquiredWagesCents: bigint;
-        incompleteRecordCount: number;
-      }
-    >();
-    for (const record of records) {
-      const current = employeeMap.get(record.employeeMembershipId) ?? {
-        membershipId: record.employeeMembershipId,
-        displayName: record.employee.displayName,
-        role: record.employee.role,
-        dailySettlementEnabled: record.employee.dailySettlementEnabled,
+    function emptyEmployee(member: { id: string; displayName: string; role: string; dailySettlementEnabled: boolean }) {
+      return {
+        membershipId: member.id,
+        displayName: member.displayName,
+        role: member.role,
+        dailySettlementEnabled: member.dailySettlementEnabled,
         recordCount: 0,
         grossFeeBaseCents: 0n,
         discountTotalCents: 0n,
@@ -609,12 +592,16 @@ export class ClosingsService {
         customerTotalPaidCents: 0n,
         totalLargeFeeWageCents: 0n,
         employeeIncomeCents: 0n,
-        personalClosingCashRecords: [],
-        personalClosingPaymentRecords: [],
+        personalClosingCashRecords: [] as Array<{ grossFeeBaseCents: bigint; cashServiceCents: bigint }>,
+        personalClosingPaymentRecords: [] as PersonalClosingPaymentRecord[],
         cashReceiptsCents: 0n,
         cashAcquiredWagesCents: 0n,
         incompleteRecordCount: 0,
       };
+    }
+    const employeeMap = new Map<string, ReturnType<typeof emptyEmployee>>();
+    for (const record of records) {
+      const current = employeeMap.get(record.employeeMembershipId) ?? emptyEmployee(record.employee);
       current.recordCount += 1;
       current.grossFeeBaseCents += record.grossFeeBaseCents;
       current.discountTotalCents += record.discountTotalCents;
@@ -637,6 +624,9 @@ export class ClosingsService {
       if (record.status === "PENDING_PAYMENT") current.incompleteRecordCount += 1;
       employeeMap.set(record.employeeMembershipId, current);
     }
+    for (const { member } of handoffGroups.values()) {
+      if (!employeeMap.has(member.id)) employeeMap.set(member.id, emptyEmployee(member));
+    }
     const settledMemberships = new Set(settlements.map(settlement => settlement.membershipId));
     let unsettledCashCount = 0;
     const employees = await Promise.all([...employeeMap.values()].map(
@@ -656,8 +646,11 @@ export class ClosingsService {
         if (item.role === "EMPLOYEE" && ((cashDue > 0n && !settledMemberships.has(item.membershipId)) || (custom?.dailyCashCents ?? 0) > 0)) {
           unsettledCashCount += 1;
         }
+        const handoffEarnings = handoffGroups.get(item.membershipId)?.entries;
         return this.safeTotals({
           ...item,
+          employeeIncomeCents: item.employeeIncomeCents + netHandoffEarnings(handoffEarnings ?? []),
+          ...(handoffEarnings?.length ? { handoffEarnings } : {}),
           cashToSubmitToStoreCents:
             calculatePersonalClosingCashToSubmit(
               personalClosingCashRecords,
@@ -794,7 +787,7 @@ export class ClosingsService {
           cardTipCents: record.cardTipCents ?? 0n,
           giftCardTipCents: record.giftCardTipCents ?? 0n,
         })),
-      })),
+      }) - drawerHandoffPaid),
       itemCount:
         workRecordTotals.recordCount + safeGiftCardSaleTotals.giftCardSaleCount,
       customerTotalPaidCents:

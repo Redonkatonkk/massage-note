@@ -12,7 +12,6 @@ import { MassageNoteApp } from "./massage-note-app";
 vi.mock("../lib/api", async original => ({ ...await original<typeof import("../lib/api")>(), apiRequest: vi.fn() }));
 vi.mock("../lib/realtime", () => ({ useStoreRealtime: () => "已同步" }));
 vi.mock("./floating-ai-assistant", () => ({ FloatingAiAssistant: () => null }));
-vi.mock("./app-nav", () => ({ Workspace: ({ children }: { children: ReactNode }) => <main>{children}</main> }));
 vi.mock("./business-date-picker", () => ({ BusinessDatePicker: ({ onChange }: { onChange: (date: string) => void }) => <button onClick={() => onChange("2026-10-21")}>Earlier date</button> }));
 let manager: WorkRecordSaveManager;
 vi.mock("./today-board", () => ({ TodayBoard: (props: { membership: MeResponse["memberships"][number]; currentDay: { businessDate: string }; storeSwitcher: ReactNode; dateControls: ReactNode; onSaveReload: () => Promise<void> }) => {
@@ -38,6 +37,7 @@ const click = async (label: string) => act(async () => [...document.querySelecto
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   window.localStorage.clear(); window.history.replaceState(null, "", "/");
   memberships = [me.memberships[0]!, { ...me.memberships[0]!, id: "other-membership", store: { ...me.memberships[0]!.store, id: "other-store", name: "Other shop" } }];
   request.mockReset().mockImplementation(async (path, options) => {
@@ -59,9 +59,13 @@ async function switchStore(storeId = "other-store") {
   await act(async () => { select.value = storeId; select.dispatchEvent(new Event("change", { bubbles: true })); });
 }
 
-it("shows only store names and opens the selected store on its current business day", async () => {
+it.each([false, true])("places the store switcher in the right header and opens the selected store on its current business day (wide: %s)", async wideLayout => {
+  vi.stubGlobal("matchMedia", (query: string) => Object.assign(new EventTarget(), { matches: wideLayout && query === "(min-width: 1200px)" }));
   window.history.replaceState(null, "", `/?store=${firstStore}&date=2026-10-21`);
   await render();
+  expect(container.querySelectorAll("select.store-switcher")).toHaveLength(1);
+  if (wideLayout) expect(storeSwitcher()!.closest("main")).not.toBeNull();
+  else expect(storeSwitcher()!.nextElementSibling).toBe(container.querySelector(".workspace-toolbar .workspace-language-button"));
   expect([...storeSwitcher()!.options].map(option => option.textContent)).toEqual([me.memberships[0]!.store.name, "Other shop"]);
   expect(storeSwitcher()!.value).toBe(firstStore);
   await switchStore();
@@ -89,6 +93,7 @@ it.each(["setup", "error"])("can switch back from a store in the %s state", asyn
   await switchStore();
   expect(container.querySelector("h1")?.textContent).toBe(state === "setup" ? "设置店铺项目" : "暂时无法读取店铺");
   expect(storeSwitcher()!.value).toBe("other-store");
+  expect(storeSwitcher()!.closest(".workspace-toolbar")).not.toBeNull();
   await switchStore(firstStore);
   expect(container.querySelector(`[data-store="${firstStore}"]`)).not.toBeNull();
 });

@@ -1,3 +1,4 @@
+import { readHandoffEarnings } from "./handoff-splits.js";
 import { dateAtUtc } from "../common/utc-date.js";
 import { BadRequestException } from "@nestjs/common";
 import type { Prisma } from "@massage-note/database";
@@ -42,7 +43,7 @@ export function payoutTotals(days: ReturnType<typeof calculateSettlementDays>, s
     legacyCents: sum("legacyCents"), directCents: sum("directCents") };
 }
 
-export async function readSettlementState(tx: Prisma.TransactionClient, storeId: string, query: EmployeeSettlementQuery, excludePaymentId?: string) {
+export async function readSettlementState(tx: Prisma.TransactionClient, storeId: string, query: EmployeeSettlementQuery, excludePaymentId?: string, includeHandoffCalendar = false) {
   const selection = { storeId, membershipId: query.membershipId, deletedAt: null, ...(excludePaymentId ? { id: { not: excludePaymentId } } : {}) };
   const amountBasedPeriods = await tx.payrollSettlement.findMany({
     where: { ...selection, confirmation: { is: { amountBased: true } } },
@@ -102,6 +103,20 @@ export async function readSettlementState(tx: Prisma.TransactionClient, storeId:
     day.hasNonCash ||= (record.cardServiceCents ?? 0n) !== 0n || (record.giftCardServiceCents ?? 0n) !== 0n || (record.cardTipCents ?? 0n) !== 0n || (record.giftCardTipCents ?? 0n) !== 0n || nonCashIncome !== 0n;
     byDay.set(businessDate, day);
   }
+  // A split-only cash day is visible as paid. Split amounts stay outside the
+  // payout buckets, since payers use their own cash and recipients already have it.
+  const receivedHandoffs = new Set<string>();
+  if (includeHandoffCalendar && query.paymentScope !== "NON_CASH" && query.amountType !== "TIP") {
+    const groups = await readHandoffEarnings(tx, storeId, dateRange, query.membershipId);
+    for (const entry of groups.get(query.membershipId)?.entries ?? []) {
+      if (entry.amountCents < 0) continue;
+      receivedHandoffs.add(entry.businessDate);
+      if (!byDay.has(entry.businessDate)) byDay.set(entry.businessDate, {
+        businessDate: entry.businessDate, cashIncomeCents: 0n, nonCashIncomeCents: 0n,
+        hasCash: false, hasNonCash: false,
+      });
+    }
+  }
   const confirmations = payroll.flatMap((entry) => entry.confirmation && ["CASH", "NON_CASH", "ALL"].includes(entry.paymentScope ?? "")
     ? [{ periodStart: dateOnly(entry.periodStart), periodEnd: dateOnly(entry.periodEnd), paymentScope: entry.paymentScope as SettlementScope, amountType: entry.amountType as SettlementAmountType,
       payoutChannel: (entry.confirmation.payoutChannel ?? undefined) as PayrollPayoutChannel | undefined,
@@ -109,6 +124,11 @@ export async function readSettlementState(tx: Prisma.TransactionClient, storeId:
       ...(entry.confirmation.amountBased ? { appliedCents: entry.totalPaidCents + entry.confirmation.deductionCents } : {}) }] : []);
   const days = calculateSettlementDays([...byDay.values()], confirmations,
     cash.map((item) => ({ businessDate: dateOnly(item.businessDate), cashRetainedCents: item.cashRetainedCents, cashTipCents: item.cashTipCents, dailySettlementEnabled: item.dailySettlementEnabled })), query.amountType ?? "ALL")
-    .filter(day => day.businessDate >= query.dateFrom && day.businessDate <= query.dateTo);
+    .filter(day => day.businessDate >= query.dateFrom && day.businessDate <= query.dateTo)
+    .map(day => receivedHandoffs.has(day.businessDate) ? {
+      ...day, hasCash: true,
+      cashConfirmed: day.cashConfirmed || day.cashUnsettledCents === 0n,
+      cashSettled: day.cashSettled || day.cashUnsettledCents === 0n,
+    } : day);
   return { days, records, cash, payroll, rules };
 }

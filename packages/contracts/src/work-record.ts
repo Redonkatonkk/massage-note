@@ -195,9 +195,24 @@ export type DeleteWorkRecordInput = z.input<typeof deleteWorkRecordSchema>;
 export type RestoreWorkRecordInput = z.input<typeof restoreWorkRecordSchema>;
 
 // Details and payment share a base version and commit together.
+export const handoffSplitInputSchema = z.object({
+  recipientMembershipId: uuidSchema,
+  amountCents: moneyCentsSchema.refine(amount => amount > 0, "分成金额必须大于 0"),
+}).strict();
+export type HandoffSplitInput = z.output<typeof handoffSplitInputSchema>;
+export const handoffEarningSchema = z.object({
+  recordId: uuidSchema,
+  businessDate: businessDateSchema,
+  paidBusinessDate: businessDateSchema,
+  counterpartyName: z.string(),
+  amountCents: z.number().int(),
+});
+export type HandoffEarning = z.output<typeof handoffEarningSchema>;
+
 export const saveWorkRecordSchema = z.object({
   details: updateWorkRecordSchema,
   payment: confirmPaymentSchema,
+  handoffSplit: handoffSplitInputSchema.nullable().optional(),
 }).refine(value => value.details.version === value.payment.version, {
   message: "记工与付款必须使用同一版本", path: ["payment", "version"],
 });
@@ -208,6 +223,7 @@ export const createDetailedWorkRecordSchema = z.object({
   create: createWorkRecordSchema,
   details: updateWorkRecordSchema,
   payment: confirmPaymentSchema.optional(),
+  handoffSplit: handoffSplitInputSchema.nullable().optional(),
 }).refine(value => !value.create.isPlaceholder && (value.create.durationMinutes === undefined || value.payment === undefined ||
   [value.payment.cashServiceCents, value.payment.cardServiceCents, value.payment.cashTipCents, value.payment.cardTipCents, value.payment.giftCardServiceCents, value.payment.giftCardTipCents].every(amount => amount === 0)), {
   message: "有实收时必须选择预设或自定义项目", path: ["create"],

@@ -1,7 +1,7 @@
 /* Framed Sheet workspace layout and surface rules · seed 521104. */
 
-/* Shared workspace and standalone menus. */
-.workspace-utilities { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+/* Workspace controls and standalone settings. */
+.workspace-utilities { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; }
 body:has(.workspace-toolbar) > .utility-toolbar { display: none; }
 /* A preferences dialog opened during loading stays reachable when the workspace arrives. */
 body:has(.workspace-toolbar) > .utility-toolbar:has(.workspace-menu[open]) { display: contents; }
@@ -45,18 +45,6 @@ body:has(.workspace-menu[open], .decision-dialog[open]) { overflow: hidden; }
 }
 .workspace-menu-body .modal-heading { margin: 0; align-items: center; }
 .workspace-menu-body .modal-heading h2 { margin: 0; font-size: 1.125rem; }
-.workspace-menu-links { display: grid; align-content: start; gap: 4px; }
-.workspace-menu-links a {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: var(--control-height);
-  padding: 8px 12px;
-  border-radius: var(--radius-control);
-  color: var(--ink);
-  text-decoration: none;
-}
-.workspace-menu-links a:is(:hover, [aria-current="page"]) { background: var(--surface-soft); }
 :is(.workspace-menu-body, .app-nav-footer) > .language-switcher { width: 100%; }
 .workspace-menu-body > .language-switcher { grid-row: 3; }
 .workspace-menu-body > .language-switcher button { flex: 1; }
@@ -79,6 +67,30 @@ html:root .workspace-brand {
 }
 html:root .workspace-brand .brand-mark { width: 24px; height: 24px; }
 html:root .workspace-menu-trigger:hover { background: var(--nav-selected); }
+.workspace-toolbar { gap: 12px; }
+.workspace-toolbar .workspace-brand { flex: none; white-space: nowrap; }
+.workspace-utilities > select.store-switcher {
+  min-height: var(--control-height);
+  max-width: 13rem;
+  padding: 0 10px;
+  font-size: 1rem;
+  text-overflow: ellipsis;
+}
+.workspace-language-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand-dark);
+  cursor: pointer;
+}
+.workspace-language-button .ui-icon { width: 20px; height: 20px; }
+.workspace-language-button:is(:hover, :active) { background: var(--nav-selected); }
 html:root .app-shell {
   width: 100%;
   padding: var(--sheet-gutter);

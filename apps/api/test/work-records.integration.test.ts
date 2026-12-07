@@ -14,6 +14,11 @@ import { CommissionsService } from "../src/stores/commissions.service.js";
 import { WorkRecordsService } from "../src/work-records/work-records.service.js";
 import { IdempotencyService } from "../src/common/idempotency.service.js";
 import { BoardsService } from "../src/boards/boards.service.js";
+import { readCashBalance } from "../src/boards/cash-balance.js";
+import { deviceTimeContext } from "../src/common/device-time.js";
+import { FinanceQueriesService } from "../src/finance/finance-queries.service.js";
+import { EmployeeSettlementsService } from "../src/finance/employee-settlements.service.js";
+import { EmployeeSettlementPaymentsService } from "../src/finance/employee-settlement-payments.service.js";
 import { ClosingsService } from "../src/finance/closings.service.js";
 
 const enabled = process.env.DATABASE_INTEGRATION_TESTS === "1";
@@ -1682,6 +1687,86 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
     expect(board.rows.find(row => row.membershipId === employeeMembershipId)?.isHidden).toBe(true);
     expect(board.rows.flatMap(row => row.workRecords).find(record => record.id === first.id)?.customerType).toBe("NEW");
     expect((await boards.getBoard(actor(ownerId), storeId, "2026-02-15")).statistics.customerTypeCounts).toEqual({ newCount: 0, returningCount: 0, unmarkedCount: 0 });
+  });
+
+  it("按实付日扣管理者分成并在记工日记收款收入，撤销和恢复各只处理一次", async () => {
+    await deviceTimeContext.run({ timezone: "America/New_York", now: new Date("2025-01-07T17:00:00Z") }, async () => {
+      const owner = actor(ownerId);
+      const cashier = { cashSettlementEnabled: true, cashSettlementCycle: "WEEKLY", cashResetWeekday: 1, cashResetMonthDay: 1, cashResetAmountCents: 20_000n };
+      const balance = async (date: string) => (await readCashBalance(prisma, storeId, date, cashier)).balanceCents;
+      const payment = { version: 1, cashServiceCents: 0, cardServiceCents: 10_000, cashTipCents: 1_000, cardTipCents: 0, giftCardSerialNumber: null, giftCardServiceCents: 0, giftCardTipCents: 0 };
+      const request = {
+        create: {
+          employeeMembershipId: ownerMembershipId, startAt: "2025-01-06T17:00:00Z",
+          customService: { name: "Handoff", shortName: "H", amountCents: 10_000, durationMinutes: 60 },
+        },
+        details: { version: 1 },
+        payment,
+        handoffSplit: { recipientMembershipId: employeeMembershipId, amountCents: 2_500 },
+      };
+      const key = randomUUID();
+      const saved = await workRecords.createDetailed(owner, storeId, request, key, "cash-handoff");
+      expect(await workRecords.createDetailed(owner, storeId, request, key, "cash-handoff-retry")).toMatchObject({ id: saved.id });
+      expect(saved).toMatchObject({ employeeMembershipId: ownerMembershipId, cashServiceCents: 0n, cardServiceCents: 10_000n, cashTipCents: 1_000n, handoffFromDrawer: true, handoffPaidBusinessDate: new Date("2025-01-07") });
+      expect(await balance("2025-01-06")).toBe(20_000);
+      expect(await balance("2025-01-07")).toBe(17_500);
+      expect((await closings.preview(owner, storeId, "2025-01-07")).storeTotals.cashChangeCents).toBe(-2_500);
+
+      const statement = await closings.previewMember(actor(employeeId), storeId, "2025-01-06", employeeMembershipId);
+      expect(statement.employee).toMatchObject({ recordCount: 0, confirmedIncomeCents: 2_500 });
+      expect(statement.handoffEarnings).toMatchObject([{ recordId: saved.id, amountCents: 2_500, paidBusinessDate: "2025-01-07" }]);
+      const settlements = new EmployeeSettlementsService(prisma, access, new FinanceQueriesService(prisma, access));
+      const payments = new EmployeeSettlementPaymentsService(prisma, access, idempotency, settlements);
+      const quote = await payments.preview(owner, storeId, { membershipId: employeeMembershipId, dateFrom: "2025-01-06", dateTo: "2025-01-06", paymentScope: "CASH" });
+      expect(quote.summary).toMatchObject({ recordCount: 0, cashIncomeCents: 2_500 });
+      expect(quote.payment.unsettledCents).toBe(0);
+      expect((await payments.calendar(owner, storeId, { membershipId: employeeMembershipId, month: "2025-01" })).days)
+        .toMatchObject([{ businessDate: "2025-01-06", cashSettled: true, cashUnsettledCents: 0n }]);
+
+      const deleted = await workRecords.remove(owner, storeId, saved.id, { version: saved.version }, randomUUID(), "cash-handoff-delete");
+      expect(await balance("2025-01-07")).toBe(20_000);
+      const restored = await workRecords.restore(owner, storeId, saved.id, { version: deleted.version }, randomUUID(), "cash-handoff-restore");
+      expect(await balance("2025-01-07")).toBe(17_500);
+      const pending = await workRecords.save(owner, storeId, saved.id, {
+        details: { version: restored.version },
+        payment: { ...payment, version: restored.version, cardServiceCents: 0, cashTipCents: 0 },
+      }, randomUUID(), "cash-handoff-pending");
+      expect(pending).toMatchObject({ status: "PENDING_PAYMENT", handoffAmountCents: null });
+      expect(await balance("2025-01-07")).toBe(20_000);
+      expect((await closings.previewMember(actor(employeeId), storeId, "2025-01-06", employeeMembershipId)).employee.confirmedIncomeCents).toBe(0);
+    });
+  });
+
+  it("员工分成从本单现金净收入扣除，收款与分出均不改变店铺应发金额", async () => {
+    await deviceTimeContext.run({ timezone: "America/New_York", now: new Date("2025-01-08T17:00:00Z") }, async () => {
+      const owner = actor(ownerId);
+      const payment = { version: 1, cashServiceCents: 0, cardServiceCents: 10_000, cashTipCents: 4_000, cardTipCents: 0, giftCardSerialNumber: null, giftCardServiceCents: 0, giftCardTipCents: 0 };
+      const saved = await workRecords.createDetailed(owner, storeId, {
+        create: {
+          employeeMembershipId, startAt: "2025-01-08T17:00:00Z",
+          customService: { name: "Employee handoff", shortName: "H", amountCents: 10_000, durationMinutes: 60 },
+        },
+        details: { version: 1 },
+        payment,
+      }, randomUUID(), "employee-handoff");
+      const settlements = new EmployeeSettlementsService(prisma, access, new FinanceQueriesService(prisma, access));
+      const payments = new EmployeeSettlementPaymentsService(prisma, access, idempotency, settlements);
+      const range = { membershipId: employeeMembershipId, dateFrom: "2025-01-08", dateTo: "2025-01-08", paymentScope: "CASH" as const };
+      const prior = await payments.preview(owner, storeId, range);
+      const edit = { details: { version: saved.version }, payment: { ...payment, version: saved.version } };
+      await expect(workRecords.save(owner, storeId, saved.id, {
+        ...edit, handoffSplit: { recipientMembershipId: ownerMembershipId, amountCents: 4_001 },
+      }, randomUUID(), "employee-handoff-overdraw")).rejects.toMatchObject({ response: { code: "HANDOFF_EXCEEDS_CASH_INCOME" } });
+      const split = await workRecords.save(owner, storeId, saved.id, {
+        ...edit, handoffSplit: { recipientMembershipId: ownerMembershipId, amountCents: 1_500 },
+      }, randomUUID(), "employee-handoff-paid");
+      expect(split).toMatchObject({ handoffFromDrawer: false, cashTipCents: 4_000n });
+      const quote = await payments.preview(owner, storeId, range);
+      expect(quote.summary.cashIncomeCents).toBe(2_500);
+      expect(quote.payment.unsettledCents).toBe(prior.payment.unsettledCents);
+      expect((await closings.preview(owner, storeId, "2025-01-08")).storeTotals.cashChangeCents).toBe(0);
+      expect((await closings.previewMember(owner, storeId, "2025-01-08", ownerMembershipId)).employee.confirmedIncomeCents).toBe(1_500);
+    });
   });
 
 });

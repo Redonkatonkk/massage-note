@@ -63,6 +63,9 @@ function summary(top: number, model: EmployeeClosingTemplate): Section {
   block.line(`${model.labels.income} · ${model.labels.currency}`, 42, "income-label", 54, 9);
   block.line(model.income, 108, "primary-amount", 126, 18);
   block.line(`${model.labels.serviceWages} ${model.serviceWages} ＋ ${model.labels.tips} ${model.tips}`, 39, "note", 51, 9);
+  for (const split of model.handoffs) {
+    block.line(`${split.label} · ${split.counterparty} · ${split.amount} · ${split.paidDate}`, 36, "note", 49, 9);
+  }
   block.rule();
   let cursor = block.cursor;
   const widths = [width * .36, width * .32, width * .32];

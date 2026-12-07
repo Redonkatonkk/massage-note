@@ -31,7 +31,7 @@ export class EmployeeSettlementPaymentsService {
     const dateTo = dateOnly(first);
     return this.prisma.$transaction(async (tx) => {
       await this.requireMember(tx, storeId, query.membershipId);
-      const state = await readSettlementState(tx, storeId, { membershipId: query.membershipId, dateFrom, dateTo, paymentScope: "ALL" });
+      const state = await readSettlementState(tx, storeId, { membershipId: query.membershipId, dateFrom, dateTo, paymentScope: "ALL" }, undefined, true);
       return { membershipId: query.membershipId, month: query.month, days: state.days.map(({ payoutItems: _, ...day }) => day) };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }

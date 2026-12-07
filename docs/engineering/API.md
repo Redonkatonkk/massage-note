@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](API.zh-CN.md)**
 
-> Applies to version: `1.73.3`
+> Applies to version: `1.74.0`
 > The precise input fields are subject to the Zod schema of `packages/contracts/src`; this page is responsible for HTTP paths, common semantics and cross-end conventions.
 
 The HTTP API of this system is shared by current Chinese and English web applications and future native clients. The default prefix is `/api/v1`, all business amounts use integer cents, dates use `YYYY-MM-DD`, and time points use ISO 8601 strings with time zones.
@@ -243,6 +243,8 @@ Today's work record page only calls `POST /stores/:storeId/shifts/clock-in` to s
 Placeholder response `status: "PLACEHOLDER"`, `startAt` is only used for date attribution and kanban card sequence, the required amount is zero, the end time, duration and payment fields are empty, the project snapshot is empty, the add-on and discount arrays are empty. Kanban `workRecords` retains placeholders, but the number of work and all financial, daily closing, business analysis, salary, robot query and work occupancy exclude placeholders; only placeholders do not generate financial calendar marks. Reason: The placeholders must be permanently synchronized and the history can be viewed, and cannot form service or payment facts.
 
 The placeholder uses the original DELETE and restore interfaces, retains permissions, business day locks, versions, idempotency, auditing and outbox, and does not roll back cash settlement; PATCH, save and confirm-payment return `400 PLACEHOLDER_READ_ONLY`. The recycle bin can be restored by the administrator. The database expands the state and restricts placeholder business fields through new forward migration; old service records and creation requests remain compatible. Reason: Deletion recovery is still controlled writing, and space without business content cannot be replaced by ordinary editing or payment portals.
+
+**Paid handoff split.** The detailed create and combined save requests accept optional `handoffSplit: { recipientMembershipId, amountCents }`. Omission keeps the split and `null` clears it. The response exposes nullable `handoffRecipientMembershipId`, `handoffAmountCents`, `handoffPaidBusinessDate` and `handoffFromDrawer`. The server assigns the posting date and determines the source from the assigned worker. Personal closing and employee settlement previews expose optional `handoffEarnings` with signed cash earnings and the payment business date. Reverting to pending clears the split. Soft delete removes it from calculations and restore reapplies it on the original posting day.
 
 <a id="财务查询参数"></a>
 

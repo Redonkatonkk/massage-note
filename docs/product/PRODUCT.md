@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](PRODUCT.zh-CN.md)**
 
-> Applies to version: `1.73.3`
+> Applies to version: `1.74.0`
 > Check basis: domain functions, shared contracts, API services and their tests. See [API](../engineering/API.md) for the HTTP fields, see [UI Design](../engineering/UI_DESIGN.md) for the layout, and see [Development Guide](../engineering/DEVELOPMENT.md) for the maintenance process.
 
 <a id="产品范围与数据原则"></a>
@@ -30,7 +30,7 @@
 - Create a store using a globally unique six-digit code, name, time zone and global default commission, and then set the directory; the default time zone comes from the device. Reason: The store code is responsible for adding positioning, and the store time zone is responsible for date calculation without device context.
 - In Store settings, choose the store time zone from the dropdown. An existing time zone remains available if its identifier is absent from the list.
 - The same account can hold different roles in different stores, and each store has a unique Owner; the Manager can manage members, directories, work records, and finances, and can also designate managers, but cannot modify/remove the Owner, transfer the store owner, or delete the store. Reason: Permissions are granted by membership, and ownership has a separate atomic transfer process.
-- Accounts with access to multiple stores can switch stores from the Today header. The dropdown lists store names only. Choosing a store opens its current business day and remembers the selection.
+- Accounts with access to multiple stores can switch stores from the Today top bar on small screens and from beside the Today title on desktop. The dropdown lists store names only. Choosing a store opens its current business day and remembers the selection.
 - My → My stores shows the current store and its membership role. Accounts can create or join another store from here regardless of their roles in existing stores. Creation or an automatic employee-profile match opens the target workspace. When a request needs approval, use Check approval status while the page is open to refresh memberships. Switching from the other stores list opens the selected store’s workspace.
 - The transfer target of the store owner must be a member of the store who is currently employed and associated with a valid account; the role is independent of whether to participate in the work record. Reason: Unclaimed/deactivated accounts cannot be taken over, and management permissions should not determine whether services can be provided.
 - Managers who participate in the work record enter their wages and arrears normally; the Owner's service income is accounted separately and does not enter the salary settlement for himself or the boss's outstanding arrears. Reason: Operating income and employee debt are different measures.
@@ -92,6 +92,8 @@
 - On the work board, clicking amounts, tips, or Pending payment opens the centered record details at Customer payment and focuses the Card service fee field. Any existing value is selected so typing replaces it. The + and `off` badges open at the Add-ons and Discounts headings respectively. The rest of the card opens details at the top. Closing details returns focus to the shortcut that opened it.
 - The confirmed service payment balance is displayed abnormally, and is mutually exclusive with the pending checkout mark; highlight continues to use gray-green, and hover/read-only maintains the color. Reason: Status should be identified by both text and markup, and the style should not obscure financial exceptions.
 - Deletion only confirms and does not force input of reasons; soft deletion excludes ordinary pages and statistics, and the administrator restores and retains deleted snapshots. Reason: Recovery still requires daily closing locks and versions, and deletion cannot damage the audit content.
+
+**Handoff splits.** In detailed work entry, expand Handoff split after gift card payment, select another active service provider, and enter the cash amount actually paid. The assigned worker keeps the work record and guest receipts. An employee-funded split reduces the payer’s net cash earnings up to the record’s cash service wages plus cash tips. The store still owes the payer their original wages. An owner or manager split reduces drawer cash on the posting business day. The recipient’s closing and payroll statements show the amount as paid cash earnings on the work day even when they have no work records.
 
 <a id="员工行每周排工与轮转"></a>
 

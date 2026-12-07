@@ -1,7 +1,7 @@
 import { dateAtUtc } from "../common/utc-date.js";
 import { automaticDiscounts } from "../common/automatic-discounts.js";
 import { businessDateFor, deviceNow, deviceTimezone } from "../common/device-time.js";
-import type { SaveWorkRecordInput } from "@massage-note/contracts";
+import type { HandoffSplitInput, SaveWorkRecordInput } from "@massage-note/contracts";
 import { isGiftCardUsername } from "@massage-note/contracts";
 import {
   BadRequestException,
@@ -10,7 +10,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import type { StoreMembership, User } from "@massage-note/database";
+import type { StoreMembership, User, WorkRecord } from "@massage-note/database";
 import { Prisma } from "@massage-note/database";
 import type {
   ConfirmedPayment,
@@ -83,6 +83,21 @@ type CompatibleConfirmedPayment = Omit<
       "giftCardSerialNumber" | "giftCardServiceCents" | "giftCardTipCents"
     >
   >;
+const emptyHandoff = {
+  handoffRecipientMembershipId: null,
+  handoffAmountCents: null,
+  handoffPaidBusinessDate: null,
+  handoffFromDrawer: null,
+} satisfies Partial<WorkRecord>;
+
+type HandoffFields = Pick<WorkRecord, keyof typeof emptyHandoff>;
+
+type HandoffEdit = {
+  input: HandoffSplitInput | null | undefined;
+  original: WorkRecord;
+  postingDate: string | undefined;
+};
+
 const recordInclude = {
   employee: {
     select: { id: true, displayName: true, role: true, isServiceProvider: true },
@@ -439,6 +454,7 @@ export class WorkRecordsService {
     requestId: string,
     parentTransaction?: Prisma.TransactionClient,
     deferredSettlementChanges?: CashSettlementChange[],
+    handoffEdit?: HandoffEdit,
   ) {
     const actorMembership = await this.access.requireActiveMembership(
       actor.id,
@@ -491,10 +507,12 @@ export class WorkRecordsService {
             });
           }
           const originalBusinessDate = this.dateOnly(record.businessDate);
-          // Acquire both dates in a stable order when moving records between days.
-          for (const date of [...new Set([originalBusinessDate, businessDate])].sort()) {
-            await lockBusinessDay(transaction, storeId, date);
+          const reassigningHandoff = record.handoffAmountCents != null && employee.id !== record.employeeMembershipId;
+          if (reassigningHandoff && handoffEdit?.input === undefined) {
+            throw new ConflictException({ code: "HANDOFF_PAYER_CHANGED", messageZh: "修改所属人员时，请同时更正或清除接手分成" });
           }
+          const paidDate = record.handoffPaidBusinessDate && this.dateOnly(record.handoffPaidBusinessDate);
+          await this.lockWorkDates(transaction, storeId, originalBusinessDate, businessDate, paidDate, handoffEdit?.postingDate);
           const recordStore = { id: store.id, timezone: record.storeTimezoneSnapshot };
           await this.assertCanWrite(transaction, actorMembership, recordStore, originalBusinessDate);
           if (businessDate !== originalBusinessDate) {
@@ -709,6 +727,7 @@ export class WorkRecordsService {
                   }),
               automaticDiscountSuppressed,
               manualPriceFlag,
+              ...(reassigningHandoff ? emptyHandoff : {}),
               updatedBy: actor.id,
               version: { increment: 1 },
             },
@@ -750,6 +769,12 @@ export class WorkRecordsService {
             where: { id: recordId },
             include: recordInclude,
           });
+          if (!handoffEdit) {
+            this.assertHandoffCashIncome(updated, updated);
+            if (businessDate !== originalBusinessDate) {
+              await this.auditHandoff(transaction, actor, actorMembership.id, requestId, record, updated);
+            }
+          }
           const settlementChange = { before: record, after: updated };
           if (deferredSettlementChanges) deferredSettlementChanges.push(settlementChange);
           else await this.reopenChangedCash(transaction, storeId, actor, actorMembership.id, requestId, [settlementChange]);
@@ -833,12 +858,12 @@ export class WorkRecordsService {
           include: recordInclude,
         });
         if (!record) this.throwRecordNotFound();
-        await this.assertCanWrite(
-          transaction,
-          actorMembership,
-          { id: storeId, timezone: record.storeTimezoneSnapshot },
-          this.dateOnly(record.businessDate),
-        );
+        const workDate = this.dateOnly(record.businessDate);
+        const paidDate = record.handoffPaidBusinessDate && this.dateOnly(record.handoffPaidBusinessDate);
+        const recordStore = { id: storeId, timezone: record.storeTimezoneSnapshot };
+        await this.lockWorkDates(transaction, storeId, workDate, paidDate);
+        await this.assertCanWrite(transaction, actorMembership, recordStore, workDate);
+        if (paidDate) await this.assertHandoffDayOpen(transaction, storeId, paidDate);
         const deletedAt = new Date();
         const changed = await transaction.workRecord.updateMany({
           where: {
@@ -867,6 +892,7 @@ export class WorkRecordsService {
           include: recordInclude,
         });
         await this.reopenChangedCash(transaction, storeId, actor, actorMembership.id, requestId, [{ before: record, after: deleted }]);
+        await this.auditHandoff(transaction, actor, actorMembership.id, requestId, record, null);
         await transaction.auditLog.create({
           data: {
             storeId,
@@ -944,12 +970,12 @@ export class WorkRecordsService {
           });
         }
         if (!record) this.throwRecordNotFound();
-        await this.assertCanWrite(
-          transaction,
-          actorMembership,
-          { id: storeId, timezone: record.storeTimezoneSnapshot },
-          this.dateOnly(record.businessDate),
-        );
+        const workDate = this.dateOnly(record.businessDate);
+        const paidDate = record.handoffPaidBusinessDate && this.dateOnly(record.handoffPaidBusinessDate);
+        const recordStore = { id: storeId, timezone: record.storeTimezoneSnapshot };
+        await this.lockWorkDates(transaction, storeId, workDate, paidDate);
+        await this.assertCanWrite(transaction, actorMembership, recordStore, workDate);
+        if (paidDate) await this.assertHandoffDayOpen(transaction, storeId, paidDate);
         const changed = await transaction.workRecord.updateMany({
           where: {
             id: recordId,
@@ -974,6 +1000,8 @@ export class WorkRecordsService {
           include: recordInclude,
         });
         await this.reopenChangedCash(transaction, storeId, actor, actorMembership.id, requestId, [{ before: record, after: restored }]);
+        this.assertHandoffCashIncome(restored, restored);
+        await this.auditHandoff(transaction, actor, actorMembership.id, requestId, null, restored);
         await transaction.auditLog.create({
           data: {
             storeId,
@@ -1008,11 +1036,18 @@ export class WorkRecordsService {
   async createDetailed(actor: User, storeId: string, input: CreateDetailedWorkRecordInput, key: string, requestId: string) {
     await this.access.requireActiveMembership(actor.id, storeId);
     return this.idempotency.execute({ storeId, userId: actor.id, key, route: "/api/v1/stores/:storeId/work-records/detailed", payload: input, responseCode: 201 }, async (transaction) => {
+      if (input.handoffSplit) {
+        const store = await this.requireActiveStore(transaction, storeId);
+        const dateFor = (value: Date) => businessDateFor({ startAt: value, timezone: store.timezone });
+        await this.lockWorkDates(transaction, storeId, dateFor(new Date(input.create.startAt)),
+          input.details.startAt ? dateFor(new Date(input.details.startAt)) : undefined, dateFor(deviceNow()));
+      }
       const created = await this.create(actor, storeId, input.create, `detailed-${key}`, requestId, transaction);
       const details = { ...input.details, version: created.version };
       if (input.payment) {
-        return this.save(actor, storeId, created.id, { details, payment: { ...input.payment, version: created.version } }, `detailed-${key}`, requestId, transaction);
+        return this.save(actor, storeId, created.id, { details, payment: { ...input.payment, version: created.version }, handoffSplit: input.handoffSplit }, `detailed-${key}`, requestId, transaction);
       }
+      if (input.handoffSplit) this.throwHandoffPaymentRequired();
       return this.update(actor, storeId, created.id, details, `detailed-${key}`, requestId, transaction);
     });
   }
@@ -1020,16 +1055,30 @@ export class WorkRecordsService {
   async save(actor: User, storeId: string, recordId: string, input: SaveWorkRecordInput, key: string, requestId: string, parentTransaction?: Prisma.TransactionClient) {
     const membership = await this.access.requireActiveMembership(actor.id, storeId, parentTransaction);
     return this.idempotency.execute({ storeId, userId: actor.id, key, route: "/api/v1/stores/:storeId/work-records/:recordId/save", payload: { recordId, input }, responseCode: 200 }, async (transaction) => {
+      const original = await transaction.workRecord.findFirst({ where: { id: recordId, storeId, deletedAt: null } });
+      if (!original) this.throwRecordNotFound();
+      const handoffEdit: HandoffEdit = {
+        input: input.handoffSplit,
+        original,
+        postingDate: input.handoffSplit && !original.handoffPaidBusinessDate
+          ? businessDateFor({ startAt: deviceNow(), timezone: original.storeTimezoneSnapshot })
+          : undefined,
+      };
       const settlementChanges: CashSettlementChange[] = [];
-      const updated = await this.update(actor, storeId, recordId, input.details, `save-${key}`, requestId, transaction, settlementChanges);
+      const updated = await this.update(actor, storeId, recordId, input.details, `save-${key}`, requestId, transaction, settlementChanges, handoffEdit);
       const allZero = [input.payment.cashServiceCents, input.payment.cardServiceCents, input.payment.cashTipCents,
         input.payment.cardTipCents, input.payment.giftCardServiceCents, input.payment.giftCardTipCents].every(value => value === 0);
-      if (!allZero) return this.confirmPayment(actor, storeId, recordId, { ...input.payment, version: updated.version }, `save-${key}`, requestId, transaction, settlementChanges);
+      if (!allZero) return this.confirmPayment(actor, storeId, recordId, { ...input.payment, version: updated.version }, `save-${key}`, requestId, transaction, settlementChanges, handoffEdit);
 
+      if (input.handoffSplit) this.throwHandoffPaymentRequired();
+      if (original.handoffPaidBusinessDate) {
+        await this.assertHandoffDayOpen(transaction, storeId, this.dateOnly(original.handoffPaidBusinessDate));
+      }
       const changed = await transaction.workRecord.updateMany({
         where: { id: recordId, storeId, deletedAt: null, version: updated.version },
         data: {
           status: "PENDING_PAYMENT",
+          ...emptyHandoff,
           cashServiceCents: null, cardServiceCents: null, giftCardServiceCents: null,
           cashTipCents: null, cardTipCents: null, giftCardTipCents: null,
           giftCardSerialNumber: null, giftCardIsOnline: false,
@@ -1045,6 +1094,7 @@ export class WorkRecordsService {
       const pending = await transaction.workRecord.findUniqueOrThrow({ where: { id: recordId }, include: recordInclude });
       settlementChanges.push({ before: updated, after: pending });
       await this.reopenChangedCash(transaction, storeId, actor, membership.id, requestId, settlementChanges);
+      await this.auditHandoff(transaction, actor, membership.id, requestId, original, pending);
       await transaction.auditLog.create({ data: {
         storeId, actorUserId: this.auditSource === "langbot" ? null : actor.id, actorMembershipId: membership.id,
         source: this.auditSource, action: "work_record.payment_pending", entityType: "work_record", entityId: recordId,
@@ -1080,6 +1130,7 @@ export class WorkRecordsService {
     requestId: string,
     parentTransaction?: Prisma.TransactionClient,
     previousSettlementChanges: readonly CashSettlementChange[] = [],
+    handoffEdit?: HandoffEdit,
   ) {
     input = { ...input, giftCardSerialNumber: input.giftCardSerialNumber?.trim() || null, giftCardIsOnline: isGiftCardUsername(input.giftCardSerialNumber) };
     const actorMembership = await this.access.requireActiveMembership(
@@ -1138,6 +1189,8 @@ export class WorkRecordsService {
         });
         this.assertJsonSafeMoney(finance);
 
+        const handoff = await this.resolveHandoff(transaction, record, handoffEdit);
+        this.assertHandoffCashIncome(handoff ?? record, finance);
         const changed = await transaction.workRecord.updateMany({
           where: {
             id: recordId,
@@ -1147,6 +1200,7 @@ export class WorkRecordsService {
           },
           data: {
             status: "CONFIRMED",
+            ...handoff,
             mainServiceAmountCents: finance.mainServiceAmountCents,
             addonTotalCents: finance.addonTotalCents,
             grossFeeBaseCents: finance.grossFeeBaseCents,
@@ -1223,6 +1277,7 @@ export class WorkRecordsService {
         await this.reopenChangedCash(transaction, storeId, actor, actorMembership.id, requestId, [
           ...previousSettlementChanges, { before: record, after: updated },
         ]);
+        if (handoffEdit) await this.auditHandoff(transaction, actor, actorMembership.id, requestId, handoffEdit.original, updated);
         await transaction.auditLog.create({
           data: {
             storeId,
@@ -1272,6 +1327,93 @@ export class WorkRecordsService {
         });
       }
       throw error;
+    }
+  }
+
+  private async lockWorkDates(transaction: Prisma.TransactionClient, storeId: string, ...dates: Array<string | null | undefined>) {
+    for (const date of [...new Set(dates.filter((value): value is string => Boolean(value)))].sort()) {
+      await lockBusinessDay(transaction, storeId, date);
+    }
+  }
+
+  private async assertHandoffDayOpen(transaction: Prisma.TransactionClient, storeId: string, businessDate: string) {
+    const closing = await transaction.businessDayClosing.findFirst({
+      where: { storeId, businessDate: dateAtUtc(businessDate), status: "CLOSED" }, select: { id: true },
+    });
+    if (closing) throw new ConflictException({
+      code: "BUSINESS_DAY_CLOSED", messageZh: "分成实付日已经日结，请先取消该日的日结",
+      latestResource: { businessDate },
+    });
+  }
+
+  private throwHandoffPaymentRequired(): never {
+    throw new BadRequestException({ code: "HANDOFF_PAYMENT_REQUIRED", messageZh: "确认客人付款后才可登记接手分成" });
+  }
+
+  private async resolveHandoff(
+    transaction: Prisma.TransactionClient,
+    record: WorkRecord & { employee: { role: string } },
+    edit: HandoffEdit | undefined,
+  ): Promise<HandoffFields | undefined> {
+    if (!edit || edit.input === undefined) return undefined;
+    const { input, original } = edit;
+    const date = original.handoffPaidBusinessDate ?? (edit.postingDate ? dateAtUtc(edit.postingDate) : null);
+    if (input === null) {
+      if (date) await this.assertHandoffDayOpen(transaction, record.storeId, this.dateOnly(date));
+      return emptyHandoff;
+    }
+    if (input.recipientMembershipId === record.employeeMembershipId) {
+      throw new BadRequestException({ code: "HANDOFF_RECIPIENT_IS_PAYER", messageZh: "分成收款人不能是分出人" });
+    }
+    const amount = BigInt(input.amountCents);
+    if (original.employeeMembershipId === record.employeeMembershipId &&
+        original.handoffRecipientMembershipId === input.recipientMembershipId && original.handoffAmountCents === amount) return undefined;
+    if (!date) throw new Error("Handoff payment requires a posting date");
+    await this.assertHandoffDayOpen(transaction, record.storeId, this.dateOnly(date));
+    await this.requireActiveServiceProvider(transaction, record.storeId, input.recipientMembershipId);
+    return {
+      handoffRecipientMembershipId: input.recipientMembershipId,
+      handoffAmountCents: amount,
+      handoffPaidBusinessDate: date,
+      handoffFromDrawer: original.employeeMembershipId === record.employeeMembershipId
+        ? (original.handoffFromDrawer ?? (record.employee.role !== "EMPLOYEE"))
+        : record.employee.role !== "EMPLOYEE",
+    };
+  }
+
+  private assertHandoffCashIncome(handoff: Partial<HandoffFields>, record: Pick<WorkRecord, "cashAllocatedServiceWageCents" | "cashTipCents">) {
+    if (handoff.handoffFromDrawer === false &&
+        (handoff.handoffAmountCents ?? 0n) > (record.cashAllocatedServiceWageCents ?? 0n) + (record.cashTipCents ?? 0n)) {
+      throw new BadRequestException({ code: "HANDOFF_EXCEEDS_CASH_INCOME", messageZh: "分成金额不能超过分出人本单的现金收入" });
+    }
+  }
+
+  private async auditHandoff(
+    transaction: Prisma.TransactionClient, actor: User, actorMembershipId: string, requestId: string,
+    before: WorkRecord | null, after: WorkRecord | null,
+  ) {
+    const snapshot = (record: WorkRecord | null) => record?.handoffAmountCents != null && record.handoffPaidBusinessDate ? {
+      employeeMembershipId: record.employeeMembershipId,
+      recipientMembershipId: record.handoffRecipientMembershipId,
+      amountCents: record.handoffAmountCents.toString(),
+      paidBusinessDate: this.dateOnly(record.handoffPaidBusinessDate),
+      fromDrawer: record.handoffFromDrawer,
+      businessDate: this.dateOnly(record.businessDate),
+    } : null;
+    const original = snapshot(before);
+    const next = snapshot(after);
+    if (JSON.stringify(original) === JSON.stringify(next)) return;
+    const record = (after ?? before)!;
+    // Notify both payroll on the work day and drawer readers on the posting day.
+    const dates = new Set([original?.businessDate, next?.businessDate, original?.paidBusinessDate, next?.paidBusinessDate]);
+    for (const date of dates) {
+      if (!date) continue;
+      await transaction.auditLog.create({ data: {
+        storeId: record.storeId, actorUserId: this.auditSource === "langbot" ? null : actor.id,
+        actorMembershipId, source: this.auditSource, requestId, action: "work_record.handoff_split_changed",
+        entityType: "work_record", entityId: record.id, businessDate: dateAtUtc(date),
+        beforeJson: original ?? Prisma.JsonNull, afterJson: next ?? Prisma.JsonNull,
+      } });
     }
   }
 

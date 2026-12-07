@@ -109,8 +109,8 @@ export class ClosingDeliveriesService {
         messageZh: "这个营业日已有员工小结发出；重新日结后请在个人日结中逐人补发",
       });
     }
-    const totals = (closing.totalsSnapshotJson as { employees?: Array<{ membershipId: string; recordCount: number }> }).employees ?? [];
-    const ids = totals.filter((item) => item.recordCount > 0).map((item) => item.membershipId);
+    const totals = (closing.totalsSnapshotJson as { employees?: Array<{ membershipId: string; recordCount: number; handoffEarnings?: unknown[] }> }).employees ?? [];
+    const ids = totals.filter((item) => item.recordCount > 0 || item.handoffEarnings?.length).map((item) => item.membershipId);
     const members = await this.prisma.storeMembership.findMany({
       where: { id: { in: ids }, storeId, status: "ACTIVE", deletedAt: null },
       include: { user: { select: { phoneE164: true } }, store: { select: { closingDefaultLocale: true } } },

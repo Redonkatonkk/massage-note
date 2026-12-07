@@ -1060,6 +1060,28 @@ h2 {
   border: 1px solid var(--line);
   border-radius: var(--radius-panel);
 }
+.editor-grid--handoff {
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.editor-grid--handoff > .empty-note { grid-column: 1 / -1; margin: 0; }
+
+.handoff-earnings {
+  margin: 8px 0;
+  color: var(--muted);
+}
+
+.handoff-earnings > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 4px;
+}
+
+.handoff-earnings dd { margin: 0; white-space: nowrap; }
+.handoff-earnings dt { overflow-wrap: anywhere; }
+
 .editor-grid--gift-card > .gift-card-identity-field { grid-column: 1 / -1; }
 
 .amount-explainer {
@@ -3061,9 +3083,9 @@ body { position: relative; }
   .record-service-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .record-service-fields > :is(.field-label, .record-service-fields__clock) { grid-column: auto; }
   .record-service-fields > :is(.record-service-fields__project, .record-service-fields__clock) { grid-column: 1 / -1; }
-  .record-editor-main:not(:has(.editor-grid--gift-card)) { align-items: stretch; }
-  .record-editor-main:not(:has(.editor-grid--gift-card)) > section { display: flex; flex-direction: column; }
-  .record-editor-main:not(:has(.editor-grid--gift-card)) .record-service-fields { flex: 1; align-content: space-between; }
+  .record-editor-main:not(:has(.editor-grid--gift-card, .editor-grid--handoff)) { align-items: stretch; }
+  .record-editor-main:not(:has(.editor-grid--gift-card, .editor-grid--handoff)) > section { display: flex; flex-direction: column; }
+  .record-editor-main:not(:has(.editor-grid--gift-card, .editor-grid--handoff)) .record-service-fields { flex: 1; align-content: space-between; }
 }
 @container record-editor (width < 600px) {
   .amount-explainer { gap: 8px 12px; margin-bottom: 8px; padding: 8px 12px; }

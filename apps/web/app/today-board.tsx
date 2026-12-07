@@ -96,7 +96,7 @@ function CashBalanceMetric({ balance }: { balance: NonNullable<BoardResponse["st
   const { locale, t } = useLanguage();
   return <OverviewMetric label="现金余额"
     value={balance.balanceCents === null ? "—" : formatUsdPrecise(balance.balanceCents, locale)}
-    title="重置金额＋重置日起的现金大费和卖卡现金实收－员工已结现金，现金小费不计入。"
+    title="期初现金加现金大费、卖卡现金和店内暂存小费，扣除已发现金工资和钱匣实付分成。"
     note={balance.missingClosingDates.length ? `${t("历史数据不足，请补充日结：")}${balance.missingClosingDates.join(", ")}` : `${t("重置日：")}${balance.resetDate}`} />;
 }
 

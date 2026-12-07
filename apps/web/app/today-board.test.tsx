@@ -100,8 +100,8 @@ async function pressEnter(target: Element, options: KeyboardEventInit = {}) {
   return event;
 }
 
-it.each([true, false])("keeps the store switcher beside the heading when wideLayout is %s", async wideLayout => {
-  props.wideLayout = wideLayout;
+it("keeps the desktop store switcher beside the Today heading", async () => {
+  props.wideLayout = true;
   props.storeSwitcher = <select aria-label="切换店铺"><option>门店</option></select>;
   await render();
   expect(container.querySelector("header > .today-heading > select")?.previousElementSibling?.textContent).toBe("门店");
@@ -1288,6 +1288,33 @@ describe("快速记工进入详细记工", () => {
 });
 
 describe("详细记工新建与零实收", () => {
+  it("在礼物卡后展开接手分成，与刷卡大费及现金小费一并保存", async () => {
+    const { RecordEditor } = await vi.importActual<typeof import("./record-editor")>("./record-editor");
+    const manager: StoreMember = { ...employee, id: "manager", role: "MANAGER", displayName: "经理" };
+    const record = newWorkRecord({ employeeMembershipId: manager.id, startAt: ordinary.startAt, businessDate: "2026-10-06", storeTimezoneSnapshot: store.timezone, businessCutoffSnapshot: "04:00", isHighlighted: false, isDispatchExcluded: false });
+    await act(async () => root.render(<RecordEditor storeId="store" timezone={store.timezone} businessDate="2026-10-06" autoDiscountSettings={store} record={record} isNew initialServiceItemId="service" catalog={props.catalog} members={[manager, employee]} canManage isClosed={false} onClose={vi.fn()} onSaved={vi.fn()} onChanged={reload} />));
+    const options = [...document.querySelectorAll<HTMLLabelElement>(".record-payment-section .gift-card-toggle")];
+    expect(options.map(option => option.textContent?.trim())).toEqual(["使用礼物卡付款", "接手分成"]);
+    expect(document.querySelector("#record-handoff-fields")).toBeNull();
+    await act(async () => { options[0]!.querySelector("input")!.click(); options[1]!.querySelector("input")!.click(); });
+    expect(document.querySelector(".editor-grid--gift-card")?.nextElementSibling).toBe(options[1]);
+    expect(document.querySelector("#record-handoff-fields")?.textContent).toContain("实付后扣店内现金余额");
+    await act(async () => options[0]!.querySelector("input")!.click());
+    const recipient = document.querySelector<HTMLSelectElement>("#record-handoff-fields select")!;
+    expect([...recipient.options].map(option => option.value)).toEqual(["", "employee"]);
+    await act(async () => { recipient.value = "employee"; recipient.dispatchEvent(new Event("change", { bubbles: true })); });
+    await inputValue(document.querySelector<HTMLInputElement>("#record-card-service")!, "100");
+    await inputValue(document.querySelector<HTMLInputElement>('[aria-label="现金小费（美元）"]')!, "10");
+    await inputValue(document.querySelector<HTMLInputElement>("#record-handoff-fields input")!, "25.50");
+    await click("保存");
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]?.[1]?.body).toMatchObject({
+      create: { employeeMembershipId: "manager" },
+      payment: { cardServiceCents: 10000, cashTipCents: 1000 },
+      handoffSplit: { recipientMembershipId: "employee", amountCents: 2550 },
+    });
+  });
+
   beforeEach(() => localStorage.clear());
   afterEach(() => localStorage.clear());
   it("带入快速记工项目，按目录默认档位同步报价及结束时间，保存一次写入", async () => {

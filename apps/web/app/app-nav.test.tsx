@@ -39,7 +39,7 @@ async function clickLink(link: HTMLAnchorElement, options: MouseEventInit = {}) 
   return prevented;
 }
 
-describe("登录页语言切换", () => {
+describe("顶栏语言切换", () => {
   afterEach(() => {
     localStorage.removeItem(LOCALE_STORAGE_KEY);
     document.cookie = `${LOCALE_COOKIE}=; Max-Age=0; Path=/`;
@@ -58,6 +58,27 @@ describe("登录页语言切换", () => {
     expect(buttons[1]?.getAttribute("aria-pressed")).toBe("true");
     expect(document.documentElement.lang).toBe("en-US");
     expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("en-US");
+  });
+
+  it("工作台顶栏的单个图标按钮直接切换中英文并保存选择", async () => {
+    await mount(<LanguageProvider initialLocale="zh-CN"><Workspace className="app-shell" navigation={{ active: "today" }}>{null}</Workspace></LanguageProvider>);
+    const toolbar = container.querySelector(".workspace-toolbar")!;
+    const button = toolbar.querySelector<HTMLButtonElement>("button")!;
+    expect(toolbar.querySelectorAll("button")).toHaveLength(1);
+    expect(toolbar.querySelector(".workspace-menu-trigger, dialog")).toBeNull();
+    expect(button.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(button.getAttribute("aria-label")).toBe("切换为英文");
+
+    await act(async () => button.click());
+    expect(button.getAttribute("aria-label")).toBe("Switch to Chinese");
+    expect(document.documentElement.lang).toBe("en-US");
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("en-US");
+    expect(document.cookie).toContain(`${LOCALE_COOKIE}=en-US`);
+
+    await act(async () => button.click());
+    expect(button.getAttribute("aria-label")).toBe("切换为英文");
+    expect(document.documentElement.lang).toBe("zh-CN");
+    expect(localStorage.getItem(LOCALE_STORAGE_KEY)).toBe("zh-CN");
   });
 });
 
@@ -129,7 +150,7 @@ describe("侧栏目录展开与导航", () => {
           const toolbar = dom.window.document.querySelector(".workspace-toolbar .workspace-utilities")!;
           const sidebar = dom.window.document.querySelector(".app-nav-footer")!;
           const languages = sidebar.querySelector(":scope > .language-switcher")!;
-          expect(style(toolbar).display, `${width}px toolbar menu`).toBe(desktop ? "none" : "flex");
+          expect(style(toolbar).display, `${width}px toolbar controls`).toBe(desktop ? "none" : "flex");
           if (desktop) expect(style(languages).display).toBe("none");
           else expect(style(sidebar).display).toBe("none");
           button.focus();
@@ -138,8 +159,6 @@ describe("侧栏目录展开与导航", () => {
             button.setAttribute("data-test-focused", "");
             expect(style(languages).display).toBe("flex");
           }
-          const preferenceContainer = desktop ? sidebar : dom.window.document.querySelector(".workspace-menu")!;
-          expect([...preferenceContainer.querySelectorAll('[role="group"]')].map(group => group.className)).toEqual(["language-switcher"]);
           expect(style(button).display, `${width}px toggle`).toBe(width < 1200 ? "none" : "flex");
           expect(style(link).display, `${width}px link`).toBe(width < 1200 ? "grid" : "none");
           expect(style(menu).display, `${width}px submenu, expanded=${expanded}`).toBe(width >= 1200 && expanded ? "grid" : "none");

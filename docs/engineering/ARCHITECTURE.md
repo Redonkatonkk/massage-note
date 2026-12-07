@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](ARCHITECTURE.zh-CN.md)**
 
-> Verified against version: `1.73.3`
+> Verified against version: `1.74.0`
 
 Massage note is a TypeScript modular monolith managed by the pnpm workspace. Web, API and shared packages are developed and tested in the same repository. Production can be run as a Web/API dual container or simultaneously in a Synology single image.
 
@@ -268,6 +268,8 @@ The pop-up "Apply" uses `replace-weekly-dispatch` to overwrite the selected date
 Member `StoreMembership.dailySettlementEnabled` defaults to false. Daily full settlement continues to use the business day lock, version, idempotency and audit of `CashSettlementsService`. The settlement snapshot is stored in `DailyCashSettlement`. Extra wages and non-cash tips are saved separately. The original cash collection/retention fields retain their respective meanings. The amount is calculated by domain `calculateDailyFullSettlement`. Cash tips do not enter the handover amount but are included in the employee's income; only the additional paid part is added to the salary balance to avoid repeated deductions of cash wages. The payroll calendar uses valid daily full settlement snapshots to confirm both sources. Within the existing business-day lock, record writes, commission recalculation and audit reversal compare the confirmed amounts before and after the whole operation per employee and business date. They reopen an existing settlement when its cash amounts change or its confirmed daily full settlement amounts change. The separate payroll ledger keeps its payments. The closed snapshot does not read subsequent member settings; during the settlement period, member shared row lock serialization settings are updated, and existing salary confirmation and pending work records prevent the full daily closing. Reason: Audit and settlement snapshots save manual intentions and payroll facts, and loading cannot overwrite the history.
 
 <a id="店铺支出数据流"></a>
+
+Handoff splits are stored on confirmed work records with the recipient, cents, posting date and cash source. Work-record updates lock affected work and posting dates. The transaction records changes, and audit outbox events refresh both dates. Cash balance reads drawer-funded splits by posting date. Personal and payroll statements read signed earnings by the work date. Amounts already paid stay outside the normal wage payout balances.
 
 ## Store expenditure data flow
 

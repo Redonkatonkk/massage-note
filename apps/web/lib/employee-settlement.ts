@@ -1,3 +1,4 @@
+import type { HandoffEarning } from "@massage-note/contracts";
 import type { EmployeeSettlementRecord } from "./types";
 
 export interface EmployeeSettlementDaySummary {
@@ -18,6 +19,7 @@ export interface EmployeeSettlementDayGroup {
   businessDate: string;
   records: EmployeeSettlementRecord[];
   summary: EmployeeSettlementDaySummary;
+  handoffEarnings?: HandoffEarning[];
 }
 
 const summedFields = [
@@ -51,6 +53,7 @@ function emptySummary(): EmployeeSettlementDaySummary {
 
 export function groupEmployeeSettlementRecordsByDay(
   records: EmployeeSettlementRecord[],
+  handoffEarnings: HandoffEarning[] = [],
 ): EmployeeSettlementDayGroup[] {
   const groups = new Map<string, EmployeeSettlementDayGroup>();
   const orderedRecords = [...records].sort((left, right) => (
@@ -77,5 +80,14 @@ export function groupEmployeeSettlementRecordsByDay(
     }
   }
 
-  return [...groups.values()];
+  for (const entry of handoffEarnings) {
+    const day: EmployeeSettlementDayGroup = groups.get(entry.businessDate) ?? {
+      businessDate: entry.businessDate, records: [], summary: emptySummary(),
+    };
+    (day.handoffEarnings ??= []).push(entry);
+    day.summary.cashIncomeCents += entry.amountCents;
+    day.summary.totalIncomeCents += entry.amountCents;
+    groups.set(entry.businessDate, day);
+  }
+  return [...groups.values()].sort((left, right) => left.businessDate.localeCompare(right.businessDate));
 }

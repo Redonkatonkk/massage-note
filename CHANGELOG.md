@@ -4,6 +4,14 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.74.0 — 2026-12-06
+
+- Record paid cash handoff splits in work details. Employee-funded splits reduce the payer’s net cash earnings. Owner and manager splits reduce drawer cash. Recipients see the split as already paid.
+
+## 1.73.4 — 2026-12-05
+
+- Replace the small-screen workspace menu with a round globe button that switches between English and Chinese. Place the Today store dropdown immediately to its left for accounts with multiple stores.
+
 ## 1.73.3 — 2026-12-03
 
 - Update the mobile profile checks to match the current account layout and catch multi-column regressions.

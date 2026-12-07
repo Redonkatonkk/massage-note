@@ -1,3 +1,4 @@
+import { netHandoffEarnings, readHandoffEarnings } from "./handoff-splits.js";
 import { dateAtUtc } from "../common/utc-date.js";
 import type { DailySnapshot, DailySnapshotMonthToDate } from "@massage-note/contracts";
 import type { Prisma } from "@massage-note/database";
@@ -31,7 +32,7 @@ export function snapshotEarningsCents(cents: bigint): number {
 
 export function snapshotDayEarnings(employee: DailySnapshot["employee"]) {
   return {
-    cash: BigInt(employee.cashLargeFeeDividendCents) + BigInt(employee.cashTipDividendCents),
+    cash: BigInt(employee.cashLargeFeeDividendCents) + BigInt(employee.cashTipDividendCents) + BigInt(employee.handoffNetCents ?? 0),
     nonCash: BigInt(employee.cardLargeFeeDividendCents) + BigInt(employee.cardTipDividendCents),
   };
 }
@@ -53,6 +54,8 @@ export async function readSnapshotMonthToDate(
     _sum: snapshotEarningsFields,
   });
   const prior = snapshotEarningsBySource(_sum);
+  const groups = await readHandoffEarnings(client, storeId, { gte: dateAtUtc(dateFrom), lt: dateAtUtc(dateTo) }, membershipId);
+  prior.cash += netHandoffEarnings(groups.get(membershipId)?.entries ?? []);
   const selected = snapshotDayEarnings(employee);
   const cash = prior.cash + selected.cash;
   const nonCash = prior.nonCash + selected.nonCash;

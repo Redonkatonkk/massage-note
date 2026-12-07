@@ -423,6 +423,10 @@ export class CommissionsService {
         cardTipCents: record.cardTipCents ?? 0n,
         giftCardTipCents: record.giftCardTipCents ?? 0n,
       });
+      // Preserve the booked cash basis if an automatic re-rate would overdraw
+      // an employee-funded split. The record can still be corrected explicitly.
+      if (record.handoffFromDrawer === false &&
+          (record.handoffAmountCents ?? 0n) > finance.cashAllocatedServiceWageCents + finance.cashTipCents) continue;
       const snapshotsChanged =
         record.serviceSnapshot.commissionBps !== serviceCommission.bps ||
         record.serviceSnapshot.commissionSource !== serviceCommission.source ||

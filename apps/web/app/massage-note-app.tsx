@@ -139,50 +139,48 @@ function CatalogSetup({ membership, onDone, storeSwitcher }: { membership: Membe
     } : service));
   };
   if (membership.role === "EMPLOYEE") {
-    return <Workspace className="center-page center-page--with-nav" navigation={{ active: "today", storeId: membership.store.id, role: membership.role }}><section className="setup-card"><div className="today-heading"><h1>项目尚未设置</h1>{storeSwitcher}</div><p className="field-help">请联系店长或经理完成主要项目设置后再开始记工。</p><button className="secondary-action" onClick={() => onDone()} type="button">重新检查</button></section></Workspace>;
+    return <section className="setup-card"><div className="today-heading"><h1>项目尚未设置</h1>{storeSwitcher}</div><p className="field-help">请联系店长或经理完成主要项目设置后再开始记工。</p><button className="secondary-action" onClick={() => onDone()} type="button">重新检查</button></section>;
   }
   return (
-    <Workspace className="center-page center-page--with-nav" navigation={{ active: "today", storeId: membership.store.id, role: membership.role }}>
-      <form className="setup-card setup-card--wide" onSubmit={(event) => {
-        event.preventDefault(); setBusy(true); setError("");
-        try {
-          const amount = (value: string, label: string) => { if (!/^\d+(?:\.\d{0,2})?$/.test(value.trim())) throw new Error(`${label}必须是非负金额，最多两位小数`); return Math.round(Number(value) * 100); };
-          const commission = (value: string, label: string) => { if (!/^\d+(?:\.\d{0,2})?$/.test(value.trim()) || Number(value) > 100) throw new Error(`${label}必须在 0% 到 100% 之间`); return Math.round(Number(value) * 100); };
-          const serviceItems = services.map((item) => ({
-            fullName: item.fullName.trim(), shortName: item.shortName.trim(), priceOptions: item.priceOptions.map((option) => ({ durationMinutes: Number(option.duration), priceCents: amount(option.price, `主要项目“${item.fullName}”${option.duration} 分钟价格`) })),
-            ...(item.commission.trim() ? { defaultCommissionBps: commission(item.commission, `主要项目“${item.fullName}”提成`) } : {}),
-          }));
-          const addonItems = addons.map((item) => ({ name: item.name.trim(), shortName: item.shortName.trim(), amountCents: amount(item.amount, `额外项目“${item.name}”金额`), durationMinutes: item.duration.trim() ? Number(item.duration) : null, ...(item.commission.trim() ? { defaultCommissionBps: commission(item.commission, `额外项目“${item.name}”提成`) } : {}) }));
-          const discountItems = discounts.map((item) => ({ name: item.name.trim(), shortName: item.shortName.trim(), amountCents: item.percentage ? 0 : amount(item.amount, `折扣“${item.name}”金额`), ...(item.percentage ? { rateBps: commission(item.amount, `折扣“${item.name}”比例`) } : {}) }));
-          apiRequest(`/stores/${membership.store.id}/catalog/setup`, { method: "POST", idempotent: true, body: { serviceItems, addonItems, discountItems } }).then(onDone).catch((caught) => setError(errorMessage(caught))).finally(() => setBusy(false));
-        } catch (caught) { setError(errorMessage(caught)); setBusy(false); }
-      }}>
-        <p className="eyebrow">首次设置</p><div className="today-heading"><h1>设置店铺项目</h1>{storeSwitcher}</div>
-        <h2 className="setup-section-title">主要项目</h2>
-        <div className="setup-lines">
-          {services.map((item, index) => <div className="setup-line setup-line--service" key={item.key}>
-            <label>项目全名<input required placeholder="例如：Body Massage" value={item.fullName} onChange={(event) => setServices((current) => current.map((row) => row.key === item.key ? { ...row, fullName: event.target.value } : row))} /></label>
-            <label>简称<input required placeholder="Body" maxLength={30} value={item.shortName} onChange={(event) => setServices((current) => current.map((row) => row.key === item.key ? { ...row, shortName: event.target.value } : row))} /></label>
-            <div className="setup-price-options"><strong>时长与价格</strong>{item.priceOptions.map((option, optionIndex) => <div className="setup-price-option-row" key={option.key}>
-              <label>分钟<NumericInput inputMode="numeric" min="1" max="720" required value={option.duration} onChange={(event) => updateServicePrice(item.key, option.key, { duration: event.target.value })} /></label>
-              <label>金额（美元）<NumericInput inputMode="decimal" required value={option.price} onChange={(event) => updateServicePrice(item.key, option.key, { price: event.target.value })} /></label>
-              {item.priceOptions.length > 1 && <button className="danger-link" type="button" onClick={() => setServices((current) => current.map((service) => service.key === item.key ? { ...service, priceOptions: service.priceOptions.filter((candidate) => candidate.key !== option.key) } : service))}>移除第 {optionIndex + 1} 个价格</button>}
-            </div>)}<button className="secondary-action compact" type="button" onClick={() => setServices((current) => current.map((service) => service.key === item.key ? { ...service, priceOptions: [...service.priceOptions, { key: crypto.randomUUID(), duration: "", price: "" }] } : service))}>＋ 添加时长价格</button></div>
-            <label>项目提成（%）<NumericInput inputMode="decimal" placeholder="可留空" value={item.commission} onChange={(event) => setServices((current) => current.map((row) => row.key === item.key ? { ...row, commission: event.target.value } : row))} /></label>
-            {services.length > 1 && <button className="danger-link" type="button" onClick={() => setServices((current) => current.filter((row) => row.key !== item.key))}>移除第 {index + 1} 项</button>}
-          </div>)}
-        </div>
-        <button className="secondary-action" type="button" onClick={() => setServices((current) => [...current, { key: crypto.randomUUID(), fullName: "", shortName: "", priceOptions: [{ key: crypto.randomUUID(), duration: "60", price: "" }], commission: "" }])}>＋ 再加一个项目</button>
-        <h2 className="setup-section-title">额外项目（可选）</h2>
-        <div className="setup-lines">{addons.map((item, index) => <div className="setup-line setup-line--addon" key={item.key}><label>名称<input required placeholder="例如：热石" value={item.name} onChange={(event) => setAddons((current) => current.map((row) => row.key === item.key ? { ...row, name: event.target.value } : row))} /></label><label>简称<input required maxLength={30} value={item.shortName} onChange={(event) => setAddons((current) => current.map((row) => row.key === item.key ? { ...row, shortName: event.target.value } : row))} /></label><label>分钟<NumericInput inputMode="numeric" min="0" max="720" placeholder="可留空" value={item.duration} onChange={(event) => setAddons((current) => current.map((row) => row.key === item.key ? { ...row, duration: event.target.value } : row))} /></label><label>金额（美元）<NumericInput required inputMode="decimal" value={item.amount} onChange={(event) => setAddons((current) => current.map((row) => row.key === item.key ? { ...row, amount: event.target.value } : row))} /></label><label>项目提成（%）<NumericInput inputMode="decimal" placeholder="可留空" value={item.commission} onChange={(event) => setAddons((current) => current.map((row) => row.key === item.key ? { ...row, commission: event.target.value } : row))} /></label><button className="danger-link" type="button" onClick={() => setAddons((current) => current.filter((row) => row.key !== item.key))}>移除第 {index + 1} 项</button></div>)}</div>
-        <button className="secondary-action" type="button" onClick={() => setAddons((current) => [...current, { key: crypto.randomUUID(), name: "", shortName: "", duration: "", amount: "", commission: "" }])}>＋ 添加额外项目</button>
-        <h2 className="setup-section-title">折扣项目（可选）</h2>
-        <div className="setup-lines">{discounts.map((item, index) => <div className="setup-line setup-line--discount" key={item.key}><label>名称<input required placeholder="例如：会员优惠" value={item.name} onChange={(event) => setDiscounts((current) => current.map((row) => row.key === item.key ? { ...row, name: event.target.value } : row))} /></label><label>简称<input required maxLength={30} value={item.shortName} onChange={(event) => setDiscounts((current) => current.map((row) => row.key === item.key ? { ...row, shortName: event.target.value } : row))} /></label><label>类型<select value={item.percentage ? "percentage" : "fixed"} onChange={(event) => setDiscounts((current) => current.map((row) => row.key === item.key ? { ...row, percentage: event.target.value === "percentage" } : row))}><option value="fixed">固定金额</option><option value="percentage">按百分比</option></select></label><label>{item.percentage ? "比例（%）" : "金额（美元）"}<NumericInput required inputMode="decimal" value={item.amount} onChange={(event) => setDiscounts((current) => current.map((row) => row.key === item.key ? { ...row, amount: event.target.value } : row))} /></label><button className="danger-link" type="button" onClick={() => setDiscounts((current) => current.filter((row) => row.key !== item.key))}>移除第 {index + 1} 项</button></div>)}</div>
-        <button className="secondary-action" type="button" onClick={() => setDiscounts((current) => [...current, { key: crypto.randomUUID(), name: "", shortName: "", amount: "", percentage: false }])}>＋ 添加折扣项目</button>
-        {error && <p className="form-error" role="alert">{error}</p>}
-        <button className="primary-action" type="submit" disabled={busy} data-motion-busy={busy}>{busy ? "正在保存…" : "确认设置并进入今日记工"}</button>
-      </form>
-    </Workspace>
+    <form className="setup-card setup-card--wide" onSubmit={(event) => {
+      event.preventDefault(); setBusy(true); setError("");
+      try {
+        const amount = (value: string, label: string) => { if (!/^\d+(?:\.\d{0,2})?$/.test(value.trim())) throw new Error(`${label}必须是非负金额，最多两位小数`); return Math.round(Number(value) * 100); };
+        const commission = (value: string, label: string) => { if (!/^\d+(?:\.\d{0,2})?$/.test(value.trim()) || Number(value) > 100) throw new Error(`${label}必须在 0% 到 100% 之间`); return Math.round(Number(value) * 100); };
+        const serviceItems = services.map((item) => ({
+          fullName: item.fullName.trim(), shortName: item.shortName.trim(), priceOptions: item.priceOptions.map((option) => ({ durationMinutes: Number(option.duration), priceCents: amount(option.price, `主要项目“${item.fullName}”${option.duration} 分钟价格`) })),
+          ...(item.commission.trim() ? { defaultCommissionBps: commission(item.commission, `主要项目“${item.fullName}”提成`) } : {}),
+        }));
+        const addonItems = addons.map((item) => ({ name: item.name.trim(), shortName: item.shortName.trim(), amountCents: amount(item.amount, `额外项目“${item.name}”金额`), durationMinutes: item.duration.trim() ? Number(item.duration) : null, ...(item.commission.trim() ? { defaultCommissionBps: commission(item.commission, `额外项目“${item.name}”提成`) } : {}) }));
+        const discountItems = discounts.map((item) => ({ name: item.name.trim(), shortName: item.shortName.trim(), amountCents: item.percentage ? 0 : amount(item.amount, `折扣“${item.name}”金额`), ...(item.percentage ? { rateBps: commission(item.amount, `折扣“${item.name}”比例`) } : {}) }));
+        apiRequest(`/stores/${membership.store.id}/catalog/setup`, { method: "POST", idempotent: true, body: { serviceItems, addonItems, discountItems } }).then(onDone).catch((caught) => setError(errorMessage(caught))).finally(() => setBusy(false));
+      } catch (caught) { setError(errorMessage(caught)); setBusy(false); }
+    }}>
+      <p className="eyebrow">首次设置</p><div className="today-heading"><h1>设置店铺项目</h1>{storeSwitcher}</div>
+      <h2 className="setup-section-title">主要项目</h2>
+      <div className="setup-lines">
+        {services.map((item, index) => <div className="setup-line setup-line--service" key={item.key}>
+          <label>项目全名<input required placeholder="例如：Body Massage" value={item.fullName} onChange={(event) => setServices((current) => current.map((row) => row.key === item.key ? { ...row, fullName: event.target.value } : row))} /></label>
+          <label>简称<input required placeholder="Body" maxLength={30} value={item.shortName} onChange={(event) => setServices((current) => current.map((row) => row.key === item.key ? { ...row, shortName: event.target.value } : row))} /></label>
+          <div className="setup-price-options"><strong>时长与价格</strong>{item.priceOptions.map((option, optionIndex) => <div className="setup-price-option-row" key={option.key}>
+            <label>分钟<NumericInput inputMode="numeric" min="1" max="720" required value={option.duration} onChange={(event) => updateServicePrice(item.key, option.key, { duration: event.target.value })} /></label>
+            <label>金额（美元）<NumericInput inputMode="decimal" required value={option.price} onChange={(event) => updateServicePrice(item.key, option.key, { price: event.target.value })} /></label>
+            {item.priceOptions.length > 1 && <button className="danger-link" type="button" onClick={() => setServices((current) => current.map((service) => service.key === item.key ? { ...service, priceOptions: service.priceOptions.filter((candidate) => candidate.key !== option.key) } : service))}>移除第 {optionIndex + 1} 个价格</button>}
+          </div>)}<button className="secondary-action compact" type="button" onClick={() => setServices((current) => current.map((service) => service.key === item.key ? { ...service, priceOptions: [...service.priceOptions, { key: crypto.randomUUID(), duration: "", price: "" }] } : service))}>＋ 添加时长价格</button></div>
+          <label>项目提成（%）<NumericInput inputMode="decimal" placeholder="可留空" value={item.commission} onChange={(event) => setServices((current) => current.map((row) => row.key === item.key ? { ...row, commission: event.target.value } : row))} /></label>
+          {services.length > 1 && <button className="danger-link" type="button" onClick={() => setServices((current) => current.filter((row) => row.key !== item.key))}>移除第 {index + 1} 项</button>}
+        </div>)}
+      </div>
+      <button className="secondary-action" type="button" onClick={() => setServices((current) => [...current, { key: crypto.randomUUID(), fullName: "", shortName: "", priceOptions: [{ key: crypto.randomUUID(), duration: "60", price: "" }], commission: "" }])}>＋ 再加一个项目</button>
+      <h2 className="setup-section-title">额外项目（可选）</h2>
+      <div className="setup-lines">{addons.map((item, index) => <div className="setup-line setup-line--addon" key={item.key}><label>名称<input required placeholder="例如：热石" value={item.name} onChange={(event) => setAddons((current) => current.map((row) => row.key === item.key ? { ...row, name: event.target.value } : row))} /></label><label>简称<input required maxLength={30} value={item.shortName} onChange={(event) => setAddons((current) => current.map((row) => row.key === item.key ? { ...row, shortName: event.target.value } : row))} /></label><label>分钟<NumericInput inputMode="numeric" min="0" max="720" placeholder="可留空" value={item.duration} onChange={(event) => setAddons((current) => current.map((row) => row.key === item.key ? { ...row, duration: event.target.value } : row))} /></label><label>金额（美元）<NumericInput required inputMode="decimal" value={item.amount} onChange={(event) => setAddons((current) => current.map((row) => row.key === item.key ? { ...row, amount: event.target.value } : row))} /></label><label>项目提成（%）<NumericInput inputMode="decimal" placeholder="可留空" value={item.commission} onChange={(event) => setAddons((current) => current.map((row) => row.key === item.key ? { ...row, commission: event.target.value } : row))} /></label><button className="danger-link" type="button" onClick={() => setAddons((current) => current.filter((row) => row.key !== item.key))}>移除第 {index + 1} 项</button></div>)}</div>
+      <button className="secondary-action" type="button" onClick={() => setAddons((current) => [...current, { key: crypto.randomUUID(), name: "", shortName: "", duration: "", amount: "", commission: "" }])}>＋ 添加额外项目</button>
+      <h2 className="setup-section-title">折扣项目（可选）</h2>
+      <div className="setup-lines">{discounts.map((item, index) => <div className="setup-line setup-line--discount" key={item.key}><label>名称<input required placeholder="例如：会员优惠" value={item.name} onChange={(event) => setDiscounts((current) => current.map((row) => row.key === item.key ? { ...row, name: event.target.value } : row))} /></label><label>简称<input required maxLength={30} value={item.shortName} onChange={(event) => setDiscounts((current) => current.map((row) => row.key === item.key ? { ...row, shortName: event.target.value } : row))} /></label><label>类型<select value={item.percentage ? "percentage" : "fixed"} onChange={(event) => setDiscounts((current) => current.map((row) => row.key === item.key ? { ...row, percentage: event.target.value === "percentage" } : row))}><option value="fixed">固定金额</option><option value="percentage">按百分比</option></select></label><label>{item.percentage ? "比例（%）" : "金额（美元）"}<NumericInput required inputMode="decimal" value={item.amount} onChange={(event) => setDiscounts((current) => current.map((row) => row.key === item.key ? { ...row, amount: event.target.value } : row))} /></label><button className="danger-link" type="button" onClick={() => setDiscounts((current) => current.filter((row) => row.key !== item.key))}>移除第 {index + 1} 项</button></div>)}</div>
+      <button className="secondary-action" type="button" onClick={() => setDiscounts((current) => [...current, { key: crypto.randomUUID(), name: "", shortName: "", amount: "", percentage: false }])}>＋ 添加折扣项目</button>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <button className="primary-action" type="submit" disabled={busy} data-motion-busy={busy}>{busy ? "正在保存…" : "确认设置并进入今日记工"}</button>
+    </form>
   );
 }
 
@@ -393,14 +391,20 @@ function MassageNotePage() {
       {me.memberships.map(({ store }) => <option key={store.id} value={store.id} translate="no">{store.name}</option>)}
     </select>
   ) : null;
+  const mobileStoreSwitcher = wideLayout ? null : storeSwitcher;
+  const headingStoreSwitcher = wideLayout ? storeSwitcher : null;
   if (!currentDay || !board || !catalog || !storeDetails) {
-    return <Workspace className="app-shell" navigation={navigation}>
+    return <Workspace className="app-shell" navigation={navigation} mobileStoreSwitcher={mobileStoreSwitcher}>
       {lastReadError.current
-        ? <section className="error-card"><div className="today-heading"><h1>暂时无法读取店铺</h1>{storeSwitcher}</div>{error && <p role="alert">{error}</p>}<button className="primary-action" onClick={() => void loadStore()} type="button">重新加载</button></section>
+        ? <section className="error-card"><div className="today-heading"><h1>暂时无法读取店铺</h1>{headingStoreSwitcher}</div>{error && <p role="alert">{error}</p>}<button className="primary-action" onClick={() => void loadStore()} type="button">重新加载</button></section>
         : <LoadingStatus message="正在读取店铺数据…" />}
     </Workspace>;
   }
-  if (catalog.serviceItems.length === 0) return <CatalogSetup key={membership.store.id} membership={membership} onDone={loadStore} storeSwitcher={storeSwitcher} />;
+  if (catalog.serviceItems.length === 0) {
+    return <Workspace className="center-page center-page--with-nav" navigation={navigation} mobileStoreSwitcher={mobileStoreSwitcher}>
+      <CatalogSetup key={membership.store.id} membership={membership} onDone={loadStore} storeSwitcher={headingStoreSwitcher} />
+    </Workspace>;
+  }
 
   const dateCalendar = <BusinessDatePicker inline={wideLayout} storeId={membership.store.id} value={viewDate} max={membership.role === "EMPLOYEE" ? currentDay.businessDate : undefined} cache={calendarCache} refreshKey={String(calendarRevision)} ariaLabel="查看营业日" onChange={selectDate} />;
   const dateHint = viewDate === currentDay.businessDate ? "" : viewDate > currentDay.businessDate ? "未来营业日；可提前添加员工" : membership.role === "EMPLOYEE" ? "历史营业日；只显示你自己的记工" : "历史营业日；已日结时须先取消日结才能修改";
@@ -408,11 +412,11 @@ function MassageNotePage() {
   const returnToToday = viewDate !== currentDay.businessDate && <button className="secondary-action" type="button" onClick={() => selectDate(currentDay.businessDate)}>返回今天</button>;
 
   return (
-    <Workspace className="app-shell" navigation={{ ...navigation, assistant: <FloatingAiAssistant key={`work-ai-${membership.store.id}`} storeId={membership.store.id} timezone={currentDay.timezone} type="work" onWorkChanged={loadStore} /> }}>
+    <Workspace className="app-shell" mobileStoreSwitcher={mobileStoreSwitcher} navigation={{ ...navigation, assistant: <FloatingAiAssistant key={`work-ai-${membership.store.id}`} storeId={membership.store.id} timezone={currentDay.timezone} type="work" onWorkChanged={loadStore} /> }}>
       <TodayBoard
         wideLayout={wideLayout}
         heading={<><p className="eyebrow">{membership.store.name} · 店铺代码 {membership.store.storeCode}</p><h1>{viewDate === currentDay.businessDate ? "今日记工" : viewDate > currentDay.businessDate ? "未来记工" : "历史记工"}</h1><p className="business-date">{chineseDate(viewDate)} <span className={`sync-status ${realtimeState === "网络已断开" ? "offline" : ""}`}>{realtimeState}</span></p></>}
-        storeSwitcher={storeSwitcher}
+        storeSwitcher={headingStoreSwitcher}
         returnToToday={returnToToday}
         dateControls={<section className="history-toolbar" aria-label="切换营业日">
           <div className="history-date-form"><div className="business-date-field"><span>{dateLabel}</span>{dateCalendar}</div></div>

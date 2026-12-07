@@ -32,8 +32,12 @@ export function DailySnapshotCard({ snapshot, locale }: { snapshot: DailySnapsho
         <dl className="daily-snapshot-breakdown">
           <div><dt>{model.labels.serviceWages}</dt><dd>{model.serviceWages}</dd></div>
           <div><dt>{model.labels.tips}</dt><dd>{model.tips}</dd></div>
+          {model.handoffs.map(split => <div key={split.key}>
+            <dt>{split.label} · {split.counterparty} · <time dateTime={split.paidDate}>{split.paidDate}</time></dt>
+            <dd>{split.amount}</dd>
+          </div>)}
         </dl>
-        <p className="daily-snapshot-currency">{en ? "USD · service wages + tips" : "美元 · 大费工资＋小费"}</p>
+        <p className="daily-snapshot-currency">{en ? "USD" : "美元"}</p>
       </div>
 
       <section className="daily-snapshot-records" aria-label={en ? "Work records" : "当日记工"}>
@@ -57,7 +61,7 @@ export function DailySnapshotCard({ snapshot, locale }: { snapshot: DailySnapsho
       </section>
     </section>
 
-    <p className="daily-snapshot-footnote">{en ? "Only confirmed records count toward earnings. Check settlement records for wage payments." : "收入仅含已确认记工，工资发放以结算记录为准。"}</p>
+    <p className="daily-snapshot-footnote">{en ? "Earnings include confirmed work and paid handoff splits. Check settlement records for wage payments." : "收入包含已确认记工及已付接手分成，工资发放以结算记录为准。"}</p>
   </div>;
 }
 
@@ -66,7 +70,7 @@ export function DailySnapshotSources({ snapshot, monthToDate, locale }: { snapsh
   const model = createEmployeeClosingTemplate(snapshot, en ? "en_US" : "zh_CN");
   const employee = snapshot.employee;
   // Presentation sums of the saved wage/tip cents; no commission or payment recalculation.
-  const totals = [employee.cashLargeFeeDividendCents + employee.cashTipDividendCents, employee.cardLargeFeeDividendCents + employee.cardTipDividendCents];
+  const totals = [employee.cashLargeFeeDividendCents + employee.cashTipDividendCents + (employee.handoffNetCents ?? 0), employee.cardLargeFeeDividendCents + employee.cardTipDividendCents];
 
   return <section className="daily-snapshot-sources" data-motion-change aria-labelledby="daily-snapshot-sources-title" translate="no">
     <h2 id="daily-snapshot-sources-title">{en ? "Earnings by payment source" : "按收款来源核对收入"}</h2>

@@ -119,6 +119,30 @@ describe.skipIf(!enabled).sequential("single-store backup and recovery", () => {
     expect(() => validateBackup(sealBackup(invalid))).toThrow();
   });
 
+  it("restores handoff recipients with remapped IDs and fills absent legacy split fields", async () => {
+    const backup = structuredClone(full);
+    const row = backup.data.tables.workRecord[0]!;
+    Object.assign(row, {
+      employeeMembershipId: owners[0], handoffRecipientMembershipId: managerId,
+      handoffAmountCents: "2501", handoffPaidBusinessDate: date.toISOString(), handoffFromDrawer: true,
+    });
+    const sealed = sealBackup(backup);
+    for (const file of [sealed, anonymizeBackup(sealed)]) {
+      await service.confirm(actor(), stores[1]!, await prepare(file), randomUUID(), randomUUID());
+      const restored = await service.export(actor(), stores[1]!, "full");
+      const recipient = restored.data.tables.storeMembership.find(member => member.role === "MANAGER");
+      expect(restored.data.tables.workRecord[0]).toMatchObject({
+        employeeMembershipId: owners[1], handoffRecipientMembershipId: recipient?.id,
+        handoffAmountCents: "2501", handoffPaidBusinessDate: date.toISOString(), handoffFromDrawer: true,
+      });
+      expect(recipient?.id).not.toBe(managerId);
+    }
+    for (const key of Object.keys(row).filter(key => key.startsWith("handoff"))) delete row[key];
+    expect(validateBackup(sealBackup(backup)).data.tables.workRecord[0]).toMatchObject({
+      handoffRecipientMembershipId: null, handoffAmountCents: null, handoffPaidBusinessDate: null, handoffFromDrawer: null,
+    });
+  });
+
   it("exports every supported table, preserves precision and masks the entire file", async () => {
     for (const table of storeBackupTables) expect(full.data.tables[table].length, table).toBeGreaterThan(0);
     expect(JSON.stringify(full)).toContain(secret);

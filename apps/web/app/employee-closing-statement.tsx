@@ -20,6 +20,10 @@ export function EmployeeClosingStatement({ snapshot, locale }: { snapshot: Closi
       <div className="closing-template-summary-label"><span>{model.labels.income}</span><small>{model.labels.currency}</small></div>
       <strong className="closing-template-total">{model.income}</strong>
       <p className="closing-template-total-parts">{model.labels.serviceWages} {model.serviceWages} ＋ {model.labels.tips} {model.tips}</p>
+      {model.handoffs.length > 0 && <dl className="handoff-earnings">{model.handoffs.map(split => <div key={split.key}>
+        <dt>{split.label} · {split.counterparty} · <time dateTime={split.paidDate}>{split.paidDate}</time></dt>
+        <dd>{split.amount}</dd>
+      </div>)}</dl>}
       <table className="closing-template-sources"><thead><tr><th scope="col">{model.labels.source}</th><th scope="col">{model.labels.serviceWages}</th><th scope="col">{model.labels.tips}</th></tr></thead><tbody>{model.sources.map(source => <tr key={source.label}><th scope="row">{source.label}</th><td>{source.wages}</td><td>{source.tips}</td></tr>)}</tbody></table>
     </section>
     <section className="closing-template-record-section" aria-label={model.labels.records}>

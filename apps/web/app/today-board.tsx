@@ -23,6 +23,7 @@ import {
 } from "../lib/daily-ranking";
 import { copyText } from "../lib/clipboard";
 import { financeClosingHref } from "../lib/navigation";
+import { activeServicePriceGroups } from "../lib/service-price-option";
 import { formatUsd, formatUsdPrecise } from "../lib/money";
 import { useLanguage } from "./language-provider";
 import { newWorkRecord } from "../lib/new-work-record";
@@ -32,6 +33,7 @@ import { activeWorkRecord } from "../lib/work-status";
 import type {
   BoardResponse,
   CatalogResponse,
+  ServicePriceOption,
   ClosingPreview,
   ClosingDeliveryItem,
   ClosingDeliveryList,
@@ -183,7 +185,7 @@ function TodayBoardContent({
   onInitialRecordOpened,
   onReload, onSaveReload,
 }: TodayBoardProps) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const saves = useWorkRecordSaveManager()!;
   const { tasks: saveTasks, recovery } = useWorkRecordSaveTasks(saves);
   const scope = { storeId: membership.store.id, businessDate: currentDay.businessDate };
@@ -283,8 +285,8 @@ function TodayBoardContent({
     .filter((service) => service.isEnabled && !service.deletedAt)
     .sort((a, b) => a.position - b.position), [catalog.serviceItems]);
   const quickService = quickServices.find((service) => service.id === quickServiceId) ?? quickServices[0];
-  const quickDurations = [...new Set(quickService?.priceOptions.map((option) => option.durationMinutes) ?? [])]
-    .sort((a, b) => a - b);
+  const quickGroups = activeServicePriceGroups(quickService?.priceOptions ?? []);
+  const hasMultiplePrices = quickGroups.some((group) => group.length > 1);
 
   const visibleRows = useMemo(
     () => board.rows.filter((row) => !row.isHidden || !canManage || showHidden),
@@ -382,6 +384,7 @@ function TodayBoardContent({
     const task = saves.takeRecovery({ storeId: membership.store.id, businessDate: currentDay.businessDate });
     if (!task) return;
     setRestoredSave(task);
+    if (task.code === "SERVICE_PRICE_OPTION_STALE") void onReload().catch((caught) => setError(errorMessage(caught)));
     const draft = task.draft;
     if (draft.kind === "quick") {
       setQuickSessionId(crypto.randomUUID()); setQuickEmployeeId(draft.employeeId);
@@ -390,7 +393,7 @@ function TodayBoardContent({
       setEditorSessionId(crypto.randomUUID());
       if (draft.isNew) setCreatingRecord(draft.record); else setEditingRecord({ record: draft.record });
     }
-  }, [saves, recovery, membership.store.id, currentDay.businessDate, quickEmployeeId, creatingRecord, editingRecord, deletingPlaceholder, closingEmployee]);
+  }, [saves, recovery, membership.store.id, currentDay.businessDate, quickEmployeeId, creatingRecord, editingRecord, deletingPlaceholder, closingEmployee, onReload, setError]);
 
   async function closeBusinessDay(confirmUnsettledCash = false) {
     if (saves.getSnapshot().tasks.some(task => task.storeId === membership.store.id && task.businessDate === currentDay.businessDate && unresolvedWrite(task))) return;
@@ -487,14 +490,14 @@ function TodayBoardContent({
     setQuickEmployeeId(null);
   }
 
-  function saveQuickRecord(selection: number | "PLACEHOLDER") {
+  function saveQuickRecord(selection: ServicePriceOption | "PLACEHOLDER") {
     try {
       if (!startTimeValid) throw new Error("请填写有效的开始时间");
       if (!quickEmployeeId || board.isClosed) return;
       if ((selection === "PLACEHOLDER") !== (quickMode === "PLACEHOLDER")) return;
       const startAt = businessTimeToIso(currentDay.businessDate, startTime, currentDay.timezone);
-      const durationMinutes = selection === "PLACEHOLDER" ? null : selection;
-      if (durationMinutes !== null && !quickDurations.includes(durationMinutes)) throw new Error("请选择项目时长");
+      const option = selection === "PLACEHOLDER" ? null : selection;
+      if (option && !quickService?.priceOptions.some((candidate) => candidate.id === option.id)) throw new Error("请选择项目时长与价格");
       const accepted = saves.submit({
         id: quickSessionId, ...scope, storeName: membership.store.name,
         employeeName: members.find(member => member.id === quickEmployeeId)?.displayName ?? "员工",
@@ -502,12 +505,23 @@ function TodayBoardContent({
         motion: beginDetachedWorkRecordSaveMotion(quickDialog.current),
         request: { path: `/stores/${membership.store.id}/work-records`, method: "POST", body: {
           employeeMembershipId: quickEmployeeId, startAt,
-          ...(durationMinutes !== null ? { customerType: quickCustomerType, serviceItemId: quickService!.id, serviceDurationMinutes: durationMinutes,
+          ...(option ? { customerType: quickCustomerType, serviceItemId: quickService!.id, serviceDurationMinutes: option.durationMinutes, servicePriceOptionId: option.id,
             isHighlighted: quickMode === "HIGHLIGHTED", isDispatchExcluded: quickMode === "DISPATCH_EXCLUDED" } : { isPlaceholder: true }),
         } },
       });
       if (accepted) { quickDialog.current?.setAttribute("data-motion-skip-exit", ""); setQuickEmployeeId(null); setQuickMode("NORMAL"); setRestoredSave(null); }
     } catch (caught) { setError(errorMessage(caught)); }
+  }
+
+  function quickPriceButton(option: ServicePriceOption, label?: string | null) {
+    const price = formatUsdPrecise(option.priceCents, locale);
+    return <button className={hasMultiplePrices ? "duration-picker__priced" : undefined} key={option.id} type="button"
+      aria-label={[t(`${option.durationMinutes} 分钟`), price, label].filter(Boolean).join(", ")}
+      onClick={() => saveQuickRecord(option)}>
+      <strong>{option.durationMinutes} 分钟</strong>
+      <span className="duration-picker__price">{price}</span>
+      {label && <span className="duration-picker__description">{label}</span>}
+    </button>;
   }
 
   function submitEditor(submission: PreparedRecordSave) {
@@ -892,14 +906,14 @@ function TodayBoardContent({
                   </div>
                   <CustomerTypeSwitch value={quickCustomerType} onChange={setQuickCustomerType} disabled={busy || board.isClosed} />
                 </div>
-                <fieldset className={`duration-picker${quickDurations.length === 3 ? " duration-picker--three-options" : ""}`} disabled={busy || board.isClosed}>
-                  <legend>选择时长</legend>
-                  {quickDurations.map((durationMinutes) => (
-                    <button key={durationMinutes} type="button" onClick={() => saveQuickRecord(durationMinutes)}>
-                      <strong>{durationMinutes} 分钟</strong>
-                    </button>
+                <fieldset className={`duration-picker${!hasMultiplePrices && quickGroups.length === 3 ? " duration-picker--three-options" : ""}`} disabled={busy || board.isClosed}>
+                  <legend>选择时长与价格</legend>
+                  {quickGroups.map((group) => group.length === 1 ? quickPriceButton(group[0]!) : (
+                    <div className="duration-picker__price-group" key={group[0]!.durationMinutes}>
+                      {group.map((option) => quickPriceButton(option, option.priceOptionLabel))}
+                    </div>
                   ))}
-                  {quickDurations.length === 0 && <p className="empty-note">没有可用时长，请先在项目设置中添加。</p>}
+                  {quickGroups.length === 0 && <p className="empty-note">没有可用时长，请先在项目设置中添加。</p>}
                 </fieldset>
               </>}
             </div>

@@ -4,6 +4,35 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.76.2 — 2026-12-07
+
+- Add the four service averages to the monthly comparison table and use its existing date ranges and month-over-month column.
+
+## 1.76.1 — 2026-12-07
+
+- Compare service averages for the selected month and the two preceding months side by side, with each date range shown in the table.
+
+## 1.76.0 — 2026-12-07
+
+- Show average daily visits, service duration, unit price and income per order for the selected month with the applied highlight filter.
+
+## 1.75.2 — 2026-12-07
+
+- Show the list price on every quick work-entry button, including durations with a single price.
+
+## 1.75.1 — 2026-12-07
+
+- Condense the service editor into aligned price rows with shared headings and a short action footer. Narrow screens pair related fields while retaining full touch targets.
+
+## 1.75.0 — 2026-12-07
+
+- Set several prices for one service duration, with optional option names and separate automatic discounts. Quick entry saves the selected price with one tap. Detailed records retain the price, name, and discount rule that applied at entry.
+- Select price options by name or explicit list price in store AI and the WeChat work bot. The WeChat feature requires the independent LangBot plug-in 1.6.0.
+
+## 1.74.1 — 2026-12-07
+
+- Render Markdown tables, emphasis, and lists in store assistant replies. Wide tables scroll inside the reply on narrow screens.
+
 ## 1.74.0 — 2026-12-06
 
 - Record paid cash handoff splits in work details. Employee-funded splits reduce the payer’s net cash earnings. Owner and manager splits reduce drawer cash. Recipients see the split as already paid.

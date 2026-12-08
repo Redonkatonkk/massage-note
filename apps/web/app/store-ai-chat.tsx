@@ -1,6 +1,9 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useRef, useState } from "react";
+import Markdown, { type Components } from "react-markdown";
+import remarkBreaks from "remark-breaks";
+import remarkGfm from "remark-gfm";
 import { apiRequest, errorMessage } from "../lib/api";
 import { appHref, isPortfolioDemo } from "../lib/demo-mode";
 import { browserStorage } from "../lib/browser-storage";
@@ -17,12 +20,29 @@ type StorePreview = {
   operation: string;
   status: string;
   expiresAt: string;
-  payload: { params: Record<string, string>; data: Record<string, unknown>; confirmName?: string; targetName?: string };
+  payload: { params: Record<string, string>; data: Record<string, unknown>; confirmName?: string; targetName?: string; priceOptions?: string[] };
 };
 type Preview = StorePreview | (AiPreview & { status: string });
 type Turn = { id: string; clientMessageId?: string | null; text: string; answer?: string; outcome: string; preview?: Preview | null; workflow?: "store_import"; error?: string; result?: { operation?: string } };
 type Chat = { id: string; assistantType: string; lastMessageAt: string };
 type History = { turns: Turn[]; nextBefore: string | null };
+
+const replyComponents: Components = {
+  table: function ReplyTable({ children }) {
+    const { locale } = useLanguage();
+    return <div className="store-ai-reply__table" role="region" aria-label={locale === "en-US" ? "Reply table" : "回复表格"} tabIndex={0}>
+      <table>{children}</table>
+    </div>;
+  },
+  a: ({ href, children }) => href ? <a href={href}>{children}</a> : <>{children}</>,
+  img: ({ alt }) => alt ? <span>{alt}</span> : null,
+};
+
+const StoreAiReply = memo(function StoreAiReply({ text }: { text: string }) {
+  return <div className="store-ai-reply">
+    <Markdown remarkPlugins={[remarkGfm, remarkBreaks]} components={replyComponents} skipHtml>{text}</Markdown>
+  </div>;
+});
 
 const actionNames: Record<string, [string, string]> = {
   work_create: ["新增记工", "Create work record"], work_create_detailed: ["新增记工及收款", "Create work record and payment"],
@@ -45,6 +65,7 @@ const fieldLabels: Record<string, [string, string]> = {
   version: ["当前版本", "Current version"], newOwnerMembershipId: ["接任人编号", "New owner ID"],
   cashServiceCents: ["现金大费", "Cash service"], cardServiceCents: ["刷卡大费", "Card service"],
   cashTipCents: ["现金小费", "Cash tip"], cardTipCents: ["刷卡小费", "Card tip"],
+  servicePriceOptions: ["价格档", "Price option"],
   amountCents: ["金额", "Amount"], cashAmountCents: ["现金金额", "Cash amount"],
 };
 
@@ -57,6 +78,10 @@ function StoreChangeCard({ preview, busy, english, resolve }: {
   const pending = preview.status === "PENDING";
   const dangerous = /remove|delete|transfer|_cancel$/.test(preview.operation);
   const values = { ...preview.payload.params, ...preview.payload.data };
+  if (preview.payload.priceOptions?.length) {
+    delete values.servicePriceOptionId;
+    values.servicePriceOptions = preview.payload.priceOptions.join(" / ");
+  }
   return <section className={`ai-preview${dangerous ? " delete" : ""}`}>
     <header><div><strong>{action}</strong>
       {preview.payload.targetName && <span>{preview.payload.targetName}</span>}
@@ -232,9 +257,9 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
       {turns.map(turn => <Fragment key={turn.id}>
         {turn.text && <article className="chat-message user"><span aria-hidden="true">{en ? "You" : "你"}</span><div><p>{turn.text}</p></div></article>}
         {(turn.answer || turn.error || turn.outcome === "INTERRUPTED" || turn.outcome === "PROCESSING") && <article className="chat-message assistant">
-          <span aria-hidden="true">{en ? "AI" : "助"}</span><div><p>{turn.answer ?? (turn.error
+          <span aria-hidden="true">{en ? "AI" : "助"}</span><div>{turn.answer != null ? <StoreAiReply text={turn.answer} /> : <p>{turn.error
             ? en ? "The request could not be completed. Check the current data before retrying." : "本轮未能完成。请核对当前数据后重试。"
-            : turn.outcome === "PROCESSING" ? (en ? "Processing…" : "处理中…") : (en ? "The request was interrupted." : "这次处理已中断。"))}</p>
+            : turn.outcome === "PROCESSING" ? (en ? "Processing…" : "处理中…") : (en ? "The request was interrupted." : "这次处理已中断。")}</p>}
           {turn.result?.operation && <small>{actionNames[turn.result.operation]?.[Number(en)] ?? turn.result.operation.replaceAll("_", " ")}</small>}
           {turn.preview && ("payload" in turn.preview
             ? <StoreChangeCard key={turn.preview.previewId} english={en} busy={disabled} preview={turn.preview} resolve={resolve} />

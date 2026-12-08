@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`1.74.0`
+> 适用版本：`1.76.2`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -142,11 +142,11 @@ Web 页面支持 `/finance?store=<storeId>&tab=closing&date=<businessDate>` 直�
 }
 ```
 
-创建预设项目或在记工详情补选预设项目时提交 `serviceItemId` 和 `serviceDurationMinutes`。若项目只有一个档位，服务端为旧客户端兼容可补选该档位；项目有多个档位时缺少时长会返回 `SERVICE_PRICE_OPTION_REQUIRED`。更新记工且没有明确提交 `endAt` 时，服务端会在修改 `startAt` 后保留当前实际工作时长，并按主要项目及额外项目新旧配置分钟数的总差值调整结束时间；明确提交的 `endAt` 仍优先。记工保存的仍是名称、时长、价格和提成快照，后续修改或删除价格档位不会改变历史记录。保留原因：调用方须遵循当前契约、权限和兼容语义，不能用旧流程推断写入结果。
+创建或修改预设项目时，提交 `serviceItemId` 和 `servicePriceOptionId`，可同时提交匹配的 `serviceDurationMinutes`。旧请求只有项目或项目加时长时，必须能唯一确定档位。项目快照保存档位 ID、名称、原价、时长、折扣和提成。价格档更新或移除后，原记工保留历史快照。未明确提交 `endAt` 时，服务分钟数变化才按时长差调整结束时间。
 
-Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提交 `{ employeeMembershipId, startAt, serviceItemId, serviceDurationMinutes }`，可附带 `isHighlighted` 与 `isDispatchExcluded`；复用预设项目路径保存价格及提成快照，保持待结账，占位不提交项目字段。无需接口契约变更。仅时长 API 仍支持提交 `{ employeeMembershipId, startAt, durationMinutes: 120 }`，可附带 `isHighlighted` 与 `isDispatchExcluded`。`durationMinutes` 为 1–720 的整数，未知时长可明确传 `null`，不得与 `serviceItemId`、`serviceDurationMinutes`、`customService` 或占位模式混用。保存为 `PENDING_PAYMENT`，`serviceSnapshot: null`，按时长计算结束时间，不建立项目、提成、加项、折扣或付款快照。数据库必填金额列暂存零，客户端显示未填写，不表示免费服务。零实收的 PATCH/save 可以不选项目；未选项目直接 confirm-payment 返回 `SERVICE_SELECTION_REQUIRED`。版本、权限、营业日锁、幂等与原子保存沿用现有规则。个人日结记录通过可选的 `serviceSelected: false` 让当前模板显示未填写价格，缺少该标记的旧快照保持原显示。保留原因：仅时长记工明确了服务时段，但尚未形成财务事实。
+Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提交 `{ employeeMembershipId, startAt, serviceItemId, serviceDurationMinutes, servicePriceOptionId }`，可附带 `isHighlighted` 与 `isDispatchExcluded`；复用预设项目路径保存价格及提成快照，保持待结账，占位不提交项目字段。仅时长 API 仍支持提交 `{ employeeMembershipId, startAt, durationMinutes: 120 }`，可附带 `isHighlighted` 与 `isDispatchExcluded`。`durationMinutes` 为 1–720 的整数，未知时长可明确传 `null`，不得与 `serviceItemId`、`serviceDurationMinutes`、`servicePriceOptionId`、`customService` 或占位模式混用。保存为 `PENDING_PAYMENT`，`serviceSnapshot: null`，按时长计算结束时间，不建立项目、提成、加项、折扣或付款快照。数据库必填金额列暂存零，客户端显示未填写，不表示免费服务。零实收的 PATCH/save 可以不选项目；未选项目直接 confirm-payment 返回 `SERVICE_SELECTION_REQUIRED`。版本、权限、营业日锁、幂等与原子保存沿用现有规则。个人日结记录通过可选的 `serviceSelected: false` 让当前模板显示未填写价格，缺少该标记的旧快照保持原显示。保留原因：仅时长记工明确了服务时段，但尚未形成财务事实。
 
-“详细记工”仅打开本地表单，保存时调用 `POST /stores/:storeId/work-records/detailed`：`create` 沿用创建字段，支持仅时长或未知时长的待结账记录，`details` 沿用 PATCH 且 `version: 1`，可选 `payment` 沿用付款契约且 `version: 1`。服务端在同一事务创建并保存全部详情及付款，失败不留下记录；省略付款时即使未选项目也保存待结账。Web 新建详情沿用快速记工所选项目，有 60 分钟档位时优先使用，否则使用该项目第一档，并同步报价及结束时间；无项目时仍预填 60 分钟。`durationMinutes: null` 让 `endAt` 与 `actualDurationMinutes` 保留空值，不虚构时长。未选项目时修改备注等信息仍不创建项目快照、也不补算未知时间；有实收须先补选项目。既有 `/work-records/:recordId/save` 允许现金／刷卡／礼物卡大费和小费全零，此时设为 `PENDING_PAYMENT`，删除付款明细，清空收款、小费、收入和现金分配字段及人工结算标记；保留项目和提成快照。API 比较整次保存前后已确认的应结金额，只回退金额变化的员工及营业日。礼物卡有实收时仍确认付款；显式 confirm-payment 保留原契约。保留原因：完整新建及已付款退回待结账须保持原子、版本、权限、日结锁和幂等。
+“详细记工”仅打开本地表单，保存时调用 `POST /stores/:storeId/work-records/detailed`：`create` 沿用创建字段，支持仅时长或未知时长的待结账记录，`details` 沿用 PATCH 且 `version: 1`，可选 `payment` 沿用付款契约且 `version: 1`。服务端在同一事务创建并保存全部详情及付款，失败不留下记录；省略付款时即使未选项目也保存待结账。Web 新建详情沿用快速记工所选项目，有 60 分钟档位时优先使用，否则使用该项目首个时长。该时长有多个价格时等待明确选档；无项目时仍预填 60 分钟。`durationMinutes: null` 让 `endAt` 与 `actualDurationMinutes` 保留空值，不虚构时长。未选项目时修改备注等信息仍不创建项目快照、也不补算未知时间；有实收须先补选项目。既有 `/work-records/:recordId/save` 允许现金／刷卡／礼物卡大费和小费全零，此时设为 `PENDING_PAYMENT`，删除付款明细，清空收款、小费、收入和现金分配字段及人工结算标记；保留项目和提成快照。API 比较整次保存前后已确认的应结金额，只回退金额变化的员工及营业日。礼物卡有实收时仍确认付款；显式 confirm-payment 保留原契约。保留原因：完整新建及已付款退回待结账须保持原子、版本、权限、日结锁和幂等。
 
 店铺设置可通过同一次 `PATCH /stores/:storeId` 写入周一至周四自动折扣；三个字段必须一起提交。保留原因：调用方须遵循当前契约、权限和兼容语义，不能用旧流程推断写入结果。
 
@@ -176,7 +176,7 @@ Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提�
 
 额外项目 `addons[].durationMinutes` 明确提交数字时保存本单加时，`null` 表示不加时；只有省略该字段时才使用预设项目的目录分钟数。
 
-目录初始化及 `SERVICE` 新建、更新时，每条 `priceOptions[]` 可传 `automaticDiscountAmountCents`（不超过 `priceCents` 的非负整数美分）或 `automaticDiscountRateBps`（0–10000 的整数）。两项均设为 `null` 可清除规则。更新时提交 `priceOptions` 会替换整个时长列表，某行省略两项即代表该时长无自动折扣。目录响应返回这两个可空字段。记工服务快照保留选中的规则，正数折扣在 `discountSnapshots` 中以 `isAutomatic: true` 返回。
+目录的 `priceOptions[]` 支持可选的 `priceOptionLabel`（最多 60 字符），以及固定减免 `automaticDiscountAmountCents` 或折扣比例 `automaticDiscountRateBps`。提交 `priceOptions` 会替换价格档列表。价格、档名和折扣规则都相同的档位保留原 ID，目录响应返回档位 ID 和可空字段。自动折扣金额不得超过该档原价。
 
 记工详情可通过 `PATCH /stores/:storeId/work-records/:recordId` 为单笔记录停用或恢复自动折扣：
 
@@ -264,6 +264,8 @@ Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提�
 - `totalIncomeCents = storeIncomeCents + ownerWorkerIncomeCents + managerWorkerIncomeCents - creditCardFeeCents`。
 
 这些字段采用当前日期、员工、付款方式、金额类型和高亮筛选口径。`finance/summary.employees[]` 还返回员工当前 `defaultCommissionBps` 和是否存在不同项目专属设置的 `hasDifferentItemCommission`；Web 与员工小计短信直接显示该设置，不再用筛选后的工资反推比例。Web 的每日小计位于经营分析，使用分析响应的日期边界与当前高光条件请求汇总/明细，付款和金额类型固定为全部、员工不限定；日期后显示按当前界面语言本地化的星期。财务汇总的员工范围继续使用复选框多选，空选择表示全部员工。保留原因：同一筛选应对应一致的汇总、明细和支付事实，历史未知值不能猜测。
+
+`finance/summary.serviceAverages` 沿用同一范围的服务记录。`dailyVisits` 以服务单数除以日历天数（含首尾）。`durationMinutes` 对有记录的时长取平均。`unitPriceCents` 按所选付款范围计算已确认实收服务费的平均值，仅小费查询时返回 null。`incomePerOrderCents` 以 `totals.totalIncomeCents` 除以服务单数。金额四舍五入到整数美分，缺少有效样本的时长或金额返回 null。
 
 工资结算列表支持成员和 `includeDeleted=true`；每条记录返回 `paymentScope`（`CASH` / `NON_CASH` / `ALL`，历史未指定为 `null`）。新增 `POST /stores/:storeId/payroll-settlements` 的简化请求为 `{ membershipId, periodStart, periodEnd, totalPaidCents, paymentScope, amountType? }`，总额使用非负整数美分，登记日期自动按设备时区自然日期记录。手工登记不生成结清确认。列表与详情额外返回可空 `confirmation`（`payrollSettlementId`、`unsettledCents`、`deductionCents`、`amountBased`、`createdAt`）。修改 `PATCH` 接受同样字段并要求 `version`，保留原登记日期；来源与旧金额拆分不能混为同一总额请求。旧客户端的拆分字段仍兼容，旧来源不回填猜测值。审计列表支持 `dateFrom`、`dateTo`、`entityType`、`action`、`actorUserId` 与游标分页。保留原因：同一筛选应对应一致的汇总、明细和支付事实，历史未知值不能猜测。
 

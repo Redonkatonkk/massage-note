@@ -18,34 +18,36 @@ const catalogShortNameSchema = z
 export const catalogServicePriceOptionSchema = z.object({
   durationMinutes: z.number().int().min(1).max(720),
   priceCents: moneyCentsSchema,
+  priceOptionLabel: z.string().trim().max(60).nullish(),
   automaticDiscountAmountCents: moneyCentsSchema.nullish(),
   automaticDiscountRateBps: z.number().int().min(0).max(10_000, "自动折扣不能超过 100%").nullish(),
 }).superRefine((option, context) => {
   if (option.automaticDiscountAmountCents != null && option.automaticDiscountRateBps != null) {
-    context.addIssue({ code: "custom", path: ["automaticDiscountRateBps"], message: "同一时长只能设置一种自动折扣" });
+    context.addIssue({ code: "custom", path: ["automaticDiscountRateBps"], message: "每个价格档只能设置一种自动折扣" });
   }
   if (option.automaticDiscountAmountCents != null && option.automaticDiscountAmountCents > option.priceCents) {
-    context.addIssue({ code: "custom", path: ["automaticDiscountAmountCents"], message: "自动折扣金额不能超过该时长的原价" });
+    context.addIssue({ code: "custom", path: ["automaticDiscountAmountCents"], message: "自动折扣金额不能超过该档原价" });
   }
 });
 
 export type CatalogServicePriceOption = z.input<typeof catalogServicePriceOptionSchema>;
 
-const catalogServicePriceOptionsSchema = z
+export const catalogServicePriceOptionsSchema = z
   .array(catalogServicePriceOptionSchema)
   .min(1, "每个主要项目至少需要一个时长价格")
   .max(20)
   .superRefine((options, context) => {
-    const seen = new Set<number>();
+    const seen = new Set<string>();
     options.forEach((option, index) => {
-      if (seen.has(option.durationMinutes)) {
+      const key = `${option.durationMinutes}:${option.priceCents}`;
+      if (seen.has(key)) {
         context.addIssue({
           code: "custom",
-          path: [index, "durationMinutes"],
-          message: "同一项目不能重复设置相同时长",
+          path: [index, "priceCents"],
+          message: "同一时长不能重复设置相同原价",
         });
       }
-      seen.add(option.durationMinutes);
+      seen.add(key);
     });
   });
 

@@ -25,6 +25,7 @@ ALLOWED_KINDS = {"BATCH", "BIND_STORE", "BIND_MEMBER", "START", "FINISH", "ADJUS
 FOLLOW_UP_SECONDS = 600
 PAYMENT_WORDS = r"现金|付现|刷了卡|刷卡|信用卡|银行卡|卡|cash|credit card|debit card|card"
 AMOUNT = r"\d+(?:\.\d{1,2})?"
+OPTION_SELECTOR = r"(?:档位|档价|\boption price\b|\blist price\b|(?:分钟|\bmins?\b|\bminutes?\b)\s*[$＄])"
 DURATION = r"\d{1,3}\s*(?:分钟|分|mins?|minutes?|小时|hours?|hrs?|h)?|半小时|[一二两三四五六七八九十]个?半?小时"
 
 
@@ -187,8 +188,13 @@ def short_work_intent(raw: str, skill: dict[str, Any]) -> dict[str, Any] | None:
     items = []
     for alias in skill.get("aliases", []):
         for name in {alias.get("serviceName"), alias.get("serviceShortName")} - {None, ""}:
-            match = re.fullmatch(rf"({re.escape(name)})\s*({DURATION})", service_text, re.I)
+            match = re.fullmatch(rf"({re.escape(name)})\s*({DURATION})(?:[\s,，]*(?P<option>.+))?", service_text, re.I)
             if match:
+                suffix = (match["option"] or "").strip()
+                if suffix and not (re.search(OPTION_SELECTOR, suffix, re.I) or suffix.startswith(("$", "＄")) or
+                        any(suffix.casefold().startswith(option.get("priceOptionLabel", "").casefold())
+                            for option in alias.get("priceOptions", []) if option.get("priceOptionLabel"))):
+                    continue
                 duration = duration_minutes(match[2])
                 if duration is not None and duration in alias.get("availableDurationMinutes", []):
                     items.append((alias["alias"], match[1], match[2], duration))
@@ -584,6 +590,10 @@ class MassageNoteWorkBotListener(EventListener):
                 skill_context = {**skill_context, "learningMemory": {k: learning[k] for k in ("lessons", "incidents", "pending")}}
             if not intent:
                 intent = await self._llm_intent(raw_text, config, skill_context, history)
+            if (skill_context.get("status") == "BOUND" and "SERVICE_PRICE_OPTIONS" not in capabilities
+                    and re.search(OPTION_SELECTOR, text, re.I)):
+                await reply("当前记工接口尚未支持按档选价，请在网页选择价格档。")
+                return
             if intent and intent["kind"] == "IGNORE":
                 return
             explicit_help = re.sub(r"^@\S+\s+", "", raw_text.strip()).lower() in {"帮助", "help", "使用说明", "怎么用"}
@@ -728,6 +738,8 @@ class MassageNoteWorkBotListener(EventListener):
             "未指定员工才由 API 使用微信绑定人。有多个合理目标时先澄清。"
             "上工用 START；serviceAlias 从 aliases 选择项目 ID，serviceMention 引用原话，durationMinutes 是分钟。"
             "明确时长用原文 durationMention；只在店铺说明明确约定时用 durationSource=SKILL 并省略 durationMention。"
+            "服务价格档见 aliases 的 priceOptions；服务时长是总时长。档名或档价保留在原消息里供服务端匹配。"
+            "同一时长有多档且用户没明确指定时，让服务端返回档位选项；不要把实收当成档价。"
             "实际开始钟点由 API 从原文解决，不能当作时长。"
             "下工用 FINISH。serviceAmount、tipAmount 是原文中的实际金额数字字符串；paymentMethod 是 CASH 或 CARD。"
             "paymentMention 引用原文付款方式。店里明确规定简写的默认方式时可引用触发规则的原话，不能补造金额或假称用户说了付款方式。"

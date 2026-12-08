@@ -124,14 +124,16 @@ describe.skipIf(!enabled).sequential("记工机器人端到端写账", () => {
       status: "BOUND",
       storeName: "机器人测试店",
       actorName: "小王",
+      capabilities: expect.arrayContaining(["SERVICE_PRICE_OPTIONS"]),
       aliases: expect.arrayContaining([
-        {
+        expect.objectContaining({
           alias: footServiceItemId,
           serviceName: "Foot Massage",
           serviceShortName: "足疗",
           defaultDurationMinutes: 30,
           availableDurationMinutes: [30, 60],
-        },
+          priceOptions: expect.arrayContaining([expect.objectContaining({ durationMinutes: 30, priceCents: 6000 })]),
+        }),
       ]),
       members: expect.arrayContaining(["小王", "Jessie"]),
     });
@@ -711,4 +713,28 @@ describe.skipIf(!enabled).sequential("记工机器人端到端写账", () => {
   });
 
 
+
+  it("同一时长有多价时追问，明确档价后按所选档记工", async () => {
+    const comboId = randomUUID();
+    await prisma.serviceItem.create({ data: {
+      id: comboId, storeId, fullName: "Combo", shortName: "Combo", durationMinutes: 90, priceCents: 11_000n, position: 3,
+      priceOptions: { create: [
+        { durationMinutes: 90, priceCents: 11_000n, position: 0 },
+        { durationMinutes: 90, priceCents: 12_000n, priceOptionLabel: "脚多", position: 1 },
+      ] },
+    } });
+    await prisma.workBotMemberBinding.updateMany({ where: { membershipId: employeeMembershipId }, data: { activeWorkRecordId: null } });
+    const start = (id: string, text: string) => workBot.handleEvent(`Bearer ${token}`, key(id), {
+      ...event(id, text, new Date()),
+      parsedIntent: { kind: "START", serviceAlias: comboId, serviceMention: "Combo", durationMinutes: 90, durationMention: "90分钟" },
+    }, id);
+    const before = await prisma.workRecord.count({ where: { storeId } });
+    const ambiguous = await start("combo-missing-price", "上工 Combo 90分钟");
+    expect(ambiguous).toMatchObject({ outcome: "SERVICE_PRICE_OPTION_AMBIGUOUS", reply: expect.stringContaining("$110.00") });
+    expect(await prisma.workRecord.count({ where: { storeId } })).toBe(before);
+    const result = await start("combo-selected-price", "上工 Combo 90分钟 档价 $120");
+    expect(result).toMatchObject({ outcome: "WORK_STARTED", reply: expect.stringContaining("脚多 · $120.00") });
+    expect(await prisma.workRecordServiceSnapshot.findUniqueOrThrow({ where: { workRecordId: result.recordId! } }))
+      .toMatchObject({ priceOptionLabel: "脚多", catalogPriceCents: 12_000n, amountCents: 12_000n });
+  });
 });

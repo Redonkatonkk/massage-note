@@ -685,7 +685,7 @@ describe("项目时长默认值", () => {
   function priceOptions(durations: number[]) {
     return durations.map((durationMinutes, position) => ({ id: `option-${position}`, durationMinutes, priceCents: durationMinutes * 100 + 1000, position }));
   }
-  it.each([[30, 60, 90], [90, 30], [30, 60, 90, 120]])("快速记工展示全部 %j 分钟档位，点击直接保存，只有三档采用三列", async (...durations) => {
+  it.each([[30, 60, 90], [90, 30], [30, 60, 90, 120]])("快速记工展示全部 %j 分钟档位及价格，点击直接保存，只有三档采用三列", async (...durations) => {
     props.catalog.serviceItems[0]!.priceOptions = priceOptions(durations);
     await render(); await click("新增记工");
     const modal = document.querySelector(".quick-work-modal")!;
@@ -699,10 +699,32 @@ describe("项目时长默认值", () => {
     expect(writes()).toHaveLength(0);
     expect(modal.querySelector(".duration-picker")!.classList.contains("duration-picker--three-options")).toBe(durations.length === 3);
     expect([...modal.querySelectorAll(".duration-picker strong")].map(node => node.textContent)).toEqual([...durations].sort((a, b) => a - b).map(value => `${value} 分钟`));
+    expect([...modal.querySelectorAll(".duration-picker__price")].map(node => node.textContent))
+      .toEqual([...durations].sort((a, b) => a - b).map(value => `$${value + 10}.00`));
     await chooseDuration(durations[0]!);
     expect(writes()[0]![1]!.body).toMatchObject({ serviceItemId: "service", serviceDurationMinutes: durations[0] });
     expect(document.querySelector(".quick-work-modal")).toBeNull();
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("同一时长的两个价格各自可直接保存，单价时长也显示价格", async () => {
+    props.catalog.serviceItems[0]!.priceOptions = [
+      { id: "long-foot", durationMinutes: 90, priceCents: 12_000, position: 0, priceOptionLabel: "60 分钟脚＋30 分钟身体" },
+      { id: "short-foot", durationMinutes: 90, priceCents: 11_000, position: 1 },
+      { id: "hour", durationMinutes: 60, priceCents: 9_000, position: 2 },
+    ];
+    await render(); await click("新增记工");
+    const picker = document.querySelector(".duration-picker")!;
+    const choices = [...picker.querySelectorAll("button")];
+    expect(choices.map(option => option.textContent)).toEqual([
+      "60 分钟$90.00", "90 分钟$110.00", "90 分钟$120.0060 分钟脚＋30 分钟身体",
+    ]);
+    expect(choices.map(option => option.getAttribute("aria-label"))).toEqual([
+      "60 分钟, $90.00", "90 分钟, $110.00", "90 分钟, $120.00, 60 分钟脚＋30 分钟身体",
+    ]);
+    await act(async () => choices[2]!.click());
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]![1]!.body).toMatchObject({ serviceItemId: "service", servicePriceOptionId: "long-foot", serviceDurationMinutes: 90 });
   });
 
   it("按店铺顺序默认首个可用项目，切换时长并保存对应项目，再打开恢复默认", async () => {
@@ -790,12 +812,12 @@ describe("项目时长默认值", () => {
     const fields = document.querySelector(".record-service-section")!;
     const service = fields.querySelector<HTMLSelectElement>("select")!;
     const duration = recordDurationSelect(fields);
-    expect(duration!.value).toBe(isNew ? "60" : "30");
+    expect(duration.selectedOptions[0]!.textContent?.trim()).toMatch(isNew ? /^60 分钟/ : /^30 分钟/);
     if (manualDuration !== null) {
-      await act(async () => { duration!.value = String(manualDuration); duration!.dispatchEvent(new Event("change", { bubbles: true })); });
+      await act(async () => { duration.value = [...duration.options].find(option => option.textContent?.startsWith(`${manualDuration} 分钟`))!.value; duration!.dispatchEvent(new Event("change", { bubbles: true })); });
     }
     await act(async () => { service!.value = "body"; service!.dispatchEvent(new Event("change", { bubbles: true })); });
-    expect(duration!.value).toBe(String(expected));
+    expect(duration.selectedOptions[0]!.textContent).toMatch(new RegExp(`^${expected} 分钟`));
     expect(fields.querySelector<HTMLInputElement>("input[inputmode=decimal]")!.value).toBe(String(expected + 10));
     expect(document.querySelector('.record-editor :is(input[type="date"], [aria-label="结束时间"])')).toBeNull();
     request.mockResolvedValue(record); await click("保存");

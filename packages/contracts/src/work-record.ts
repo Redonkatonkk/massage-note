@@ -65,6 +65,7 @@ export const createWorkRecordSchema = z.object({
   customerType: workRecordCustomerTypeSchema.nullable().optional(),
   durationMinutes: z.number().int().min(1).max(720).nullable().optional(),
   serviceItemId: uuidSchema.optional(),
+  servicePriceOptionId: uuidSchema.optional(),
   serviceDurationMinutes: z.number().int().min(1).max(720).optional(),
   customService: z
     .object({
@@ -87,6 +88,9 @@ export const createWorkRecordSchema = z.object({
 }).refine((value) => value.isPlaceholder || value.serviceItemId || value.serviceDurationMinutes === undefined, {
   message: "项目时长只能与预设项目一起提交",
   path: ["serviceDurationMinutes"],
+}).refine((value) => value.serviceItemId || value.servicePriceOptionId === undefined, {
+  message: "价格档只能与预设项目一起提交",
+  path: ["servicePriceOptionId"],
 });
 
 export const updateWorkRecordSchema = z.object({
@@ -97,6 +101,7 @@ export const updateWorkRecordSchema = z.object({
   startAt: instantSchema.optional(),
   endAt: instantSchema.nullable().optional(),
   serviceItemId: uuidSchema.optional(),
+  servicePriceOptionId: uuidSchema.optional(),
   serviceDurationMinutes: z.number().int().min(1).max(720).optional(),
   customService: z
     .object({
@@ -123,6 +128,9 @@ export const updateWorkRecordSchema = z.object({
 ).refine((value) => value.serviceItemId || value.serviceDurationMinutes === undefined, {
   message: "项目时长只能与预设项目一起提交",
   path: ["serviceDurationMinutes"],
+}).refine((value) => value.serviceItemId || value.servicePriceOptionId === undefined, {
+  message: "价格档只能与预设项目一起提交",
+  path: ["servicePriceOptionId"],
 });
 
 export const deleteWorkRecordSchema = z.object({

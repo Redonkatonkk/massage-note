@@ -14,6 +14,8 @@ vi.mock("../language-provider", () => ({ useLanguage: () => language }));
 const request = vi.mocked(apiRequest);
 let root: Root;
 let container: HTMLDivElement;
+const comparisonTable = () => container.querySelector<HTMLTableElement>('table[aria-labelledby="monthly-comparison-title"]')!;
+const averageRows = () => Array.from(comparisonTable().tBodies[0]!.rows).slice(-4);
 
 function summary(month = "2026-10", end = "22", turnover = 12501): FinanceSummaryResponse {
   const base = { itemCount: 2, recordCount: 2, incompleteRecordCount: 1, giftCardSaleCount: 0,
@@ -25,6 +27,7 @@ function summary(month = "2026-10", end = "22", turnover = 12501): FinanceSummar
     totalLargeFeeWageCents: 7000, employeeIncomeCents: 9012, cashAcquiredServiceWageCents: 0 };
   return {
     filters: { dateFrom: `${month}-01`, dateTo: `${month}-${end}`, membershipIds: [], paymentMethod: "ALL", amountType: "ALL", highlightFilter: "ALL" },
+    serviceAverages: { dailyVisits: 2 / Number(end), durationMinutes: 45.5, unitPriceCents: 10000, incomePerOrderCents: -617 },
     totals: { ...base, totalTurnoverCents: turnover, totalIncomeCents: -1234, averageRevenueCents: null,
       averageRevenueDayCount: 0, ownerWorkerIncomeCents: 0, managerWorkerIncomeCents: 0, giftCardNetIncomeCents: 0,
       creditCardFeeCents: 0, payrollPaidWithinRangeCents: 0, settledCashAcquiredWithinRangeCents: 0, employerOwesCents: 0, overpaidCents: 0 },
@@ -41,7 +44,14 @@ const click = async (element: Element) => act(async () => { element.dispatchEven
 
 function reply(path: string) {
   const url = new URL(path, "http://local"), from = url.searchParams.get("dateFrom")!, to = url.searchParams.get("dateTo")!;
-  if (url.pathname.endsWith("/summary")) return summary(from.slice(0, 7), to.slice(8), from.startsWith("2026-09") ? 10000 : 8000);
+  if (url.pathname.endsWith("/summary")) {
+    const september = from.startsWith("2026-09");
+    const data = summary(from.slice(0, 7), to.slice(8), september ? 10000 : 8000);
+    data.serviceAverages = september
+      ? { dailyVisits: 5.1, durationMinutes: 60, unitPriceCents: 9502, incomePerOrderCents: 2002 }
+      : { dailyVisits: 4.25, durationMinutes: 55, unitPriceCents: 8503, incomePerOrderCents: 1503 };
+    return data;
+  }
   const days: FinanceAnalyticsResponse["days"] = [];
   for (let date = from; date <= to; date = shiftDate(date, 1)) {
     const average30Cents = date.endsWith("03") ? null : date.endsWith("04") ? "0" : date.startsWith("2026-10") ? "3456" : "1234";
@@ -71,6 +81,16 @@ it("loads the previous matching dates, preserves cents and negative amounts, and
   expect(metrics.textContent).toContain("$125.01");
   expect(metrics.textContent).toContain("-$12.34");
   expect(metrics.textContent).toContain("+25.0%");
+  const table = comparisonTable();
+  expect(container.querySelectorAll(".monthly-finance__table")).toHaveLength(1);
+  expect([...table.querySelectorAll("thead th")].slice(1).map(cell => cell.firstChild?.textContent)).toEqual(["2026-10", "2026-09", "2026-08", "vs. previous month"]);
+  expect([...table.querySelectorAll("thead small")].map(cell => cell.textContent)).toEqual(["10-01 — 10-22", "09-01 — 09-22", "08-01 — 08-22"]);
+  expect(averageRows().map(row => Array.from(row.cells).slice(1).map(cell => cell.textContent))).toEqual([
+    ["0.09", "5.1", "4.25", "-98.2%"],
+    ["45.5", "60", "55", "-24.2%"],
+    ["$100.00", "$95.02", "$85.03", "+5.2%"],
+    ["-$6.17", "$20.02", "$15.03", "-130.8%"],
+  ]);
   expect(container.querySelector(".monthly-finance")!.lastElementChild?.hasAttribute("data-subtotal")).toBe(true);
   expect(container.textContent).toContain("1 services await payment");
   expect(container.querySelector(".monthly-finance__comparison tbody")!.textContent).toContain("—");
@@ -81,8 +101,6 @@ it("loads the previous matching dates, preserves cents and negative amounts, and
   expect(onViewDetails).toHaveBeenCalledWith("Monthly turnover");
   expect([...metrics.querySelectorAll("button > span")].map(node => node.textContent)).toEqual(["Monthly turnover", "Monthly store income", "Monthly total income", "Service records"]);
   expect(container.querySelector(".monthly-finance__employees")).toBeNull();
-  const table = container.querySelector(".monthly-finance__comparison")!;
-  expect([...table.querySelectorAll("thead th")].slice(1, 4).map(node => node.textContent?.slice(0, 7))).toEqual(["2026-10", "2026-09", "2026-08"]);
   expect([...table.querySelectorAll("tbody tr:first-child td")].slice(0, 3).map(node => node.textContent)).toEqual(["$125.01", "$100.00", "$80.00"]);
 });
 
@@ -150,6 +168,7 @@ it("hides amounts, export and subtotals from a different applied highlight filte
   request.mockClear();
   await render(data, "2026-10", false, true, "ONLY_HIGHLIGHTED");
   expect(container.querySelector(".monthly-finance__metrics")!.textContent).not.toContain("$125.01");
+  expect(averageRows().flatMap(row => [...row.querySelectorAll("td")].map(cell => cell.textContent))).toEqual(Array(16).fill("—"));
   expect(container.querySelector("[data-subtotal]")).toBeNull();
   expect(container.querySelector(".export-link")).toBeNull();
   expect(request).not.toHaveBeenCalled();
@@ -177,15 +196,20 @@ it("ignores an earlier comparison that resolves after a different month is selec
   await act(async () => resolveOld(summary("2026-09", "22", 100)));
   expect(container.querySelector(".monthly-finance__metrics")!.textContent).toContain("+100.0%");
   expect(container.querySelector(".monthly-finance__metrics")!.textContent).not.toContain("+39,900");
+  expect([...comparisonTable().querySelectorAll("thead th")].slice(1, 4).map(cell => cell.firstChild?.textContent)).toEqual(["2026-08", "2026-07", "2026-06"]);
+  expect([...comparisonTable().querySelectorAll("thead small")].map(cell => cell.textContent)).toEqual(["08-01 — 08-31", "07-01 — 07-31", "06-01 — 06-30"]);
 });
 
 it("renders Chinese labels and real empty-month zeros", async () => {
   language.locale = "zh-CN";
   const empty = summary(); empty.employees = []; empty.days = [];
+  empty.serviceAverages = { dailyVisits: 0, durationMinutes: null, unitPriceCents: null, incomePerOrderCents: null };
   for (const key of Object.keys(empty.totals)) (empty.totals as unknown as Record<string, number | null>)[key] = key === "averageRevenueCents" ? null : 0;
   await render(empty);
   expect(container.querySelector(".monthly-finance__toolbar")?.textContent).toContain("本月至今");
   expect(container.querySelector(".monthly-finance__metrics")!.textContent).toContain("$0.00");
+  expect(averageRows().map(row => row.cells[0]?.firstChild?.textContent)).toEqual(["平均日客数", "平均时长", "平均单价", "平均每单收入"]);
+  expect(averageRows().map(row => row.cells[1]?.textContent)).toEqual(["0", "—", "—", "—"]);
   expect(container.querySelector("[data-subtotal]")).not.toBeNull();
   expect(container.querySelector('[aria-label="选择月份"]')).not.toBeNull();
   expect(container.querySelector(".monthly-finance__payment-list")!.textContent).not.toContain("NaN");
@@ -207,11 +231,14 @@ it("keeps an earlier-month failure separate and retries only that request", asyn
   const cells = container.querySelectorAll(".monthly-finance__comparison tbody tr:first-child td");
   expect(cells[1]!.textContent).toBe("$100.00");
   expect(cells[2]!.textContent).toBe("—");
+  const incomeRow = averageRows().at(-1)!;
+  expect(Array.from(incomeRow.cells).slice(1, 4).map(cell => cell.textContent)).toEqual(["-$6.17", "$20.02", "—"]);
   request.mockImplementation(async path => reply(String(path)));
   const count = request.mock.calls.length;
   await click([...container.querySelectorAll("button")].find(button => button.textContent === "Retry comparison")!);
   expect(request).toHaveBeenCalledTimes(count + 1);
   expect(container.querySelectorAll(".monthly-finance__comparison tbody tr:first-child td")[2]!.textContent).toBe("$80.00");
+  expect(incomeRow.cells[3]?.textContent).toBe("$15.03");
 });
 
 it("keeps average failures separate from financial totals and retries only averages", async () => {

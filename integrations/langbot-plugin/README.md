@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](readme/README_zh_Hans.md)**
 
-Plug-in **1.5.0** works with protocol 2. Live dispatch and chat confirmation require Massage Note API **1.63.0** or later. The manifest records the independent plug-in version.
+Plug-in **1.6.0** works with protocol 2. Live dispatch and chat confirmation require Massage Note API **1.63.0** or later. The manifest records the independent plug-in version.
 
 When mentioned in a group, the plugin loads the live store catalog and instructions, asks the model to interpret the message, then submits a scoped intent to the API. It supports binding, starting/finishing work, discounts/add-ons/highlights, historical queries, record edits, soft deletion/restoration, and atomic batches of 2–10 employees. Ambiguities are clarified within the plugin.
 

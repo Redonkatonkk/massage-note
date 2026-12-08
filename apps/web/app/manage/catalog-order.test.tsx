@@ -41,6 +41,14 @@ it("previews each duration and saves the changed discount alongside its price", 
   expect(service.textContent).toContain("$72.25");
   const click = (label: string) => [...service.querySelectorAll("button")].find(button => button.textContent === label)!.click();
   await act(async () => click("修改"));
+  expect(service.querySelector(".catalog-summary-facts")).toBeNull();
+  const toolbar = service.querySelector(".catalog-price-options-toolbar")!;
+  expect(toolbar.textContent).toContain("添加价格档");
+  await act(async () => click("添加价格档"));
+  expect(service.querySelectorAll(".catalog-price-option-row")).toHaveLength(3);
+  expect(document.activeElement).toBe(service.querySelector(".catalog-price-option-row:last-child input"));
+  await act(async () => service.querySelector<HTMLButtonElement>('.catalog-price-option-row:last-child .danger-link')!.click());
+  expect(service.querySelectorAll(".catalog-price-option-row")).toHaveLength(2);
   const inputs = [...service.querySelectorAll<HTMLInputElement>('input[aria-label$="自动折扣"]')];
   expect(inputs.map(input => input.value)).toEqual(["5", "15%"]);
   await act(async () => {
@@ -49,6 +57,7 @@ it("previews each duration and saves the changed discount alongside its price", 
   });
   expect([...service.querySelectorAll("output")].map(output => output.value)).toEqual(["$50.00", "$76.50"]);
   await act(async () => click("保存修改"));
+  expect(service.querySelector(".catalog-summary-facts")).not.toBeNull();
   expect(request).toHaveBeenCalledExactlyOnceWith("/stores/store/catalog/items/service", {
     method: "PATCH", idempotent: true,
     body: expect.objectContaining({

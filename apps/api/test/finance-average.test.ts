@@ -26,17 +26,22 @@ it("所选范围平均值只包含已日结折后业绩，包含卖卡但排除�
   vi.spyOn(internals, "findGiftCardSales").mockResolvedValue([
     { businessDate: new Date("2026-09-01"), cashCents: 90000n, cardCents: 0n },
   ] as never);
-  vi.spyOn(internals, "findRecords").mockResolvedValue(["2026-09-01", "2026-09-02"].map(day => ({
+  const records = vi.spyOn(internals, "findRecords").mockResolvedValue(["2026-09-01", "2026-09-02"].map((day, index) => ({
     employeeMembershipId: "employee", employee: { displayName: "Employee", role: "EMPLOYEE" },
-    businessDate: new Date(day), status: "CONFIRMED", isHighlighted: false,
+    businessDate: new Date(day), status: index === 0 ? "CONFIRMED" : "PENDING_PAYMENT", isHighlighted: false,
+    actualDurationMinutes: index === 0 ? 61 : null,
     mainServiceAmountCents: 10000n, addonTotalCents: 0n, grossFeeBaseCents: 10000n,
     discountTotalCents: 599n, discountedFeePerformanceCents: 9401n,
-    actualServiceCollectedCents: 9401n, cashServiceCents: 7400n, cardServiceCents: 0n, giftCardServiceCents: 2001n,
-    cashTipCents: 1000n, cardTipCents: 0n, giftCardTipCents: 200n,
+    actualServiceCollectedCents: index === 0 ? 9401n : null, cashServiceCents: index === 0 ? 7400n : null,
+    cardServiceCents: 0n, giftCardServiceCents: index === 0 ? 2001n : null,
+    cashTipCents: index === 0 ? 1000n : null, cardTipCents: 0n, giftCardTipCents: index === 0 ? 200n : null,
     totalLargeFeeWageCents: 5000n, cashAllocatedServiceWageCents: 5000n, cashAcquiredServiceWageCents: 5000n,
   })) as never);
   const read = () => service.summary({} as never, "store", query);
-  expect((await read()).totals).toMatchObject({ averageRevenueCents: 48700n, averageRevenueDayCount: 2 });
+  expect(await read()).toMatchObject({
+    totals: { averageRevenueCents: 48700n, averageRevenueDayCount: 2 },
+    serviceAverages: { dailyVisits: 2 / 3, durationMinutes: 61, unitPriceCents: 9401n, incomePerOrderCents: 48301n },
+  });
   expect(closedDates).toHaveBeenCalledWith({
     where: { storeId: "store", businessDate: { gte: new Date("2026-09-01"), lte: new Date("2026-09-03") }, status: "CLOSED" },
     select: { businessDate: true }, distinct: ["businessDate"],
@@ -45,6 +50,8 @@ it("所选范围平均值只包含已日结折后业绩，包含卖卡但排除�
   expect((await read()).totals).toMatchObject({ averageRevenueCents: 97400n, averageRevenueDayCount: 1 });
   closedDates.mockResolvedValue([]);
   expect((await read()).totals).toMatchObject({ averageRevenueCents: null, averageRevenueDayCount: 0 });
+  records.mockResolvedValueOnce([]);
+  expect((await read()).serviceAverages).toEqual({ dailyVisits: 0, durationMinutes: null, unitPriceCents: null, incomePerOrderCents: null });
 });
 
 

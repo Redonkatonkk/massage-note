@@ -30,6 +30,7 @@ function priceOptionData(option: CatalogServicePriceOption, position: number) {
   return {
     durationMinutes: option.durationMinutes,
     priceCents: BigInt(option.priceCents),
+    priceOptionLabel: option.priceOptionLabel || null,
     automaticDiscountAmountCents: option.automaticDiscountAmountCents == null ? null : BigInt(option.automaticDiscountAmountCents),
     automaticDiscountRateBps: option.automaticDiscountRateBps ?? null,
     position,
@@ -348,15 +349,26 @@ export class CatalogService {
             await this.throwItemConflict(transaction, storeId, itemId, input.type);
           }
           if (input.priceOptions) {
+            const previous = await transaction.serviceItemPriceOption.findMany({ where: { serviceItemId: itemId } });
+            const desired = input.priceOptions.map(priceOptionData).map((data) => ({
+              data,
+              existing: previous.find((option) =>
+                option.durationMinutes === data.durationMinutes &&
+                option.priceCents === data.priceCents &&
+                option.priceOptionLabel === data.priceOptionLabel &&
+                option.automaticDiscountAmountCents === data.automaticDiscountAmountCents &&
+                option.automaticDiscountRateBps === data.automaticDiscountRateBps),
+            }));
             await transaction.serviceItemPriceOption.deleteMany({
-              where: { serviceItemId: itemId },
+              where: { serviceItemId: itemId, id: { in: previous.filter((option) =>
+                !desired.some(({ existing }) => existing?.id === option.id)).map((option) => option.id) } },
             });
-            await transaction.serviceItemPriceOption.createMany({
-              data: input.priceOptions.map((option, position) => ({
-                serviceItemId: itemId,
-                ...priceOptionData(option, position),
-              })),
-            });
+            for (const { data, existing } of desired) {
+              if (!existing) await transaction.serviceItemPriceOption.create({ data: { serviceItemId: itemId, ...data } });
+              else if (existing.position !== data.position) {
+                await transaction.serviceItemPriceOption.update({ where: { id: existing.id }, data: { position: data.position } });
+              }
+            }
           }
           updated = await transaction.serviceItem.findUniqueOrThrow({
             where: { id: itemId },

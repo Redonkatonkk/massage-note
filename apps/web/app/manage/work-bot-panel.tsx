@@ -6,6 +6,8 @@ import { useAutoDismissState } from "../use-auto-dismiss-state";
 
 import { useState } from "react";
 import { apiRequest } from "../../lib/api";
+import { formatUsdPrecise } from "../../lib/money";
+import { activeServicePriceGroups } from "../../lib/service-price-option";
 import type { CatalogResponse, WorkBotSettings } from "../../lib/types";
 import type { AppLocale } from "../../lib/i18n";
 import { useLanguage } from "../language-provider";
@@ -44,7 +46,10 @@ export function WorkBotPanel({ storeId, catalog, settings, busy, run, reload }: 
         <textarea id="work-bot-instructions" aria-labelledby="work-bot-instructions-label" maxLength={12000} rows={10} disabled={busy} value={instructions} placeholder={'例如：\n大家说“大力”或 deep 时，通常指深层组织按摩。\n“脚”是足疗，“加石头”是添加热石项目。\n“评论”指评论折扣；没有提到时不要自动添加。\n如果说法不明确，先请员工补充信息。'} onChange={(event) => { setDraft({ text: event.target.value, version: draft?.version ?? settings.instructionsVersion }); setSaved(false); }} />
         <div className="work-bot-editor-footer"><span className="field-help">{instructions.length.toLocaleString(locale)} / 12,000</span><span className="field-help" role="status">{saved ? "说明已保存" : dirty ? "有未保存的修改" : ""}</span><button className="primary-action compact" disabled={busy || !dirty} type="submit">{busy ? "处理中…" : "保存说明"}</button></div>
       </form>
-      <details className="work-bot-reference"><summary>机器人可用的项目 <span>{t(`${services.length} 项`)}</span></summary><p className="field-help">名称、价格和可用时长以项目设置为准。说明里的项目应能在这里找到。</p><div className="work-bot-services">{services.map((item) => <div key={item.id}><strong>{item.shortName}</strong><span>{item.fullName}</span><small>{item.priceOptions.map((option) => t(`${option.durationMinutes} 分钟`)).join(" / ")}</small></div>)}</div>{!services.length && <p className="empty-state">请先在项目设置中添加服务项目。</p>}</details>
+      <details className="work-bot-reference"><summary>机器人可用的项目 <span>{t(`${services.length} 项`)}</span></summary><p className="field-help">名称、价格和可用时长以项目设置为准。同一时长有多档时，可在指令中加上档位名称或档价。</p><div className="work-bot-services">{services.map((item) => <div key={item.id}><strong>{item.shortName}</strong><span>{item.fullName}</span><small>{activeServicePriceGroups(item.priceOptions).flatMap((group) => group.map((option) => {
+        const duration = t(`${option.durationMinutes} 分钟`);
+        return group.length === 1 ? duration : [duration, formatUsdPrecise(option.priceCents, locale), option.priceOptionLabel].filter(Boolean).join(" · ");
+      })).join(" / ")}</small></div>)}</div>{!services.length && <p className="empty-state">请先在项目设置中添加服务项目。</p>}</details>
     </section>
 
     <section className="manage-card">

@@ -51,7 +51,7 @@ import { UiIcon } from "../ui/primitives";
 import { MembersPanel } from "./members-panel";
 import { manageNavigationTabs, resolveManageTab, type ManageTab } from "../../lib/app-navigation";
 import { useNavigationTab } from "../use-navigation-tab";
-import { newPriceOption, priceOptionPayload, PriceOptionSummary, savedPriceOption, ServicePriceOptions } from "./service-price-options";
+import { newPriceOption, priceOptionsPayload, PriceOptionSummary, savedPriceOption, ServicePriceOptions } from "./service-price-options";
 
 type CatalogKind = "SERVICE" | "ADDON" | "DISCOUNT";
 type CatalogItem = ServiceItem | AddonItem | DiscountItem;
@@ -505,7 +505,7 @@ type CatalogDrop = { itemId: string; targetId: string; edge: "before" | "after" 
 function catalogEditorKey(item: CatalogItem) {
   // Reordering changes positions and versions while leaving the editor's inputs intact.
   const values = "priceOptions" in item
-    ? [item.fullName, item.defaultCommissionBps, item.priceOptions.map(({ durationMinutes, priceCents, automaticDiscountAmountCents, automaticDiscountRateBps }) => [durationMinutes, priceCents, automaticDiscountAmountCents, automaticDiscountRateBps])]
+    ? [item.fullName, item.defaultCommissionBps, item.priceOptions.map(({ durationMinutes, priceCents, priceOptionLabel, automaticDiscountAmountCents, automaticDiscountRateBps }) => [durationMinutes, priceCents, priceOptionLabel, automaticDiscountAmountCents, automaticDiscountRateBps])]
     : [item.name, item.amountCents, "rateBps" in item ? item.rateBps : [item.durationMinutes, item.defaultCommissionBps]];
   return JSON.stringify([item.id, item.shortName, item.isEnabled, item.deletedAt, ...values]);
 }
@@ -646,7 +646,7 @@ function CatalogCreateForm({ storeId, kind, busy, run, reload, onCreated }: { st
   const label = kind === "SERVICE" ? "主要项目" : kind === "ADDON" ? "额外项目" : "折扣项目";
   return <form className={`catalog-create catalog-create--${kind.toLowerCase()}`} data-motion-content onSubmit={(event) => { event.preventDefault(); void run(async () => {
     const body = kind === "SERVICE"
-      ? { type: kind, fullName: name, shortName, priceOptions: priceOptions.map(priceOptionPayload) }
+      ? { type: kind, fullName: name, shortName, priceOptions: priceOptionsPayload(priceOptions) }
       : kind === "ADDON"
         ? { type: kind, name, shortName, amountCents: parseMoney(amount, "项目金额"), durationMinutes: duration.trim() ? Number(duration) : null }
         : { type: kind, name, shortName, amountCents: percentage ? 0 : parseMoney(amount, "折扣金额"), ...(percentage ? { rateBps: parsePercent(amount, "折扣比例") } : {}) };
@@ -669,6 +669,7 @@ function CatalogCreateForm({ storeId, kind, busy, run, reload, onCreated }: { st
 
 function CatalogItemEditor({ storeId, type, item, canManage, busy, run, reload, canMoveUp, canMoveDown, onMove, moveHandle, dragging, dropEdge }: { storeId: string; type: CatalogKind; item: CatalogItem; canManage: boolean; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; reload: () => Promise<void>; canMoveUp: boolean; canMoveDown: boolean; onMove: (direction: -1 | 1) => void; moveHandle: ReactNode; dragging: boolean; dropEdge: CatalogDrop["edge"] | undefined }) {
   const decision = useDecision();
+  const { t } = useLanguage();
   const service = type === "SERVICE" ? item as ServiceItem : null;
   const addon = type === "ADDON" ? item as AddonItem : null;
   const discount = type === "DISCOUNT" ? item as DiscountItem : null;
@@ -700,18 +701,21 @@ function CatalogItemEditor({ storeId, type, item, canManage, busy, run, reload, 
   return <article className={`catalog-item catalog-item--${type.toLowerCase()} ${deleted ? "deleted" : ""}`}
     data-catalog-sort-id={deleted ? undefined : item.id} data-catalog-dragging={dragging || undefined} data-catalog-drop-edge={dropEdge}
   >
-    <div className="catalog-item-heading">
+    <div className={`catalog-item-heading${editing ? " catalog-item-heading--editing" : ""}`}>
       <div className="catalog-summary">
-        <div className="catalog-summary-name">{moveHandle}<div className="catalog-summary-title"><strong>{item.shortName}</strong><span>{service?.fullName ?? addon?.name ?? discount?.name}</span></div></div>
-        <div className="catalog-summary-facts">
+        <div className="catalog-summary-name">{moveHandle}<div className="catalog-summary-title"><strong>{item.shortName}</strong>{!editing && <span>{service?.fullName ?? addon?.name ?? discount?.name}</span>}</div></div>
+        {!editing && <div className="catalog-summary-facts">
           {service ? service.priceOptions.map((option) => <PriceOptionSummary key={option.id} option={option} />) : <em>{type === "DISCOUNT" ? discount?.rateBps != null ? `-${discount.rateBps / 100}%` : `-${money(amountCents)}` : money(amountCents)}</em>}
           {addon && <em>{addon.durationMinutes === null ? "不增加时长" : `${addon.durationMinutes} 分钟`}</em>}
           {type !== "DISCOUNT" && <em>{savedCommission ? `默认提成 ${savedCommission}%` : "无项目默认提成"}</em>}
           <small className={deleted || !item.isEnabled ? "inactive" : ""}>{deleted ? "已删除，可恢复" : item.isEnabled ? "启用中" : "已停用"}</small>
-        </div>
+        </div>}
       </div>
       <div className="catalog-item-actions">
-        {canManage && !deleted && <div className="catalog-order-actions" aria-label={`${item.shortName}排序`}><button className="secondary-action compact" disabled={busy || !canMoveUp} type="button" onClick={() => void onMove(-1)}>↑ 上移</button><button className="secondary-action compact" disabled={busy || !canMoveDown} type="button" onClick={() => void onMove(1)}>↓ 下移</button></div>}
+        {canManage && !deleted && <div className="catalog-order-actions" aria-label={`${item.shortName}排序`}>
+          <button className="secondary-action compact" aria-label={editing ? t("上移") : undefined} disabled={busy || !canMoveUp} type="button" onClick={() => void onMove(-1)}>{editing ? <UiIcon name="arrow-up" /> : "↑ 上移"}</button>
+          <button className="secondary-action compact" aria-label={editing ? t("下移") : undefined} disabled={busy || !canMoveDown} type="button" onClick={() => void onMove(1)}>{editing ? <UiIcon name="arrow-down" /> : "↓ 下移"}</button>
+        </div>}
         {canManage && !deleted && <button className="secondary-action compact" type="button" aria-expanded={editing} onClick={() => editing ? cancelEditing() : setEditing(true)}>{editing ? "收起" : "修改"}</button>}
         {canManage && deleted && <button className="primary-action compact" disabled={busy} type="button" onClick={() => void run(async () => { await apiRequest(`/stores/${storeId}/catalog/items/${item.id}/restore`, { method: "POST", idempotent: true, body: { type, version: item.version } }); await reload(); })}>恢复项目</button>}
       </div>
@@ -723,17 +727,23 @@ function CatalogItemEditor({ storeId, type, item, canManage, busy, run, reload, 
       {addon && <label className="catalog-field catalog-field--duration"><span>时间（分钟）</span><NumericInput aria-label={`${item.shortName}分钟`} inputMode="numeric" placeholder="可留空" value={duration} onChange={(event) => setDuration(event.target.value)} /></label>}
       {type !== "DISCOUNT" && <label className="catalog-field catalog-field--commission"><span>默认提成（%）</span><NumericInput aria-label={`${item.shortName}提成`} inputMode="decimal" placeholder="可留空" value={commission} onChange={(event) => setCommission(event.target.value)} /></label>}
       <label className="catalog-enabled-toggle"><input type="checkbox" checked={isEnabled} onChange={(event) => setIsEnabled(event.target.checked)} /><span>启用</span></label>
-      {service && <ServicePriceOptions options={priceOptions} setOptions={setPriceOptions} itemName={item.shortName} />}
-      <div className="catalog-form-actions"><button className="primary-action compact" disabled={busy} type="button" onClick={() => void run(async () => {
-        const body = service
-          ? { type, version: item.version, fullName: name, shortName, priceOptions: priceOptions.map(priceOptionPayload), defaultCommissionBps: parsePercent(commission, "项目默认提成", true), isEnabled }
-          : addon
-            ? { type, version: item.version, name, shortName, amountCents: parseMoney(amount, "项目金额"), durationMinutes: duration.trim() ? Number(duration) : null, defaultCommissionBps: parsePercent(commission, "项目默认提成", true), isEnabled }
-            : { type, version: item.version, name, shortName, amountCents: percentage ? 0 : parseMoney(amount, "折扣金额"), rateBps: percentage ? parsePercent(amount, "折扣比例") : null, isEnabled };
-        await apiRequest(`/stores/${storeId}/catalog/items/${item.id}`, { method: "PATCH", idempotent: true, body });
-        await reload();
-        setEditing(false);
-      })}>保存修改</button><button className="secondary-action compact" disabled={busy} type="button" onClick={cancelEditing}>取消</button><button className="table-action danger" disabled={busy} type="button" onClick={async () => { const reason = await decision.prompt("请填写删除项目原因", { action: "删除", required: true, danger: true }); if (!reason?.trim()) return; void run(async () => { await apiRequest(`/stores/${storeId}/catalog/items/${item.id}`, { method: "DELETE", idempotent: true, body: { type, version: item.version, reason: reason.trim() } }); await reload(); }); }}>删除</button></div>
+      {service && <ServicePriceOptions options={priceOptions} setOptions={setPriceOptions} itemName={item.shortName} compact />}
+      <div className="catalog-edit-actions">
+        <button className="table-action danger" disabled={busy} type="button" onClick={async () => { const reason = await decision.prompt("请填写删除项目原因", { action: "删除", required: true, danger: true }); if (!reason?.trim()) return; void run(async () => { await apiRequest(`/stores/${storeId}/catalog/items/${item.id}`, { method: "DELETE", idempotent: true, body: { type, version: item.version, reason: reason.trim() } }); await reload(); }); }}>删除项目</button>
+        <div className="catalog-edit-actions__save">
+          <button className="secondary-action compact" disabled={busy} type="button" onClick={cancelEditing}>取消</button>
+          <button className="primary-action compact" disabled={busy} type="button" onClick={() => void run(async () => {
+            const body = service
+              ? { type, version: item.version, fullName: name, shortName, priceOptions: priceOptionsPayload(priceOptions), defaultCommissionBps: parsePercent(commission, "项目默认提成", true), isEnabled }
+              : addon
+                ? { type, version: item.version, name, shortName, amountCents: parseMoney(amount, "项目金额"), durationMinutes: duration.trim() ? Number(duration) : null, defaultCommissionBps: parsePercent(commission, "项目默认提成", true), isEnabled }
+                : { type, version: item.version, name, shortName, amountCents: percentage ? 0 : parseMoney(amount, "折扣金额"), rateBps: percentage ? parsePercent(amount, "折扣比例") : null, isEnabled };
+            await apiRequest(`/stores/${storeId}/catalog/items/${item.id}`, { method: "PATCH", idempotent: true, body });
+            await reload();
+            setEditing(false);
+          })}>保存修改</button>
+        </div>
+      </div>
     </div>}
   </article>;
 }

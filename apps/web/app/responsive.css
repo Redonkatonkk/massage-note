@@ -309,10 +309,13 @@ button, summary { overflow-wrap: anywhere; }
   .monthly-finance__panel, .monthly-finance .monthly-finance__trend { padding: 18px; }
   .monthly-finance__comparison table, .monthly-finance__comparison tbody { display: block; }
   .monthly-finance__comparison thead { display: none; }
-  .monthly-finance__comparison tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; padding-block: 16px; border-bottom: 1px solid var(--line); }
-  .monthly-finance__comparison th, .monthly-finance__comparison td { display: block; min-width: 0; padding: 0; border: 0; text-align: left; }
+  .monthly-finance__comparison tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 8px; padding-block: 16px; border-bottom: 1px solid var(--line); }
+  .monthly-finance__comparison th, .monthly-finance__comparison td { display: block; min-width: 0; padding: 0; border: 0; }
   .monthly-finance__comparison tbody th { grid-column: 1 / -1; font-weight: 600; }
+  .monthly-finance__comparison tbody th small { display: inline; margin-inline-start: 8px; }
   .monthly-finance__comparison td::before { content: attr(data-label); display: block; margin-bottom: 5px; color: var(--muted); font-weight: 400; }
+  .monthly-finance__comparison td:last-child { grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: baseline; gap: 8px; }
+  .monthly-finance__comparison td:last-child::before { margin-bottom: 0; }
 }
 .analytics-panel { min-width: 0; }
 .analytics-grid, .analytics-hero { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; }

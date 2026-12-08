@@ -36,7 +36,8 @@ function paymentMethods(text: string): { cash: boolean; card: boolean; gift: boo
 }
 
 function parseStartOperand(value: string, requireDuration: boolean): WorkBotParsedIntent {
-  const operand = cleanOperand(value);
+  const operand = cleanOperand(value.replace(/\s+(?:档价|档位).*$/u, "")
+    .replace(/(?<=分钟)\s*\$\d+(?:\.\d{1,2})?\s*$/u, ""));
   if (!operand) return { kind: "HELP" };
   const tokens = operand.split(/[\s，,。！？!?：:、;；]+/u).filter(Boolean);
   const duration = /^(\d{1,3})(?:分钟)?$/u.exec(tokens.at(-1) ?? "");

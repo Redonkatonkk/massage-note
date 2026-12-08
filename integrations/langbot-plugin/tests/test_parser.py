@@ -99,6 +99,15 @@ class StoreLanguageTest(unittest.TestCase):
                     actual = (kind,)
                 self.assertEqual(actual, expected)
 
+    def test_named_and_priced_options_keep_main_duration(self):
+        combo = {"alias": "combo", "serviceShortName": "Combo", "availableDurationMinutes": [90],
+                 "priceOptions": [{"durationMinutes": 90, "priceOptionLabel": "60分钟脚＋30分钟身体"}]}
+        context = {**self.context, "aliases": [combo]}
+        for text in ("Lily 上工 Combo 90分钟 档价 $120", "Lily Combo90分钟，60分钟脚＋30分钟身体"):
+            with self.subTest(text=text):
+                result = namespace["short_work_intent"](text, context)
+                self.assertEqual((result["kind"], result["serviceAlias"], result["durationMinutes"]), ("START", "combo", 90))
+
     def test_unconfigured_or_conflicting_payment_defaults_ask(self):
         for instructions in ("", "Jessica 的示例默认刷卡。", "下工简写大费 小费默认刷卡；简写大费 小费默认现金"):
             with self.subTest(instructions=instructions):

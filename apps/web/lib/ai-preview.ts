@@ -56,6 +56,7 @@ export function aiPreviewRows(preview: AiPreview, timezone: string): Array<[stri
   const rows: Array<[string, unknown]> = [
     ["员工", after.employee ?? preview.target.employeeDisplayName ?? (preview.target.employee as { displayName?: string } | undefined)?.displayName],
     ["项目", after.service ?? (preview.target.serviceSnapshot as { name?: string } | undefined)?.name],
+    ["价格档", after.priceOption],
     ["开始时间", previewTime(changed("startAt"), timezone)],
     ["结束时间", previewTime(changed("endAt"), timezone)],
     ["项目金额", typeof after.amountCents === "number" ? formatUsdPrecise(after.amountCents, "en-US") : undefined],

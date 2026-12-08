@@ -49,14 +49,21 @@ describe("项目初始化契约", () => {
     expect(
       createCatalogItemSchema.safeParse({
         type: "SERVICE",
-        fullName: "重复时长",
-        shortName: "重复",
+        fullName: "同一时长多价格",
+        shortName: "组合",
         priceOptions: [
           { durationMinutes: 60, priceCents: 10_000 },
-          { durationMinutes: 60, priceCents: 12_000 },
+          { durationMinutes: 60, priceCents: 12_000, priceOptionLabel: "脚加身体" },
         ],
       }).success,
-    ).toBe(false);
+    ).toBe(true);
+    expect(createCatalogItemSchema.safeParse({
+      type: "SERVICE", fullName: "重复原价", shortName: "重复",
+      priceOptions: [
+        { durationMinutes: 60, priceCents: 10_000 },
+        { durationMinutes: 60, priceCents: 10_000, priceOptionLabel: "另一档" },
+      ],
+    }).success).toBe(false);
     expect(
       createCatalogItemSchema.safeParse({
         type: "DISCOUNT",

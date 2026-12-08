@@ -282,13 +282,13 @@ input, select, textarea { accent-color: var(--brand); transition: border-color v
 .monthly-finance__payment-list dt { color: var(--muted); }
 .monthly-finance__payment-list dd { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px 16px; margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .monthly-finance__payment-list small { min-width: 45px; color: var(--muted); font-size: inherit; }
-.monthly-finance__comparison table { width: 100%; border-collapse: collapse; font-size: .875rem; }
-.monthly-finance__comparison th, .monthly-finance__comparison td { padding: 13px 8px; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.monthly-finance__comparison th:first-child { padding-left: 0; text-align: left; }
-.monthly-finance__comparison td:last-child, .monthly-finance__comparison th:last-child { padding-right: 0; }
-.monthly-finance__comparison thead th { color: var(--muted); }
-.monthly-finance__comparison thead small { display: block; margin-top: 6px; font-size: .8125rem; font-weight: 400; }
-.monthly-finance__comparison tbody td:nth-child(2) { font-weight: 600; }
+.monthly-finance__table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.monthly-finance__table th, .monthly-finance__table td { padding: 13px 8px; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.monthly-finance__table th:first-child { padding-left: 0; text-align: left; }
+.monthly-finance__table td:last-child, .monthly-finance__table th:last-child { padding-right: 0; }
+.monthly-finance__table thead th { color: var(--muted); }
+.monthly-finance__table small { display: block; margin-top: 6px; color: var(--muted); font-size: .8125rem; font-weight: 400; }
+.monthly-finance__table tbody td:nth-child(2) { font-weight: 600; }
 .monthly-finance__status { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-panel); background: var(--surface); }
 .monthly-finance__status p { margin: 0; overflow-wrap: anywhere; }
 .monthly-finance__definitions { padding-block: 4px; font-size: .875rem; color: var(--muted); }

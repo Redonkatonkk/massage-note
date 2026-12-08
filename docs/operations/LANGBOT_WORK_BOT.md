@@ -4,7 +4,9 @@
 
 **English** | **[简体中文](LANGBOT_WORK_BOT.zh-CN.md)**
 
-Plug-in **1.5.0** uses protocol 2. Live dispatch and chat confirmation require Massage Note API **1.63.0** or later. The plug-in and the application ship separately.
+Plug-in **1.6.0** uses protocol 2. Live dispatch and chat confirmation require Massage Note API **1.63.0** or later. The plug-in and the application ship separately.
+
+When one duration has several prices, include the option name or list price. For example, `Lily 上工 Combo 90分钟 档价 $120`. If the choice is unclear, the bot lists the available options and asks for the full command again. Price selection requires Massage Note API 1.75.0 and plug-in 1.6.0.
 
 The Web settings, in-app help and portfolio demo entry are temporarily hidden. Set `showWorkBot` to `true` and rebuild Web to restore them. This switch only controls Web. [Web visibility setting](../../apps/web/lib/work-bot-visibility.ts)
 

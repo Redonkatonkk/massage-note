@@ -17,6 +17,7 @@ import {
   calculateStoreSettlement,
   calculateStoreIncome,
   hasStoreCapability,
+  roundSignedHalfUp,
 } from "@massage-note/domain";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
@@ -102,8 +103,21 @@ export class FinanceQueriesService {
     >();
     const days = new Map<string, FinanceTotals & { businessDate: string }>();
     const dailyWorkers = new Map<string, { role: string; incomeCents: bigint }[]>();
+    let durationMinutes = 0;
+    let timedRecordCount = 0;
+    let confirmedServiceCents = 0n;
+    let pricedRecordCount = 0;
     for (const record of records) {
+      const serviceCollectedBefore = total.actualServiceCollectedCents;
       this.addRecord(total, record, context.query);
+      if (record.actualDurationMinutes != null) {
+        durationMinutes += record.actualDurationMinutes;
+        timedRecordCount += 1;
+      }
+      if (context.query.amountType !== "TIP" && record.status === "CONFIRMED" && record.actualServiceCollectedCents != null) {
+        confirmedServiceCents += total.actualServiceCollectedCents - serviceCollectedBefore;
+        pricedRecordCount += 1;
+      }
       const profile = commissionProfileByMembershipId.get(
         record.employeeMembershipId,
       );
@@ -226,6 +240,7 @@ export class FinanceQueriesService {
       highlightedCardPaymentCount,
     });
     const recentRevenue = await this.recentDailyRevenue(storeId, [...days.keys()], client);
+    const calendarDayCount = (dateAtUtc(context.dateTo).getTime() - dateAtUtc(context.dateFrom).getTime()) / 86_400_000 + 1;
     return {
       filters: {
         dateFrom: context.dateFrom,
@@ -234,6 +249,12 @@ export class FinanceQueriesService {
         paymentMethod: context.query.paymentMethod,
         amountType: context.query.amountType,
         highlightFilter: context.query.highlightFilter,
+      },
+      serviceAverages: {
+        dailyVisits: total.recordCount / calendarDayCount,
+        durationMinutes: timedRecordCount ? durationMinutes / timedRecordCount : null,
+        unitPriceCents: pricedRecordCount ? roundSignedHalfUp(confirmedServiceCents, BigInt(pricedRecordCount)) : null,
+        incomePerOrderCents: total.recordCount ? roundSignedHalfUp(storeSettlement.totalIncomeCents, BigInt(total.recordCount)) : null,
       },
       totals: {
         ...total,

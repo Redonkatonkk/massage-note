@@ -640,6 +640,40 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
     });
   });
 
+  it("同一时长按档位保存价格和折扣，重新定价后仍保留旧记录", async () => {
+    const owner = actor(ownerId);
+    const priceOptions = [
+      { durationMinutes: 90, priceCents: 11_000, priceOptionLabel: "30分钟脚＋60分钟身体" },
+      { durationMinutes: 90, priceCents: 12_000, priceOptionLabel: "60分钟脚＋30分钟身体", automaticDiscountAmountCents: 800 },
+    ];
+    const item = await catalog.createItem(owner, storeId, {
+      type: "SERVICE", fullName: "Combo", shortName: "Combo", priceOptions,
+    }, randomUUID(), randomUUID());
+    const options = (await catalog.list(owner, storeId)).serviceItems.find((service) => service.id === item.id)!.priceOptions;
+    const [first, second] = options;
+    const create = (servicePriceOptionId?: string) => workRecords.create(owner, storeId, {
+      employeeMembershipId, startAt: "2026-07-17T16:00:00.000Z",
+      serviceItemId: item.id, serviceDurationMinutes: 90, servicePriceOptionId,
+    }, randomUUID(), randomUUID());
+    await expect(create()).rejects.toMatchObject({ response: { code: "SERVICE_PRICE_OPTION_AMBIGUOUS" } });
+    const saved = await create(first!.id);
+    const switched = await workRecords.update(owner, storeId, saved.id, {
+      version: saved.version, serviceItemId: item.id, serviceDurationMinutes: 90, servicePriceOptionId: second!.id,
+    }, randomUUID(), randomUUID());
+    expect(switched).toMatchObject({
+      endAt: saved.endAt, mainServiceAmountCents: 12_000n, discountTotalCents: 800n, manualPriceFlag: false,
+      serviceSnapshot: { sourceServicePriceOptionId: second!.id, priceOptionLabel: priceOptions[1]!.priceOptionLabel, catalogPriceCents: 12_000n },
+    });
+    await catalog.updateItem(owner, storeId, item.id, {
+      type: "SERVICE", version: item.version, priceOptions: [{ ...priceOptions[1]!, priceCents: 13_000 }, priceOptions[0]!],
+    }, randomUUID(), randomUUID());
+    await expect(create(second!.id)).rejects.toMatchObject({ response: { code: "SERVICE_PRICE_OPTION_STALE" } });
+    expect((await create(first!.id)).mainServiceAmountCents).toBe(11_000n);
+    expect(await workRecords.update(owner, storeId, saved.id, {
+      version: switched.version, note: "核对完成",
+    }, randomUUID(), randomUUID())).toMatchObject({ mainServiceAmountCents: 12_000n, discountTotalCents: 800n });
+  });
+
   it("周一至周四达到大费门槛会自动折扣且不减少员工收入", async () => {
     await prisma.store.update({
       where: { id: storeId },
@@ -1074,7 +1108,7 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
 
   it("后来修改项目价格不改变旧记工，付款确认按现金上限计算", async () => {
     await prisma.serviceItemPriceOption.update({
-      where: { serviceItemId_durationMinutes: { serviceItemId, durationMinutes: 60 } },
+      where: { id: (await prisma.serviceItemPriceOption.findFirstOrThrow({ where: { serviceItemId, durationMinutes: 60 } })).id },
       data: { priceCents: 15_000n },
     });
     const paymentInput = {

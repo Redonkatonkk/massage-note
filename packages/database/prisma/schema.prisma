@@ -351,6 +351,7 @@ model ServiceItemPriceOption {
   serviceItemId   String   @map("service_item_id") @db.Uuid
   durationMinutes Int      @map("duration_minutes")
   priceCents      BigInt   @map("price_cents")
+  priceOptionLabel String? @map("price_option_label") @db.VarChar(60)
   automaticDiscountAmountCents BigInt? @map("automatic_discount_amount_cents")
   automaticDiscountRateBps     Int?    @map("automatic_discount_rate_bps")
   position        Int
@@ -359,7 +360,7 @@ model ServiceItemPriceOption {
 
   serviceItem ServiceItem @relation(fields: [serviceItemId], references: [id], onDelete: Cascade)
 
-  @@unique([serviceItemId, durationMinutes])
+  @@unique([serviceItemId, durationMinutes, priceCents], map: "service_item_price_options_service_item_id_duration_minu_key")
   @@index([serviceItemId, position])
   @@map("service_item_price_options")
 }
@@ -617,6 +618,9 @@ model WorkRecordServiceSnapshot {
   id                  String  @id @default(uuid()) @db.Uuid
   workRecordId        String  @unique @map("work_record_id") @db.Uuid
   sourceServiceItemId String? @map("source_service_item_id") @db.Uuid
+  sourceServicePriceOptionId String? @map("source_service_price_option_id") @db.Uuid
+  priceOptionLabel     String? @map("price_option_label") @db.VarChar(60)
+  catalogPriceCents    BigInt? @map("catalog_price_cents")
   isCustom            Boolean @map("is_custom")
   name                String
   shortName           String  @map("short_name")

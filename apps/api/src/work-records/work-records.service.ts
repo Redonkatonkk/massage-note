@@ -1,3 +1,4 @@
+import { chooseServicePriceOption, servicePriceSnapshot } from "../common/service-price-options.js";
 import { dateAtUtc } from "../common/utc-date.js";
 import { automaticDiscounts } from "../common/automatic-discounts.js";
 import { businessDateFor, deviceNow, deviceTimezone } from "../common/device-time.js";
@@ -40,6 +41,9 @@ import { reopenChangedCashSettlements, type CashSettlementChange } from "../fina
 
 interface DesiredServiceSnapshot extends ServiceAutomaticDiscount {
   sourceServiceItemId: string | null;
+  sourceServicePriceOptionId: string | null;
+  priceOptionLabel: string | null;
+  catalogPriceCents: bigint | null;
   isCustom: boolean;
   name: string;
   shortName: string;
@@ -234,6 +238,9 @@ export class WorkRecordsService {
       let commissionSource: string;
       let isCustom: boolean;
       let serviceDiscount: ServiceAutomaticDiscount = {};
+      let priceSnapshot: Pick<DesiredServiceSnapshot, "sourceServicePriceOptionId" | "priceOptionLabel" | "catalogPriceCents"> = {
+        sourceServicePriceOptionId: null, priceOptionLabel: null, catalogPriceCents: null,
+      };
 
       if (input.serviceItemId) {
         const { item, option } = await this.resolveServiceSelection(
@@ -241,6 +248,7 @@ export class WorkRecordsService {
           storeId,
           input.serviceItemId,
           input.serviceDurationMinutes,
+          input.servicePriceOptionId,
         );
         const employeeItemBps = await this.resolveEmployeeItemCommission(
           transaction,
@@ -257,6 +265,7 @@ export class WorkRecordsService {
           storeDefaultBps: store.globalCommissionBps,
         });
         sourceServiceItemId = item.id;
+        priceSnapshot = servicePriceSnapshot(option);
         serviceName = item.fullName;
         shortName = item.shortName;
         amountCents = option.priceCents;
@@ -331,6 +340,7 @@ export class WorkRecordsService {
           serviceSnapshot: {
             create: {
               sourceServiceItemId,
+              ...priceSnapshot,
               isCustom,
               name: serviceName,
               shortName,
@@ -623,18 +633,14 @@ export class WorkRecordsService {
           if (service?.isCustom) {
             manualPriceFlag = false;
           } else if (service && (input.serviceItemId || input.mainServiceAmountCents !== undefined)) {
-            const template = service.sourceServiceItemId
-              ? await transaction.serviceItemPriceOption.findFirst({
-                  where: {
-                    serviceItemId: service.sourceServiceItemId,
-                    durationMinutes: service.durationMinutes,
-                    serviceItem: { storeId },
-                  },
+            const templates = service.catalogPriceCents === null && service.sourceServiceItemId
+              ? await transaction.serviceItemPriceOption.findMany({
+                  where: { serviceItemId: service.sourceServiceItemId, durationMinutes: service.durationMinutes, serviceItem: { storeId } },
                   select: { priceCents: true },
                 })
-              : null;
-            manualPriceFlag =
-              template === null || template.priceCents !== service.amountCents;
+              : [];
+            const basePrice = service.catalogPriceCents ?? (templates.length === 1 ? templates[0]!.priceCents : null);
+            manualPriceFlag = basePrice === null || basePrice !== service.amountCents;
           }
 
           if (record.status === "CONFIRMED") {
@@ -1426,6 +1432,9 @@ export class WorkRecordsService {
     effectiveAt: Date,
     current: (ServiceAutomaticDiscount & {
       sourceServiceItemId: string | null;
+      sourceServicePriceOptionId: string | null;
+      priceOptionLabel: string | null;
+      catalogPriceCents: bigint | null;
       isCustom: boolean;
       name: string;
       shortName: string;
@@ -1454,6 +1463,11 @@ export class WorkRecordsService {
       return null;
     }
     let sourceServiceItemId = current?.sourceServiceItemId ?? null;
+    let priceSnapshot: Pick<DesiredServiceSnapshot, "sourceServicePriceOptionId" | "priceOptionLabel" | "catalogPriceCents"> = {
+      sourceServicePriceOptionId: current?.sourceServicePriceOptionId ?? null,
+      priceOptionLabel: current?.priceOptionLabel ?? null,
+      catalogPriceCents: current?.catalogPriceCents ?? null,
+    };
     let isCustom = current?.isCustom ?? false;
     let name = current?.name ?? "";
     let shortName = current?.shortName ?? "";
@@ -1472,6 +1486,7 @@ export class WorkRecordsService {
         storeId,
         input.serviceItemId,
         input.serviceDurationMinutes,
+        input.servicePriceOptionId,
       );
       const employeeItemBps = await this.resolveEmployeeItemCommission(
         transaction,
@@ -1487,11 +1502,14 @@ export class WorkRecordsService {
         employeeDefaultBps,
         storeDefaultBps,
       });
-      if (sourceServiceItemId !== item.id || durationMinutes !== option.durationMinutes) {
+      if (sourceServiceItemId !== item.id || durationMinutes !== option.durationMinutes ||
+        ((input.servicePriceOptionId !== undefined || priceSnapshot.sourceServicePriceOptionId !== null) &&
+          priceSnapshot.sourceServicePriceOptionId !== option.id)) {
         automaticDiscountAmountCents = option.automaticDiscountAmountCents;
         automaticDiscountRateBps = option.automaticDiscountRateBps;
       }
       sourceServiceItemId = item.id;
+      priceSnapshot = servicePriceSnapshot(option);
       isCustom = false;
       name = item.fullName;
       shortName = item.shortName;
@@ -1507,6 +1525,7 @@ export class WorkRecordsService {
         storeDefaultBps,
       });
       sourceServiceItemId = null;
+      priceSnapshot = { sourceServicePriceOptionId: null, priceOptionLabel: null, catalogPriceCents: null };
       isCustom = true;
       automaticDiscountAmountCents = null;
       automaticDiscountRateBps = null;
@@ -1558,6 +1577,7 @@ export class WorkRecordsService {
 
     return {
       sourceServiceItemId,
+      ...priceSnapshot,
       isCustom,
       name,
       shortName,
@@ -1940,6 +1960,7 @@ export class WorkRecordsService {
     storeId: string,
     serviceItemId: string,
     durationMinutes?: number,
+    optionId?: string,
   ) {
     const item = await transaction.serviceItem.findFirst({
       where: {
@@ -1960,22 +1981,7 @@ export class WorkRecordsService {
         messageZh: "主要项目不存在或已经停用",
       });
     }
-    const option = durationMinutes === undefined
-      ? item.priceOptions.length === 1
-        ? item.priceOptions[0]
-        : undefined
-      : item.priceOptions.find(
-          (candidate) => candidate.durationMinutes === durationMinutes,
-        );
-    if (!option) {
-      throw new BadRequestException({
-        code: "SERVICE_PRICE_OPTION_REQUIRED",
-        messageZh:
-          durationMinutes === undefined
-            ? "请选择该项目的服务时长"
-            : "该项目没有这个时长价格，请刷新后重新选择",
-      });
-    }
+    const option = chooseServicePriceOption(item.priceOptions, { durationMinutes, optionId });
     return { item, option };
   }
 

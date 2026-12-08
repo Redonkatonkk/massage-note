@@ -1,3 +1,4 @@
+import { chooseServicePriceOption, describeServicePrice, servicePriceSnapshot } from "../common/service-price-options.js";
 import { dateAtUtc } from "../common/utc-date.js";
 import { automaticDiscounts } from "../common/automatic-discounts.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
@@ -73,6 +74,7 @@ interface StoreSettings {
 const batchChild = Symbol("workBotBatchChild");
 type InternalWorkBotInput = WorkBotEventInput & {
   [batchChild]?: boolean;
+  servicePriceEvidence?: string | null;
   review?: (action: WorkBotActionReview) => boolean;
   receipt?: WorkBotEventInput;
 };
@@ -131,7 +133,7 @@ export class WorkBotService {
     return {
       status: "BOUND" as const,
       protocolVersion: 2,
-      capabilities: ["BOARD", "CONFIRMATION"],
+      capabilities: ["BOARD", "CONFIRMATION", "SERVICE_PRICE_OPTIONS"],
       storeId: group.storeId,
       today: businessDateFor({ startAt: deviceNow(), timezone: group.store.timezone }),
       timezone: group.store.timezone,
@@ -145,7 +147,10 @@ export class WorkBotService {
         serviceName: item.fullName,
         serviceShortName: item.shortName,
         defaultDurationMinutes: item.durationMinutes,
-        availableDurationMinutes: item.priceOptions.map((option) => option.durationMinutes),
+        availableDurationMinutes: [...new Set(item.priceOptions.map((option) => option.durationMinutes))],
+        priceOptions: item.priceOptions.map(({ id, durationMinutes, priceCents, priceOptionLabel }) => ({
+          id, durationMinutes, priceCents: Number(priceCents), priceOptionLabel,
+        })),
       })),
       employees: members,
       members: members.map((item) => item.displayName),
@@ -365,9 +370,16 @@ export class WorkBotService {
     };
     if (intent.kind !== "BATCH") return dispatch(input, intent);
     const results: WorkBotReply[] = [];
+    const clauses = input.rawText.split(/[，。；;\n]+|(?<!\d),|,(?!\d)/u);
+    const members = intent.actions.map((action) => normalizeWorkBotValue(action.memberMention!));
     for (const [index, action] of intent.actions.entries()) {
+      // A price said for one employee cannot spill into another employee’s action.
+      const servicePriceEvidence = clauses.find((clause) => {
+        const text = normalizeWorkBotValue(clause);
+        return text.includes(members[index]!) && members.every((name, other) => index === other || !text.includes(name));
+      });
       const child: InternalWorkBotInput = {
-        ...input, [batchChild]: true,
+        ...input, [batchChild]: true, servicePriceEvidence: servicePriceEvidence ?? null,
         messageId: `batch:${workBotFingerprint([input.messageId, index])}`,
       };
       const result = await dispatch(child, action);
@@ -459,11 +471,17 @@ export class WorkBotService {
       }) : null,
       serviceId ? transaction.serviceItem.findFirst({
         where: { id: serviceId, storeId: store.id, isEnabled: true, deletedAt: null },
-        select: { shortName: true, durationMinutes: true, priceOptions: { orderBy: { durationMinutes: "asc" }, select: { durationMinutes: true, priceCents: true } } },
+        select: { shortName: true, durationMinutes: true, priceOptions: { orderBy: { durationMinutes: "asc" }, select: { id: true, durationMinutes: true, priceCents: true, priceOptionLabel: true } } },
       }) : null,
     ]);
     if ((employeeId && !employee) || (serviceId && !catalogItem)) throw new BadRequestException("没有找到本店的可用员工或项目");
-    const changes = this.managementChanges(intent, employee?.displayName, catalogItem?.shortName);
+    const selection = intent.create?.serviceItemId ? intent.create : intent.details?.serviceItemId ? intent.details : undefined;
+    const option = selection && catalogItem ? chooseServicePriceOption(catalogItem.priceOptions, {
+      durationMinutes: selection.serviceDurationMinutes, optionId: selection.servicePriceOptionId, evidence: input.rawText,
+    }) : undefined;
+    if (selection && option) selection.servicePriceOptionId = option.id;
+    const changes = this.managementChanges(intent, employee?.displayName,
+      catalogItem && option ? `${catalogItem.shortName} · ${describeServicePrice(option)}` : catalogItem?.shortName);
     if (intent.operation === "CREATE") {
       if (!intent.create || intent.recordId || intent.details || intent.payment) throw new BadRequestException("新增记工请提供完整员工、项目和开始时间");
       const businessDate = businessDateFor({ startAt: new Date(intent.create.startAt), timezone: store.timezone });
@@ -534,6 +552,7 @@ export class WorkBotService {
       largeFeeSettledManualFlag: "大费已结清", note: "备注", reason: "原因",
     };
     return Object.entries({ ...intent.create, ...intent.details, ...intent.payment, ...(intent.reason ? { reason: intent.reason } : {}) })
+      .filter(([field]) => field !== "servicePriceOptionId")
       .map(([field, value]) => {
         let shown = String(value);
         if (field === "employeeMembershipId" && employee) shown = employee;
@@ -836,9 +855,19 @@ export class WorkBotService {
       if (!skillStore.workBotInstructions.trim()) return this.persistReply(transaction, input, intent, { outcome: "SERVICE_DURATION_UNKNOWN", reply: "店铺尚未配置默认时长说明，请在消息中说明服务时长。" }, group);
     }
     const durationMinutes = intent.durationMinutes ?? alias.durationMinutes;
-    const option = alias.serviceItem.priceOptions.find((candidate) => candidate.durationMinutes === durationMinutes);
-    if (!option) {
-      return this.persistReply(transaction, input, intent, { outcome: "SERVICE_DURATION_UNKNOWN", reply: `${alias.serviceItem.shortName} 没有 ${durationMinutes} 分钟这个价格档，请检查项目设置。` }, group);
+    let option;
+    try {
+      option = chooseServicePriceOption(alias.serviceItem.priceOptions, { durationMinutes, evidence: input.servicePriceEvidence === null ? undefined : input.servicePriceEvidence ?? input.rawText });
+    } catch (error) {
+      if (!(error instanceof BadRequestException)) throw error;
+      const response = error.getResponse() as { code: string; messageZh: string };
+      const ambiguous = response.code === "SERVICE_PRICE_OPTION_AMBIGUOUS";
+      return this.persistReply(transaction, input, intent, {
+        outcome: ambiguous ? "SERVICE_PRICE_OPTION_AMBIGUOUS" : "SERVICE_DURATION_UNKNOWN",
+        reply: ambiguous
+          ? `${alias.serviceItem.shortName} ${durationMinutes} 分钟。 ${response.messageZh}。请重发完整上工指令，例如「上工 ${alias.serviceItem.shortName} ${durationMinutes}分钟 档价 ${formatWorkBotMoney(alias.serviceItem.priceOptions.find((entry) => entry.durationMinutes === durationMinutes)!.priceCents)}」。`
+          : `${alias.serviceItem.shortName} 没有 ${durationMinutes} 分钟这个价格档，请检查项目设置。`,
+      }, group);
     }
     const store = await this.requireStoreSettings(transaction, group.storeId);
     const startAt = workBotStartTime(input.rawText, input.occurredAt, store.timezone);
@@ -854,8 +883,8 @@ export class WorkBotService {
     const discountTotal = discounts.reduce((sum, discount) => sum + discount.amountCents, 0n);
     const wage = multiplyByBps(option.priceCents, commission.bps);
     const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
-    const review = this.reviewAction(input, `${employee.displayName} 上工｜${alias.serviceItem.shortName} ${durationMinutes} 分钟｜${businessDate} ${formatWorkBotTime(startAt, store.timezone)}｜项目金额 ${formatWorkBotMoney(option.priceCents)}`,
-      scope.historical, [scope, employee.id, alias.serviceItem.id, startAt, durationMinutes, option.priceCents, commission.bps, discounts]);
+    const review = this.reviewAction(input, `${employee.displayName} 上工｜${alias.serviceItem.shortName} ${describeServicePrice(option)}｜${businessDate} ${formatWorkBotTime(startAt, store.timezone)}｜项目金额 ${formatWorkBotMoney(option.priceCents)}`,
+      scope.historical, [scope, employee.id, alias.serviceItem.id, option.id, startAt, durationMinutes, option.priceCents, commission.bps, discounts]);
     if (review) return review;
     const actorId = this.integrationActorId(secret);
     const record = await transaction.workRecord.create({ data: {
@@ -867,6 +896,7 @@ export class WorkBotService {
       discountedFeePerformanceCents: option.priceCents - discountTotal, mainServiceWageCents: wage,
       addonWageCents: 0n, totalLargeFeeWageCents: wage, createdBy: actorId, updatedBy: actorId,
       serviceSnapshot: { create: {
+        ...servicePriceSnapshot(option),
         sourceServiceItemId: alias.serviceItem.id, isCustom: false, name: alias.serviceItem.fullName,
         shortName: alias.serviceItem.shortName, amountCents: option.priceCents, durationMinutes,
         automaticDiscountAmountCents: option.automaticDiscountAmountCents,
@@ -901,13 +931,13 @@ export class WorkBotService {
     await transaction.auditLog.create({ data: {
       storeId: store.id, actorUserId: null, actorMembershipId: employee.id, source: "langbot",
       action: "work_bot.work_started", entityType: "work_record", entityId: record.id,
-      businessDate: record.businessDate, afterJson: { employeeMembershipId: employee.id, requestedByMembershipId: actorBinding.membershipId, alias: alias.alias, serviceItemId: alias.serviceItem.id, durationMinutes, startAt: startAt.toISOString(), endAt: endAt.toISOString(), amountCents: option.priceCents.toString(), status: record.status }, requestId,
+      businessDate: record.businessDate, afterJson: { employeeMembershipId: employee.id, requestedByMembershipId: actorBinding.membershipId, alias: alias.alias, serviceItemId: alias.serviceItem.id, ...servicePriceSnapshot(option), catalogPriceCents: option.priceCents.toString(), durationMinutes, startAt: startAt.toISOString(), endAt: endAt.toISOString(), amountCents: option.priceCents.toString(), status: record.status }, requestId,
     } });
     const now = new Date();
     const members = await this.boardMembers(transaction, store, now);
     const availability = workBotAvailability(members, now, store.timezone);
     return this.persistReply(transaction, input, intent, {
-      outcome: "WORK_STARTED", reply: `✅ ${employee.displayName} 已上工：${alias.serviceItem.shortName} ${durationMinutes} 分钟，开始 ${formatWorkBotTime(startAt, store.timezone)}，预计 ${formatWorkBotTime(endAt, store.timezone)}。\n${availability}`,
+      outcome: "WORK_STARTED", reply: `✅ ${employee.displayName} 已上工：${alias.serviceItem.shortName} ${describeServicePrice(option)}，开始 ${formatWorkBotTime(startAt, store.timezone)}，预计 ${formatWorkBotTime(endAt, store.timezone)}。\n${availability}`,
       recordId: record.id, businessDate,
     }, group);
   }

@@ -260,6 +260,7 @@ export interface AiMessageResponse {
 
 export interface ServicePriceOption {
   id: string;
+  priceOptionLabel?: string | null;
   durationMinutes: number;
   priceCents: number;
   automaticDiscountAmountCents?: number | null;
@@ -312,6 +313,9 @@ export interface CatalogResponse {
 
 export interface ServiceSnapshot {
   sourceServiceItemId: string | null;
+  sourceServicePriceOptionId?: string | null;
+  priceOptionLabel?: string | null;
+  catalogPriceCents?: number | null;
   isCustom: boolean;
   name: string;
   shortName: string;
@@ -589,6 +593,12 @@ export interface FinanceSummaryResponse {
     paymentMethod: "ALL" | "CASH" | "NON_CASH";
     amountType: "ALL" | "SERVICE" | "TIP";
     highlightFilter: "ALL" | "ONLY_HIGHLIGHTED" | "EXCLUDE_HIGHLIGHTED";
+  };
+  serviceAverages?: {
+    dailyVisits: number;
+    durationMinutes: number | null;
+    unitPriceCents: number | null;
+    incomePerOrderCents: number | null;
   };
   totals: FinanceTotals & {
     totalTurnoverCents: number;

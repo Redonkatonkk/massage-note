@@ -196,6 +196,17 @@ export function RecordEditor({
   const service = record.serviceSnapshot;
   const initialItem = isNew ? catalog.serviceItems.find((item) => item.id === initialServiceItemId && item.isEnabled && !item.deletedAt) : undefined;
   const initialOption = initialItem ? defaultServicePriceOption(initialItem.priceOptions) : undefined;
+  const [savedPriceChoice] = useState(() => {
+    if (!service?.sourceServiceItemId) return "";
+    const options = catalog.serviceItems.find((item) =>
+      item.id === service.sourceServiceItemId && item.isEnabled && !item.deletedAt)?.priceOptions ?? [];
+    const current = options.find((option) => option.id === service.sourceServicePriceOptionId);
+    if (current) return current.id;
+    const legacy = options.filter((option) => option.durationMinutes === service.durationMinutes);
+    return !service.sourceServicePriceOptionId && legacy.length === 1 && legacy[0]!.priceCents === service.amountCents
+      ? legacy[0]!.id : "__saved__";
+  });
+  const [priceChoice, setPriceChoice] = useState(initialOption?.id ?? savedPriceChoice);
   const initialServiceDuration = service?.durationMinutes ?? initialOption?.durationMinutes ?? record.actualDurationMinutes;
   const initialStart = localDateTimeValue(record.startAt, timezone);
   const initialEnd = initialOption ? sameDayRecordTimeAfterDuration(initialStart, initialOption.durationMinutes, timezone)
@@ -278,7 +289,7 @@ export function RecordEditor({
   const [newSessionId] = useState(() => sessionId ?? crypto.randomUUID());
   const draftKey = `massage_note_record_draft_${isNew ? newSessionId : record.id}`;
   function captureDraft(): Record<string, unknown> {
-    return { storeId, savedAt: Date.now(), recordVersion, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note };
+    return { storeId, savedAt: Date.now(), recordVersion, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, priceChoice, savedPriceChoice, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note };
   }
   function submitInBackground(path: string, method: "POST" | "PATCH", body: unknown) {
     if (!onSubmitSave) return false;
@@ -316,6 +327,16 @@ export function RecordEditor({
             if (restoredDuration !== null) {
               lastValidServiceDuration.current = restoredDuration;
             }
+          }
+          if (typeof draft.priceChoice === "string") {
+            setPriceChoice(draft.priceChoice === draft.savedPriceChoice && draft.serviceChoice === service?.sourceServiceItemId
+              ? savedPriceChoice : draft.priceChoice);
+          }
+          else if (typeof draft.serviceChoice === "string" && typeof draft.serviceDuration === "string" &&
+            (draft.serviceChoice !== service?.sourceServiceItemId || Number(draft.serviceDuration) !== service.durationMinutes)) {
+            const options = catalog.serviceItems.find((item) => item.id === draft.serviceChoice)?.priceOptions
+              .filter((option) => option.durationMinutes === Number(draft.serviceDuration)) ?? [];
+            setPriceChoice(options.length === 1 ? options[0]!.id : "");
           }
           if (typeof draft.serviceAmount === "string") setServiceAmount(draft.serviceAmount);
           if (typeof draft.serviceCommission === "string") setServiceCommission(draft.serviceCommission);
@@ -377,8 +398,8 @@ export function RecordEditor({
 
   useEffect(() => {
     if (isNew || !draftLoaded || !draftDirty) return;
-    browserStorage.setItem(draftKey, JSON.stringify({ storeId, savedAt: Date.now(), recordVersion: record.version, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note }));
-  }, [isNew, draftLoaded, draftDirty, draftKey, storeId, record.version, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note]);
+    browserStorage.setItem(draftKey, JSON.stringify({ storeId, savedAt: Date.now(), recordVersion: record.version, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, priceChoice, savedPriceChoice, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note }));
+  }, [isNew, draftLoaded, draftDirty, draftKey, storeId, record.version, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, priceChoice, savedPriceChoice, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note]);
 
   const initialAddonSignature = JSON.stringify(
     initialAddons.map(({ key: _key, ...item }) => item),
@@ -407,32 +428,51 @@ export function RecordEditor({
 
   function chooseService(value: string) {
     setServiceChoice(value);
+    setPriceChoice("");
     if (value === "__unassigned__") {
       setServiceName(""); setServiceShortName(""); setServiceAmount(""); setServiceCommission("");
       return;
     }
     if (value === "__custom__") return;
+    if (service?.sourceServiceItemId === value) {
+      const active = catalog.serviceItems.find((item) => item.id === value && item.isEnabled && !item.deletedAt);
+      if (!active?.priceOptions.some((option) => option.id === savedPriceChoice)) {
+        restoreSavedServicePrice();
+        return;
+      }
+    }
     const item = catalog.serviceItems.find((candidate) => candidate.id === value);
     if (!item) return;
-    const option = item.priceOptions.find((option) => option.durationMinutes === Number(serviceDuration)) ?? defaultServicePriceOption(item.priceOptions);
-    if (!option) return;
+    const option = defaultServicePriceOption(item.priceOptions, Number(serviceDuration));
     setServiceName(item.fullName);
     setServiceShortName(item.shortName);
-    if (option.durationMinutes !== Number(serviceDuration)) {
+    setPriceChoice(option?.id ?? "");
+    setServiceAmount(dollars(option?.priceCents ?? null));
+    if (option && option.durationMinutes !== Number(serviceDuration)) {
       changeServiceDuration(option.durationMinutes.toString());
     }
-    setServiceAmount(dollars(option.priceCents));
   }
 
-  function chooseServiceDuration(value: string) {
-    changeServiceDuration(value);
-    const item = catalog.serviceItems.find((candidate) => candidate.id === serviceChoice);
-    const option = item?.priceOptions.find(
-      (candidate) => candidate.durationMinutes.toString() === value,
-    );
-    if (option) {
-      setServiceAmount(dollars(option.priceCents));
+  function restoreSavedServicePrice() {
+    if (!service) return;
+    setPriceChoice(savedPriceChoice);
+    setServiceName(service.name);
+    setServiceShortName(service.shortName);
+    setServiceAmount(dollars(service.amountCents));
+    if (service.durationMinutes !== Number(serviceDuration)) changeServiceDuration(String(service.durationMinutes));
+  }
+
+  function chooseServicePrice(value: string) {
+    if (value === historicalPriceChoice) {
+      restoreSavedServicePrice();
+      return;
     }
+    const item = catalog.serviceItems.find((candidate) => candidate.id === serviceChoice);
+    const option = item?.priceOptions.find((candidate) => candidate.id === value);
+    if (!option) return;
+    setPriceChoice(option.id);
+    if (option.durationMinutes !== Number(serviceDuration)) changeServiceDuration(String(option.durationMinutes));
+    setServiceAmount(dollars(option.priceCents));
   }
 
   function updateAddon(key: string, changes: Partial<AddonDraft>) {
@@ -586,16 +626,16 @@ export function RecordEditor({
       payload.endAt = endAt ? zonedLocalToIso(endAt, timezone) : null;
     }
     if (serviceChoice !== "__unassigned__") {
-      const amountCents = cents(serviceAmount, "主要项目金额");
-      if (amountCents !== service?.amountCents) payload.mainServiceAmountCents = amountCents;
       const originalChoice = service ? service.sourceServiceItemId ?? "__custom__" : "__unassigned__";
-      if (
-        serviceChoice !== "__custom__" &&
-        (serviceChoice !== originalChoice ||
-          Number(serviceDuration) !== service?.durationMinutes)
-      ) {
+      const changingPriceOption = serviceChoice !== "__custom__" &&
+        (serviceChoice !== originalChoice || priceChoice !== savedPriceChoice);
+      if (changingPriceOption && !selectedOption) throw new Error("请选择项目时长与价格");
+      const amountCents = cents(serviceAmount, "主要项目金额");
+      if (changingPriceOption || amountCents !== service?.amountCents) payload.mainServiceAmountCents = amountCents;
+      if (changingPriceOption && selectedOption) {
         payload.serviceItemId = serviceChoice;
-        payload.serviceDurationMinutes = Number(serviceDuration);
+        payload.serviceDurationMinutes = selectedOption.durationMinutes;
+        payload.servicePriceOptionId = selectedOption.id;
       } else if (serviceChoice !== originalChoice) {
         if (serviceChoice === "__custom__") {
           payload.customService = {
@@ -788,6 +828,7 @@ export function RecordEditor({
           ...(serviceChoice === "__unassigned__" ? { durationMinutes: serviceDurationValue(serviceDuration) } : {}),
           serviceItemId: details.serviceItemId,
           serviceDurationMinutes: details.serviceDurationMinutes,
+          servicePriceOptionId: details.servicePriceOptionId,
           customService: details.customService,
           isHighlighted,
           isDispatchExcluded,
@@ -869,9 +910,11 @@ export function RecordEditor({
       return Number(calculateDiscountAmount(BigInt(draftGross), BigInt(parsed.amountCents), parsed.rateBps));
     } catch { return null; }
   });
-  const selectedCatalogService = catalog.serviceItems.find((item) => item.id === serviceChoice);
-  const selectedOption = selectedCatalogService?.priceOptions.find((option) => option.durationMinutes === Number(serviceDuration));
-  const serviceDiscountRule = service && service.sourceServiceItemId === serviceChoice && service.durationMinutes === Number(serviceDuration)
+  const selectedCatalogService = catalog.serviceItems.find((item) => item.id === serviceChoice && item.isEnabled && !item.deletedAt);
+  const selectedOption = selectedCatalogService?.priceOptions.find((option) => option.id === priceChoice);
+  const historicalPriceChoice = service?.sourceServiceItemId === serviceChoice &&
+    !selectedCatalogService?.priceOptions.some((option) => option.id === savedPriceChoice) ? savedPriceChoice : null;
+  const serviceDiscountRule = service && service.sourceServiceItemId === serviceChoice && priceChoice === savedPriceChoice
     ? service
     : selectedOption;
   const manualDiscountTotal = draftDiscountAmounts.every((value) => value !== null)
@@ -907,7 +950,6 @@ export function RecordEditor({
     : null;
   const [timeNotice, setTimeNotice] = useAutoDismissState<string | null>(null);
   useEffect(() => { setTimeNotice(recordTimeError(startAt, endAt)); }, [startAt, endAt, setTimeNotice]);
-  const hasCurrentDuration = Boolean(selectedOption);
 
   const serviceSection = (
     <section className="record-service-section" aria-labelledby="record-service-title">
@@ -942,10 +984,14 @@ export function RecordEditor({
         {serviceChoice === "__unassigned__" && <label className="field-label">时长（分钟）<input value={serviceDuration} readOnly /></label>}
         {serviceChoice !== "__custom__" && serviceChoice !== "__unassigned__" && (
           <label className="field-label">项目时长与价格
-            <select value={serviceDuration} onChange={(event) => chooseServiceDuration(event.target.value)}>
-              {!hasCurrentDuration && <option value={serviceDuration}>{serviceDuration} 分钟（历史档位）</option>}
+            <select value={selectedOption || historicalPriceChoice === priceChoice ? priceChoice : ""} onChange={(event) => chooseServicePrice(event.target.value)}>
+              <option value="" disabled>请选择时长与价格</option>
+              {historicalPriceChoice && service && <option value={historicalPriceChoice}>
+                {service.durationMinutes} 分钟 · {formatUsdPrecise(service.catalogPriceCents ?? service.amountCents)}
+                {service.priceOptionLabel && ` · ${service.priceOptionLabel}`}（历史档位）
+              </option>}
               {selectedCatalogService?.priceOptions.map((option) => (
-                <option key={option.id} value={option.durationMinutes}>{option.durationMinutes} 分钟 · ${dollars(option.priceCents)}</option>
+                <option key={option.id} value={option.id}>{option.durationMinutes} 分钟 · {formatUsdPrecise(option.priceCents)}{option.priceOptionLabel && ` · ${option.priceOptionLabel}`}</option>
               ))}
             </select>
           </label>

@@ -1,3 +1,4 @@
+import { chooseServicePriceOption, describeServicePrice } from "../common/service-price-options.js";
 import { dateAtUtc } from "../common/utc-date.js";
 import { businessDateFor, deviceNow, deviceTimezone } from "../common/device-time.js";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
@@ -200,8 +201,8 @@ export class AiService {
       const request = {
         history,
         system: locale === "en-US"
-          ? `You are a massage-store work-record assistant. Select only from the supplied employees, main services and duration/price options, add-ons, discounts, and supplied records; never invent IDs. Creating or changing a main service requires both serviceName and serviceDurationMinutes. Ask a clarifying question without calling a tool if information is incomplete or ambiguous. Convert every amount to integer cents. When addons or discounts are present in an edit, they must be the complete updated list and must retain existing items the user did not ask to remove. Payment fields in an edit change only the supplied fields; explicitly set the previous method to zero when switching payment methods. Deletion requires an explicit reason. The current user is “${membership.displayName}”. Respond in English.`
-          : `你是中文按摩店记工助手。只能从给定员工、主要项目及其时长价格、额外项目、折扣和已提供记录中选择，不得编造 ID。新增或更换主要项目时必须同时提供 serviceName 和 serviceDurationMinutes；信息不完整或有歧义时直接追问，不调用工具。所有金额参数必须换算为整数美分。修改记录时 addons 和 discounts 若出现，必须表示修改后的完整列表；结合记录上下文保留用户没有要求删除的原有项目。付款字段只修改明确提供的项；切换付款方式时，必须显式把原付款方式金额设为 0。删除必须有明确原因。当前调用者是“${membership.displayName}”。`,
+          ? `You are a massage-store work-record assistant. Select only from the supplied employees, main services and duration/price options, add-ons, discounts, and supplied records; never invent IDs. Creating or changing a main service requires both serviceName and serviceDurationMinutes. If a duration has multiple options, ask for the option name or explicit option price unless given in the current message. Treat collected payment and option prices as separate. Convert every amount to integer cents. When addons or discounts are present in an edit, they must be the complete updated list and must retain existing items the user did not ask to remove. Payment fields in an edit change only the supplied fields; explicitly set the previous method to zero when switching payment methods. Deletion requires an explicit reason. The current user is “${membership.displayName}”. Respond in English.`
+          : `你是中文按摩店记工助手。只能从给定员工、主要项目及其时长价格、额外项目、折扣和已提供记录中选择，不得编造 ID。新增或更换主要项目时必须同时提供 serviceName 和 serviceDurationMinutes；同一时长有多个价格档时，必须让用户在当前指令中明确档名或档价，不得用实收金额猜档。信息不完整或有歧义时直接追问。所有金额参数必须换算为整数美分。修改记录时 addons 和 discounts 若出现，必须表示修改后的完整列表；结合记录上下文保留用户没有要求删除的原有项目。付款字段只修改明确提供的项；切换付款方式时，必须显式把原付款方式金额设为 0。删除必须有明确原因。当前调用者是“${membership.displayName}”。`,
         user: `用户输入：${input.text}\n可选员工、项目和初始今日记录（可用只读工具查询其他日期）：${JSON.stringify(toJsonSafe(context))}`,
         tools: [{ type: "function" as const, function: { name: "prepare_work_change", description: "只生成记工变更预览，不直接写入", parameters: workChangeToolParameters } }, businessReadTool, { type: "function" as const, function: { name: "query_finance", description: "查询任意历史日期的确定性财务统计，包括折后大费、工资、小费、礼卡和逐日汇总；金额问题必须调用。", parameters: { type: "object", additionalProperties: false, properties: { dateFrom: { type: "string" }, dateTo: { type: "string" }, membershipIds: { type: "array", items: { type: "string" } }, paymentMethod: { enum: ["ALL", "CASH", "NON_CASH"] }, amountType: { enum: ["ALL", "SERVICE", "TIP"] } } } } }],
       };
@@ -252,7 +253,17 @@ export class AiService {
       const historical = await this.workContext(storeId, targetRecordId, ownMembershipId);
       context.records.push(...historical.records);
     }
-    const preview = parsed ? await this.preparePreview(actor, storeId, parsed, context) : null;
+    let preview: Awaited<ReturnType<AiService["preparePreview"]>> | null = null;
+    if (parsed) {
+      try {
+        preview = await this.preparePreview(actor, storeId, parsed, context, input.text, locale === "en-US");
+      } catch (error) {
+        if (!(error instanceof BadRequestException)) throw error;
+        const response = error.getResponse() as { code?: string; messageZh?: string; messageEn?: string };
+        if (response.code !== "SERVICE_PRICE_OPTION_AMBIGUOUS" && response.code !== "SERVICE_PRICE_OPTION_REQUIRED") throw error;
+        content = locale === "en-US" ? response.messageEn ?? "Include the duration and option name or option price in the full work command." : response.messageZh ?? content;
+      }
+    }
     const answer = preview ? locale === "en-US" ? "I prepared a structured preview. Check the employee, service, time, and amounts; it will only be saved after you confirm." : "我已整理成结构化预览。请核对员工、项目、时间和金额，确认后才会写入。" : content;
     await this.logQuery(conversation.id, storeId, actor.id, provider, modelName, input.text, { parsed, reads: readCalls.map(({ tool, arguments: args }) => ({ tool, arguments: args })) }, toJsonSafe({ answer, preview, reads: readCalls, scope: this.historyScope(membership) }), preview ? "PREVIEW" : readCalls.length ? "SUCCESS" : "CLARIFICATION", Date.now() - started);
     return { conversationId: conversation.id, answer, preview, providerConfigured: this.model.isConfigured() };
@@ -326,16 +337,16 @@ export class AiService {
     }, { timeout: 20_000 });
   }
 
-  private async preparePreview(actor: User, storeId: string, args: AiWorkToolArguments, context: Awaited<ReturnType<AiService["workContext"]>>) {
+  private async preparePreview(actor: User, storeId: string, args: AiWorkToolArguments, context: Awaited<ReturnType<AiService["workContext"]>>, evidence: string, english: boolean) {
     const expiresAt = new Date(Date.now() + 10 * 60_000);
     if (args.operation === "CREATE") {
       const employee = this.uniqueMatch(context.members, args.employeeName, "员工");
       const service = this.uniqueMatch(context.services, args.serviceName, "项目", ["shortName", "fullName"]);
-      const option = this.serviceOption(service, args.serviceDurationMinutes);
+      const option = chooseServicePriceOption(service.priceOptions, { durationMinutes: args.serviceDurationMinutes, evidence });
       const payment = this.paymentFrom(args);
       const addons = this.addonInputs(args.addons, context);
       const discounts = this.discountInputs(args.discounts, context);
-      const create = { employeeMembershipId: employee.id, startAt: args.startAt ?? deviceNow().toISOString(), serviceItemId: service.id, serviceDurationMinutes: option.durationMinutes };
+      const create = { employeeMembershipId: employee.id, startAt: args.startAt ?? deviceNow().toISOString(), serviceItemId: service.id, serviceDurationMinutes: option.durationMinutes, servicePriceOptionId: option.id };
       const updateAfterCreate = {
         ...(args.endAt !== undefined ? { endAt: args.endAt } : {}),
         ...(args.note !== undefined ? { note: args.note } : {}),
@@ -346,7 +357,7 @@ export class AiService {
       const hasUpdate = Object.keys(updateAfterCreate).length > 0;
       const warnings = payment ? [] : ["未提供付款金额，保存后会显示为待结账"];
       const stored = await this.prisma.aiChangePreview.create({ data: { storeId, userId: actor.id, operation: "CREATE_WORK_RECORD", canonicalPayloadJson: this.json({ create, ...(hasUpdate ? { updateAfterCreate } : {}), ...(payment ? { payment } : {}) }), baseVersionsJson: {}, warningsJson: warnings, expiresAt } });
-      return { previewId: stored.id, operation: stored.operation, expiresAt: stored.expiresAt, target: { employeeDisplayName: employee.displayName, businessDate: context.businessDate }, before: null, after: { employee: employee.displayName, service: service.fullName, durationMinutes: option.durationMinutes, amountCents: args.mainServiceAmountCents ?? option.priceCents, ...create, ...updateAfterCreate, payment }, warnings: stored.warningsJson };
+      return { previewId: stored.id, operation: stored.operation, expiresAt: stored.expiresAt, target: { employeeDisplayName: employee.displayName, businessDate: context.businessDate }, before: null, after: { employee: employee.displayName, service: service.fullName, durationMinutes: option.durationMinutes, priceOption: describeServicePrice(option, english), amountCents: args.mainServiceAmountCents ?? option.priceCents, ...create, ...updateAfterCreate, payment }, warnings: stored.warningsJson };
     }
     const record = context.records.find((item) => item.id === args.recordId);
     if (!record) throw new BadRequestException({ code: "AI_RECORD_NOT_UNIQUE", messageZh: "没有在本店可见记录中找到这条记工，请重新描述员工、时间和项目" });
@@ -357,13 +368,13 @@ export class AiService {
     const payment = this.paymentFrom(args, record);
     const employee = args.employeeName ? this.uniqueMatch(context.members, args.employeeName, "员工") : null;
     const service = args.serviceName ? this.uniqueMatch(context.services, args.serviceName, "项目", ["shortName", "fullName"]) : null;
-    const serviceOption = service ? this.serviceOption(service, args.serviceDurationMinutes) : null;
+    const serviceOption = service ? chooseServicePriceOption(service.priceOptions, { durationMinutes: args.serviceDurationMinutes, evidence }) : null;
     const addons = this.addonInputs(args.addons, context);
     const discounts = this.discountInputs(args.discounts, context);
     const update = {
       version: record.version,
       ...(employee ? { employeeMembershipId: employee.id } : {}),
-      ...(service && serviceOption ? { serviceItemId: service.id, serviceDurationMinutes: serviceOption.durationMinutes } : {}),
+      ...(service && serviceOption ? { serviceItemId: service.id, serviceDurationMinutes: serviceOption.durationMinutes, servicePriceOptionId: serviceOption.id } : {}),
       ...(args.startAt !== undefined ? { startAt: args.startAt } : {}),
       ...(args.endAt !== undefined ? { endAt: args.endAt } : {}),
       ...(args.mainServiceAmountCents !== undefined ? { mainServiceAmountCents: args.mainServiceAmountCents } : {}),
@@ -374,7 +385,7 @@ export class AiService {
     const hasUpdate = Object.keys(update).length > 1;
     if (!hasUpdate && !payment) throw new BadRequestException({ code: "AI_UPDATE_EMPTY", messageZh: "没有识别到需要修改的字段" });
     const stored = await this.prisma.aiChangePreview.create({ data: { storeId, userId: actor.id, operation: "UPDATE_WORK_RECORD", canonicalPayloadJson: this.json({ recordId: record.id, ...(hasUpdate ? { update } : {}), ...(payment ? { payment } : {}) }), baseVersionsJson: { workRecord: record.version }, warningsJson: [], expiresAt } });
-    return { previewId: stored.id, operation: stored.operation, expiresAt: stored.expiresAt, target: record, before: record, after: { ...(hasUpdate ? update : {}), ...(employee ? { employee: employee.displayName } : {}), ...(service && serviceOption ? { service: service.fullName, durationMinutes: serviceOption.durationMinutes, amountCents: args.mainServiceAmountCents ?? serviceOption.priceCents } : args.mainServiceAmountCents !== undefined ? { amountCents: args.mainServiceAmountCents } : {}), payment }, warnings: [] };
+    return { previewId: stored.id, operation: stored.operation, expiresAt: stored.expiresAt, target: record, before: record, after: { ...(hasUpdate ? update : {}), ...(employee ? { employee: employee.displayName } : {}), ...(service && serviceOption ? { service: service.fullName, durationMinutes: serviceOption.durationMinutes, priceOption: describeServicePrice(serviceOption, english), amountCents: args.mainServiceAmountCents ?? serviceOption.priceCents } : args.mainServiceAmountCents !== undefined ? { amountCents: args.mainServiceAmountCents } : {}), payment }, warnings: [] };
   }
 
   private async workContext(storeId: string, recordId?: string, ownMembershipId?: string) {
@@ -383,7 +394,7 @@ export class AiService {
     const businessDate = businessDateFor({ startAt: deviceNow(), timezone: store.timezone });
     const [members, services, addons, discounts, records] = await Promise.all([
       this.prisma.storeMembership.findMany({ where: { storeId, status: "ACTIVE", deletedAt: null, isServiceProvider: true }, select: { id: true, displayName: true } }),
-      this.prisma.serviceItem.findMany({ where: { storeId, isEnabled: true, deletedAt: null }, select: { id: true, fullName: true, shortName: true, priceOptions: { select: { durationMinutes: true, priceCents: true }, orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] } } }),
+      this.prisma.serviceItem.findMany({ where: { storeId, isEnabled: true, deletedAt: null }, select: { id: true, fullName: true, shortName: true, priceOptions: { select: { id: true, durationMinutes: true, priceCents: true, priceOptionLabel: true }, orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] } } }),
       this.prisma.addonItem.findMany({ where: { storeId, isEnabled: true, deletedAt: null }, select: { id: true, name: true, shortName: true, amountCents: true, durationMinutes: true } }),
       this.prisma.discountItem.findMany({ where: { storeId, isEnabled: true, deletedAt: null }, select: { id: true, name: true, shortName: true, amountCents: true, rateBps: true } }),
       this.prisma.workRecord.findMany({ where: { storeId, status: { not: "PLACEHOLDER" }, ...(ownMembershipId ? { employeeMembershipId: ownMembershipId } : {}), ...(recordId ? { id: recordId } : { businessDate: dateAtUtc(businessDate) }), deletedAt: null }, select: { id: true, employeeMembershipId: true, startAt: true, endAt: true, status: true, mainServiceAmountCents: true, grossFeeBaseCents: true, cashServiceCents: true, cardServiceCents: true, cashTipCents: true, cardTipCents: true, giftCardServiceCents: true, giftCardTipCents: true, giftCardSerialNumber: true, giftCardIsOnline: true, note: true, version: true, employee: { select: { displayName: true } }, serviceSnapshot: { select: { shortName: true, name: true } }, addonSnapshots: { select: { name: true, shortName: true, amountCents: true } }, discountSnapshots: { select: { name: true, amountCents: true } } }, orderBy: { startAt: "desc" } }),
@@ -443,25 +454,6 @@ export class AiService {
     return matches[0] ?? null;
   }
 
-  private serviceOption(
-    service: { fullName: string; priceOptions: Array<{ durationMinutes: number; priceCents: bigint }> },
-    durationMinutes: number | undefined,
-  ) {
-    const option = durationMinutes === undefined
-      ? service.priceOptions.length === 1
-        ? service.priceOptions[0]
-        : undefined
-      : service.priceOptions.find((candidate) => candidate.durationMinutes === durationMinutes);
-    if (!option) {
-      throw new BadRequestException({
-        code: "AI_SERVICE_DURATION_AMBIGUOUS",
-        messageZh: durationMinutes === undefined
-          ? `“${service.fullName}”有多个时长，请明确选择分钟数`
-          : `“${service.fullName}”没有 ${durationMinutes} 分钟的价格`,
-      });
-    }
-    return option;
-  }
 
   private paymentFrom(
     args: { cashServiceCents?: number | undefined; cardServiceCents?: number | undefined; cashTipCents?: number | undefined; cardTipCents?: number | undefined },

@@ -1,3 +1,4 @@
+import { chooseServicePriceOption, describeServicePrice } from "../common/service-price-options.js";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { ModuleRef } from "@nestjs/core";
 import { businessDateSchema, uuidSchema } from "@massage-note/contracts";
@@ -123,6 +124,7 @@ export class AiStoreActionService {
       throw new BadRequestException({ code: "AI_EXPLICIT_WRITE_REQUIRED", messageZh: "请明确说明要改变的记录和内容" });
     }
     const command = { action: args.action, params: args.params, data: args.data };
+    const priceOptions = await this.pinServicePriceOptions(storeId, command, latestText);
     if (config.mode === "direct" && config.idempotent && !alwaysRisky.test(latestText) &&
         await this.isRoutine(storeId, command, latestText)) {
       const result = modelBusinessData(await this.execute(actor, storeId, turnId, command));
@@ -142,11 +144,37 @@ export class AiStoreActionService {
     const row = await this.prisma.aiChangePreview.create({
       data: {
         storeId, userId: actor.id, operation: "STORE_ACTION",
-        canonicalPayloadJson: json({ command, scope: aiScope(member), turnId, ...(store ? { confirmName: store.name } : {}), ...(ownerTarget ? { targetName: ownerTarget.displayName } : {}) }),
+        canonicalPayloadJson: json({ command, scope: aiScope(member), turnId, ...(store ? { confirmName: store.name } : {}), ...(ownerTarget ? { targetName: ownerTarget.displayName } : {}), ...(priceOptions.length ? { priceOptions } : {}) }),
         baseVersionsJson: json({}), warningsJson: json([]), status: "PENDING", expiresAt: new Date(Date.now() + 600_000),
       },
     });
     return { preview: this.publicPreview(row) };
+  }
+
+  private async pinServicePriceOptions(storeId: string, command: Command, evidence: string) {
+    const fields = command.action === "work_create" || command.action === "work_update" ? [command.data]
+      : command.action === "work_create_detailed" ? [object.parse(command.data.create), object.parse(command.data.details)]
+      : command.action === "work_save" ? [object.parse(command.data.details)] : [];
+    const descriptions = new Set<string>();
+    for (const selection of fields) {
+      if (typeof selection.serviceItemId !== "string") continue;
+      const item = await this.prisma.serviceItem.findFirst({
+        where: { id: selection.serviceItemId, storeId, isEnabled: true, deletedAt: null },
+        select: { fullName: true, priceOptions: { orderBy: { position: "asc" } } },
+      });
+      if (!item) throw new NotFoundException({ code: "SERVICE_ITEM_NOT_FOUND", messageZh: "主要项目不存在或已经停用" });
+      const option = chooseServicePriceOption(item.priceOptions, {
+        durationMinutes: typeof selection.serviceDurationMinutes === "number" ? selection.serviceDurationMinutes : undefined,
+        optionId: typeof selection.servicePriceOptionId === "string" ? selection.servicePriceOptionId : undefined,
+        evidence,
+      });
+      selection.servicePriceOptionId = option.id;
+      selection.serviceDurationMinutes = option.durationMinutes;
+      descriptions.add(`${item.fullName} · ${describeServicePrice(option)}`);
+    }
+    if (command.action === "work_create_detailed") [command.data.create, command.data.details] = fields;
+    if (command.action === "work_save") [command.data.details] = fields;
+    return [...descriptions];
   }
 
   private async isRoutine(storeId: string, command: Command, text: string) {
@@ -192,9 +220,9 @@ export class AiStoreActionService {
   }
 
   publicPreview(row: { id: string; expiresAt: Date; status: string; canonicalPayloadJson: Prisma.JsonValue; consumedAt: Date | null }) {
-    const payload = row.canonicalPayloadJson as { command: Command; confirmName?: string; targetName?: string };
+    const payload = row.canonicalPayloadJson as { command: Command; confirmName?: string; targetName?: string; priceOptions?: string[] };
     return { previewId: row.id, operation: payload.command.action, payload: {
-      params: payload.command.params, data: payload.command.data,
+      params: payload.command.params, data: payload.command.data, priceOptions: payload.priceOptions,
       ...(payload.confirmName ? { confirmName: payload.confirmName } : {}),
       ...(payload.targetName ? { targetName: payload.targetName } : {}),
     }, status: row.consumedAt ? "CONSUMED" : row.expiresAt <= new Date() && row.status === "PENDING" ? "EXPIRED" : row.status, expiresAt: row.expiresAt };

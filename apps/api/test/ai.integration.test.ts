@@ -1,5 +1,8 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { ConflictException } from "@nestjs/common";
+import type { ModuleRef } from "@nestjs/core";
+import { AiStoreActionService } from "../src/ai/store-action.service.js";
+import { WorkRecordsController } from "../src/work-records/work-records.controller.js";
 import type { User } from "@massage-note/database";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AiService } from "../src/ai/ai.service.js";
@@ -290,4 +293,43 @@ describe.skipIf(!enabled).sequential("AI 预览、确认和确定性财务工具
     expect(await prisma.dailyEmployeeRow.findFirst({ where: { storeId, membershipId, board: { businessDate: record.businessDate } } })).not.toBeNull();
   });
 
+
+  it("站内 AI 按明确报价生成选档预览，实收金额不会消除档位歧义", async () => {
+    await prisma.serviceItem.create({ data: {
+      storeId, fullName: "Combo", shortName: "Combo", durationMinutes: 90, priceCents: 11_000n, position: 2,
+      priceOptions: { create: [
+        { durationMinutes: 90, priceCents: 11_000n, position: 0 },
+        { durationMinutes: 90, priceCents: 12_000n, position: 1, priceOptionLabel: "脚多" },
+      ] },
+    } });
+    const ambiguous = await ai.workMessage(actor, storeId, { text: "给AI店主记90分钟Combo，现金大费120" });
+    expect(ambiguous.preview).toBeNull();
+    expect(ambiguous.answer).toContain("明确选择");
+    const picked = await ai.workMessage(actor, storeId, { text: "给AI店主记90分钟Combo，档价 $120，现金大费110" });
+    expect(picked.preview).toMatchObject({ after: { priceOption: "90 分钟 · 脚多 · $120.00" } });
+    const result = await ai.confirmPreview(actor, storeId, picked.preview!.previewId, "combo-ai-price");
+    expect(result.result).toMatchObject({ mainServiceAmountCents: 12_000n, cashServiceCents: 11_000n });
+  });
+
+  it("店铺助手的实际写入工具核对档位是否由员工明说", async () => {
+    const combo = await prisma.serviceItem.findFirstOrThrow({
+      where: { storeId, shortName: "Combo" }, include: { priceOptions: { orderBy: { priceCents: "asc" } } },
+    });
+    const member = await prisma.storeMembership.findUniqueOrThrow({ where: { id: membershipId } });
+    const controller = new WorkRecordsController(workRecords);
+    const actions = new AiStoreActionService(prisma, access, { get: () => controller } as unknown as ModuleRef);
+    const startAt = new Date().toISOString();
+    const data = { employeeMembershipId: membershipId, serviceItemId: combo.id, serviceDurationMinutes: 90, startAt };
+    const ambiguous = "给AI店主记90分钟Combo";
+    await expect(actions.request(actor, storeId, member, ambiguous, randomUUID(), {
+      action: "work_create", data: { ...data, servicePriceOptionId: combo.priceOptions[0]!.id }, evidence: ambiguous,
+    })).rejects.toMatchObject({ response: { code: "SERVICE_PRICE_OPTION_AMBIGUOUS" } });
+    const explicit = "给AI店主记90分钟Combo，档价 $120";
+    await expect(actions.request(actor, storeId, member, explicit, randomUUID(), {
+      action: "work_create", data, evidence: explicit,
+    })).resolves.toMatchObject({ changed: true, data: {
+      mainServiceAmountCents: 12_000,
+      serviceSnapshot: { sourceServicePriceOptionId: combo.priceOptions[1]!.id, priceOptionLabel: "脚多" },
+    } });
+  });
 });

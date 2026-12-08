@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.76.3 — 2026-12-07
+
+- Update the mobile regression test for the merged three-month comparison table.
+
 ## 1.76.2 — 2026-12-07
 
 - Add the four service averages to the monthly comparison table and use its existing date ranges and month-over-month column.

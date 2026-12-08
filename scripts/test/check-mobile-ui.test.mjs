@@ -72,7 +72,23 @@ test("monthly finance preserves desktop proportions and labeled mobile compariso
   const { JSDOM } = createRequire(resolve(import.meta.dirname, "../../apps/web/package.json"))("jsdom");
   const sources = await Promise.all(uiStyleFiles.map(async name => ({ name, css: await readFile(resolve(import.meta.dirname, "../../apps/web/app", name), "utf8") })));
   for (const width of [320, 599, 600, 1099, 1100, 1440]) {
-    const dom = new JSDOM(`<style>${stylesAtWidth(sources, width)}</style><section class="monthly-finance"><div class="monthly-finance__metrics"></div><div class="monthly-finance__hero"></div><section class="monthly-finance__comparison"><table><thead><tr><th>Metric</th><th>2026-10</th><th>2026-09</th><th>2026-08</th></tr></thead><tbody><tr><th>Long metric name / 月度指标</th><td data-label="2026-10 (01–22)">$123,456,789.12</td><td data-label="2026-09 (01–22)">$123,456.78</td><td data-label="2026-08 (01–22)">$123.45</td></tr></tbody></table></section></section>`);
+    const dom = new JSDOM(`<style>${stylesAtWidth(sources, width)}</style>
+      <section class="monthly-finance">
+        <div class="monthly-finance__metrics"></div>
+        <div class="monthly-finance__hero"></div>
+        <section class="monthly-finance__comparison">
+          <table class="monthly-finance__table">
+            <thead><tr><th>Metric</th><th>2026-10</th><th>2026-09</th><th>2026-08</th><th>vs. previous month</th></tr></thead>
+            <tbody><tr>
+              <th>Average income per order</th>
+              <td data-label="2026-10 (01–22)">$123,456,789.12</td>
+              <td data-label="2026-09 (01–22)">$123,456.78</td>
+              <td data-label="2026-08 (01–22)">$123.45</td>
+              <td data-label="vs. previous month">+99.0%</td>
+            </tr></tbody>
+          </table>
+        </section>
+      </section>`);
     try {
       const style = selector => dom.window.getComputedStyle(dom.window.document.querySelector(selector));
       assert.equal(style(".monthly-finance__metrics").gridTemplateColumns, width < 600 ? "minmax(0, 1fr)" : `repeat(${width < 1100 ? 2 : 4}, minmax(0, 1fr))`);
@@ -81,6 +97,10 @@ test("monthly finance preserves desktop proportions and labeled mobile compariso
       assert.equal(dom.window.document.querySelector(".monthly-finance__comparison").parentElement.className, "monthly-finance");
       assert.equal(style("thead").display, width < 600 ? "none" : "table-header-group");
       assert.equal(style("tbody tr").display, width < 600 ? "grid" : "table-row");
+      if (width < 600) {
+        assert.equal(style("tbody tr").gridTemplateColumns, "repeat(3, minmax(0, 1fr))");
+        assert.equal(style("td:last-child").gridColumn, "1 / -1");
+      }
       assert.equal(style("td").overflowWrap, "anywhere");
       assert.equal(dom.window.document.querySelector("td").getAttribute("data-label"), "2026-10 (01–22)");
     } finally { dom.window.close(); }

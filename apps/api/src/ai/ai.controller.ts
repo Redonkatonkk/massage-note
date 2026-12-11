@@ -7,9 +7,26 @@ import { SessionAuthGuard } from "../auth/session-auth.guard.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { parseRequest } from "../common/zod-request.js";
 import { AiService } from "./ai.service.js";
+import { voiceSegmentMaxBytes } from "./speech-to-text.provider.js";
 import { StoreChatService } from "./store-chat.service.js";
 
 const chatLocale = z.enum(["zh-CN", "en-US"]).default("zh-CN");
+
+async function readVoiceRecording(request: Request, maximumBytes: number, limitError: { code: string; messageZh: string }) {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+    size += buffer.length;
+    if (size > maximumBytes) throw new BadRequestException(limitError);
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks);
+}
+
+function voiceLocale(acceptLanguage: string | undefined) {
+  return acceptLanguage?.toLowerCase().startsWith("en") ? "en-US" : "zh-CN";
+}
 
 @Controller("stores/:storeId/ai")
 @UseGuards(SessionAuthGuard)
@@ -76,20 +93,27 @@ export class AiController {
     if (!mediaType || !["audio/mp4", "video/mp4", "audio/m4a", "audio/x-m4a"].includes(mediaType)) {
       throw new BadRequestException({ code: "AUDIO_TYPE_UNSUPPORTED", messageZh: "录音必须使用浏览器 MP4/AAC 格式" });
     }
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of request) {
-      const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
-      size += buffer.length;
-      if (size > 8 * 1024 * 1024) throw new BadRequestException({ code: "AUDIO_TOO_LARGE", messageZh: "录音不能超过 8 MB 或 60 秒" });
-      chunks.push(buffer);
+    const store = parseRequest(uuidSchema, storeId);
+    const audio = await readVoiceRecording(request, 8 * 1024 * 1024, { code: "AUDIO_TOO_LARGE", messageZh: "录音不能超过 8 MB 或 60 秒" });
+    return this.ai.transcribe(user, store, audio, voiceLocale(acceptLanguage));
+  }
+
+  @Post("work/transcribe-segment")
+  async transcribeSegment(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Headers("content-type") contentType: string | undefined, @Headers("accept-language") acceptLanguage: string | undefined, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    if (contentType?.split(";", 1)[0]?.trim().toLowerCase() !== "audio/wav") {
+      throw new BadRequestException({ code: "AUDIO_SEGMENT_UNSUPPORTED", messageZh: "录音片段必须使用 WAV 格式" });
     }
-    return this.ai.transcribe(
-      user,
-      parseRequest(uuidSchema, storeId),
-      Buffer.concat(chunks),
-      acceptLanguage?.toLowerCase().startsWith("en") ? "en-US" : "zh-CN",
-    );
+    const store = parseRequest(uuidSchema, storeId);
+    const audio = await readVoiceRecording(request, voiceSegmentMaxBytes, { code: "AUDIO_SEGMENT_TOO_LARGE", messageZh: "单个录音片段不能超过 6 秒" });
+    const abort = new AbortController();
+    const cancel = () => abort.abort();
+    response.once("close", cancel);
+    if (response.destroyed) cancel();
+    try {
+      return await this.ai.transcribe(user, store, audio, voiceLocale(acceptLanguage), { signal: abort.signal });
+    } finally {
+      response.off("close", cancel);
+    }
   }
 
   @Get("previews/:previewId")

@@ -1,5 +1,5 @@
 import type { Request } from "express";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RateLimitService } from "../src/common/rate-limit.service.js";
 
 const originalRedisUrl = process.env.REDIS_URL;
@@ -44,5 +44,22 @@ describe("接口频率限制", () => {
       await expect(service.check(request("/api/v1/stores/store/join-requests/request/approve"))).resolves.toBeUndefined();
     }
     await service.onModuleDestroy();
+  });
+
+  it("语音片段有独立限额，不占用助手文字请求额度", async () => {
+    delete process.env.REDIS_URL;
+    const now = vi.spyOn(Date, "now").mockReturnValue(60_000);
+    const service = new RateLimitService();
+    const segment = "/api/v1/stores/store/ai/work/transcribe-segment";
+    const message = "/api/v1/stores/store/ai/conversations/chat/messages";
+    try {
+      for (let index = 0; index < 120; index++) await service.check(request(segment));
+      await expect(service.check(request(segment))).rejects.toMatchObject({ status: 429 });
+      for (let index = 0; index < 20; index++) await service.check(request(message));
+      await expect(service.check(request(message))).rejects.toMatchObject({ status: 429 });
+    } finally {
+      now.mockRestore();
+      await service.onModuleDestroy();
+    }
   });
 });

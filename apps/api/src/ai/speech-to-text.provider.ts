@@ -94,68 +94,81 @@ export function recordingDuration(buffer: Buffer): number | undefined {
   return fragmentSeconds(buffer, root, boxes);
 }
 
+const voiceSampleRate = 16_000;
+const wavHeaderBytes = 44;
+const voiceBytesPerSecond = voiceSampleRate * 2;
+export const voiceSegmentMaxBytes = wavHeaderBytes + 6 * voiceBytesPerSecond;
+export type VoiceSegmentOptions = { signal: AbortSignal };
+
+function voiceSegmentDuration(buffer: Buffer) {
+  if (buffer.length < wavHeaderBytes || buffer.toString("ascii", 0, 4) !== "RIFF" ||
+      buffer.toString("ascii", 8, 16) !== "WAVEfmt " || buffer.toString("ascii", 36, 40) !== "data") return undefined;
+  const sampleBytes = buffer.length - wavHeaderBytes;
+  if (buffer.readUInt32LE(4) !== buffer.length - 8 || buffer.readUInt32LE(16) !== 16 ||
+      buffer.readUInt16LE(20) !== 1 || buffer.readUInt16LE(22) !== 1 || buffer.readUInt32LE(24) !== voiceSampleRate ||
+      buffer.readUInt32LE(28) !== voiceBytesPerSecond || buffer.readUInt16LE(32) !== 2 || buffer.readUInt16LE(34) !== 16 ||
+      buffer.readUInt32LE(40) !== sampleBytes || sampleBytes % 2 !== 0) return undefined;
+  return sampleBytes / voiceBytesPerSecond;
+}
+
 @Injectable()
 export class SpeechToTextProvider {
-
-  async transcribe(audio: Buffer, locale: "zh-CN" | "en-US" = "zh-CN") {
-    const miniMax = process.env.AI_TRANSCRIPTION_PROVIDER?.trim() === "minimax";
+  async transcribe(audio: Buffer, locale: "zh-CN" | "en-US" = "zh-CN", segment?: VoiceSegmentOptions) {
+    const provider = process.env.AI_TRANSCRIPTION_PROVIDER?.trim();
     const ownVoiceKey = process.env.OPENAI_TRANSCRIPTION_API_KEY?.trim();
-    const key = miniMax ? process.env.MINIMAX_API_KEY?.trim() : ownVoiceKey || openAiKey();
+    const miniMaxKey = process.env.MINIMAX_API_KEY?.trim();
+    const miniMax = provider === "minimax" || (!provider && !ownVoiceKey && Boolean(miniMaxKey));
+    const key = miniMax ? miniMaxKey : ownVoiceKey || openAiKey();
     if (!key) {
       throw new ServiceUnavailableException({ code: "STT_NOT_CONFIGURED", messageZh: "语音识别尚未配置，请使用文字输入或手机键盘听写" });
     }
     if (!audio.length) throw new BadRequestException({ code: "AUDIO_EMPTY", messageZh: "没有收到录音内容" });
-    const durationSeconds = recordingDuration(audio);
+    const durationSeconds = segment ? voiceSegmentDuration(audio) : recordingDuration(audio);
     if (durationSeconds === undefined) {
-      throw new BadRequestException({ code: "AUDIO_TYPE_UNSUPPORTED", messageZh: "无法读取录音时长，请重新录音" });
+      throw new BadRequestException(segment ?
+        { code: "AUDIO_SEGMENT_UNSUPPORTED", messageZh: "录音片段必须使用 WAV 格式" } :
+        { code: "AUDIO_TYPE_UNSUPPORTED", messageZh: "无法读取录音时长，请重新录音" });
     }
-    if (durationSeconds < 6) {
+    if (segment && durationSeconds < 0.12) {
+      throw new BadRequestException({ code: "STT_EMPTY", messageZh: "没有听清录音，请重试或使用文字输入" });
+    }
+    if (!segment && durationSeconds < 6) {
       throw new BadRequestException({ code: "AUDIO_TOO_SHORT", messageZh: "录音至少需要 6 秒" });
     }
-    if (durationSeconds > 60.5) {
+    if (segment && audio.length > voiceSegmentMaxBytes) {
+      throw new BadRequestException({ code: "AUDIO_SEGMENT_TOO_LARGE", messageZh: "单个录音片段不能超过 6 秒" });
+    }
+    if (!segment && durationSeconds > 60.5) {
       throw new BadRequestException({ code: "AUDIO_TOO_LARGE", messageZh: "录音不能超过 8 MB 或 60 秒" });
     }
-    if (miniMax) return this.transcribeWithMiniMax(audio, key, durationSeconds);
     const payload = new FormData();
-    payload.set("file", new Blob([new Uint8Array(audio)], { type: "audio/mp4" }), "recording.m4a");
-    payload.set("model", "gpt-transcribe");
-    payload.set("prompt", locale === "en-US"
-      ? "Transcribe the original speech. English and Mandarin may both occur. Keep employee and service names and payment amounts."
-      : "按原语种转写，可包含普通话和英文。保留员工姓名、项目和收款金额。");
+    const format = segment ? { mime: "audio/wav", extension: "wav" } : { mime: "audio/mp4", extension: "m4a" };
+    payload.set("file", new Blob([new Uint8Array(audio)], { type: format.mime }), `recording.${format.extension}`);
     try {
-      const response = await fetch(ownVoiceKey ? "https://api.openai.com/v1/audio/transcriptions" : openAiEndpoint("audio/transcriptions"), {
+      let endpoint: string;
+      if (miniMax) {
+        const base = process.env.MINIMAX_API_BASE_URL?.trim() || "https://api.minimax.cn";
+        endpoint = `${base.replace(/\/+$/, "").replace(/\/v1$/, "")}/v1/speech_to_text`;
+        payload.set("model", "asr-1.0");
+        payload.set("response_format", "json");
+      } else {
+        endpoint = ownVoiceKey ? "https://api.openai.com/v1/audio/transcriptions" : openAiEndpoint("audio/transcriptions");
+        payload.set("model", "gpt-transcribe");
+        payload.set("prompt", locale === "en-US"
+          ? "Transcribe the original speech. English and Mandarin may both occur. Keep employee and service names and payment amounts."
+          : "按原语种转写，可包含普通话和英文。保留员工姓名、项目和收款金额。");
+      }
+      const response = await fetch(endpoint, {
         method: "POST",
         redirect: "error",
         headers: { Authorization: `Bearer ${key}` },
         body: payload,
-        signal: AbortSignal.timeout(30_000),
+        signal: segment ? AbortSignal.any([segment.signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(30_000),
       });
       if (!response.ok) throw new Error("Transcription rejected");
-      const result = await response.json() as { text?: string };
+      const result = await response.json() as { text?: string; base_resp?: { status_code?: number } };
+      if (miniMax && result.base_resp?.status_code) throw new Error("Transcription rejected");
       const text = result.text?.trim();
-      if (!text) throw new BadRequestException({ code: "STT_EMPTY", messageZh: "没有听清录音，请重试或使用文字输入" });
-      return { text, durationSeconds };
-    } catch (error) {
-      if (error instanceof BadRequestException) throw error;
-      throw new ServiceUnavailableException({ code: "STT_PROVIDER_UNAVAILABLE", messageZh: "语音识别暂时不可用，请使用文字输入" });
-    }
-  }
-
-  private async transcribeWithMiniMax(audio: Buffer, key: string, durationSeconds: number) {
-    const base = process.env.MINIMAX_API_BASE_URL?.trim() || "https://api.minimaxi.com";
-    const api = base.replace(/\/+$/, "").replace(/\/v1$/, "");
-    try {
-      const response = await fetch(`${api}/v1/music_cover_preprocess`, {
-        method: "POST",
-        redirect: "error",
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: process.env.MINIMAX_TRANSCRIPTION_MODEL?.trim() || "music-cover", audio_base64: audio.toString("base64") }),
-        signal: AbortSignal.timeout(30_000),
-      });
-      const result = await response.json() as { formatted_lyrics?: string; base_resp?: { status_code?: number } };
-      if (!response.ok || result.base_resp?.status_code) throw new Error("Transcription rejected");
-      const text = result.formatted_lyrics?.split(/\r?\n/).map(line => line.trim())
-        .filter(line => line && !/^\[[^\]]+\]$/.test(line)).join("\n");
       if (!text) throw new BadRequestException({ code: "STT_EMPTY", messageZh: "没有听清录音，请重试或使用文字输入" });
       return { text, durationSeconds };
     } catch (error) {

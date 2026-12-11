@@ -102,7 +102,7 @@ export default function HelpPage() {
         <summary><h2>跑客记录</h2></summary>
         <p>在记工页记录客人数、时间和备注。经营分析按营业日显示跑客人数。</p>
       </details>
-      <details className="help-card" id="help-topic-2"><summary><h2>AI 助手</h2></summary><p>店铺助手支持文字和 6–60 秒的语音输入，转写后可编辑。记工、财务和助手页面共享当前店铺的聊天。明确的日常记工和排班可直接保存，结算、删除和权限变更先确认。</p></details>
+      <details className="help-card" id="help-topic-2"><summary><h2>AI 助手</h2></summary><p>店铺助手支持文字和最长 60 秒的语音输入。说话停顿时，识别出的文字会陆续追加到输入框，发送前可编辑。记工、财务和助手页面共享当前店铺的聊天。明确的日常记工和排班可直接保存，结算、删除和权限变更先确认。</p></details>
       {showWorkBot && <details className="help-card" id="help-topic-3"><summary><h2>微信群记工</h2></summary><p>群里必须先艾特“记工助手”，再发送“绑定店铺 123456”“绑定 张三”“大力 90”或“下工 80 20 现金（或卡）”。店长和经理需先在“店铺设置 → 记工机器人”把“大力”等黑话对应到真实项目和默认时长；显式写出的分钟数只能选择该项目已有价格档。已绑定群员也可用“Jessie 脚 30”为唯一匹配的在职 Jessie 上工，Jessie 无需预先绑定微信。第一个下工金额是大费，第二个是小费；信息缺失或说法不明确时机器人不会写账。错账、混合付款、礼物卡和历史修改仍在网页处理。</p></details>}
       <details className="help-card" id="help-topic-4"><summary><h2>角色权限</h2></summary><p>店主和经理管理项目、成员、全店日结与结算；经理不能转移店主或删除店铺。员工能查看和协助修改当天全员记工，但今日页的全店汇总会隐藏；过去营业日、历史财务和个人日结都只看自己，也不能执行或取消全店日结。</p></details>
       <details className="help-card" id="help-topic-5"><summary><h2>遇到冲突或错误</h2></summary><p>“记录刚被别人修改”表示系统阻止了旧页面覆盖新数据，请重新加载后核对。“营业日已日结”需要管理者先取消日结。若页面持续失败，请把错误旁的请求编号交给维护人员。</p></details>

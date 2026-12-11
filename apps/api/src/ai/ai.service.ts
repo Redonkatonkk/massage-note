@@ -14,7 +14,7 @@ import { StoreAccessService } from "../stores/store-access.service.js";
 import { WorkRecordsService } from "../work-records/work-records.service.js";
 import { type ConversationMessage, OpenAiLanguageModelProvider } from "./language-model.provider.js";
 import { formatWholeUsd, normalizeWholeUsdText } from "./money-display.js";
-import { SpeechToTextProvider } from "./speech-to-text.provider.js";
+import { SpeechToTextProvider, type VoiceSegmentOptions } from "./speech-to-text.provider.js";
 
 import { businessReadTool, readBusinessData } from "./business-reader.js";
 
@@ -66,10 +66,10 @@ export class AiService {
     private readonly speech: SpeechToTextProvider,
   ) {}
 
-  async transcribe(actor: User, storeId: string, audio: Buffer, locale: "zh-CN" | "en-US" = "zh-CN") {
+  async transcribe(actor: User, storeId: string, audio: Buffer, locale: "zh-CN" | "en-US" = "zh-CN", segment?: VoiceSegmentOptions) {
     await this.access.requireActiveMembership(actor.id, storeId);
     if (audio.length > 8 * 1024 * 1024) throw new BadRequestException({ code: "AUDIO_TOO_LARGE", messageZh: "录音不能超过 8 MB 或 60 秒" });
-    const result = await this.speech.transcribe(audio, locale);
+    const result = await this.speech.transcribe(audio, locale, segment);
     if (result.durationSeconds !== undefined && result.durationSeconds > 60.5) {
       throw new BadRequestException({ code: "AUDIO_TOO_LARGE", messageZh: "录音不能超过 8 MB 或 60 秒" });
     }

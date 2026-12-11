@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](API.zh-CN.md)**
 
-> Applies to version: `1.76.3`
+> Applies to version: `1.77.1`
 > The precise input fields are subject to the Zod schema of `packages/contracts/src`; this page is responsible for HTTP paths, common semantics and cross-end conventions.
 
 The HTTP API of this system is shared by current Chinese and English web applications and future native clients. The default prefix is `/api/v1`, all business amounts use integer cents, dates use `YYYY-MM-DD`, and time points use ISO 8601 strings with time zones.
@@ -115,6 +115,7 @@ The HTTP API of this system is shared by current Chinese and English web applica
 | POST | `/stores/:storeId/ai/work/messages` | Generate work record operation preview, do not write directly |
 | POST | `/stores/:storeId/ai/finance/messages` | Answer financial questions using backend deterministic statistics |
 | POST | `/stores/:storeId/ai/work/transcribe` | Speech to text |
+| POST | `/stores/:storeId/ai/work/transcribe-segment` | Transcribe a short voice segment |
 | GET/DELETE | `/stores/:storeId/ai/previews/:previewId` | View or cancel one-time AI previews |
 | POST | `/stores/:storeId/ai/previews/:previewId/confirm` | Re-authenticate and confirm AI preview once |
 | GET | `/stores/:storeId/work-bot` | Owner/Manager View group bindings, employee bindings, project slang and recent robot operations |
@@ -131,7 +132,7 @@ The store assistant uses `/stores/:storeId/ai/conversations`. GET lists conversa
 
 `POST /:conversationId/messages` accepts `text`, `locale`, and a UUID `clientMessageId`. A conversation and message ID pair executes at most once. Sensitive operations use `POST /:conversationId/previews/:previewId/confirm`. Cancel through DELETE on the preview URL. Store deletion also requires `confirmName`. Imports use the existing store data endpoints.
 
-Legacy work, finance, and preview APIs remain available. `POST /stores/:storeId/ai/work/transcribe` accepts MP4/AAC up to 8 MB and uses `gpt-transcribe` by default. MiniMax transcription can also be configured.
+Legacy work, finance, and preview APIs remain available. `/ai/work/transcribe` accepts MP4/AAC recordings of 6–60 seconds and up to 8 MB. `/ai/work/transcribe-segment` accepts `audio/wav` with mono 16 kHz, 16-bit PCM and a standard 44-byte header. Segments are 0.12–6 seconds. Both return `{ text, durationSeconds }` as JSON and require active store membership. The configured provider uses MiniMax `asr-1.0` or OpenAI `gpt-transcribe`.
 
 Unclaimed employees created by store owners or managers have normal member IDs and can immediately enter today's form, work record, and configure commissions, except that `userId` is temporarily empty. When an employee joins with a store code after registration, the server only uses the First Name in the account registration information to perform standardized and accurate matching on the name of the employee to be claimed in the store; successful matching returns `{ "autoMatched": true, "membership": ... }` and binds the account to the original membership relationship, so existing records will not be moved or lost. If there is no match, the pending application with `autoMatched: false` will still be returned. The display name temporarily filled in the join form cannot be used to impersonate other employee accounts. Reason: The caller must comply with the current contract, permissions, and compatibility semantics, and cannot use the old process to infer the write results.
 

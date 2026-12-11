@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, memo, useEffect, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -14,6 +14,13 @@ import { useLanguage } from "./language-provider";
 import { DataOperationsPanel } from "./manage/data-operations-panel";
 import { scrollConversationToEnd } from "./ui/interaction-motion";
 import { useAiVoiceInput } from "./use-ai-voice-input";
+
+const composerMaxLength = 4_000;
+
+function appendVoiceText(draft: string, transcript: string) {
+  const space = /[\p{Script=Latin}\p{Number}.,!?;:]$/u.test(draft) && /^[\p{Script=Latin}\p{Number}]/u.test(transcript) ? " " : "";
+  return `${draft}${space}${transcript}`.slice(0, composerMaxLength);
+}
 
 type StorePreview = {
   previewId: string;
@@ -119,10 +126,40 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
   const [error, setError] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
+  const voiceDuringComposition = useRef<string[]>([]);
+  const voiceSelection = useRef<{ start: number; end: number; direction: "forward" | "backward" | "none"; scroll: number } | null>(null);
   const retry = useRef<{ conversationId: string; text: string; clientMessageId: string } | null>(null);
-  const voice = useAiVoiceInput({ storeId, locale, enabled: true, onText: setInput, onError: setError });
+  const voice = useAiVoiceInput({ storeId, conversationId: id, locale, onText: appendTranscript, onError: setError });
   const processing = turns.some(turn => turn.outcome === "PROCESSING");
   const disabled = isPortfolioDemo || busy || loading || processing;
+  const voiceActive = voice.status !== "idle";
+
+  function appendTranscript(text: string) {
+    if (composing.current) {
+      voiceDuringComposition.current.push(text);
+      return;
+    }
+    const field = composerInput.current;
+    if (field && document.activeElement === field && field.selectionStart < field.value.length && field.value.length < composerMaxLength) {
+      voiceSelection.current ??= {
+        start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection, scroll: field.scrollTop,
+      };
+    }
+    setInput(draft => appendVoiceText(draft, text));
+  }
+
+  useLayoutEffect(() => {
+    const saved = voiceSelection.current;
+    voiceSelection.current = null;
+    const field = composerInput.current;
+    if (saved && field && document.activeElement === field) {
+      field.setSelectionRange(saved.start, saved.end, saved.direction);
+      field.scrollTop = saved.scroll;
+    }
+  }, [input]);
+
+  useEffect(() => { voiceDuringComposition.current.length = 0; }, [storeId, id]);
 
   function updateHistory(value: History) {
     setTurns(value.turns);
@@ -173,7 +210,7 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
 
   async function send() {
     const text = input.trim();
-    if (!text || disabled || voice.recording || voice.transcribing) return;
+    if (!text || disabled || voiceActive || composing.current) return;
     setInput("");
     setPending(text);
     requestAnimationFrame(() => scrollConversationToEnd(listRef.current));
@@ -230,6 +267,8 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
     <div className="store-ai-chat__toolbar">
       <select aria-label={en ? "Conversation history" : "聊天记录"} value={id} disabled={busy || loading || !chats.length} onChange={event => {
         const selected = event.target.value;
+        voice.cancelRecording();
+        voiceDuringComposition.current.length = 0;
         void action(async () => {
           await apiRequest(`${path}/${selected}/select`, { method: "POST", body: {} });
           const history = await apiRequest<History>(`${path}/${selected}`);
@@ -241,6 +280,8 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
         {chats.map(chat => <option key={chat.id} value={chat.id}>{new Date(chat.lastMessageAt).toLocaleString(locale)}{chat.assistantType === "STORE" ? "" : chat.assistantType === "WORK_RECORD" ? (en ? " · Work history" : " · 记工历史") : (en ? " · Finance history" : " · 财务历史")}</option>)}
       </select>
       <button className="secondary-action" type="button" disabled={isPortfolioDemo || busy || loading} onClick={() => void action(async () => {
+        voice.cancelRecording();
+        voiceDuringComposition.current.length = 0;
         await open(true); retry.current = null; updateHistory({ turns: [], nextBefore: null }); setInput("");
       })}>{en ? "New chat" : "新建聊天"}</button>
     </div>
@@ -276,12 +317,18 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
     </div>
     {error && <p className="form-error floating-ai-error" role="alert">{error}</p>}
     <form className={`chat-composer${floating ? " floating-ai-composer" : ""}`} onSubmit={event => { event.preventDefault(); void send(); }}>
-      <textarea ref={composerInput} aria-label={label} disabled={isPortfolioDemo} maxLength={4000} rows={floating ? 2 : 3} placeholder={label} value={input} onChange={event => setInput(event.target.value)} />
-      <div><span>{input.length > 0 && `${input.length.toLocaleString(locale)}/4,000`}</span><div className="composer-actions">
-        <button className={`voice-button${voice.recording ? " recording" : ""}`} type="button" disabled={disabled || voice.transcribing || voice.finishingRecording} onClick={voice.recording ? voice.stopRecording : () => void voice.startRecording()}>
-          {voice.transcribing ? (en ? "Transcribing…" : "正在转写…") : voice.finishingRecording ? (en ? "Finishing recording…" : "正在完成录音…") : voice.recording ? (en ? "Stop and transcribe" : "停止并转写") : (en ? "Record audio" : "语音输入")}
+      <textarea ref={composerInput} aria-label={label} disabled={isPortfolioDemo} maxLength={composerMaxLength} rows={floating ? 2 : 3} placeholder={label} value={input} onChange={event => setInput(event.target.value)}
+        onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => {
+          composing.current = false;
+          const transcripts = voiceDuringComposition.current.splice(0);
+          if (transcripts.length) queueMicrotask(() => transcripts.forEach(appendTranscript));
+        }} />
+      <div><span>{input.length > 0 && `${input.length.toLocaleString(locale)}/${composerMaxLength.toLocaleString(locale)}`}</span><div className="composer-actions">
+        <button className={`voice-button${voice.status === "recording" ? " recording" : ""}`} type="button" disabled={voice.status === "finishing" || (disabled && !voiceActive)}
+          onClick={voice.status === "recording" ? voice.stopRecording : voice.status === "starting" ? voice.cancelRecording : () => void voice.startRecording()}>
+          {voice.status === "finishing" ? (en ? "Transcribing…" : "正在转写…") : voice.status === "starting" ? (en ? "Cancel recording" : "取消录音") : voice.status === "recording" ? (en ? "Stop recording" : "停止录音") : (en ? "Record audio" : "语音输入")}
         </button>
-        <button className="primary-action" type="submit" disabled={disabled || voice.transcribing || voice.recording || !input.trim()}>{en ? "Send" : "发送"}</button>
+        <button className="primary-action" type="submit" disabled={disabled || voiceActive || !input.trim()}>{en ? "Send" : "发送"}</button>
       </div></div>
     </form>
   </section>;

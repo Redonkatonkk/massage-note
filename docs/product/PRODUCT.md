@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](PRODUCT.zh-CN.md)**
 
-> Applies to version: `1.76.3`
+> Applies to version: `1.77.1`
 > Check basis: domain functions, shared contracts, API services and their tests. See [API](../engineering/API.md) for the HTTP fields, see [UI Design](../engineering/UI_DESIGN.md) for the layout, and see [Development Guide](../engineering/DEVELOPMENT.md) for the maintenance process.
 
 <a id="产品范围与数据原则"></a>
@@ -253,7 +253,7 @@ Let P be the main item, E be the add-on total, and D be the discount; CS/CC/GCS 
 - The assistant uses the current store role. Clear same-day work creation including stated payments and tips, routine work edits, and scheduling can save directly. Later payment changes, settlements, deletion, permission changes, and deliveries require confirmation.
 - Work, finance, and the assistant page share a store conversation. Users can resume after refresh or start a new chat. The server calculates financial amounts and applies the current permissions to history.
 - The store assistant displays Markdown tables, emphasis, and lists in new and saved replies. Long cell text wraps, and wide tables scroll within the reply on narrow screens.
-- Each voice segment is six to sixty seconds long and up to 8 MB. The transcription can be modified before being sent. The recording is only transferred to the requested memory; text/system dictation is used when unavailable. Reason: There are limits to the capabilities of current providers and browsers, and original recordings do not enter account storage.
+- Record for up to 60 seconds. The browser splits speech at pauses and submits short sections while recording continues. The first section can end at an earlier quiet break. Later sections retain more speech context for names and amounts. Results append in speech order to the editable message draft. Stopping transcribes the tail, and sending is available when the remaining sections finish. Audio is forwarded in memory. When recording is unavailable, use text or system dictation. Reason: Partial results reduce waiting, while the final draft retains the user's review step and raw recordings stay out of account storage.
 - WeChat robot rules are concentrated in [Robot Manual](../operations/LANGBOT_WORK_BOT.md): real-time directory, original text evidence, bound identity and restricted intention; multiple people working together, clarifying and learning only. Reason: The plug-in and web confirmation processes are different and cannot be copied into the same preview policy.
 - The Web does not register service workers, does not provide installation entrances, and does not persistently cache business responses; it only retains preferences and does not submit drafts for a limited time. Reason: Offline legacy accounts and sensitive caches can mislead write and shared device users.
 - Reservations, room/scheduling, customer profiles, software collections, balance write-offs, inventory, refund lines, autopay, payroll taxes/tax returns, and shared device PINs are not part of the existing implementation. Reason: Cleanup does not extend the product scope, and it cannot write the first version of the plan as a delivered feature.

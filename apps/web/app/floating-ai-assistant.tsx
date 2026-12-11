@@ -75,7 +75,7 @@ export function FloatingAiAssistant({
             <div><UiIcon name="sparkles" /><strong>{title}</strong></div>
             <button type="button" aria-label={english ? "Close AI assistant" : "关闭 AI 助手"} onClick={close}>×</button>
           </header>
-          <StoreAiChat storeId={storeId} timezone={timezone} floating entry={type} onChanged={onWorkChanged} />
+          <StoreAiChat key={storeId} storeId={storeId} timezone={timezone} floating entry={type} onChanged={onWorkChanged} />
         </section>
       </div>, document.body)}
       <button ref={launcherRef} className={`bottom-nav__item app-nav-ai${open ? " bottom-nav__item--active" : ""}`} type="button"

@@ -3,187 +3,261 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, apiBase, errorMessage } from "../lib/api";
 import type { AppLocale } from "../lib/i18n";
-import { isPortfolioDemo } from "../lib/demo-mode";
+import { appHref, isPortfolioDemo } from "../lib/demo-mode";
+import { VoiceSegments } from "./voice-segments";
 
-const recordingMimeTypes = [
-  "audio/mp4;codecs=mp4a.40.2",
-  "audio/mp4",
-  "video/mp4",
-] as const;
-const minimumRecordingMs = 6_500;
+const recordingLimitMs = 60_000;
+const maxConcurrentSegments = 3;
 
-function supportedMimeType(): string | null {
-  if (typeof MediaRecorder === "undefined") return null;
-  return recordingMimeTypes.find((candidate) => MediaRecorder.isTypeSupported(candidate)) ?? null;
+type VoiceStatus = "idle" | "starting" | "recording" | "finishing";
+
+type Upload = {
+  audio: Blob;
+  continues: boolean;
+  status: "waiting" | "sending" | "done";
+  text?: string;
+  error?: string;
+};
+
+type Recording = {
+  storeId: string;
+  conversationId: string;
+  locale: AppLocale;
+  abort: AbortController;
+  uploads: Upload[];
+  inFlight: number;
+  captureEnded: boolean;
+  stopping: boolean;
+  hasText: boolean;
+  hasError: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  flushTimer?: ReturnType<typeof setTimeout>;
+  context?: AudioContext;
+  stream?: MediaStream;
+  node?: AudioWorkletNode;
+  segments?: VoiceSegments;
+};
+
+function releaseMicrophone(recording: Recording) {
+  clearTimeout(recording.timer);
+  clearTimeout(recording.flushTimer);
+  if (recording.node) {
+    recording.node.port.onmessage = null;
+    recording.node.port.close();
+    recording.node.disconnect();
+  }
+  recording.stream?.getTracks().forEach(track => track.stop());
+  if (recording.context && recording.context.state !== "closed") {
+    void recording.context.close().catch(() => undefined);
+  }
+  delete recording.node;
+  delete recording.stream;
+  delete recording.context;
 }
 
-export function useAiVoiceInput({
-  storeId,
-  locale,
-  enabled,
-  onText,
-  onError,
-}: {
-  storeId?: string | undefined;
+async function transcribeSegment(recording: Recording, audio: Blob) {
+  const abort = new AbortController();
+  const cancel = () => abort.abort();
+  recording.abort.signal.addEventListener("abort", cancel, { once: true });
+  const deadline = setTimeout(cancel, 14_000);
+  try {
+    const response = await fetch(`${apiBase}/stores/${recording.storeId}/ai/work/transcribe-segment`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "audio/wav", "Accept-Language": recording.locale },
+      body: audio,
+      signal: abort.signal,
+    });
+    const payload = await response.json().catch(() => null) as { text?: string; code?: string } | null;
+    if (payload?.code === "STT_EMPTY") return "";
+    if (!response.ok) throw new ApiError(response.status, payload);
+    return payload?.text?.trim() ?? "";
+  } finally {
+    clearTimeout(deadline);
+    recording.abort.signal.removeEventListener("abort", cancel);
+  }
+}
+
+export function useAiVoiceInput({ storeId, conversationId, locale, onText, onError }: {
+  storeId: string;
+  conversationId: string;
   locale: AppLocale;
-  enabled: boolean;
   onText: (text: string) => void;
   onError: (message: string) => void;
 }) {
-  enabled = enabled && !isPortfolioDemo;
-  const [recording, setRecording] = useState(false);
-  const [finishingRecording, setFinishingRecording] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
-  const recorderRef = useRef<MediaRecorder | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const minimumStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const recordingStartedAtRef = useRef(0);
-  const discardRef = useRef(false);
-  const enabledRef = useRef(enabled);
-  const storeIdRef = useRef(storeId);
-  const onTextRef = useRef(onText);
-  const onErrorRef = useRef(onError);
-  const mountedRef = useRef(true);
-  const startingRef = useRef(false);
+  const [status, setStatus] = useState<VoiceStatus>("idle");
+  const session = useRef<Recording | null>(null);
+  const current = useRef({ storeId, conversationId, onText, onError });
+  current.current = { storeId, conversationId, onText, onError };
 
-  enabledRef.current = enabled;
-  storeIdRef.current = storeId;
-  onTextRef.current = onText;
-  onErrorRef.current = onError;
+  function isCurrent(recording: Recording) {
+    return session.current === recording && current.current.storeId === recording.storeId &&
+      current.current.conversationId === recording.conversationId;
+  }
 
-  function clearRecordingResources() {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = null;
-    if (minimumStopTimerRef.current) clearTimeout(minimumStopTimerRef.current);
-    minimumStopTimerRef.current = null;
-    recordingStartedAtRef.current = 0;
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-    recorderRef.current = null;
-    if (mountedRef.current) {
-      setRecording(false);
-      setFinishingRecording(false);
-    }
+  function dispose() {
+    const recording = session.current;
+    session.current = null;
+    if (!recording) return;
+    recording.abort.abort();
+    recording.uploads.length = 0;
+    releaseMicrophone(recording);
   }
 
   function cancelRecording() {
-    discardRef.current = true;
-    const recorder = recorderRef.current;
-    if (recorder?.state === "recording") recorder.stop();
-    else clearRecordingResources();
+    dispose();
+    setStatus("idle");
   }
 
   useEffect(() => {
-    cancelRecording();
-  }, [enabled, storeId]);
+    setStatus("idle");
+    return dispose;
+  }, [storeId, conversationId]);
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-    mountedRef.current = false;
-    discardRef.current = true;
-    if (timerRef.current) clearTimeout(timerRef.current);
-    if (minimumStopTimerRef.current) clearTimeout(minimumStopTimerRef.current);
-    const recorder = recorderRef.current;
-    if (recorder) recorder.onstop = null;
-    if (recorder?.state === "recording") recorder.stop();
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    };
-  }, []);
-
-  async function transcribe(blob: Blob) {
-    if (!storeId || discardRef.current) return;
-    if (mountedRef.current) setTranscribing(true);
-    try {
-      const response = await fetch(`${apiBase}/stores/${storeId}/ai/work/transcribe`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": blob.type.split(";", 1)[0] || "audio/mp4", "Accept-Language": locale },
-        body: blob,
-      });
-      const payload = await response.json().catch(() => null) as { text?: string; messageZh?: string; code?: string } | null;
-      if (!response.ok) throw new ApiError(response.status, payload);
-      if (!payload?.text?.trim()) throw new Error("语音识别失败");
-      if (!discardRef.current) onTextRef.current(payload.text.trim());
-    } catch (caught) {
-      if (!discardRef.current) onErrorRef.current(errorMessage(caught));
-    } finally {
-      if (mountedRef.current) setTranscribing(false);
+  function publish(recording: Recording) {
+    if (!isCurrent(recording)) return;
+    // Keep results in speech order even when later segments finish first.
+    while (recording.uploads[0]?.status === "done") {
+      const result = recording.uploads.shift()!;
+      const text = result.continues ? result.text?.replace(/[.,!?;:，。！？；：、]+$/u, "") : result.text;
+      if (text) {
+        recording.hasText = true;
+        current.current.onText(text);
+      } else if (result.error && !recording.hasError) {
+        recording.hasError = true;
+        current.current.onError(result.error);
+      }
     }
+    if (recording.captureEnded && recording.uploads.length === 0) {
+      if (!recording.hasText && !recording.hasError) {
+        current.current.onError(errorMessage(new Error("没有听清录音，请重试或使用文字输入")));
+      }
+      cancelRecording();
+    }
+  }
+
+  async function recognize(recording: Recording, upload: Upload) {
+    try {
+      try {
+        upload.text = await transcribeSegment(recording, upload.audio);
+      } catch (error) {
+        const retryable = error instanceof TypeError || (error instanceof ApiError && [502, 504].includes(error.status));
+        if (!retryable || !isCurrent(recording)) throw error;
+        upload.text = await transcribeSegment(recording, upload.audio);
+      }
+    } catch (error) {
+      if (isCurrent(recording) && error instanceof ApiError && ["STT_NOT_CONFIGURED", "RATE_LIMITED", "SESSION_REQUIRED"].includes(error.code)) {
+        current.current.onError(errorMessage(error));
+        cancelRecording();
+        return;
+      }
+      upload.error = errorMessage(new Error("有一段录音未转写，请检查输入框并补录"));
+    } finally {
+      recording.inFlight--;
+      upload.status = "done";
+      publish(recording);
+      pump(recording);
+    }
+  }
+
+  function pump(recording: Recording) {
+    if (!isCurrent(recording)) return;
+    while (recording.inFlight < maxConcurrentSegments) {
+      const upload = recording.uploads.find(item => item.status === "waiting");
+      if (!upload) break;
+      upload.status = "sending";
+      recording.inFlight++;
+      void recognize(recording, upload);
+    }
+  }
+
+  function endCapture(recording: Recording) {
+    if (!isCurrent(recording) || recording.captureEnded) return;
+    setStatus("finishing");
+    releaseMicrophone(recording);
+    recording.segments?.flush();
+    delete recording.segments;
+    recording.captureEnded = true;
+    publish(recording);
+  }
+
+  function stopCapture(recording: Recording) {
+    if (!isCurrent(recording) || recording.stopping || !recording.node) return;
+    recording.stopping = true;
+    setStatus("finishing");
+    recording.node.port.postMessage("flush");
+    recording.flushTimer = setTimeout(() => endCapture(recording), 200);
   }
 
   async function startRecording() {
-    if (!enabled || !storeId || recording || transcribing || startingRef.current) return;
-    onErrorRef.current("");
-    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      onErrorRef.current("当前浏览器不支持录音，请使用文字输入或手机键盘听写");
+    if (isPortfolioDemo || !storeId || session.current) return;
+    current.current.onError("");
+    if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === "undefined" || typeof AudioWorkletNode === "undefined") {
+      current.current.onError(errorMessage(new Error("当前浏览器不支持录音，请使用文字输入或手机键盘听写")));
       return;
     }
-    const mimeType = supportedMimeType();
-    if (!mimeType) {
-      onErrorRef.current("当前浏览器不能生成 MP4 录音，请使用文字输入或手机键盘听写");
-      return;
-    }
-
-    startingRef.current = true;
+    const recording: Recording = {
+      storeId, conversationId, locale, abort: new AbortController(), uploads: [], inFlight: 0,
+      captureEnded: false, stopping: false, hasText: false, hasError: false,
+    };
+    session.current = recording;
+    setStatus("starting");
     try {
+      const context = new AudioContext();
+      recording.context = context;
+      // Request playback permission in the button gesture, before waiting for the microphone prompt.
+      const resume = context.resume();
+      void resume.catch(() => undefined);
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
-      streamRef.current = stream;
-      if (!mountedRef.current || !enabledRef.current || storeIdRef.current !== storeId) {
-        clearRecordingResources();
+      recording.stream = stream;
+      if (!isCurrent(recording)) {
+        releaseMicrophone(recording);
         return;
       }
-      const chunks: BlobPart[] = [];
-      let recorder: MediaRecorder;
-      try {
-        recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 64_000 });
-      } catch {
-        recorder = new MediaRecorder(stream, { mimeType });
-      }
-      discardRef.current = false;
-      recorderRef.current = recorder;
-      recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data); };
-      recorder.onstop = () => {
-        const shouldDiscard = discardRef.current;
-        clearRecordingResources();
-        if (!shouldDiscard) void transcribe(new Blob(chunks, { type: mimeType }));
+      await Promise.all([context.audioWorklet.addModule(appHref("/voice-capture.js")), resume]);
+      if (!isCurrent(recording)) return;
+      const segments = new VoiceSegments(context.sampleRate, (audio, continues) => {
+        if (!isCurrent(recording)) return;
+        recording.uploads.push({ audio, continues, status: "waiting" });
+        pump(recording);
+      });
+      recording.segments = segments;
+      const node = new AudioWorkletNode(context, "store-voice-capture", {
+        channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1],
+      });
+      recording.node = node;
+      node.port.onmessage = ({ data }: MessageEvent<Float32Array | "flushed">) => {
+        if (!isCurrent(recording)) return;
+        if (data === "flushed") endCapture(recording);
+        else segments.push(data);
       };
-      recorder.start(500);
-      recordingStartedAtRef.current = Date.now();
-      setRecording(true);
-      timerRef.current = setTimeout(() => {
-        if (recorder.state === "recording") recorder.stop();
-      }, 60_000);
-    } catch (caught) {
-      clearRecordingResources();
-      if (!mountedRef.current) return;
-      onErrorRef.current(caught instanceof DOMException && caught.name === "NotAllowedError"
-        ? "没有获得麦克风权限，请在浏览器设置中允许后重试"
-        : errorMessage(caught));
-    } finally {
-      startingRef.current = false;
+      node.onprocessorerror = () => {
+        if (!isCurrent(recording)) return;
+        recording.hasError = true;
+        current.current.onError(errorMessage(new Error("录音已中断，请检查输入框后重试")));
+        setStatus("finishing");
+        endCapture(recording);
+      };
+      const source = context.createMediaStreamSource(stream);
+      source.connect(node).connect(context.destination);
+      for (const track of stream.getAudioTracks()) track.addEventListener("ended", () => stopCapture(recording), { once: true });
+      recording.timer = setTimeout(() => stopCapture(recording), recordingLimitMs);
+      setStatus("recording");
+    } catch (error) {
+      if (!isCurrent(recording)) return;
+      current.current.onError(errorMessage(error instanceof DOMException && error.name === "NotAllowedError"
+        ? new Error("没有获得麦克风权限，请在浏览器设置中允许后重试")
+        : new Error("无法启动录音，请使用文字输入或手机键盘听写")));
+      cancelRecording();
     }
   }
 
   function stopRecording() {
-    const recorder = recorderRef.current;
-    if (recorder?.state !== "recording") return;
-    const remaining = minimumRecordingMs - (Date.now() - recordingStartedAtRef.current);
-    if (remaining > 0) {
-      setFinishingRecording(true);
-      if (!minimumStopTimerRef.current) {
-        minimumStopTimerRef.current = setTimeout(() => {
-          minimumStopTimerRef.current = null;
-          if (recorder.state === "recording") recorder.stop();
-        }, remaining);
-      }
-      return;
-    }
-    recorder.stop();
+    const recording = session.current;
+    if (recording) stopCapture(recording);
   }
 
-  return { recording, finishingRecording, transcribing, startRecording, stopRecording, cancelRecording };
+  return { status, startRecording, stopRecording, cancelRecording };
 }

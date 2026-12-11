@@ -4,6 +4,18 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.77.1 — 2026-12-11
+
+- Start the first voice transcription earlier at a quiet break. Later segments keep more speech together to preserve context for names and amounts.
+
+## 1.77.0 — 2026-12-11
+
+- Transcribe the assistant's recording in short sections as you speak. Results appear in the editable draft in speech order. Stopping submits the final section and leaves the draft ready to review.
+
+## 1.76.4 — 2026-12-11
+
+- Restore MiniMax voice transcription with the dedicated `asr-1.0` speech recognition API and the existing server-side MiniMax key. The assistant still returns an editable transcript after recording ends.
+
 ## 1.76.3 — 2026-12-07
 
 - Update the mobile regression test for the merged three-month comparison table.

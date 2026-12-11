@@ -45,7 +45,8 @@ Required:
 Optional:
 
 - `OPENAI_API_KEY` is the server-side text credential. Text uses `gpt-6.2-sol`. For Sub2API, set `OPENAI_BASE_URL` to the gateway URL reachable by the app container, including `/v1`, and use a key issued by that gateway. The default URL points to OpenAI.
-- `AI_TRANSCRIPTION_PROVIDER` defaults to `openai` with `gpt-transcribe`. Set `OPENAI_TRANSCRIPTION_API_KEY` to use a dedicated key with the official OpenAI transcription endpoint. With a text-only gateway, set `AI_TRANSCRIPTION_PROVIDER=minimax` and provide the existing `MINIMAX_API_KEY`. The manual workspace remains available without an AI configuration.
+- `AI_TRANSCRIPTION_PROVIDER` can explicitly select `minimax` or `openai`. When empty, voice transcription uses a dedicated `OPENAI_TRANSCRIPTION_API_KEY` if present, then `MINIMAX_API_KEY`, then `OPENAI_API_KEY` with the configured OpenAI endpoint. The manual workspace is available without AI credentials.
+- To switch an existing deployment to MiniMax, set `AI_TRANSCRIPTION_PROVIDER=minimax` and retain its `MINIMAX_API_KEY`. The app uses `asr-1.0` at `/v1/speech_to_text`. `MINIMAX_API_BASE_URL` defaults to `https://api.minimax.cn` and can point to the account's regional API. The app selects the ASR model directly, so remove `MINIMAX_TRANSCRIPTION_MODEL` from older configurations. For a NAS upgrade, apply the provider setting to the existing Container Manager project as part of the release.
 
 Any production environment must not set `DEV_AUTH_ENABLED=true` or compile development logins into the web. Reason: The development portal does not provide real authentication, production builds must turn it off.
 

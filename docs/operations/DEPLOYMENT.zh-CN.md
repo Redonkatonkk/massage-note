@@ -39,7 +39,8 @@ chmod 600 .env.production
 可选填写：
 
 - `OPENAI_API_KEY` 是文字服务端密钥。文字使用 `gpt-6.2-sol`。使用 Sub2API 时，把 `OPENAI_BASE_URL` 设为应用容器可访问的网关地址（含 `/v1`），并配置该网关签发的密钥。直连默认为 OpenAI 官方 API。
-- `AI_TRANSCRIPTION_PROVIDER` 默认为 `openai`，使用 `gpt-transcribe`。有独立的 OpenAI 语音密钥时，通过 `OPENAI_TRANSCRIPTION_API_KEY` 直连 OpenAI。没有转写路由的网关可用 `AI_TRANSCRIPTION_PROVIDER=minimax` 和现有的 `MINIMAX_API_KEY` 保留转写。未配置模型时可继续使用手动工作台。
+- `AI_TRANSCRIPTION_PROVIDER` 可显式设置为 `minimax` 或 `openai`。留空时，语音转写依次使用独立的 `OPENAI_TRANSCRIPTION_API_KEY`、`MINIMAX_API_KEY`，或通过已配置的 OpenAI 接口使用 `OPENAI_API_KEY`。没有 AI 密钥时仍可使用手动工作台。
+- 将现有部署切到 MiniMax 时，设置 `AI_TRANSCRIPTION_PROVIDER=minimax` 并保留现有 `MINIMAX_API_KEY`。应用通过 `/v1/speech_to_text` 使用 `asr-1.0`。`MINIMAX_API_BASE_URL` 默认为 `https://api.minimax.cn`，可指定账户所属地区的 API。ASR 模型由应用指定，旧配置中的 `MINIMAX_TRANSCRIPTION_MODEL` 可以移除。升级 NAS 时，在发布过程中一起更新现有 Container Manager 项目的转写提供商设置。
 
 任何生产环境都不得设置 `DEV_AUTH_ENABLED=true` 或把开发登录编译进 Web。保留原因：开发入口不提供真实认证，生产构建须关闭它。
 

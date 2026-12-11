@@ -6,7 +6,7 @@ import { apiRequest } from "../lib/api";
 import { StoreAiChat } from "./store-ai-chat";
 
 vi.mock("../lib/api", () => ({ apiRequest: vi.fn(), errorMessage: (error: Error) => error.message }));
-vi.mock("./use-ai-voice-input", () => ({ useAiVoiceInput: () => ({ recording: false }) }));
+vi.mock("./use-ai-voice-input", () => ({ useAiVoiceInput: () => ({ status: "idle" }) }));
 
 it("renders a saved Markdown reply in both floating and full-page chat", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

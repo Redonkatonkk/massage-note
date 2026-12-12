@@ -1018,6 +1018,7 @@ model PayrollSettlementConfirmation {
   amountBased          Boolean  @default(false) @map("amount_based")
   payoutChannel        String?  @map("payout_channel")
   dailyCashOnly        Boolean  @default(false) @map("daily_cash_only")
+  fromCashHandoff      Boolean  @default(false) @map("from_cash_handoff")
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   payrollSettlement PayrollSettlement @relation(fields: [payrollSettlementId], references: [id], onDelete: Cascade, map: "payroll_confirmation_ledger_fkey")
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { formatUsd, formatUsdPrecise } from "../../lib/money";
+import { isDailyCashSettled } from "../../lib/payroll-settlement";
 import type { CashSettlementRow, ClosingEmployeeTotals } from "../../lib/types";
 import { useLanguage } from "../language-provider";
 import { MobileDataCard, RecordFacts, ResponsiveDataView } from "../ui/responsive-data-view";
@@ -32,7 +33,7 @@ export function CashSettlementDetails({ row }: { row: CashSettlementRow }) {
   </details>;
 }
 
-export function ClosingEmployeeTable({ employees, cashRows, busy, cashLoadFailed, onReloadCash, onSettleAll, onToggleCash, onRegisterPayout }: {
+export function ClosingEmployeeTable({ employees, cashRows, busy, cashLoadFailed, onReloadCash, onSettleAll, onToggleCash }: {
   employees: ClosingEmployeeTotals[];
   cashRows: CashSettlementRow[] | null;
   busy: boolean;
@@ -40,24 +41,21 @@ export function ClosingEmployeeTable({ employees, cashRows, busy, cashLoadFailed
   onReloadCash: () => void;
   onSettleAll: () => void;
   onToggleCash: (row: CashSettlementRow) => void;
-  onRegisterPayout?: (row: CashSettlementRow) => void;
 }) {
-  const { locale } = useLanguage();
+  const { locale, t } = useLanguage();
   const cashByMember = new Map(cashRows?.map(row => [row.membershipId, row]));
-  const customPayout = cashRows?.some(row => row.payout);
   const cashStatus = (cash: CashSettlementRow) => cash.payout && cash.payout.dailyCashCents > 0
-    ? `当天待发现金 ${formatUsdPrecise(cash.payout.dailyCashCents, locale)}`
-    : cash.status === "SETTLED" ? (cash.payout ? "现金已交接" : cash.dailySettlementEnabled ? "当天工资已全部结清" : "已全部结清") : "未结清";
-  const cashAction = (cash: CashSettlementRow | undefined) => <>
+    ? `${t("当天待发现金")} ${formatUsdPrecise(cash.payout.dailyCashCents, locale)}`
+    : t(isDailyCashSettled(cash.status, cash.payout) ? "现金已日结" : "现金尚未结清");
+  const cashAction = (cash: CashSettlementRow | undefined) => (
     <button className="table-action" type="button" disabled={busy || !cash} onClick={() => { if (cash) onToggleCash(cash); }}>
-      {cash?.payout ? (cash.status === "SETTLED" ? "取消交接" : "确认现金交接") : cash?.status === "SETTLED" ? "取消结清" : "标记全部结清"}
+      {t(cash && isDailyCashSettled(cash.status, cash.payout) ? "取消交接" : "确认现金交接")}
     </button>
-    {cash?.payout && cash.payout.dailyCashCents > 0 && onRegisterPayout && <button className="table-action" type="button" disabled={busy} onClick={() => onRegisterPayout(cash)}>登记日结现金</button>}
-  </>;
+  );
   return <>
     <div className="closing-employee-heading">
       <h2 className="table-title">每位员工日结检查</h2>
-      <button className="primary-action" type="button" disabled={busy || !cashRows?.length || cashRows.every(row => row.status === "SETTLED")} onClick={onSettleAll}>{customPayout ? "确认全部现金交接" : "一键全部结清"}</button>
+      <button className="primary-action" type="button" disabled={busy || !cashRows?.length || cashRows.every(row => isDailyCashSettled(row.status, row.payout))} onClick={onSettleAll}>{t("确认全部现金交接")}</button>
     </div>
     {!cashRows && <p className="field-help">{cashLoadFailed ? "现金结算暂不可用" : "正在加载现金结算…"}{cashLoadFailed && <button className="secondary-action compact" type="button" disabled={busy} onClick={onReloadCash}>重新加载现金</button>}</p>}
     <ResponsiveDataView desktop={<div className="table-scroll"><table className="data-table closing-employee-table">
@@ -78,7 +76,7 @@ export function ClosingEmployeeTable({ employees, cashRows, busy, cashLoadFailed
     </table></div>}>
       <ul className="mobile-data-list">{employees.map(employee => {
         const cash = cashByMember.get(employee.membershipId);
-        return <li key={employee.membershipId}><MobileDataCard title={employee.displayName} subtitle={`${employee.recordCount} 单`} status={cash ? <span key={cash.status} data-motion-change className={`status-chip${cash.status === "SETTLED" ? "" : " warning"}`}>{cashStatus(cash)}</span> : "现金结算暂不可用"} actions={cashAction(cash)}>
+        return <li key={employee.membershipId}><MobileDataCard title={employee.displayName} subtitle={`${employee.recordCount} 单`} status={cash ? <span key={cash.status} data-motion-change className={`status-chip${isDailyCashSettled(cash.status, cash.payout) ? "" : " warning"}`}>{cashStatus(cash)}</span> : "现金结算暂不可用"} actions={cashAction(cash)}>
           <RecordFacts items={[{ label: "应得工资", value: formatUsd(employee.employeeIncomeCents, locale) }, { label: "待结账", value: employee.incompleteRecordCount }, { label: "应提交店铺", value: cash ? formatUsd(cash.cashToSubmitToStoreCents, locale) : "—" }, { label: "员工应保留", value: cash ? formatUsd(cash.cashRetainedCents, locale) : "—" }]} />
           <details className="mobile-data-card__details"><summary>工资与记工明细</summary><RecordFacts items={[{ label: "大费基数", value: formatUsd(employee.grossFeeBaseCents, locale) }, { label: "折扣", value: formatUsd(employee.discountTotalCents, locale) }, { label: "折后大费", value: formatUsd(employee.discountedFeePerformanceCents, locale) }, { label: "小费", value: formatUsd(employee.totalTipCents, locale) }]} />{cash && <CashSettlementDetails row={cash} />}</details>
         </MobileDataCard></li>;

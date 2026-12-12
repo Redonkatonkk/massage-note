@@ -233,6 +233,7 @@ export class PayrollSettlementsService {
           include: { confirmation: true },
         });
         if (!current) this.throwPayrollNotFound();
+        this.assertIndependentPayment(current.confirmation);
         const store = await this.assertPayableMembership(
           transaction,
           storeId,
@@ -361,8 +362,10 @@ export class PayrollSettlementsService {
       async (transaction) => {
         const current = await transaction.payrollSettlement.findFirst({
           where: { id: settlementId, storeId, deletedAt: null },
+          include: { confirmation: true },
         });
         if (!current) this.throwPayrollNotFound();
+        this.assertIndependentPayment(current.confirmation);
         const deletedAt = new Date();
         const changed = await transaction.payrollSettlement.updateMany({
           where: {
@@ -440,6 +443,7 @@ export class PayrollSettlementsService {
           include: { confirmation: true },
         });
         if (!current) this.throwPayrollNotFound();
+        this.assertIndependentPayment(current.confirmation);
         await this.assertPayableMembership(
           transaction,
           storeId,
@@ -519,6 +523,12 @@ export class PayrollSettlementsService {
     if (due === undefined || entry.appliedCents > BigInt(due)) throw new ConflictException({
       code: "SETTLEMENT_DATA_CHANGED", messageZh: "这笔发放会超过当前未结金额，请核对该区间的付款记录",
     });
+  }
+
+  private assertIndependentPayment(confirmation: { fromCashHandoff: boolean } | null) {
+    if (confirmation?.fromCashHandoff) {
+      throw new ConflictException({ code: "PAYROLL_CASH_HANDOFF_PAYMENT", messageZh: "此工资由现金交接登记，请在对应营业日更正现金交接" });
+    }
   }
 
   private async assertPayableMembership(

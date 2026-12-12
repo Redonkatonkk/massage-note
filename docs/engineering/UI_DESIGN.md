@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](UI_DESIGN.zh-CN.md)**
 
-> Applies to version: `1.77.1` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
+> Applies to version: `1.78.0` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
 
 This article is the design basis for subsequent AI modifications to the front end and generation of payroll share pages and individual daily statement images. Aesthetic judgment comes from store working scenes, user feedback on adjacent panels, highlight colors, member operations, phone reading and generated pictures, and existing implementations. New requirements from users are given priority; specific business rules are subject to [Product Document](../product/PRODUCT.md). For specific style values, check the source code entry below. Reason: The design rationale needs to be sustained and needs to be able to be revised with clear feedback.
 
@@ -305,6 +305,8 @@ The existing audit tab/link becomes Data operations. Owners first see peer expor
 ### Payroll payout settings
 
 Use one flat settings panel with cash and card receipt groups. Place the groups side by side when there is room and stack them in the same order at narrower widths. Keep the check field narrow with a percent suffix. On phones place the two labeled controls below each earnings name. Keep example amounts in a short summary under the fields, with the effective date or a save notice directly below. The drawer balance remains a peer section with the shared Save button.
+
+In personal and finance closing, place Confirm cash handoff beside the employee's amounts and status. Save in a single click and show Daily cash settled after confirmation. Use Undo handoff for the settled row and Confirm all cash handoffs for the existing bulk action. Keep the amount due visible before confirmation and the same actions in the narrow layout.
 
 ### Homepage cash-balance metric
 

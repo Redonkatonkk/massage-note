@@ -9,11 +9,10 @@ import type { AppLocale } from "../lib/i18n";
 import { EmployeeClosingStatement } from "./employee-closing-statement";
 import { generateEmployeeClosingImage, type GeneratedClosingImage } from "../lib/employee-closing-image";
 import { formatUsd, formatUsdPrecise } from "../lib/money";
-import { registerDailyPayrollCash } from "../lib/payroll-settlement";
+import { isDailyCashSettled } from "../lib/payroll-settlement";
 import type { EmployeeClosingPreview } from "../lib/types";
 import { useStoreRealtime } from "../lib/realtime";
 import { useLanguage } from "./language-provider";
-import { useDecision } from "./decision-dialog";
 
 interface EmployeeClosingSummaryProps {
   preview: EmployeeClosingPreview;
@@ -48,7 +47,6 @@ export function EmployeeClosingSummary({ preview: initialPreview, canSend = fals
   const [preview, setPreview] = useState(initialPreview);
   useEffect(() => { setPreview(initialPreview); }, [initialPreview]);
   const { locale, t } = useLanguage();
-  const decision = useDecision();
   const generationContext = useRef({ preview, locale });
   generationContext.current = { preview, locale };
   const [generating, setGenerating] = useState(false);
@@ -58,6 +56,7 @@ export function EmployeeClosingSummary({ preview: initialPreview, canSend = fals
   const [sending, setSending] = useState(false);
   const [cashSettlement, setCashSettlement] = useState(preview.cashSettlement);
   const [settlingCash, setSettlingCash] = useState(false);
+  const cashSettled = isDailyCashSettled(cashSettlement.status, preview.payout);
 
   useEffect(() => { setCashSettlement(preview.cashSettlement); }, [preview]);
 
@@ -83,20 +82,14 @@ export function EmployeeClosingSummary({ preview: initialPreview, canSend = fals
   function toggleCashSettlement() {
     return settleCash(async () => {
       const result = await apiRequest<EmployeeClosingPreview["cashSettlement"]>(
-        `/stores/${preview.storeId}/cash-settlements/${preview.businessDate}/${preview.employee.membershipId}/${cashSettlement.status === "SETTLED" ? "reopen" : "settle"}`,
-        { method: "POST", idempotent: true, body: { version: cashSettlement.version, dailySettlementEnabled: preview.dailySettlementEnabled ?? false } },
+        `/stores/${preview.storeId}/cash-settlements/${preview.businessDate}/${preview.employee.membershipId}/${cashSettled ? "reopen" : "settle"}`,
+        { method: "POST", idempotent: true, body: cashSettled ? { version: cashSettlement.version } : {
+          version: cashSettlement.version, dailySettlementEnabled: preview.dailySettlementEnabled ?? false,
+          payoutRevision: preview.payout?.revision,
+        } },
       );
       setCashSettlement(result);
     });
-  }
-
-  async function payDailyCash() {
-    const { payout, storeId, businessDate, employee } = preview;
-    if (!payout?.dailyCashCents) return;
-    const value = await decision.prompt(`${employee.displayName} 当天待发现金 ${formatUsdPrecise(payout.dailyCashCents, locale)}。请输入实付金额（美元）。`, { action: "登记日结现金", required: true });
-    if (value && generationContext.current.preview === preview) {
-      await settleCash(() => registerDailyPayrollCash(storeId, employee.membershipId, businessDate, payout, value));
-    }
   }
 
   useEffect(() => () => {
@@ -181,7 +174,7 @@ export function EmployeeClosingSummary({ preview: initialPreview, canSend = fals
       </div>
       <EmployeeClosingStatement snapshot={preview} locale={locale} />
 
-      {preview.payout ? <>
+      {preview.payout ? (
         <section className="employee-closing-handoff" aria-labelledby="employee-closing-settlement-title">
           <div><h3 id="employee-closing-settlement-title">{t("现金交接与发放")}</h3></div>
           <article><span>{t("当天待发现金")}</span><strong>{formatUsdPrecise(preview.payout.dailyCashCents, locale)}</strong></article>
@@ -189,21 +182,17 @@ export function EmployeeClosingSummary({ preview: initialPreview, canSend = fals
           <article><span>{t("应提交店铺")}</span><strong>{formatUsdPrecise(preview.payout.cashHandoffCents, locale)}</strong></article>
           {preview.payout.legacyDailyCashCents > 0 && <article><span>{t("按原规则日结")}</span><strong>{formatUsdPrecise(preview.payout.legacyDailyCashCents, locale)}</strong></article>}
         </section>
-        <div className="employee-closing-image-actions">
-          {canSend && preview.payout.dailyCashCents > 0 && <button className="primary-action" type="button" disabled={settlingCash} onClick={() => void payDailyCash()}>{t("登记日结现金")}</button>}
-          {canSend && preview.records.length > 0 && <button className="secondary-action" type="button" disabled={settlingCash} onClick={() => void toggleCashSettlement()}>{cashSettlement.status === "SETTLED" ? t("取消交接") : t("确认现金交接")}</button>}
-        </div>
-      </> : <>
-      <section className="employee-closing-handoff" aria-labelledby="employee-closing-settlement-title">
-        <div><h3 id="employee-closing-settlement-title">现金交接</h3><p>{preview.dailySettlementEnabled ? (locale === "en-US" ? "All service wages and card/gift card tips; cash tips are received directly from guests." : "当天全部大费工资＋刷卡/礼物卡小费；现金小费已由客人直接给员工，不计入交接。") : "店里应发给员工的现金大费工资；现金小费由员工自行收取。"}</p></div>
-        <article><span>{preview.dailySettlementEnabled ? (locale === "en-US" ? "Daily wages to pay" : "当日应发工资") : "现金大费"}</span><strong>{money(preview.dailySettlementEnabled ? preview.dailySettlementPayoutCents ?? 0 : employee.cashLargeFeeDividendCents, locale)}</strong><small>{preview.dailySettlementEnabled ? (locale === "en-US" ? "Includes service wages from every payment method and card/gift card tips." : "包含现金、刷卡和礼物卡的全部大费提成，以及刷卡/礼物卡小费。") : "按折前金额和提成比例计算；混合付款先将店铺承担的折扣补回现金大费，再分摊工资。"}</small></article>
-      </section>
+      ) : (
+        <section className="employee-closing-handoff" aria-labelledby="employee-closing-settlement-title">
+          <div><h3 id="employee-closing-settlement-title">现金交接</h3><p>{preview.dailySettlementEnabled ? (locale === "en-US" ? "All service wages and card/gift card tips; cash tips are received directly from guests." : "当天全部大费工资＋刷卡/礼物卡小费；现金小费已由客人直接给员工，不计入交接。") : "店里应发给员工的现金大费工资；现金小费由员工自行收取。"}</p></div>
+          <article><span>{preview.dailySettlementEnabled ? (locale === "en-US" ? "Daily wages to pay" : "当日应发工资") : "现金大费"}</span><strong>{money(preview.dailySettlementEnabled ? preview.dailySettlementPayoutCents ?? 0 : employee.cashLargeFeeDividendCents, locale)}</strong><small>{preview.dailySettlementEnabled ? (locale === "en-US" ? "Includes service wages from every payment method and card/gift card tips." : "包含现金、刷卡和礼物卡的全部大费提成，以及刷卡/礼物卡小费。") : "按折前金额和提成比例计算；混合付款先将店铺承担的折扣补回现金大费，再分摊工资。"}</small></article>
+        </section>
+      )}
 
       <div className="employee-closing-image-actions">
-        <span role="status">{preview.dailySettlementEnabled ? (cashSettlement.status === "SETTLED" ? (locale === "en-US" ? "Daily wages fully settled" : "已结：当天工资已全部结清") : (locale === "en-US" ? "Daily wages pending" : "当天工资尚未结清")) : (cashSettlement.status === "SETTLED" ? "已结现金：当天现金大费工资已发放" : "现金尚未结清")}</span>
-        {canSend && preview.records.length > 0 && <button className="secondary-action" type="button" disabled={settlingCash} data-motion-busy={settlingCash} onClick={() => void toggleCashSettlement()}>{settlingCash ? "正在保存…" : cashSettlement.status === "SETTLED" ? (preview.dailySettlementEnabled ? (locale === "en-US" ? "Undo settlement" : "取消已结") : "取消已结现金") : (preview.dailySettlementEnabled ? (locale === "en-US" ? "Settled" : "已结") : "已结现金")}</button>}
+        <span role="status">{t(cashSettled ? "现金已日结" : "现金尚未结清")}</span>
+        {canSend && preview.records.length > 0 && <button className={cashSettled ? "secondary-action" : "primary-action"} type="button" disabled={settlingCash} data-motion-busy={settlingCash} onClick={() => void toggleCashSettlement()}>{t(settlingCash ? "正在保存…" : cashSettled ? "取消交接" : "确认现金交接")}</button>}
       </div>
-      </>}
 
       {generated && <figure className="employee-closing-image-preview" data-motion-content><img src={generated.url} alt={`${employee.displayName}的个人日结图片预览`} /><figcaption>图片包含全部逐笔记工；手机可通过系统分享菜单保存到相册。</figcaption></figure>}
     </section>

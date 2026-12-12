@@ -420,10 +420,36 @@ describe.skipIf(!enabled).sequential("工资日历、抵扣与结清事务", () 
     const rest = await payments.preview(owner, storeId, q);
     expect(rest.payment.payout).toMatchObject({ cashCents: 1100, dailyCashCents: 1100, checkCents: 6200 });
     await payments.confirm(owner, storeId, { ...q, payoutChannel: "CHECK", deductionCents: 0, paidCents: 6200, revision: rest.payment.revision }, key(), key());
-    const final = await payments.preview(owner, storeId, q);
-    await payments.confirm(owner, storeId, { ...q, payoutChannel: "CASH", deductionCents: 0, paidCents: 1100, revision: final.payment.revision }, key(), key());
+    const oldHandoff = await cash.settle(owner, storeId, cardDate, otherMemberId, { version: 0 }, key(), key());
+    await expect(cash.settle(owner, storeId, cardDate, otherMemberId, { version: oldHandoff.version, payoutRevision: daily.payout!.revision }, key(), key()))
+      .rejects.toMatchObject({ response: { code: "SETTLEMENT_DATA_CHANGED" } });
+    const final = await closings.previewMember(owner, storeId, cardDate, otherMemberId);
+    const handoffInput = { version: oldHandoff.version, payoutRevision: final.payout!.revision };
+    const requestKey = key();
+    const confirmed = await cash.settle(owner, storeId, cardDate, otherMemberId, handoffInput, requestKey, key());
+    expect(confirmed).toMatchObject({ status: "SETTLED", version: oldHandoff.version + 1 });
+    await expect(cash.settle(owner, storeId, cardDate, otherMemberId, handoffInput, requestKey, key())).resolves.toMatchObject({ id: confirmed.id });
+    const recorded = await prisma.payrollSettlement.findMany({
+      where: { storeId, membershipId: otherMemberId, confirmation: { is: { fromCashHandoff: true } } },
+    });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({ totalPaidCents: 1100n, settlementDate: new Date(postingDate) });
+    await expect(payroll.remove(owner, storeId, recorded[0]!.id, { version: recorded[0]!.version }, key(), key()))
+      .rejects.toMatchObject({ response: { code: "PAYROLL_CASH_HANDOFF_PAYMENT" } });
     expect((await payments.preview(owner, storeId, q)).payment).toMatchObject({ unsettledCents: 0, fullyConfirmed: true });
     expect((await closings.previewMember(owner, storeId, cardDate, otherMemberId)).warnings.map(warning => warning.code)).not.toContain("CASH_UNSETTLED");
+    expect((await readCashBalance(prisma, storeId, postingDate, store)).balanceCents).toBe(drawer.balanceCents - 1800);
+
+    const reopened = await cash.reopen(owner, storeId, cardDate, otherMemberId, { version: confirmed.version }, key(), key());
+    expect(reopened.status).toBe("UNSETTLED");
+    expect((await readCashBalance(prisma, storeId, postingDate, store)).balanceCents).toBe(drawer.balanceCents - 700);
+    expect((await payments.preview(owner, storeId, q)).payment.payout).toMatchObject({ dailyCashCents: 1100, checkCents: 0 });
+    const rows = (await cash.list(owner, storeId, cardDate)).rows;
+    await cash.settleAll(owner, storeId, cardDate, { settlements: rows.map(row => ({
+      membershipId: row.membershipId, version: row.version, payoutRevision: row.payout?.revision,
+    })) }, key(), key());
+    expect((await cash.list(owner, storeId, cardDate)).rows.find(row => row.membershipId === otherMemberId))
+      .toMatchObject({ status: "SETTLED", payout: { dailyCashCents: 0 } });
     const snapshot = await finance.summary(owner, storeId, balanceQuery);
     expect(snapshot.totals.settledCashAcquiredWithinRangeCents).toBe(2000n);
     expect(snapshot.totals.employerOwesCents).toBe(before.totals.employerOwesCents + 8300n);

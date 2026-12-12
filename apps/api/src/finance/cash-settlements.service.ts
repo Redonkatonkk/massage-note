@@ -107,6 +107,7 @@ export class CashSettlementsService {
           "/api/v1/stores/:storeId/cash-settlements/:date/:membershipId/settle",
         payload: { businessDate, membershipId, input },
         responseCode: 200,
+        ...(input.payoutRevision ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable } : {}),
       },
       async (transaction) => {
         await lockBusinessDay(transaction, storeId, businessDate);
@@ -125,6 +126,7 @@ export class CashSettlementsService {
           row,
           input.version,
           input.note,
+          input.payoutRevision,
           requestId,
           "cash_settlement.settled",
         );
@@ -153,6 +155,7 @@ export class CashSettlementsService {
         route: "/api/v1/stores/:storeId/cash-settlements/:date/settle-all",
         payload: { businessDate, input },
         responseCode: 200,
+        ...(input.settlements.some(item => item.payoutRevision) ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable } : {}),
       },
       async (transaction) => {
         await lockBusinessDay(transaction, storeId, businessDate);
@@ -181,15 +184,6 @@ export class CashSettlementsService {
               latestResource: row,
             });
           }
-          if (row.status === "SETTLED") {
-            if (!row.settlementId) this.throwCashRowNotFound();
-            settlements.push(
-              await transaction.dailyCashSettlement.findUniqueOrThrow({
-                where: { id: row.settlementId },
-              }),
-            );
-            continue;
-          }
           settlements.push(
             await this.settleRow(
               transaction,
@@ -200,6 +194,7 @@ export class CashSettlementsService {
               row,
               expected.version,
               expected.note,
+              expected.payoutRevision,
               requestId,
               "cash_settlement.settled_via_all",
             ),
@@ -233,6 +228,7 @@ export class CashSettlementsService {
           "/api/v1/stores/:storeId/cash-settlements/:date/:membershipId/reopen",
         payload: { businessDate, membershipId, input },
         responseCode: 200,
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
       },
       async (transaction) => {
         await lockBusinessDay(transaction, storeId, businessDate);
@@ -272,6 +268,16 @@ export class CashSettlementsService {
         const reopened = await transaction.dailyCashSettlement.findUniqueOrThrow({
           where: { id: current.id },
         });
+        const reversedPayments = await transaction.payrollSettlement.updateMany({
+          where: {
+            storeId, membershipId, periodStart: current.businessDate, periodEnd: current.businessDate,
+            deletedAt: null, confirmation: { is: { fromCashHandoff: true } },
+          },
+          data: {
+            deletedAt: new Date(), deletedBy: actor.id, updatedBy: actor.id,
+            deleteReason: input.reason ?? "取消现金交接", version: { increment: 1 },
+          },
+        });
         await transaction.auditLog.create({
           data: {
             storeId,
@@ -283,7 +289,7 @@ export class CashSettlementsService {
             entityId: current.id,
             businessDate: current.businessDate,
             beforeJson: { status: current.status, version: current.version },
-            afterJson: { status: reopened.status, version: reopened.version },
+            afterJson: { status: reopened.status, version: reopened.version, reversedDailyPayments: reversedPayments.count },
             reason: input.reason ?? null,
             requestId,
           },
@@ -302,6 +308,7 @@ export class CashSettlementsService {
     row: CalculatedCashRow,
     expectedVersion: number,
     note: string | undefined,
+    payoutRevision: string | undefined,
     requestId: string,
     action: string,
   ) {
@@ -321,8 +328,15 @@ export class CashSettlementsService {
         latestResource: current ?? row,
       });
     }
-    if (current?.status === "SETTLED" && current.deletedAt === null) return current;
-    if (row.dailySettlementEnabled) {
+    const payout = payoutRevision && row.role !== "OWNER"
+      ? await dailyPayout(transaction, storeId, row.membershipId, businessDate) : undefined;
+    if (payoutRevision && payout?.revision !== payoutRevision) {
+      throw new ConflictException({ code: "SETTLEMENT_DATA_CHANGED", messageZh: "当天待发现金已变化，请刷新后核对" });
+    }
+    const payoutCents = BigInt(payout?.dailyCashCents ?? 0);
+    const alreadySettled = current?.status === "SETTLED" && current.deletedAt === null;
+    if (alreadySettled && payoutCents === 0n) return current;
+    if (!alreadySettled && row.dailySettlementEnabled) {
       if (row.incompleteRecordCount > 0) {
         throw new ConflictException({ code: "DAILY_SETTLEMENT_PENDING_PAYMENT", messageZh: "当天还有未确认付款的记工，请结账后再结清全部工资" });
       }
@@ -392,6 +406,27 @@ export class CashSettlementsService {
             settledAt,
           },
         });
+    }
+    if (payoutCents > 0n) {
+      const store = await transaction.store.findUniqueOrThrow({ where: { id: storeId }, select: { timezone: true } });
+      const payment = await transaction.payrollSettlement.create({ data: {
+        storeId, membershipId: row.membershipId,
+        settlementDate: dateAtUtc(businessDateFor({ startAt: deviceNow(), timezone: store.timezone })),
+        periodStart: settlement.businessDate, periodEnd: settlement.businessDate,
+        serviceWageCents: 0n, cashTipCents: 0n, cardTipCents: 0n,
+        adjustmentCents: payoutCents, totalPaidCents: payoutCents,
+        paymentMethod: "CASH", paymentScope: "ALL", createdBy: actor.id, updatedBy: actor.id,
+        confirmation: { create: {
+          unsettledCents: payoutCents, deductionCents: 0n, amountBased: true,
+          payoutChannel: "CASH", dailyCashOnly: true, fromCashHandoff: true,
+        } },
+      }, select: { id: true } });
+      await transaction.auditLog.create({ data: {
+        storeId, actorUserId: actor.id, actorMembershipId, source: "api", requestId,
+        action: "payroll_settlement.payment_recorded", entityType: "payroll_settlement", entityId: payment.id,
+        businessDate: settlement.businessDate,
+        afterJson: { membershipId: row.membershipId, cashSettlementId: settlement.id, totalPaidCents: payoutCents.toString(), payoutChannel: "CASH", dailyCashOnly: true },
+      } });
     }
     await transaction.auditLog.create({
       data: {

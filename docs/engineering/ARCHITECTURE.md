@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](ARCHITECTURE.zh-CN.md)**
 
-> Verified against version: `1.77.1`
+> Verified against version: `1.78.0`
 
 Massage note is a TypeScript modular monolith managed by the pnpm workspace. Web, API and shared packages are developed and tested in the same repository. Production can be run as a Web/API dual container or simultaneously in a Synology single image.
 
@@ -155,7 +155,7 @@ Kanban reads placeholders and protects its employee rows, statistics and calenda
 
 ## Financial and historical data
 
-Store payroll payout rules are versioned by effective business date on the store. The settlement replay allocates legacy receipts and configured cash/check independently within each earnings item. Daily cash and interval payments use the same versioned, amount-based ledger, and paid cash uses the registration date for drawer reconciliation.
+Store payroll payout rules are versioned by effective business date on the store. The settlement replay allocates legacy receipts and configured cash/check independently within each earnings item. Daily cash and interval payments use the same versioned, amount-based ledger, and paid cash uses the registration date for drawer reconciliation. Cash handoff writes the settlement and remaining configured daily payment in one transaction under the business-day lock. The ledger identifies payments created by handoff so undo can reverse them without touching other payments.
 
 The domain function `calculateCashChange` computes expected drawer movement for the legacy daily-closing snapshot `store.cashChangeCents`. The business overview balance reads confirmed cash receipts and active settlement payouts together in a repeatable-read transaction. Cash settlement, work record writes and closing share the business-day advisory lock. Closing rechecks the cash exception inside that lock before creating the immutable snapshot. Board rows publish only the settlement status, with store totals still scoped to managers. Reason: posted cash affects the balance immediately and closing must respect concurrent changes.
 

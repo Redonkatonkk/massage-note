@@ -30,34 +30,47 @@ describe("合并员工日结与现金", () => {
     const markup = render([cashRow("second", "SETTLED"), { ...cashRow("first"), cashToSubmitToStoreCents: 1234 }]);
     const rows = markup.split("<tbody>")[1]!.split("</tr>");
     expect(rows[0]).toContain("$12");
-    expect(rows[0]).toContain("标记全部结清");
+    expect(rows[0]).toContain("确认现金交接");
     expect(rows[1]).toContain("$40");
-    expect(rows[1]).toContain("取消结清");
+    expect(rows[1]).toContain("取消交接");
     expect(markup).not.toContain("$4,444"); // Do not substitute the personal closing cash formula.
     expect(markup).toContain("<details");
     expect(markup).toContain("测试经理");
     expect(markup).toContain("测试备注");
-    expect(markup).not.toMatch(/disabled=""[^>]*>一键全部结清/);
+    expect(markup).not.toMatch(/disabled=""[^>]*>确认全部现金交接/);
   });
 
   it("现金加载失败显示重试，金额留空并禁用结清操作", () => {
     const markup = render(null, [employee("first")], true);
     expect(markup).toContain("重新加载现金");
-    expect(markup).toMatch(/disabled=""[^>]*>一键全部结清/);
-    expect(markup).toMatch(/disabled=""[^>]*>标记全部结清/);
+    expect(markup).toMatch(/disabled=""[^>]*>确认全部现金交接/);
+    expect(markup).toMatch(/disabled=""[^>]*>确认现金交接/);
   });
 
   it("全部结清或没有员工时禁用批量结清", () => {
-    expect(render([cashRow("first", "SETTLED")])).toMatch(/disabled=""[^>]*>一键全部结清/);
+    expect(render([cashRow("first", "SETTLED")])).toMatch(/disabled=""[^>]*>确认全部现金交接/);
     const empty = render([], []);
-    expect(empty).toMatch(/disabled=""[^>]*>一键全部结清/);
+    expect(empty).toMatch(/disabled=""[^>]*>确认全部现金交接/);
     expect(empty).toContain("当日没有记工");
+  });
+
+  it("旧交接还有待发现金时保留一键确认，付清后显示现金已日结", () => {
+    const row = { ...cashRow("first", "SETTLED"), payout: {
+      cashCents: 2500, checkCents: 0, dailyCashCents: 2500, legacyCents: 0, directCents: 0, revision: "a".repeat(64),
+    } };
+    const markup = render([row], [employee("first")]);
+    expect(markup).toContain("当天待发现金 $25.00");
+    expect(markup).toContain("确认现金交接");
+    expect(markup).not.toMatch(/取消交接|登记日结现金|现金已日结/);
+    const settled = render([{ ...row, payout: { ...row.payout, cashCents: 0, dailyCashCents: 0 } }], [employee("first")]);
+    expect(settled).toContain("现金已日结");
+    expect(settled).toContain("取消交接");
   });
 
   it("现金数据没有对应员工时保持空值并禁止该行操作", () => {
     const markup = render([cashRow("second")], [employee("first")]);
     expect(markup).not.toContain("$40");
-    expect(markup).toMatch(/disabled=""[^>]*>标记全部结清/);
+    expect(markup).toMatch(/disabled=""[^>]*>确认现金交接/);
   });
 
   it("个人现金明细没有任何写入操作", () => {

@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](PRODUCT.zh-CN.md)**
 
-> Applies to version: `1.77.1`
+> Applies to version: `1.78.0`
 > Check basis: domain functions, shared contracts, API services and their tests. See [API](../engineering/API.md) for the HTTP fields, see [UI Design](../engineering/UI_DESIGN.md) for the layout, and see [Development Guide](../engineering/DEVELOPMENT.md) for the maintenance process.
 
 <a id="产品范围与数据原则"></a>
@@ -172,7 +172,7 @@ Let P be the main item, E be the add-on total, and D be the discount; CS/CC/GCS 
 
 - Store Settings has four independent rules for cash service wages, cash tips, card service wages and card tips. Card includes gift cards. The service wage basis comes from employee commissions and the existing receipt-source allocation. Each row specifies a check percentage from 0% to 100% and when to pay the remaining cash. New stores start with cash service wages and cash tips paid at daily closing (0% by check), and card service wages and card tips paid on the payroll cycle (100% by check). Settings prefills earlier unconfigured rows, which take effect on save. A blank store takes changes immediately. Stores with work or settlement activity start changes on the next store business day. Each date uses its effective version.
 - Round the check amount per employee, business day and earnings item to cents, then give cash the remainder. Daily cash becomes due at closing. The payroll cycle covers deferred cash, checks, and any unpaid daily cash. A cash tip given directly is credited to the employee when the work record is confirmed. Any other cash tip handled by the store enters the drawer before payout.
-- Record actual daily cash or interval payments in installments. The cash and check balances are tracked independently for the selected earnings, with earlier days applied first. Legacy cash handoff applies on dates and earnings items without a saved payout rule. Daily and interval payments share the same balance, and the drawer reflects posted cash on its payment date. Customer receipt records and frozen statements retain their original amounts.
+- In personal and store closing, Confirm cash handoff records the remaining daily cash due and marks the handoff settled in one step. Undoing the handoff reverses payments created by that action. Interval payments can still be recorded in installments. Cash and check balances are tracked independently for the selected earnings, with earlier days applied first. The shared balance includes earlier payments and the drawer reflects cash on its registration date. Dates and earnings without a saved payout rule use legacy settlement. Customer receipts and frozen statements keep their original amounts.
 
 ## Cash, daily full settlement and payroll ledger
 

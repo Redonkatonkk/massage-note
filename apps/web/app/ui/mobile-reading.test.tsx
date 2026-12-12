@@ -156,8 +156,8 @@ describe("mobile reading order and protected actions in actual components", () =
     const toggle = vi.fn(); const element = (cashRows: CashSettlementRow[] | null) => <ClosingEmployeeTable employees={[employee]} cashRows={cashRows} busy={false} cashLoadFailed={false} onReloadCash={noop} onSettleAll={noop} onToggleCash={toggle} />;
     await mount(element([cash])); const card = mobileCards()[0]!;
     expect(fact(card, "应提交店铺")).toBe(formatUsd(3200)); expect(card.textContent).not.toContain(formatUsd(999900));
-    await act(async () => button("标记全部结清", card).click()); expect(toggle).toHaveBeenCalledExactlyOnceWith(cash);
-    await mount(element(null)); expect(button("标记全部结清", mobileCards()[0]!).disabled).toBe(true);
+    await act(async () => button("确认现金交接", card).click()); expect(toggle).toHaveBeenCalledExactlyOnceWith(cash);
+    await mount(element(null)); expect(button("确认现金交接", mobileCards()[0]!).disabled).toBe(true);
   });
   it("distinguishes the monthly allocation from the full expense period, and opens the same period editor", async () => {
     const expense: ExpenseMonthResponse = { month: "2026-10", daysInMonth: 31, totalCents: "123456", dailyAverageCents: "3982", recurringCents: "123456", oneTimeCents: "0", missingPeriodCount: 0, itemSummaries: [{ itemId: "electric", allocatedCents: "123456", missingPeriodCount: 0 }], lines: [{ itemId: "electric", ruleId: "rule", name: "水电费", periodStart: "2026-10-01", periodEnd: "2026-11-30", periodAmountCents: "246912", allocatedCents: "123456", hasOverride: true }], items: [{ id: "electric", version: 4, name: "水电费", note: "", kind: "RECURRING", occurredOn: null, amountCents: null, deletedAt: null, rules: [{ id: "rule", startDate: "2026-10-01", endExclusive: null, unit: "MONTH", interval: 2, defaultAmountFrom: "2026-10-01", amountCents: "246912" }] }] };

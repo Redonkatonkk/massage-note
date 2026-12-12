@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.78.0 — 2026-12-12
+
+- Confirm cash handoff in one step from the personal statement or finance closing. The same action records the remaining cash due that day and marks it settled. Undoing the handoff reverses its payments. Apply the database migration and update NAS Web and API.
+
 ## 1.77.1 — 2026-12-11
 
 - Start the first voice transcription earlier at a quiet break. Later segments keep more speech together to preserve context for names and amounts.

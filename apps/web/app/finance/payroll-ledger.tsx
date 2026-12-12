@@ -10,7 +10,7 @@ export function PayrollLedger({ settlements, canManage, busy, onEdit, onDelete, 
   const scope = (item: PayrollSettlement) => item.paymentScope === "CASH" ? "现金" : item.paymentScope === "NON_CASH" ? "刷卡＋礼物卡" : item.paymentScope === "ALL" ? "全部" : "历史记录未指定";
   const amountType = (item: PayrollSettlement) => item.amountType === "SERVICE" ? "仅大费" : item.amountType === "TIP" ? "仅小费" : "大费＋小费";
   const payoutMethod = (item: PayrollSettlement) => item.confirmation?.payoutChannel === "CHECK" ? "支票" : item.confirmation?.payoutChannel === "CASH" ? (item.confirmation.dailyCashOnly ? "日结现金" : "现金") : null;
-  const actions = (item: PayrollSettlement) => !canManage ? null : item.deletedAt
+  const actions = (item: PayrollSettlement) => !canManage ? null : item.confirmation?.fromCashHandoff ? "在现金交接更正" : item.deletedAt
     ? <button className="table-action" type="button" disabled={busy} onClick={() => onRestore(item)}>恢复</button>
     : <><button className="table-action" type="button" disabled={busy} onClick={() => onEdit(item)}>修改</button><button className="table-action danger" type="button" disabled={busy} onClick={() => onDelete(item)}>删除</button></>;
   if (!settlements.length) return <p className="empty-state">还没有工资结算记录。</p>;

@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`1.77.1`
+> 适用版本：`1.78.0`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -503,7 +503,7 @@ v3 生成只采用前一非空营业日的 v3 标记及最终可见第一名，�
 
 `PATCH /stores/:storeId` 可传 `payrollPayoutRules`，包含 `CASH_SERVICE`、`CASH_TIP`、`NON_CASH_SERVICE`、`NON_CASH_TIP` 四项。每项用 `null` 沿用原规则，或传 `{ cashTiming, checkBps }`。现金时间为 `DAILY` 或 `PERIOD`，现金小费还可用 `DIRECT`。比例用 0 到 10000 的整数万分比。GET 和 PATCH 返回最新的 `payrollPayoutSettings: { effectiveFrom, rules }` 或 `null`。历史按各营业日的生效版本读取。创建店铺时，在首个营业日写入默认规则：两项现金来源当天日结，支票比例为 0；两项刷卡来源随工资周期发，支票比例为 10000 万分比。
 
-有配置的工资预览返回 `payment.payout`，包括 `cashCents`、`checkCents`、`dailyCashCents`、`legacyCents` 和 `directCents`。确认时沿用预览的工资范围和 revision，已配置项目附 `payoutChannel: "CASH" | "CHECK"`，沿用原规则的项目省略渠道。现金结算行和个人日结预览返回 `payout.revision`，供同一确认接口登记单日 `dailyCashOnly: true` 现金。账本保留实际发放方式和日结标记。
+有配置的工资预览返回 `payment.payout`，包括 `cashCents`、`checkCents`、`dailyCashCents`、`legacyCents` 和 `directCents`。确认时沿用预览的工资范围和 revision，已配置项目附 `payoutChannel: "CASH" | "CHECK"`，沿用原规则的项目省略渠道。将预览的 `payout.revision` 作为 `payoutRevision` 传给 `cash-settlements/.../settle` 或适用的 `settle-all` 项，即可在同一事务里确认现金交接并登记当天剩余待发现金。版本变化时返回冲突。取消交接只撤回由现金交接生成的工资付款。省略 `payoutRevision` 的现有请求和单独的 `dailyCashOnly: true` 工资确认仍可使用。
 
 ### 店内现金结算与首页余额
 

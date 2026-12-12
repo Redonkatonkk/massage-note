@@ -116,8 +116,10 @@ export function validateBackup(input: unknown): StoreBackup {
         if (!("amountBased" in row)) row.amountBased = false;
         if (!("payoutChannel" in row)) row.payoutChannel = null;
         if (!("dailyCashOnly" in row)) row.dailyCashOnly = false;
+        if (!("fromCashHandoff" in row)) row.fromCashHandoff = false;
         if (![null, "CASH", "CHECK"].includes(row.payoutChannel as string | null) ||
-            (row.dailyCashOnly === true && row.payoutChannel !== "CASH")) invalidBackup("工资发放记录无效");
+            (row.dailyCashOnly === true && row.payoutChannel !== "CASH") ||
+            (row.fromCashHandoff === true && (row.dailyCashOnly !== true || row.amountBased !== true))) invalidBackup("工资发放记录无效");
       }
       if (Object.keys(row).length !== fields.length || fields.some(field => !(field.name in row))) invalidBackup(`${table} 字段不完整或包含未知字段`);
       for (const field of fields) {

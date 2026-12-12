@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](API.zh-CN.md)**
 
-> Applies to version: `1.77.1`
+> Applies to version: `1.78.0`
 > The precise input fields are subject to the Zod schema of `packages/contracts/src`; this page is responsible for HTTP paths, common semantics and cross-end conventions.
 
 The HTTP API of this system is shared by current Chinese and English web applications and future native clients. The default prefix is `/api/v1`, all business amounts use integer cents, dates use `YYYY-MM-DD`, and time points use ISO 8601 strings with time zones.
@@ -557,7 +557,7 @@ The target store ID/code and current Owner account remain; the source Owner prof
 
 `PATCH /stores/:storeId` accepts optional `payrollPayoutRules` with the four keys `CASH_SERVICE`, `CASH_TIP`, `NON_CASH_SERVICE` and `NON_CASH_TIP`. Each takes `null` to inherit or `{ cashTiming, checkBps }`. Timing is `DAILY` or `PERIOD`, plus `DIRECT` for cash tips. Percentages use integer basis points from 0 to 10,000. GET and PATCH return the latest `payrollPayoutSettings: { effectiveFrom, rules }` or `null`. Historical reads select the version effective on each business date. Store creation saves the default rule on its first business date: daily cash for the two cash items (0 basis points by check), and payroll-cycle checks for the two card items (10,000 basis points).
 
-Settlement previews include `payment.payout` for configured earnings, with `cashCents`, `checkCents`, `dailyCashCents`, `legacyCents` and `directCents`. Confirm with the same earnings scope and revision, plus `payoutChannel: "CASH" | "CHECK"` for a configured payment. Omit the channel for inherited earnings. Cash settlement rows and personal closing previews supply `payout.revision` for single-day `dailyCashOnly: true` cash registration through the same confirmation endpoint. Ledger entries retain the actual method and daily designation.
+Settlement previews include `payment.payout` for configured earnings, with `cashCents`, `checkCents`, `dailyCashCents`, `legacyCents` and `directCents`. Confirm with the same earnings scope and revision, plus `payoutChannel: "CASH" | "CHECK"` for a configured payment. Omit the channel for inherited earnings. To confirm cash handoff and pay the remaining configured daily cash in one transaction, pass the preview's `payout.revision` as `payoutRevision` to `cash-settlements/.../settle` or on each applicable `settle-all` item. A changed revision returns a conflict. Reopening reverses only ledger payments created by cash handoff. Existing requests without `payoutRevision` and separate `dailyCashOnly: true` payroll confirmations still work.
 
 ### Store cash settlement and homepage balance
 

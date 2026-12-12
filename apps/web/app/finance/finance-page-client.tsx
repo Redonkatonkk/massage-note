@@ -19,7 +19,7 @@ import { LatestRequest } from "../../lib/latest-request";
 import { ApiError, apiRequest, errorMessage } from "../../lib/api";
 import { hasBlockingClosingWarnings, hasUnsettledClosingCash } from "../../lib/closing";
 import { formatUsd, formatUsdPrecise } from "../../lib/money";
-import { registerDailyPayrollCash } from "../../lib/payroll-settlement";
+import { isDailyCashSettled } from "../../lib/payroll-settlement";
 import type {
   CashSettlementResponse,
   CashSettlementRow,
@@ -396,21 +396,17 @@ export function FinancePageClient() {
   }
 
   async function toggleCash(row: CashSettlementRow) {
-    const reason = row.status === "SETTLED" ? (await decision.prompt("请填写取消结清原因", { action: "取消结清", required: true }))?.trim() : undefined;
-    if (row.status === "SETTLED" && !reason) return;
+    if (!membership) return;
+    const settled = isDailyCashSettled(row.status, row.payout);
+    const reason = settled ? (await decision.prompt("请填写取消结清原因", { action: "取消交接", required: true }))?.trim() : undefined;
+    if ((settled && !reason) || dayScope.current !== currentDayScope) return;
     await mutateCash(async () => {
-      await apiRequest(`/stores/${membership!.store.id}/cash-settlements/${cashDate}/${row.membershipId}/${row.status === "SETTLED" ? "reopen" : "settle"}`, {
-        method: "POST", idempotent: true, body: { version: row.version, dailySettlementEnabled: row.dailySettlementEnabled ?? false, ...(reason ? { reason } : {}) },
+      await apiRequest(`/stores/${membership.store.id}/cash-settlements/${cashDate}/${row.membershipId}/${settled ? "reopen" : "settle"}`, {
+        method: "POST", idempotent: true, body: settled ? { version: row.version, reason } : {
+          version: row.version, dailySettlementEnabled: row.dailySettlementEnabled ?? false, payoutRevision: row.payout?.revision,
+        },
       });
     });
-  }
-
-  async function payDailyCash(row: CashSettlementRow) {
-    if (!membership || !row.payout?.dailyCashCents) return;
-    const payout = row.payout;
-    const value = await decision.prompt(`${row.displayName} 当天待发现金 ${formatUsdPrecise(payout.dailyCashCents)}。请输入实付金额（美元）。`, { action: "登记日结现金", required: true });
-    if (!value || dayScope.current !== currentDayScope) return;
-    await mutateCash(() => registerDailyPayrollCash(membership.store.id, row.membershipId, cashDate, payout, value));
   }
 
   function openWarningRecord(recordId: string) {
@@ -526,10 +522,14 @@ export function FinancePageClient() {
               onReloadCash={() => void run(loadCash)}
               onSettleAll={() => void run(() => mutateCash(async () => {
                 if (!cashData) return;
-                await apiRequest(`/stores/${membership.store.id}/cash-settlements/${cashDate}/settle-all`, { method: "POST", idempotent: true, body: { settlements: cashData.rows.map(row => ({ membershipId: row.membershipId, version: row.version, dailySettlementEnabled: row.dailySettlementEnabled ?? false, ...(row.note ? { note: row.note } : {}) })) } });
+                await apiRequest(`/stores/${membership.store.id}/cash-settlements/${cashDate}/settle-all`, {
+                  method: "POST", idempotent: true, body: { settlements: cashData.rows.map(row => ({
+                    membershipId: row.membershipId, version: row.version, dailySettlementEnabled: row.dailySettlementEnabled ?? false,
+                    payoutRevision: row.payout?.revision,
+                  })) },
+                });
               }))}
               onToggleCash={row => void run(() => toggleCash(row))}
-              onRegisterPayout={row => void run(() => payDailyCash(row))}
             />
           </ClosingWorkspace>
         </section>
@@ -541,7 +541,7 @@ export function FinancePageClient() {
           <section className="personal-cash-settlement">
             <h2 className="table-title">现金结算</h2>
             {cashData ? cashData.rows.filter(row => row.membershipId === membership.id).map(row => <div key={row.membershipId}>
-              <p>{row.payout ? `当天待发现金 ${formatUsdPrecise(row.payout.dailyCashCents)}` : row.status === "SETTLED" ? "已全部结清" : "未结清"}</p>
+              <p>{row.payout && row.payout.dailyCashCents > 0 ? `当天待发现金 ${formatUsdPrecise(row.payout.dailyCashCents)}` : isDailyCashSettled(row.status, row.payout) ? "现金已日结" : "现金尚未结清"}</p>
               <dl className="personal-cash-amounts"><div><dt>应提交店铺</dt><dd>{money(row.cashToSubmitToStoreCents)}</dd></div><div><dt>员工应保留</dt><dd>{money(row.cashRetainedCents)}</dd></div></dl>
               <CashSettlementDetails row={row} />
             </div>) : <p className="field-help">{cashLoadFailed ? "现金结算暂不可用" : "正在加载现金结算…"}{cashLoadFailed && <button className="secondary-action compact" type="button" disabled={busy} onClick={() => void run(loadCash)}>重新加载现金</button>}</p>}

@@ -811,7 +811,7 @@ export interface PayrollSettlement {
   totalPaidCents: number;
   paymentMethod: "CASH" | "CARD" | "CHECK" | "ZELLE" | "OTHER";
   paymentScope: EmployeeSettlementPaymentScope | null;
-  confirmation?: { payoutChannel: "CASH" | "CHECK" | null; dailyCashOnly: boolean } | null;
+  confirmation?: { payoutChannel: "CASH" | "CHECK" | null; dailyCashOnly: boolean; fromCashHandoff?: boolean } | null;
   amountType?: EmployeeSettlementAmountType;
   note: string;
   createdBy: string;

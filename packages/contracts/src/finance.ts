@@ -38,9 +38,11 @@ export const cancelBusinessDayClosingSchema = z.object({
 });
 
 const expectedSettlementVersionSchema = z.number().int().min(0);
+const cashSettlementPayoutRevisionSchema = z.string().regex(/^[a-f0-9]{64}$/).optional();
 
 export const settleCashSchema = z.object({
   dailySettlementEnabled: z.boolean().optional(),
+  payoutRevision: cashSettlementPayoutRevisionSchema,
   version: expectedSettlementVersionSchema,
   note: z.string().trim().max(1_000).optional(),
 });
@@ -56,6 +58,7 @@ export const settleAllCashSchema = z.object({
       z.object({
         membershipId: uuidSchema,
         dailySettlementEnabled: z.boolean().optional(),
+        payoutRevision: cashSettlementPayoutRevisionSchema,
         version: expectedSettlementVersionSchema,
         note: z.string().trim().max(1_000).optional(),
       }),

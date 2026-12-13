@@ -46,7 +46,12 @@ describe("营业日日历折后营业额", () => {
 });
 
 function averageFixture(role: "OWNER" | "MANAGER" | "EMPLOYEE" = "OWNER", closed = true) {
+  const transaction = {
+    store: { findUniqueOrThrow: vi.fn().mockResolvedValue({ timezone: "America/New_York", cashSettlementEnabled: false }) },
+    auditLog: { findMany: vi.fn().mockResolvedValue([]) },
+  };
   const prisma = {
+    $transaction: vi.fn(async (callback: (client: typeof transaction) => Promise<unknown>) => callback(transaction)),
     expenseItem: { findMany: vi.fn().mockResolvedValue([]) },
     store: { findFirst: vi.fn().mockResolvedValue({ timezone: "America/New_York", businessCutoffLocal: "22:00", nextGiftCardSerialNumber: 1 }) },
     dailyBoard: { findUnique: vi.fn().mockResolvedValue(null) },

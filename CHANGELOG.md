@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.79.3 — 2026-12-13
+
+- Use the cash drawer settings effective on the selected business day. Opening cash changes apply from the day they are saved and leave earlier balances on their previous settings. Recover existing changes from store audits. No database migration is required.
+
 ## 1.79.2 — 2026-12-13
 
 - Batch payroll reads for the board, daily closing and cash handoffs. Preserve each employee’s payment order and revision checks. Test concurrent settlement and rollback of the entire batch.

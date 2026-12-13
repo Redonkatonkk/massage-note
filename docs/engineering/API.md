@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](API.zh-CN.md)**
 
-> Applies to version: `1.79.2`
+> Applies to version: `1.79.3`
 > See `packages/contracts/src` for Zod request schemas and shared response types. This guide covers HTTP routes, permissions and client behavior.
 
 The HTTP API of this system is shared by current Chinese and English web applications and future native clients. The default prefix is `/api/v1`, all business amounts use integer cents, dates use `YYYY-MM-DD`, and time points use ISO 8601 strings with time zones.
@@ -585,7 +585,7 @@ Settlement previews include `payment.payout` for configured earnings, with `cash
 
 ### Store cash settlement and homepage balance
 
-`GET/PATCH /stores/:storeId` includes `cashSettlementEnabled` (default false), `cashSettlementCycle` (`WEEKLY` by default or `MONTHLY`), `cashResetWeekday` (Monday=1 through Sunday=7, default 1), `cashResetMonthDay` (1–31, default 1), and `cashResetAmountCents` (nonnegative safe integer cents, default 0). PATCH submits all five together with the existing version, settings permission, idempotency and audit protections. Resets happen at business-day opening; short months use their last day. Full/demo backups preserve the settings; verified older backups missing all five fields default to disabled, while partial groups are rejected.
+`GET/PATCH /stores/:storeId` includes `cashSettlementEnabled` (default false), `cashSettlementCycle` (`WEEKLY` by default or `MONTHLY`), `cashResetWeekday` (Monday=1 through Sunday=7, default 1), `cashResetMonthDay` (1–31, default 1), and `cashResetAmountCents` (nonnegative safe integer cents, default 0). PATCH submits all five together with the existing version, settings permission, idempotency and audit protections. Resets happen at business-day opening; short months use their last day. Full/demo backups preserve the settings; verified older backups missing all five fields default to disabled, while partial groups are rejected. The setting change applies from the save date in the store time zone. Cash balances for earlier business dates use the settings recorded for those dates. The selected settings determine the usual reset date and opening cash for the calculation.
 
 `GET /stores/:storeId/boards/:businessDate` returns `rows[].cashSettled` and `rows[].cashUnsettled` for the selected date and visible roster scope. `cashUnsettled` is true on a closed day when a regular employee has a positive settlement amount under the closing preview rules and lacks an active settlement. `statistics.cashBalance` uses `{ enabled, resetDate, balanceCents, missingClosingDates }` for owners and managers viewing the current or a closed business day. When enabled, the API reads confirmed, undeleted cash service receipts, valid cash gift-card sales and active `SETTLED` employee payouts for the inclusive reset period in one repeatable-read transaction. Legacy closings can be read from those sources, so `missingClosingDates` is retained as an empty list for compatibility. The cumulative balance is calculated on read.
 

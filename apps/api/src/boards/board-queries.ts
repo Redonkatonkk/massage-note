@@ -1,5 +1,5 @@
 import { dateAtUtc } from "../common/utc-date.js";
-import { readCashBalance, savedCashChange } from "./cash-balance.js";
+import { readBoardCashBalance, savedCashChange } from "./cash-balance.js";
 import { businessDateFor, deviceNow, deviceTimezone } from "../common/device-time.js";
 import { Prisma, type User } from "@massage-note/database";
 import { activeDispatchRule } from "../stores/dispatch-rules.js";
@@ -295,9 +295,7 @@ export class BoardQueries {
     statistics.storeIncomeCents = calculateStoreIncome(statistics);
     const cashChangeCents = mayReadStoreFinance ? savedCashChange(closing?.totalsSnapshotJson) : null;
     const cashBalance = mayReadStoreFinance && (closing || businessDate === currentDate)
-      ? store.cashSettlementEnabled
-        ? await this.prisma.$transaction(transaction => readCashBalance(transaction, storeId, businessDate, store), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
-        : { enabled: false, resetDate: null, balanceCents: null, missingClosingDates: [] as string[] }
+      ? await this.prisma.$transaction(transaction => readBoardCashBalance(transaction, storeId, businessDate), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
       : null;
     return {
       id: board?.id ?? null,

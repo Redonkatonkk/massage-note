@@ -15,6 +15,7 @@ import { dispatchRuleIdSchema, fullTimePartTimeDispatchRule } from "@massage-not
 import { businessDateFor, hasStoreCapability } from "@massage-note/domain";
 import { lockBusinessDay } from "../common/business-day-lock.js";
 import { payrollPayoutHistory } from "../finance/payroll-payout-rules.js";
+import { cashSettlementSettingsChanged } from "./cash-settlement-settings.js";
 import { dispatchSmsSettingsSelect, updateDispatchSmsSettings } from "./dispatch-sms-settings.js";
 import { activeDispatchRule, selectedDispatchRule } from "./dispatch-rules.js";
 import { StoreAccessService } from "./store-access.service.js";
@@ -249,6 +250,9 @@ export class StoreManagementService {
         const updated = await transaction.store.findUniqueOrThrow({
           where: { id: storeId },
         });
+        const cashSettingsDate = cashSettlementSettingsChanged(current, updated)
+          ? new Date(businessDateFor({ startAt: new Date(), timezone: updated.timezone }))
+          : null;
         await updateDispatchSmsSettings(transaction, current, updated, input.dispatchSms, {
           userId: actor.id, membershipId: actorMembership.id, requestId,
         });
@@ -261,6 +265,7 @@ export class StoreManagementService {
             action: "store.settings_updated",
             entityType: "store",
             entityId: storeId,
+            businessDate: cashSettingsDate,
             beforeJson: storeSnapshot(current),
             afterJson: storeSnapshot(updated),
             requestId,

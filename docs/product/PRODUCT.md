@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](PRODUCT.zh-CN.md)**
 
-> Applies to version: `1.79.2`
+> Applies to version: `1.79.3`
 > Check basis: domain functions, shared contracts, API services and their tests. See [API](../engineering/API.md) for the HTTP fields, see [UI Design](../engineering/UI_DESIGN.md) for the layout, and see [Development Guide](../engineering/DEVELOPMENT.md) for the maintenance process.
 
 <a id="产品范围与数据原则"></a>
@@ -206,7 +206,7 @@ Let P be the main item, E be the add-on total, and D be the discount; CS/CC/GCS 
 
 ## Daily closing and automatic sending
 
-- Store cash settlement defaults to disabled. When enabled, Business overview shows the cash balance for the current business day and closed dates. Add the opening balance, confirmed cash service receipts and valid cash gift-card sales from the reset day through the selected day, then subtract settled employee cash wages. Ordinary settlement deducts cash wages actually retained by the employee. Daily full settlement deducts all service wages plus card and gift-card tips. Under inherited rules, the balance excludes owner and manager wages and cash tips. Configured payouts also count cash tips held by the store and posted cash wages. Undoing a settlement restores the deducted amount. Weekly resets can start on any weekday. Monthly resets use day 1–31, clamped to the last day of short months. Both reset at business-day opening. The balance keeps exact cents and may be negative. Reason: unposted wages should not reduce the drawer balance, and a late settlement must update it even after closing.
+- Store cash settlement defaults to disabled. When enabled, Business overview shows the cash balance for the current business day and closed dates. Add the opening balance, confirmed cash service receipts and valid cash gift-card sales from the reset day through the selected day, then subtract settled employee cash wages. Ordinary settlement deducts cash wages actually retained by the employee. Daily full settlement deducts all service wages plus card and gift-card tips. Under inherited rules, the balance excludes owner and manager wages and cash tips. Configured payouts also count cash tips held by the store and posted cash wages. Undoing a settlement restores the deducted amount. Weekly resets can start on any weekday. Monthly resets use day 1–31, clamped to the last day of short months. Both reset at business-day opening. A settings change applies on the save date in the store time zone and on later dates. Earlier balances use the settings effective on their own business dates. The balance keeps exact cents and may be negative. Reason: unposted wages should not reduce the drawer balance, and a late settlement must update it even after closing.
 
 - Owners and managers can close, force close, reopen or leave a day open. A regular employee with a positive cash payout due triggers an explicit force-close confirmation and blocks automatic closing. Owners, managers and employees with zero due are exempt. Force closing keeps cash pending until it is settled. Reopening preserves the day’s employee cash settlements. Reason: cash handoff needs an explicit decision when closing with unpaid staff.
 - Closing checks cover pending payment, unconfirmed tips, payment differences, missing end times and unsettled employee cash. Manual price changes are advisory for manual closing. Forcing a close with work record issues requires a reason. The cash-only confirmation records its own reason. Reason: the audit preserves what the manager confirmed.

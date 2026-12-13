@@ -1228,13 +1228,21 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     const readOpenDay = (userId = managerId, currentDate = dates[1]!) => deviceTimeContext.run({
       timezone: "America/New_York", now: new Date(`${currentDate}T18:00:00Z`),
     }, () => boards.getBoard(actor(userId), storeId, dates[1]!));
+    async function updateSettings(userId: string, at: string, input: Parameters<StoreManagementService["update"]>[2], key = randomUUID()) {
+      vi.setSystemTime(new Date(at));
+      try {
+        return await management.update(actor(userId), storeId, input, key, key);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
     expect((await read()).statistics.cashBalance).toMatchObject({ enabled: false, balanceCents: null });
     expect((await readOpenDay()).statistics.cashBalance).toMatchObject({ enabled: false, balanceCents: null });
     const current = await management.get(actor(managerId), storeId);
     const settings = { version: current.version, cashSettlementEnabled: true, cashSettlementCycle: "WEEKLY" as const, cashResetWeekday: 1, cashResetMonthDay: 1, cashResetAmountCents: 20000 };
     const key = randomUUID();
-    const updated = await management.update(actor(managerId), storeId, settings, key, key);
-    expect(await management.update(actor(managerId), storeId, settings, key, key)).toMatchObject({ id: updated.id, version: updated.version });
+    const updated = await updateSettings(managerId, "2025-03-03T15:00:00Z", settings, key);
+    expect(await updateSettings(managerId, "2025-03-03T15:00:00Z", settings, key)).toMatchObject({ id: updated.id, version: updated.version });
     await expect(management.update(actor(managerId), storeId, settings, randomUUID(), randomUUID())).rejects.toBeInstanceOf(ConflictException);
     await expect(management.update(actor(employeeId), storeId, { ...settings, version: updated.version }, randomUUID(), randomUUID())).rejects.toBeInstanceOf(ForbiddenException);
     expect((await read()).statistics.cashBalance).toEqual({ enabled: true, resetDate: dates[0], balanceCents: 36501, missingClosingDates: [] });
@@ -1255,8 +1263,9 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
       { version: wednesdayRow.version, dailySettlementEnabled: true }, randomUUID(), randomUUID());
     expect((await read()).statistics.cashBalance?.balanceCents).toBe(26800);
     expect((await readOpenDay(ownerId)).statistics.cashBalance?.balanceCents).toBe(28501);
-    const changed = await management.update(actor(ownerId), storeId, { ...settings, version: updated.version, cashResetAmountCents: 0 }, randomUUID(), randomUUID());
+    const changed = await updateSettings(ownerId, "2025-03-06T03:00:00Z", { ...settings, version: updated.version, cashResetAmountCents: 0 });
     expect((await read()).statistics.cashBalance?.balanceCents).toBe(6800);
+    expect((await readOpenDay()).statistics.cashBalance).toMatchObject({ resetDate: dates[0], balanceCents: 28501 });
     expect((await prisma.businessDayClosing.findUniqueOrThrow({ where: { id: wednesday.closing.id } })).totalsSnapshotJson).toEqual(wednesday.closing.totalsSnapshotJson);
     await closings.cancel(actor(managerId), storeId, dates[0]!, { version: monday.closing.version }, randomUUID(), randomUUID());
     expect((await read()).statistics.cashBalance?.balanceCents).toBe(6800);
@@ -1264,16 +1273,21 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     expect((await read()).statistics.cashBalance?.balanceCents).toBe(6800);
     await prisma.businessDayClosing.update({ where: { id: reclosed.closing.id }, data: { totalsSnapshotJson: { store: {} } } });
     expect((await read()).statistics.cashBalance).toMatchObject({ balanceCents: 6800, missingClosingDates: [] });
-    expect((await readOpenDay()).statistics.cashBalance).toMatchObject({ balanceCents: 8501, missingClosingDates: [] });
+    expect((await readOpenDay()).statistics.cashBalance).toMatchObject({ balanceCents: 28501, missingClosingDates: [] });
     await closings.cancel(actor(managerId), storeId, dates[0]!, { version: reclosed.closing.version }, randomUUID(), randomUUID());
     await closings.close(actor(managerId), storeId, dates[0]!, { force: false }, randomUUID(), randomUUID());
     expect((await read()).statistics.cashBalance?.balanceCents).toBe(6800);
-    const shifted = await management.update(actor(managerId), storeId, { ...settings, version: changed.version, cashResetAmountCents: 0, cashResetWeekday: 3 }, randomUUID(), randomUUID());
+    const shifted = await updateSettings(managerId, "2025-03-06T03:30:00Z", { ...settings, version: changed.version, cashResetAmountCents: 0, cashResetWeekday: 3 });
     expect((await read()).statistics.cashBalance).toMatchObject({ resetDate: dates[2], balanceCents: -1701 });
+    expect((await readOpenDay()).statistics.cashBalance).toMatchObject({ resetDate: dates[0], balanceCents: 28501 });
     await cash.reopen(actor(managerId), storeId, dates[2]!, employeeMembershipId, { version: paid.version }, randomUUID(), randomUUID());
     expect((await read()).statistics.cashBalance?.balanceCents).toBe(5000);
-    await management.update(actor(managerId), storeId, { ...settings, version: shifted.version, cashSettlementEnabled: false }, randomUUID(), randomUUID());
-    expect((await read()).statistics.cashBalance).toMatchObject({ enabled: false, balanceCents: null });
+    await updateSettings(managerId, "2025-03-06T16:00:00Z", { ...settings, version: shifted.version, cashSettlementEnabled: false });
+    expect((await read()).statistics.cashBalance).toMatchObject({ enabled: true, balanceCents: 5000 });
+    const nextDay = "2025-03-06";
+    const nextBoard = await deviceTimeContext.run({ timezone: "America/New_York", now: new Date(`${nextDay}T18:00:00Z`) },
+      () => boards.getBoard(actor(managerId), storeId, nextDay));
+    expect(nextBoard.statistics.cashBalance).toMatchObject({ enabled: false, balanceCents: null });
     await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { dailySettlementEnabled: false } });
   });
 

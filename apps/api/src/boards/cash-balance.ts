@@ -2,6 +2,7 @@ import { Prisma, type Store } from "@massage-note/database";
 import { calculateCashBalance, cashResetDate } from "@massage-note/domain";
 import { drawerHandoffPaidCents } from "../finance/handoff-splits.js";
 import { payrollPayoutHistory, readCashTipHandling } from "../finance/payroll-payout-rules.js";
+import { cashSettlementSettingsOn, cashSettlementSettingsSelect, type CashSettlementSettings } from "../stores/cash-settlement-settings.js";
 
 export function savedCashChange(snapshot: Prisma.JsonValue | undefined): number | null {
   const store = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) ? snapshot.store : null;
@@ -9,7 +10,18 @@ export function savedCashChange(snapshot: Prisma.JsonValue | undefined): number 
   return typeof change === "number" && Number.isSafeInteger(change) ? change : null;
 }
 
-export type CashSettings = Pick<Store, "cashSettlementEnabled" | "cashSettlementCycle" | "cashResetWeekday" | "cashResetMonthDay" | "cashResetAmountCents"> & Partial<Pick<Store, "payrollPayoutRules">>;
+type CashSettings = CashSettlementSettings & Partial<Pick<Store, "payrollPayoutRules">>;
+
+export async function readBoardCashBalance(client: Prisma.TransactionClient, storeId: string, businessDate: string) {
+  const store = await client.store.findUniqueOrThrow({
+    where: { id: storeId },
+    select: { ...cashSettlementSettingsSelect, timezone: true, payrollPayoutRules: true },
+  });
+  const settings = await cashSettlementSettingsOn(client, storeId, businessDate, store);
+  return settings.cashSettlementEnabled
+    ? readCashBalance(client, storeId, businessDate, { ...settings, payrollPayoutRules: store.payrollPayoutRules })
+    : { enabled: false, resetDate: null, balanceCents: null, missingClosingDates: [] as string[] };
+}
 
 /** Read receipts and posted payouts at the same point in time. */
 export async function readCashBalance(client: Prisma.TransactionClient, storeId: string, businessDate: string, settings: CashSettings) {

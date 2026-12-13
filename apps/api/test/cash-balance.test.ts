@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Prisma } from "@massage-note/database";
 import { readCashBalance } from "../src/boards/cash-balance.js";
+import { cashSettlementSettingsOn } from "../src/stores/cash-settlement-settings.js";
 
 const settings = { cashSettlementEnabled: true, cashSettlementCycle: "WEEKLY", cashResetWeekday: 1, cashResetMonthDay: 1, cashResetAmountCents: 20000n };
 function fixture() {
@@ -13,6 +14,23 @@ function fixture() {
 }
 
 describe("cash balance", () => {
+  it("uses the store-local effective day and recovers the prior opening from legacy audits", async () => {
+    const current = { ...settings, timezone: "America/New_York", cashResetAmountCents: 50000n };
+    const snapshot = (cents: string, version: number) => ({ ...current, cashResetAmountCents: cents, version });
+    const findMany = vi.fn().mockResolvedValue([
+      { action: "store.settings_updated", businessDate: new Date("2025-12-11"), createdAt: new Date("2025-12-11T18:00Z"),
+        beforeJson: snapshot("40000", 3), afterJson: snapshot("50000", 4) },
+      { action: "store.settings_updated", businessDate: new Date("2025-12-11"), createdAt: new Date("2025-12-11T18:00Z"),
+        beforeJson: snapshot("30000", 2), afterJson: snapshot("40000", 3) },
+      { action: "store.settings_updated", businessDate: null, createdAt: new Date("2025-12-11T03:21Z"),
+        beforeJson: snapshot("20000", 1), afterJson: snapshot("30000", 2) },
+    ]);
+    const client = { auditLog: { findMany } } as unknown as Pick<Prisma.TransactionClient, "auditLog">;
+    await expect(cashSettlementSettingsOn(client, "store", "2025-12-09", current)).resolves.toMatchObject({ cashResetAmountCents: 20000n });
+    await expect(cashSettlementSettingsOn(client, "store", "2025-12-10", current)).resolves.toMatchObject({ cashResetAmountCents: 30000n });
+    await expect(cashSettlementSettingsOn(client, "store", "2025-12-11", current)).resolves.toMatchObject({ cashResetAmountCents: 50000n });
+  });
+
   it("includes confirmed receipts and only posted employee payouts within the inclusive reset period", async () => {
     const test = fixture();
     expect(await test.read()).toEqual({ enabled: true, resetDate: "2026-11-09", balanceCents: 31501, missingClosingDates: [] });

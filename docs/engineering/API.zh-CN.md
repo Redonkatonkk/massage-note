@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`1.79.2`
+> 适用版本：`1.79.3`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -531,7 +531,7 @@ v3 生成只采用前一非空营业日的 v3 标记及最终可见第一名，�
 
 ### 店内现金结算与首页余额
 
-`GET/PATCH /stores/:storeId` 包含 `cashSettlementEnabled`（默认 false）、`cashSettlementCycle`（默认 `WEEKLY`，可选 `MONTHLY`）、`cashResetWeekday`（周一=1 至周日=7，默认 1）、`cashResetMonthDay`（1–31，默认 1）和 `cashResetAmountCents`（非负安全整数美分，默认 0）。PATCH 五项一起提交，沿用版本、设置权限、幂等和审计保护。重置发生在营业开始时，短月取最后一天。完整／演示备份保留设置；校验通过的旧备份五项全部缺失时默认关闭，部分缺失则拒绝。
+`GET/PATCH /stores/:storeId` 包含 `cashSettlementEnabled`（默认 false）、`cashSettlementCycle`（默认 `WEEKLY`，可选 `MONTHLY`）、`cashResetWeekday`（周一=1 至周日=7，默认 1）、`cashResetMonthDay`（1–31，默认 1）和 `cashResetAmountCents`（非负安全整数美分，默认 0）。PATCH 五项一起提交，沿用版本、设置权限、幂等和审计保护。重置发生在营业开始时，短月取最后一天。完整／演示备份保留设置；校验通过的旧备份五项全部缺失时默认关闭，部分缺失则拒绝。设置变更从店铺时区的保存当天生效，更早的营业日沿用当时的设置。用所选营业日有效的设置计算重置日和期初现金。
 
 `GET /stores/:storeId/boards/:businessDate` 为所选日期和可查看的员工行返回 `rows[].cashSettled` 和 `rows[].cashUnsettled`。日结后，普通员工按日结预览口径有应结金额且缺少有效结清记录时，`cashUnsettled` 为真。店长和经理查看当前或已日结日期时得到 `statistics.cashBalance`，结构为 `{ enabled, resetDate, balanceCents, missingClosingDates }`。开启时，在同一个可重复读事务中查询重置日到所选日期的有效已确认现金大费、卖卡现金及普通员工有效的 `SETTLED` 支付，含首尾两天。旧日结同样读取这些来源，`missingClosingDates` 保留为空列表以兼容旧客户端。累计余额按查询实时计算。
 

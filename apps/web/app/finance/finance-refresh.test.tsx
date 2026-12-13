@@ -157,3 +157,41 @@ it("retries a failed monthly query using its applied highlight condition", async
   expect(reports.every(([path]) => new URL(String(path), "http://local").searchParams.get("highlightFilter") === "ONLY_HIGHLIGHTED")).toBe(true);
   expect(container.querySelector(".export-link")).not.toBeNull();
 });
+
+it.each([
+  ["closing", "/closings/2026-10-22/preview"],
+  ["payroll", "/payroll-settlements"],
+  ["giftCards", "/gift-card-sales"],
+])("shows a retry for %s without presenting a failed read as an empty result", async (tab, endpoint) => {
+  window.history.replaceState(null, "", `/finance?tab=${tab}`);
+  let fail = true;
+  request.mockImplementation(async path => {
+    if (String(path).includes(endpoint) && fail) throw new Error("offline");
+    return demoRequest(String(path));
+  });
+  await act(async () => root.render(<FinancePageClient />));
+  expect(container.querySelector(".finance-read-error")?.textContent).toContain("暂时无法读取财务数据");
+  expect(container.textContent).not.toContain("还没有工资结算记录");
+  fail = false;
+  await act(async () => container.querySelector<HTMLButtonElement>(".finance-read-error button")!.click());
+  expect(container.querySelector(".finance-read-error")).toBeNull();
+  expect(request.mock.calls.filter(([path]) => String(path).includes(endpoint))).toHaveLength(2);
+});
+
+it("does not fetch unrelated ledgers when opening a monthly report", async () => {
+  window.history.replaceState(null, "", "/finance?tab=summary");
+  await act(async () => root.render(<FinancePageClient />));
+  expect(request.mock.calls.some(([path]) => /\/(closings|cash-settlements|payroll-settlements|gift-card-sales)\b/.test(String(path)))).toBe(false);
+});
+
+it("ignores a late report detail error after moving to another tab", async () => {
+  window.history.replaceState(null, "", "/finance?tab=summary");
+  await act(async () => root.render(<FinancePageClient />));
+  let reject!: (error: Error) => void;
+  request.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+  await act(async () => container.querySelector<HTMLButtonElement>(".monthly-finance__metrics button")!.click());
+  await click("日结");
+  await act(async () => reject(new Error("Old report error")));
+  expect(container.textContent).not.toContain("Old report error");
+  expect(container.querySelector(".closing-status")).not.toBeNull();
+});

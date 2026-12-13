@@ -456,6 +456,9 @@ input, select, textarea { accent-color: var(--brand); transition: border-color v
 .personal-cash-settlement { margin-bottom: 20px; }
 
 .personal-cash-amounts { display: flex; flex-wrap: wrap; gap: 12px 24px; }
+.finance-read-error { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0; }
+.finance-shell .record-facts dd, .closing-cash-details dd, .personal-cash-amounts dd { font-variant-numeric: tabular-nums; }
+.personal-cash-amounts > div, .finance-shell .mobile-data-card__status { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .personal-cash-amounts dd { margin: 4px 0 0; font-weight: 700; }
 
 /* Operating expenses use the existing finance palette and shared table controls. */

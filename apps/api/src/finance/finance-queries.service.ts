@@ -1,4 +1,5 @@
-import { dateAtUtc } from "../common/utc-date.js";
+import type { StoreRole } from "@massage-note/contracts";
+import { dateAtUtc, dateOnly } from "../common/utc-date.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import {
   BadRequestException,
@@ -23,7 +24,6 @@ import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 import { payrollPayoutHistory, readCashTipHandling } from "./payroll-payout-rules.js";
 
-const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
 
 interface FinanceTotals {
   itemCount: number;
@@ -96,13 +96,13 @@ export class FinanceQueriesService {
       FinanceTotals & {
         membershipId: string;
         displayName: string;
-        role: string;
+        role: StoreRole;
         defaultCommissionBps: number | null;
         hasDifferentItemCommission: boolean;
       }
     >();
     const days = new Map<string, FinanceTotals & { businessDate: string }>();
-    const dailyWorkers = new Map<string, { role: string; incomeCents: bigint }[]>();
+    const dailyWorkers = new Map<string, { role: StoreRole; incomeCents: bigint }[]>();
     let durationMinutes = 0;
     let timedRecordCount = 0;
     let confirmedServiceCents = 0n;

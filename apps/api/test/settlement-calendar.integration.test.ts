@@ -478,4 +478,112 @@ describe.skipIf(!enabled).sequential("工资日历、抵扣与结清事务", () 
     await payCheck((await payments.preview(owner, storeId, q)).payment.revision);
     await expect(payroll.restore(owner, storeId, original.id, { version: removed.version }, key(), key())).rejects.toBeInstanceOf(ConflictException);
   });
+
+  it.each([["DIRECT", 8300], ["DAILY", 9300]] as const)("每日结清覆盖周期支票，现金小费 %s，撤销恢复钱匣子", async (timing, amount) => {
+    const date = timing === "DIRECT" ? "2026-10-06" : "2026-10-07";
+    const settings = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
+    const period = { cashTiming: "PERIOD", checkBps: 10000 };
+    const store = await prisma.store.update({ where: { id: storeId }, data: { payrollPayoutRules: [
+      ...(settings.payrollPayoutRules as []), { effectiveFrom: date, rules: {
+        CASH_SERVICE: period, CASH_TIP: { cashTiming: timing, checkBps: 0 }, NON_CASH_SERVICE: period, NON_CASH_TIP: period,
+      } },
+    ] } });
+    const setDaily = (dailySettlementEnabled: boolean) =>
+      prisma.storeMembership.update({ where: { id: membershipId }, data: { dailySettlementEnabled } });
+    await setDaily(false);
+    await record(date);
+    const personal = () => closings.previewMember(owner, storeId, date, membershipId);
+    const old = await personal();
+    expect(old.payout?.checkCents).toBe(8300);
+    await setDaily(true);
+    const due = await personal();
+    expect(due.dailySettlementEnabled).toBe(true);
+    expect(due.payout).toMatchObject({ dailyCashCents: amount, legacyDailyCashCents: 0, directCents: 9300 - amount, checkCents: 0 });
+    expect(due.payout!.revision).not.toBe(old.payout!.revision);
+    const postingDate = businessDateFor({ startAt: new Date(), timezone: store.timezone });
+    const drawer = async () => (await readCashBalance(prisma, storeId, postingDate, store)).balanceCents;
+    const before = await drawer();
+    const paid = await cash.settle(owner, storeId, date, membershipId, {
+      version: 0, dailySettlementEnabled: true, payoutRevision: due.payout!.revision,
+    }, key(), key());
+    expect(await drawer()).toBe(before - amount);
+    await setDaily(false);
+    const calendarDay = async () => (await payments.calendar(owner, storeId, { membershipId, month: "2026-10" }))
+      .days.find(day => day.businessDate === date);
+    expect(await calendarDay()).toMatchObject({ dailySettlementEnabled: true, cashSettled: true, nonCashSettled: true });
+    expect((await preview(date)).payment.unsettledCents).toBe(0);
+    expect((await personal()).payout?.dailyCashCents).toBe(0);
+    await setDaily(true);
+    await cash.reopen(owner, storeId, date, membershipId, { version: paid.version }, key(), key());
+    expect(await drawer()).toBe(before);
+    expect(await calendarDay()).toMatchObject({ dailySettlementEnabled: false, nonCashSettled: false });
+    expect((await personal()).payout?.dailyCashCents).toBe(amount);
+  });
+
+  it("部分项目沿用原规则时，日结只补发支票付款后的余额", async () => {
+    const date = "2026-10-08";
+    const settings = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
+    await prisma.store.update({ where: { id: storeId }, data: { payrollPayoutRules: [
+      ...(settings.payrollPayoutRules as []), { effectiveFrom: date, rules: {
+        CASH_SERVICE: null, CASH_TIP: null, NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 10000 }, NON_CASH_TIP: null,
+      } },
+    ] } });
+    await record(date, otherMemberId);
+    const q = { ...query(date), membershipId: otherMemberId };
+    const initial = await payments.preview(owner, storeId, q);
+    await payments.confirm(owner, storeId, { ...q, payoutChannel: "CHECK", paidCents: 1200, deductionCents: 0,
+      revision: initial.payment.revision }, key(), key());
+    await prisma.storeMembership.update({ where: { id: otherMemberId }, data: { dailySettlementEnabled: true } });
+    const personal = () => closings.previewMember(owner, storeId, date, otherMemberId);
+    const due = await personal();
+    expect(due.payout).toMatchObject({ legacyDailyCashCents: 4700, dailyCashCents: 2400, checkCents: 0 });
+    const paid = await cash.settle(owner, storeId, date, otherMemberId, {
+      version: 0, dailySettlementEnabled: true, payoutRevision: due.payout!.revision,
+    }, key(), key());
+    expect((await payments.preview(owner, storeId, q)).payment.unsettledCents).toBe(0);
+    await cash.reopen(owner, storeId, date, otherMemberId, { version: paid.version }, key(), key());
+    expect((await personal()).payout).toMatchObject({ legacyDailyCashCents: 4700, dailyCashCents: 2400 });
+  });
+
+  it("批量预览隔离跨日抵扣与版本，过期员工使整批回滚，并发重试只付一次", async () => {
+    const first = "2026-10-09", date = "2026-10-10";
+    const rule = { cashTiming: "DAILY", checkBps: 0 };
+    const settings = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
+    await prisma.store.update({ where: { id: storeId }, data: { payrollPayoutRules: [
+      ...(settings.payrollPayoutRules as []), { effectiveFrom: first, rules: {
+        CASH_SERVICE: rule, CASH_TIP: rule, NON_CASH_SERVICE: rule, NON_CASH_TIP: rule,
+      } },
+    ] } });
+    for (const member of [membershipId, otherMemberId]) {
+      await record(first, member);
+      await record(date, member);
+    }
+    const range = query(first, date);
+    await payments.confirm(owner, storeId, {
+      ...range, payoutChannel: "CASH", paidCents: 9301, deductionCents: 0,
+      revision: (await payments.preview(owner, storeId, range)).payment.revision,
+    }, key(), key());
+    const { rows } = await cash.list(owner, storeId, date);
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      const single = await payments.preview(owner, storeId, { ...query(date), membershipId: row.membershipId });
+      expect(row.payout?.revision).toBe(single.payment.revision);
+      expect(row.payout?.dailyCashCents).toBe(row.membershipId === membershipId ? 9299 : 9300);
+    }
+    const settlements = rows.map(row => ({ membershipId: row.membershipId, version: row.version, payoutRevision: row.payout!.revision }));
+    await expect(cash.settleAll(owner, storeId, date, { settlements: [
+      settlements[0]!, { ...settlements[1]!, payoutRevision: "0".repeat(64) },
+    ] }, key(), key())).rejects.toBeInstanceOf(ConflictException);
+    const handoffs = () => prisma.payrollSettlement.findMany({ where: {
+      storeId, periodStart: new Date(date), confirmation: { is: { fromCashHandoff: true } },
+    } });
+    expect(await handoffs()).toHaveLength(0);
+    expect((await cash.list(owner, storeId, date)).rows.every(row => row.version === 0)).toBe(true);
+    const run = () => cash.settleAll(owner, storeId, date, { settlements }, key(), key());
+    const results = await Promise.allSettled([run(), run()]);
+    expect(results.filter(result => result.status === "fulfilled")).toHaveLength(1);
+    const paid = await handoffs();
+    expect(paid).toHaveLength(2);
+    expect(paid.reduce((n, row) => n + row.totalPaidCents, 0n)).toBe(18599n);
+  });
 });

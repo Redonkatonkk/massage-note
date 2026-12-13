@@ -1,3 +1,4 @@
+import type { StoreRole } from "@massage-note/contracts";
 import { drawerHandoffPaidCents, netHandoffEarnings, readHandoffEarnings } from "./handoff-splits.js";
 import { dateAtUtc } from "../common/utc-date.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
@@ -30,7 +31,7 @@ import { StoreAccessService } from "../stores/store-access.service.js";
 import { readSnapshotMonthToDate } from "./daily-snapshot-earnings.js";
 import { personalClosingCashDue, personalClosingPaymentRecord } from "./personal-closing-payment.js";
 import { payrollPayoutHistory, payrollPayoutRulesOn } from "./payroll-payout-rules.js";
-import { dailyPayout } from "./settlement-payout-state.js";
+import { dailyPayouts } from "./settlement-payout-state.js";
 
 
 interface PreviewWarning {
@@ -178,7 +179,7 @@ export class ClosingsService {
           this.safeNumber(BigInt(confirmedLargeFeeWageCents) + BigInt(confirmedTipWageCents) + handoffNet),
         ...(handoffEarnings.length ? { handoffNetCents: this.safeNumber(handoffNet) } : {}),
       },
-      cashSettlement: cashSettlement ? { status: cashSettlement.status, version: cashSettlement.version, settledAt: cashSettlement.settledAt, dailySettlementEnabled: cashSettlement.dailySettlementEnabled } : { status: "UNSETTLED", version: 0, settledAt: null },
+      cashSettlement: cashSettlement ? { status: cashSettlement.status, version: cashSettlement.version, settledAt: cashSettlement.settledAt, dailySettlementEnabled: cashSettlement.dailySettlementEnabled } : { status: "UNSETTLED" as const, version: 0, settledAt: null },
       ...(payout ? { payout } : {}),
       records: preview.personalRecords ?? [],
       ...(handoffEarnings.length ? { handoffEarnings } : {}),
@@ -578,7 +579,7 @@ export class ClosingsService {
       })
       .filter((warning) => warning.count > 0);
 
-    function emptyEmployee(member: { id: string; displayName: string; role: string; dailySettlementEnabled: boolean }) {
+    function emptyEmployee(member: { id: string; displayName: string; role: StoreRole; dailySettlementEnabled: boolean }) {
       return {
         membershipId: member.id,
         displayName: member.displayName,
@@ -629,17 +630,19 @@ export class ClosingsService {
     }
     const settledMemberships = new Set(settlements.map(settlement => settlement.membershipId));
     let unsettledCashCount = 0;
-    const employees = await Promise.all([...employeeMap.values()].map(
-      async ({ personalClosingCashRecords, personalClosingPaymentRecords, dailySettlementEnabled, cashReceiptsCents, cashAcquiredWagesCents, ...item }) => {
+    const entries = [...employeeMap.values()];
+    const payouts = await dailyPayouts(client, storeId,
+      payoutRules ? entries.filter(item => item.role !== "OWNER").map(item => item.membershipId) : [], businessDate);
+    const employees = entries.map(
+      ({ personalClosingCashRecords, personalClosingPaymentRecords, dailySettlementEnabled, cashReceiptsCents, cashAcquiredWagesCents, ...item }) => {
         const paymentDividends = calculatePersonalClosingPaymentDividends(
           personalClosingPaymentRecords,
         );
-        const custom = payoutRules && item.role !== "OWNER"
-          ? await dailyPayout(client, storeId, item.membershipId, businessDate) : undefined;
+        const custom = payouts.get(item.membershipId);
         const cashDue = personalClosingCashDue(paymentDividends, dailySettlementEnabled, custom ? payoutRules : undefined);
         const payout = custom && {
           ...custom, legacyDailyCashCents: this.safeNumber(cashDue),
-          inheritsDailySettlement: dailySettlementEnabled && Object.values(payoutRules!).some(rule => rule === null),
+          inheritsDailySettlement: dailySettlementEnabled,
           cashHandoffCents: this.safeNumber(cashReceiptsCents - (payoutRules?.CASH_SERVICE ? 0n : cashAcquiredWagesCents)
             + (payoutRules?.CASH_TIP ? paymentDividends.cashTipDividendCents - BigInt(custom.directCents) : 0n)),
         };
@@ -659,7 +662,7 @@ export class ClosingsService {
           ...(payout ? { payout } : {}),
         });
       },
-    ));
+    );
     if (unsettledCashCount > 0) {
       warnings.push({ code: "CASH_UNSETTLED", labelZh: "员工现金尚未结清", blocking: true, count: unsettledCashCount, recordIds: [] });
     }
@@ -709,7 +712,7 @@ export class ClosingsService {
     );
     const safeGiftCardSaleTotals = this.safeTotals(giftCardSaleTotals);
     const personalRecords = membershipId
-      ? records.map((record) => ({
+      ? records.flatMap(record => record.status === "PLACEHOLDER" ? [] : [{
           id: record.id,
           status: record.status,
           startAt: record.startAt.toISOString(),
@@ -762,7 +765,7 @@ export class ClosingsService {
             record.employeeTotalIncomeCents === null
               ? null
               : this.safeNumber(record.employeeTotalIncomeCents),
-        }))
+        }])
       : undefined;
     const giftCardRedemptionCents = this.safeNumber(
       records.reduce(

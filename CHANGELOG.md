@@ -4,6 +4,24 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.79.2 — 2026-12-13
+
+- Batch payroll reads for the board, daily closing and cash handoffs. Preserve each employee’s payment order and revision checks. Test concurrent settlement and rollback of the entire batch.
+- Preserve cents in financial reports and distinguish earnings, payments, cash kept and cash due. Load ledgers by active tab, offer retries and ignore outdated responses.
+- Separate board queries, rotation, work pricing, editor drafts and styles. Move response types into shared contracts and check key API results at compile time.
+- Revise both documentation sets, check controller routes against the endpoint tables and run LangBot tests in CI. No database migration is required.
+
+## 1.79.1 — 2026-12-13
+
+- Bind the API to loopback when development login is active.
+- Show the same cash due on employee and manager screens when payout rules are mixed. Mark full daily settlement only after all earnings are covered.
+- Keep daily statements and SMS queues scoped to the selected store and day. A queue outage no longer blocks financial review. Preserve pending refreshes after a failed read.
+- Consolidate UTC date formatting, check every image default and the latest changelog entries, and correct the bilingual architecture and API guides.
+
+## 1.79.0 — 2026-12-13
+
+- Show one cash amount and a settle or undo action on personal statements. Members with daily settlement receive all remaining wages and tips in cash, excluding direct tips and prior payments.
+
 ## 1.78.0 — 2026-12-12
 
 - Confirm cash handoff in one step from the personal statement or finance closing. The same action records the remaining cash due that day and marks it settled. Undoing the handoff reverses its payments. Apply the database migration and update NAS Web and API.

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import type { FinanceAnalyticsResponse } from "@massage-note/contracts";
 import { shiftSettlementMonth } from "../../lib/settlement-calendar";
-import { formatUsdPrecise } from "../../lib/money";
+import { decimalDollars, formatUsdPrecise } from "../../lib/money";
 import { useLanguage } from "../language-provider";
 
 export function AnalyticsRevenueCalendar({ data, disabled, onDate }: {
@@ -38,8 +38,8 @@ export function AnalyticsRevenueCalendar({ data, disabled, onDate }: {
             const day = days.get(date);
             const inRange = date >= data.dateFrom && date <= data.dateTo;
             const revenue = day?.revenueCents;
-            const amount = revenue == null ? "—" : (Number(revenue) / 100).toFixed(2).replace(/\.00$/, "");
-            const label = `${date} · ${!inRange ? (en ? "Outside selected dates" : "不在所选日期内") : revenue == null ? (en ? "Not closed" : "未日结") : `${en ? "Revenue" : "营业额"} ${formatUsdPrecise(Number(revenue), locale)}`}`;
+            const amount = revenue == null ? "—" : decimalDollars(revenue).replace(/\.00$/, "");
+            const label = `${date} · ${!inRange ? (en ? "Outside selected dates" : "不在所选日期内") : revenue == null ? (en ? "Not closed" : "未日结") : `${en ? "Revenue" : "营业额"} ${formatUsdPrecise(revenue, locale)}`}`;
             return <button key={date} type="button" disabled={!inRange || disabled} className={`${selected === date ? "selected " : ""}${inRange ? "has-closed-revenue" : ""}`} aria-label={label} title={label} aria-pressed={selected === date} onClick={() => { setSelected(date); onDate(date); }}>
               <time dateTime={date}>{index + 1}</time>
               {inRange && <small className="business-date-picker__revenue">{amount}</small>}

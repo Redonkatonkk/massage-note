@@ -11,7 +11,7 @@ import { mockNativeDialogs, openDecision, respondToDecision } from "../test-help
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiRequest } from "../../lib/api";
 import type { ExpenseMonthResponse } from "@massage-note/contracts";
-import { formatUsd, formatUsdPrecise } from "../../lib/money";
+import { formatUsdPrecise } from "../../lib/money";
 import type { AuditLogItem, CashSettlementRow, ClosingDeliveryItem, ClosingEmployeeTotals, DeletedGiftCardSale, DeletedWorkRecord, EmployeeSettlementPreview, FinanceDetailsResponse, GiftCardLedgerResponse, PayrollSettlement, WorkBotSettings } from "../../lib/types";
 import { ClosingDeliveryQueue } from "../closing-delivery-queue";
 import HelpPage from "../help/page";
@@ -63,6 +63,14 @@ function button(text: string, scope: ParentNode) { const found = [...scope.query
 function fact(scope: ParentNode, label: string) { return [...scope.querySelectorAll("dl > div")].find(node => node.querySelector("dt")?.textContent === label)?.querySelector("dd")?.textContent; }
 
 describe("mobile reading order and protected actions in actual components", () => {
+  it("keeps long employee names and the last safe cent in the mobile ledger", async () => {
+    const displayName = "Alexandria".repeat(8) + " · 王";
+    await mount(pay(true, false, [{ ...payroll, membership: { ...member, displayName }, totalPaidCents: Number.MAX_SAFE_INTEGER }]));
+    const card = mobileCards()[0]!;
+    expect(card.querySelector("h3")?.textContent).toBe(displayName);
+    expect(fact(card, "实付工资")).toBe("$90,071,992,547,409.91");
+  });
+
   it("describes placeholder recovery without a service or amount and summarizes its audit status", async () => {
     const placeholder = { ...record, status: "PLACEHOLDER" as const, serviceSnapshot: null, grossFeeBaseCents: 0 };
     await mount(<RecoveryPanel storeId="store" records={[placeholder]} giftCardSales={[]} busy={false} run={run} reload={reload} />);
@@ -132,12 +140,12 @@ describe("mobile reading order and protected actions in actual components", () =
   });
   it("preserves API payment values and the mixed-payment warning before expanded details", () => {
     const dom = new JSDOM(renderToStaticMarkup(<FinanceRecordCards details={finance} />)); const card = dom.window.document.querySelector("article")!;
-    expect(fact(card, "客人总付款")).toBe(formatUsd(12500)); expect(fact(card, "所选员工收入")).toBe(formatUsd(2900)); expect(fact(card, "刷卡大费")).toBe(formatUsd(6000));
+    expect(fact(card, "客人总付款")).toBe(formatUsdPrecise(12500)); expect(fact(card, "所选员工收入")).toBe(formatUsdPrecise(2900)); expect(fact(card, "刷卡大费")).toBe(formatUsdPrecise(6000));
     expect(card.classList.contains("mobile-data-card--highlighted")).toBe(true); expect(card.querySelector(".mobile-data-card__note")?.textContent).toBe("混合付款 · 仅计现金"); expect(card.querySelector("details")!.hasAttribute("open")).toBe(false); dom.window.close();
   });
   it("keeps sold cards and historical usages together, in numeric serial order", async () => {
     await mount(<GiftCardLedger ledger={ledger} />); const cards = mobileCards(); expect(cards.map(card => card.querySelector("h3")?.textContent)).toEqual(["礼物卡 999", "礼物卡 1002"]);
-    expect(cards[0]!.textContent).toContain("未登记销售"); expect(cards[0]!.querySelector(".mobile-card-usages")?.textContent).toContain(name); expect(fact(cards[1]!, "实际收款")).toBe(formatUsd(18000));
+    expect(cards[0]!.textContent).toContain("未登记销售"); expect(cards[0]!.querySelector(".mobile-card-usages")?.textContent).toContain(name); expect(fact(cards[1]!, "实际收款")).toBe(formatUsdPrecise(18000));
   });
   it("makes identity and status precede separate bot actions, with delegated and active-work restrictions intact", async () => {
     await mount(<WorkBotPanel storeId="store" catalog={{ serviceItems: [], addonItems: [], discountItems: [] }} settings={bot} busy={false} run={run} reload={reload} />);
@@ -155,7 +163,7 @@ describe("mobile reading order and protected actions in actual components", () =
     const cash: CashSettlementRow = { membershipId: member.id, displayName: name, role: "EMPLOYEE", status: "UNSETTLED", cashToSubmitToStoreCents: 3200, cashRetainedCents: 7800, cashServiceCents: 10000, cashTipCents: 1000, cashReceivedCents: 11000, cashAllocatedServiceWageCents: 6800, cashAcquiredServiceWageCents: 6800, cashWageShortfallCents: 0, note: "", settledBy: null, settledByDisplayName: null, settledAt: null, version: 1, settlementId: null };
     const toggle = vi.fn(); const element = (cashRows: CashSettlementRow[] | null) => <ClosingEmployeeTable employees={[employee]} cashRows={cashRows} busy={false} cashLoadFailed={false} onReloadCash={noop} onSettleAll={noop} onToggleCash={toggle} />;
     await mount(element([cash])); const card = mobileCards()[0]!;
-    expect(fact(card, "应提交店铺")).toBe(formatUsd(3200)); expect(card.textContent).not.toContain(formatUsd(999900));
+    expect(fact(card, "应交店铺现金")).toBe(formatUsdPrecise(3200)); expect(card.textContent).not.toContain(formatUsdPrecise(999900));
     await act(async () => button("确认现金交接", card).click()); expect(toggle).toHaveBeenCalledExactlyOnceWith(cash);
     await mount(element(null)); expect(button("确认现金交接", mobileCards()[0]!).disabled).toBe(true);
   });
@@ -188,8 +196,8 @@ describe("mobile reading order and protected actions in actual components", () =
 describe("responsive CSS applied to actual rare-page markup", () => {
   it("selects one presentation, keeps named facts readable, and wraps long content across phone widths", async () => {
     const checkerPath = pathToFileURL(resolve(process.cwd(), "../../scripts/check-mobile-ui.mjs")).href;
-    const { stylesAtWidth } = await import(/* @vite-ignore */ checkerPath);
-    const sources = await Promise.all(["globals.css", "design-system.css", "responsive.css", "workspace.css"].map(async name => ({ name, css: await readFile(resolve(process.cwd(), "app", name), "utf8") })));
+    const { stylesAtWidth, rootStyleFiles } = await import(/* @vite-ignore */ checkerPath);
+    const sources = await Promise.all(rootStyleFiles.map(async (name: string) => ({ name, css: await readFile(resolve(process.cwd(), "app", name), "utf8") })));
     const markup = renderToStaticMarkup(<main className="app-shell"><div className="manage-shell">{recovery()}<AuditDetails item={audit} entityLabel="成员" /></div><div className="finance-shell">{pay()}<ClosingDeliveryQueue value={queue} busy={false} onCancel={noop} expanded /><GiftCardLedger ledger={ledger} /><FinanceGiftSaleCards sales={finance.giftCardSales} /><section><SettlementSummary preview={preview} /></section></div></main>);
     for (const width of [320, 360, 390, 414, 480, 600, 760, 900, 1200]) {
       const dom = new JSDOM(`<style>${stylesAtWidth(sources, width)}</style>${markup}`); const doc = dom.window.document; const style = (node: Element) => dom.window.getComputedStyle(node);

@@ -1,4 +1,4 @@
-import { dateAtUtc } from "../common/utc-date.js";
+import { dateAtUtc, dateOnly } from "../common/utc-date.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import {
   BadRequestException,
@@ -25,7 +25,6 @@ import { IdempotencyService } from "../common/idempotency.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 
-const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
 
 const saleInclude = {
   operator: {

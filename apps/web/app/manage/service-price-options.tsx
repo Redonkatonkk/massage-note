@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, type Dispatch, type SetStateAction } from "react";
 import { catalogServicePriceOptionSchema, catalogServicePriceOptionsSchema } from "@massage-note/contracts";
 import { calculateServiceAutomaticDiscount, parseDiscountInput } from "@massage-note/domain";
-import { formatMoneyInput, formatUsdPrecise } from "../../lib/money";
+import { draftCents, formatMoneyInput, formatUsdPrecise } from "../../lib/money";
 import type { ServicePriceOption } from "../../lib/types";
 import { useLanguage } from "../language-provider";
 import { NumericInput } from "../numeric-input";
@@ -28,7 +28,7 @@ export function savedPriceOption(option: ServicePriceOption): PriceOptionDraft {
 }
 
 export function priceOptionPayload(draft: PriceOptionDraft) {
-  const price = /^\d+(?:\.\d{0,2})?$/.test(draft.amount) ? Math.round(Number(draft.amount) * 100) : NaN;
+  const price = draftCents(draft.amount) ?? NaN;
   const discount = draft.discount ? parseDiscountInput(draft.discount) : null;
   const option = catalogServicePriceOptionSchema.safeParse({
     durationMinutes: Number(draft.duration),

@@ -9,7 +9,7 @@ export function AnalyticsWeekdayRevenue({ data }: { data: WeekdayRevenueComparis
   const { locale } = useLanguage();
   const en = locale === "en-US";
   const names = en ? ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] : ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"];
-  const money = (cents: string | null) => cents === null ? "—" : formatUsdPrecise(Number(cents), locale);
+  const money = (cents: string | null) => cents === null ? "—" : formatUsdPrecise(cents, locale);
   const series = [
     { id: "highlighted", label: en ? "Highlighted" : "高光", color: "var(--brand)", average: "highlightedAverageCents", daily: "highlightedRevenueCents" },
     { id: "non-highlighted", label: en ? "Non-highlighted" : "非高光", color: "var(--chart-secondary)", average: "nonHighlightedAverageCents", daily: "nonHighlightedRevenueCents" },

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { FinanceAnalyticsQuery, FinanceAnalyticsResponse } from "@massage-note/contracts";
 import { apiRequest, errorMessage } from "../../lib/api";
 import { LatestRequest } from "../../lib/latest-request";
-import { formatUsd } from "../../lib/money";
+import { formatUsdPrecise } from "../../lib/money";
 import { createRefreshQueue } from "../../lib/refresh-queue";
 import type { FinanceDetailsResponse, FinanceSummaryResponse } from "../../lib/types";
 import { useLanguage } from "../language-provider";
@@ -94,7 +94,7 @@ export function AnalyticsDailyReport({ storeId, data, highlightFilter, children 
 
   const days = result?.scope === scope ? result.days : [];
   const viewDetails = (date: string, label: string) => setTarget({ scope, date, label });
-  const amount = (date: string, cents: number, label: string) => <button className="amount-link" type="button" disabled={detailLoading} aria-label={`${date} ${label} · ${t("查看组成明细", "View breakdown")}`} onClick={() => viewDetails(date, `${date} ${label}`)}>{formatUsd(cents, locale)}</button>;
+  const amount = (date: string, cents: number, label: string) => <button className="amount-link" type="button" disabled={detailLoading} aria-label={`${date} ${label} · ${t("查看组成明细", "View breakdown")}`} onClick={() => viewDetails(date, `${date} ${label}`)}>{formatUsdPrecise(cents, locale)}</button>;
   const income: AnalyticsIncomeData = { days, loading, failed, error, retry: () => void queue.current?.request() };
   return <>
     <div className="analytics-hero">
@@ -117,7 +117,7 @@ export function AnalyticsDailyReport({ storeId, data, highlightFilter, children 
             <td>{row.businessDate}</td>
             <td>{new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" }).format(new Date(`${row.businessDate}T00:00:00.000Z`))}</td>
             <td>{amount(row.businessDate, row.dailyTurnoverCents, t("今日流水", "Daily turnover"))}</td>
-            <td>{row.recentClosedRevenue ? <span title={t(`过去${row.recentClosedRevenue.dayCount}天平均营业额`, `Average revenue over ${row.recentClosedRevenue.dayCount} closed days`)}>{formatUsd(row.recentClosedRevenue.averageCents, locale)}</span> : "—"}</td>
+            <td>{row.recentClosedRevenue ? <span title={t(`过去${row.recentClosedRevenue.dayCount}天平均营业额`, `Average revenue over ${row.recentClosedRevenue.dayCount} closed days`)}>{formatUsdPrecise(row.recentClosedRevenue.averageCents, locale)}</span> : "—"}</td>
             {amountColumns.map(([key, zh, english]) => <td key={key}>{amount(row.businessDate, row[key], t(zh, english))}</td>)}
           </tr>)}</tbody>
         </table>

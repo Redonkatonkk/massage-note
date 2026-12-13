@@ -5,17 +5,18 @@ import { useAutoDismissState } from "./use-auto-dismiss-state";
 import { useEffect, useRef, useState } from "react";
 import { useOverlayExitRef } from "./ui/interaction-motion";
 import { apiRequest, errorMessage } from "../lib/api";
-import type { AppLocale } from "../lib/i18n";
 import { EmployeeClosingStatement } from "./employee-closing-statement";
 import { generateEmployeeClosingImage, type GeneratedClosingImage } from "../lib/employee-closing-image";
-import { formatUsd, formatUsdPrecise } from "../lib/money";
-import { isDailyCashSettled } from "../lib/payroll-settlement";
+import { formatUsdPrecise } from "../lib/money";
+import { dailyCashDueCents, isDailyCashSettled } from "../lib/payroll-settlement";
 import type { EmployeeClosingPreview } from "../lib/types";
+import { createRefreshQueue } from "../lib/refresh-queue";
 import { useStoreRealtime } from "../lib/realtime";
 import { useLanguage } from "./language-provider";
 
 interface EmployeeClosingSummaryProps {
   preview: EmployeeClosingPreview;
+  refreshPreview?: () => Promise<void>;
   canSend?: boolean;
   onSettlementChanged?: (() => Promise<void>) | undefined;
 }
@@ -30,10 +31,6 @@ interface EmployeeClosingModalProps {
   onClose: () => void;
 }
 
-function money(cents: number, locale: AppLocale = "zh-CN"): string {
-  return formatUsd(cents, locale);
-}
-
 function downloadImage(image: GeneratedClosingImage) {
   const link = document.createElement("a");
   link.href = image.url;
@@ -43,7 +40,7 @@ function downloadImage(image: GeneratedClosingImage) {
   link.remove();
 }
 
-export function EmployeeClosingSummary({ preview: initialPreview, canSend = false, onSettlementChanged }: EmployeeClosingSummaryProps) {
+export function EmployeeClosingSummary({ preview: initialPreview, refreshPreview, canSend = false, onSettlementChanged }: EmployeeClosingSummaryProps) {
   const [preview, setPreview] = useState(initialPreview);
   useEffect(() => { setPreview(initialPreview); }, [initialPreview]);
   const { locale, t } = useLanguage();
@@ -60,20 +57,23 @@ export function EmployeeClosingSummary({ preview: initialPreview, canSend = fals
 
   useEffect(() => { setCashSettlement(preview.cashSettlement); }, [preview]);
 
+  async function reloadPreview() {
+    if (refreshPreview) return refreshPreview();
+    const latest = await apiRequest<EmployeeClosingPreview>(
+      `/stores/${preview.storeId}/closings/${preview.businessDate}/members/${preview.employee.membershipId}/preview`,
+    );
+    setPreview(latest);
+  }
+
   async function settleCash(action: () => Promise<void>) {
     setSettlingCash(true);
     setImageError("");
     try {
       await action();
-      const [latest] = await Promise.all([
-        apiRequest<EmployeeClosingPreview>(`/stores/${preview.storeId}/closings/${preview.businessDate}/members/${preview.employee.membershipId}/preview`),
-        onSettlementChanged?.(),
-      ]);
-      setPreview(latest);
+      await Promise.all([reloadPreview(), onSettlementChanged?.()]);
     } catch (caught) {
       setImageError(errorMessage(caught));
-      const latest = await apiRequest<EmployeeClosingPreview>(`/stores/${preview.storeId}/closings/${preview.businessDate}/members/${preview.employee.membershipId}/preview`).catch(() => null);
-      if (latest) { setPreview(latest); setCashSettlement(latest.cashSettlement); }
+      await reloadPreview().catch(() => {});
     } finally {
       setSettlingCash(false);
     }
@@ -161,6 +161,9 @@ export function EmployeeClosingSummary({ preview: initialPreview, canSend = fals
   }
 
   const employee = preview.employee;
+  const legacyDue = preview.payout?.legacyDailyCashCents ??
+    (preview.dailySettlementEnabled ? preview.dailySettlementPayoutCents ?? 0 : employee.cashLargeFeeDividendCents);
+  const cashDue = dailyCashDueCents(cashSettlement.status, legacyDue, preview.payout);
   return (
     <section className="employee-closing-card" aria-label={`${employee.displayName}个人日结`}>
       <div className="employee-closing-toolbar">
@@ -174,32 +177,29 @@ export function EmployeeClosingSummary({ preview: initialPreview, canSend = fals
       </div>
       <EmployeeClosingStatement snapshot={preview} locale={locale} />
 
-      {preview.payout ? (
-        <section className="employee-closing-handoff" aria-labelledby="employee-closing-settlement-title">
-          <div><h3 id="employee-closing-settlement-title">{t("现金交接与发放")}</h3></div>
-          <article><span>{t("当天待发现金")}</span><strong>{formatUsdPrecise(preview.payout.dailyCashCents, locale)}</strong></article>
-          <article><span>{t("小费当场已给")}</span><strong>{formatUsdPrecise(preview.payout.directCents, locale)}</strong></article>
-          <article><span>{t("应提交店铺")}</span><strong>{formatUsdPrecise(preview.payout.cashHandoffCents, locale)}</strong></article>
-          {preview.payout.legacyDailyCashCents > 0 && <article><span>{t("按原规则日结")}</span><strong>{formatUsdPrecise(preview.payout.legacyDailyCashCents, locale)}</strong></article>}
-        </section>
-      ) : (
-        <section className="employee-closing-handoff" aria-labelledby="employee-closing-settlement-title">
-          <div><h3 id="employee-closing-settlement-title">现金交接</h3><p>{preview.dailySettlementEnabled ? (locale === "en-US" ? "All service wages and card/gift card tips; cash tips are received directly from guests." : "当天全部大费工资＋刷卡/礼物卡小费；现金小费已由客人直接给员工，不计入交接。") : "店里应发给员工的现金大费工资；现金小费由员工自行收取。"}</p></div>
-          <article><span>{preview.dailySettlementEnabled ? (locale === "en-US" ? "Daily wages to pay" : "当日应发工资") : "现金大费"}</span><strong>{money(preview.dailySettlementEnabled ? preview.dailySettlementPayoutCents ?? 0 : employee.cashLargeFeeDividendCents, locale)}</strong><small>{preview.dailySettlementEnabled ? (locale === "en-US" ? "Includes service wages from every payment method and card/gift card tips." : "包含现金、刷卡和礼物卡的全部大费提成，以及刷卡/礼物卡小费。") : "按折前金额和提成比例计算；混合付款先将店铺承担的折扣补回现金大费，再分摊工资。"}</small></article>
-        </section>
-      )}
-
-      <div className="employee-closing-image-actions">
-        <span role="status">{t(cashSettled ? "现金已日结" : "现金尚未结清")}</span>
-        {canSend && preview.records.length > 0 && <button className={cashSettled ? "secondary-action" : "primary-action"} type="button" disabled={settlingCash} data-motion-busy={settlingCash} onClick={() => void toggleCashSettlement()}>{t(settlingCash ? "正在保存…" : cashSettled ? "取消交接" : "确认现金交接")}</button>}
-      </div>
+      <section className="employee-closing-handoff" aria-label={t("今日应发现金")}>
+        <article aria-live="polite">
+          <span>{t("今日应发现金")}</span>
+          <strong>{formatUsdPrecise(cashDue, locale)}</strong>
+        </article>
+        {canSend && preview.records.length > 0 && (
+          <button className={cashSettled ? "secondary-action" : "primary-action"} type="button"
+            disabled={settlingCash} data-motion-busy={settlingCash} onClick={() => void toggleCashSettlement()}>
+            {t(settlingCash ? "正在保存…" : cashSettled ? "取消已结现金" : "已结现金")}
+          </button>
+        )}
+      </section>
 
       {generated && <figure className="employee-closing-image-preview" data-motion-content><img src={generated.url} alt={`${employee.displayName}的个人日结图片预览`} /><figcaption>图片包含全部逐笔记工；手机可通过系统分享菜单保存到相册。</figcaption></figure>}
     </section>
   );
 }
 
-export function EmployeeClosingModal({
+export function EmployeeClosingModal(props: EmployeeClosingModalProps) {
+  return <ScopedClosingModal key={`${props.storeId}:${props.businessDate}:${props.membershipId}`} {...props} />;
+}
+
+function ScopedClosingModal({
   storeId,
   businessDate,
   membershipId,
@@ -211,32 +211,39 @@ export function EmployeeClosingModal({
   const panelRef = useOverlayExitRef<HTMLElement>();
   const [preview, setPreview] = useState<EmployeeClosingPreview | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useAutoDismissState("");
-
-  useStoreRealtime(storeId, async () => {
-    const latest = await apiRequest<EmployeeClosingPreview>(`/stores/${storeId}/closings/${businessDate}/members/${membershipId}/preview`);
-    setPreview(latest);
-  });
+  const [error, setError] = useState("");
+  const queue = useRef<ReturnType<typeof createRefreshQueue> | null>(null);
+  const refreshPreview = () => queue.current?.request() ?? Promise.resolve();
 
   useEffect(() => {
     const previousBodyOverflow = document.body.style.overflow;
     const previousHtmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = "hidden";
     document.documentElement.style.overflow = "hidden";
-    let cancelled = false;
-    void apiRequest<EmployeeClosingPreview>(
-      `/stores/${storeId}/closings/${businessDate}/members/${membershipId}/preview`,
-    ).then((result) => {
-      if (!cancelled) setPreview(result);
-    }).catch((caught) => {
-      if (!cancelled) setError(errorMessage(caught));
-    }).finally(() => { if (!cancelled) setLoading(false); });
+    let active = true;
+    const refresh = createRefreshQueue(async () => {
+      try {
+        const latest = await apiRequest<EmployeeClosingPreview>(
+          `/stores/${storeId}/closings/${businessDate}/members/${membershipId}/preview`,
+        );
+        if (active) { setPreview(latest); setError(""); }
+      } catch (caught) {
+        if (active) setError(errorMessage(caught));
+        throw caught;
+      } finally {
+        if (active) setLoading(false);
+      }
+    });
+    queue.current = refresh;
+    void refresh.request().catch(() => {});
     return () => {
-      cancelled = true;
+      active = false;
+      refresh.dispose();
       document.body.style.overflow = previousBodyOverflow;
       document.documentElement.style.overflow = previousHtmlOverflow;
     };
   }, [businessDate, membershipId, storeId]);
+  useStoreRealtime(storeId, refreshPreview);
 
   return (
     <div className="modal-backdrop employee-closing-backdrop" role="presentation">
@@ -245,9 +252,10 @@ export function EmployeeClosingModal({
           <div><p className="eyebrow">个人日结</p><h2 id="employee-closing-title">{displayName}</h2></div>
           <button className="close-button" type="button" onClick={onClose}>关闭</button>
         </div>
-        {error && <p className="form-error" role="alert">{error}</p>}
+        {error && <p className="form-error" role="alert">{error} <button type="button" className="secondary-action compact"
+          onClick={() => void refreshPreview().catch(() => {})}>重新加载</button></p>}
         {!preview && loading && <div className="loading-card"><span className="spinner" /><strong>正在核对个人日结…</strong></div>}
-        {preview && <EmployeeClosingSummary preview={preview} canSend={canSend} onSettlementChanged={onSettlementChanged} />}
+        {preview && <EmployeeClosingSummary preview={preview} refreshPreview={refreshPreview} canSend={canSend} onSettlementChanged={onSettlementChanged} />}
       </section>
     </div>
   );

@@ -2,7 +2,7 @@
 
 **[English](ARCHITECTURE.md)** | **简体中文**
 
-> 状态：与 `1.78.0` 代码结构核对。
+> 状态：与 `1.79.2` 代码结构核对。
 
 Massage note 是一个 pnpm workspace 管理的 TypeScript 模块化单体。Web、API 和共享包在同一仓库开发与测试，生产可以按 Web/API 双容器运行，也可以在群晖单镜像中同时运行。
 
@@ -15,7 +15,7 @@ flowchart LR
     LangBot --> API
     Web --> API["NestJS API<br/>apps/api · /api/v1"]
     API --> Auth["Firebase Auth"]
-    API --> AI["OpenAI 文本与转写"]
+    API --> AI["OpenAI 文字 · OpenAI 或 MiniMax 转写"]
     API --> Redis["Redis<br/>分布式限流"]
     API --> Domain["领域规则<br/>packages/domain"]
     API --> Prisma["Prisma Client<br/>packages/database"]
@@ -58,7 +58,7 @@ packages/contracts  只依赖 Zod
 
 ## Web 结构
 
-当前公开路由只有以下页面，店铺和营业日大多通过查询参数与页面状态表达，不使用旧设计中的 `/s/[storeId]/...` 路由：
+App Router 提供下列页面。店铺和营业日通常由查询参数或页面状态指定。
 
 | 路径 | 入口组件 | 用途 |
 | --- | --- | --- |
@@ -69,18 +69,21 @@ packages/contracts  只依赖 Zod
 | `/login` | `login-form.tsx` | 手机验证码、密码和受控开发登录 |
 | `/assistant` | `assistant-page-client.tsx` | 兼容旧书签；主入口是业务页悬浮助手 |
 | `/help`、`/offline` | 页面组件 | 中英文帮助和断网说明 |
+| `/share/settlement` | `shared-settlement.tsx` | 通过限时链接只读查看不可变工资结算单 |
+| `/share/daily-snapshot` | `shared-daily-snapshot.tsx` | 只读查看单名员工的当日快照和允许查询的历史日期 |
+| `/preview/daily-snapshot` | `daily-snapshot-preview.tsx` | 使用模拟数据预览个人日结 |
 
 财务页面内部复用的日期截取与 UTC 日期加减放在 `apps/web/app/finance/date-utils.ts`。
 
-Web 只构建 Next standalone 产物，`prepare-standalone-web.mjs` 补齐静态资源，Docker 与本地生产入口运行同一 `server.js`。保留原因：当前构建、启动及部署链路均依赖 standalone，旧 `WEB_STATIC_EXPORT` 分支没有对应交付入口。
+生产环境使用 Next.js standalone 产物。`prepare-standalone-web.mjs` 补齐静态资源，使 Docker 与本地生产入口运行同一 `server.js`。独立的[作品集演示](DEVELOPMENT.zh-CN.md#公开作品演示) 设置 `NEXT_PUBLIC_PORTFOLIO_DEMO=true`，导出使用模拟数据的只读静态站点。
 
-Web 视觉按 `globals.css`（基础规则与颜色变量）、`design-system.css`（共享视觉与轻动效）、`responsive.css`（断点布局）顺序加载。`app/ui/primitives.tsx` 复用 SVG 图标、品牌与指标；`app-nav.tsx` 用同一组菜单呈现桌面自动收缩侧栏和小屏底栏，保留店铺参数与导航高度测量。桌面主区域只预留 64px，侧栏通过 CSS 悬停或 `:focus-visible` 展开至 216px 并覆盖内容，鼠标点击焦点不会使其常驻。`lib/app-navigation.ts` 统一角色菜单，`use-navigation-tab.ts` 同步 URL 与页面分区；桌面财务与店铺设置父项使用按钮独立切换子目录，默认收起；子项保留原生深链接，仅当前页面的普通点击使用分区回调。小屏父项仍为页面链接，并使用页面标签。成员页由 `manage/members-panel.tsx` 组织员工目录、选中档案与确认表单，`lib/member-management.ts` 验证完整草稿后依次提交资料和提成版本接口；DOM 流程测试使用 React/jsdom，不启动浏览器。记工辅助模块的外观由 `.board-panel` 维护，成员 fieldset 的标题与内容分别布局；`scripts/check-ui-styles.mjs` 检查颜色/圆角变量与断点覆盖边界。设计依据见 [UI 设计](UI_DESIGN.zh-CN.md)。保留原因：实际入口、样式层叠和生命周期已有公共实现，重复实现会失去一致性。
+根布局依次加载 `globals.css` → `styles/*.css` → `design-system.css` → `responsive.css` → `workspace.css` → `work-record-motion.css` → `interaction-motion.css`。`app/ui/primitives.tsx` 复用 SVG 图标、品牌与指标；`app-nav.tsx` 用同一组菜单呈现桌面自动收缩侧栏和小屏底栏，保留店铺参数与导航高度测量。桌面主区域只预留 64px，侧栏通过 CSS 悬停或 `:focus-visible` 展开至 216px 并覆盖内容，鼠标点击焦点不会使其常驻。`lib/app-navigation.ts` 统一角色菜单，`use-navigation-tab.ts` 同步 URL 与页面分区；桌面财务与店铺设置父项使用按钮独立切换子目录，默认收起；子项保留原生深链接，仅当前页面的普通点击使用分区回调。小屏父项仍为页面链接，并使用页面标签。成员页由 `manage/members-panel.tsx` 组织员工目录、选中档案与确认表单，`lib/member-management.ts` 验证完整草稿后依次提交资料和提成版本接口；DOM 流程测试使用 React/jsdom，不启动浏览器。记工辅助模块的外观由 `.board-panel` 维护，成员 fieldset 的标题与内容分别布局；`scripts/check-ui-styles.mjs` 检查颜色/圆角变量与断点覆盖边界。设计依据见 [UI 设计](UI_DESIGN.zh-CN.md)。保留原因：实际入口、样式层叠和生命周期已有公共实现，重复实现会失去一致性。
 
 `apps/web/lib` 放共享客户端能力：
 
 - `api.ts`：登录、业务请求与实时连接共用的 API 基址，以及统一 Cookie 请求、幂等键、错误翻译和目录名称注册。
 - `i18n.ts`：界面词条、稳定错误码翻译和自定义项目名称映射。
-- `types.ts`：部分手写响应类型；角色、每周排工和结算范围复用领域/契约类型，其余响应变化时必须同步。保留原因：实际入口、样式层叠和生命周期已有公共实现，重复实现会失去一致性。
+- `types.ts` 重新导出[共享响应类型](../../packages/contracts/src/responses)，仅在本地保留浏览器的 AI 预览模型。[API 类型检查](../../apps/api/test/response-contracts.test.ts) 将序列化后的服务返回值与契约比对，避免可空付款字段被误当作必填数字。
 - `money.ts`、`time.ts`、`closing.ts` 等：无 UI 的显示与状态辅助函数及测试。
 - `svg-png.ts` 为 Web 个人日结导出加载 SVG、检查画布容量、转换 PNG 并回收临时 URL。共享 SVG 模板提供导出内容，API 提供财务金额。
 - `realtime.ts` / `realtime-client.ts`：同页面同店共享 SSE 连接，串行合并 REST 重载；心跳停顿 10 秒重建连接，异常期间每 30 秒补读，隐藏或离线时暂停，恢复可见/联网时完整补读。`realtime-scope.ts` 按实体与营业日选择刷新范围；更早日期的员工行/表格变化也刷新所查看的后续日期，未来自动排工据此采用最新出勤，今日已初始化顺序保留。
@@ -90,11 +93,17 @@ Web 视觉按 `globals.css`（基础规则与颜色变量）、`design-system.cs
 
 ## API 模块
 
+看板读取集中在 `board-queries.ts`，看板服务协调写入并调用 `prepare-dispatch.ts` 准备排工。记工服务负责事务，由 `work-record-pricing.ts` 处理快照计价和提成选择。编辑器用 `record-editor-draft.ts` 生成变更集，分离表单状态与提交内容。
+
+看板、日结预览和现金列表使用[批量发薪查询](../../apps/api/src/finance/settlement-payout-state.ts)。先按每名员工相互重叠的付款区间独立扩展查询范围，相同区间的员工共用查询条件。记工、现金与工资数据按员工分组后分别抵扣并计算版本，避免其他员工的付款影响当前版本。
+
 `apps/api/src/app.module.ts` 组合以下模块：
 
 | 模块 | 主要职责 |
 | --- | --- |
 | `auth` | Firebase ID token、密码、CSRF、会话 Cookie 与撤销 |
+| `database` | 为 API 模块提供共享 Prisma 客户端 |
+| `store-data` | 导出店铺数据、校验导入预览并在事务中替换数据 |
 | `users` | 当前用户资料与密码更新 |
 | `stores` | 店铺、成员、加入申请、目录、提成和店铺访问检查 |
 | `boards` | 营业日、班次、每日表格行和每日开门排位 |
@@ -113,7 +122,7 @@ Controller 只负责 HTTP 适配和共享契约解析。权限、对象归属、
 
 ## 典型写入链路
 
-API 使用 [`dateAtUtc`](../../apps/api/src/common/utc-date.ts) 将日期字符串转换为 UTC 零点，供数据库筛选和写入使用。[`businessDateFor`](../../packages/domain/src/business-day.ts) 根据生效时区确定自然日。时区选择与数据库日期转换各自独立，以保留设备日期、排工和历史快照的语义。
+API 使用 [`dateAtUtc`](../../apps/api/src/common/utc-date.ts) 将日期字符串转换为 UTC 零点，供数据库筛选和写入使用。同一模块的 `dateOnly` 将数据库日期转回日历日期字符串。[`businessDateFor`](../../packages/domain/src/business-day.ts) 根据生效时区确定自然日。时区选择与数据库日期转换各自独立，以保留设备日期、排工和历史快照的语义。
 
 ```text
 Web 表单
@@ -135,7 +144,7 @@ Web 表单
 
 快速记工占位复用 `WorkRecord` 的日期、员工、顺序时间、版本与软删除字段，以 `PLACEHOLDER` 状态单独判别，不新增零元项目或付款快照。创建请求的 `isPlaceholder: true` 分支跳过项目、提成、折扣与现金结清回退，更新和付款入口显式拒绝；删除恢复复用原权限、营业日锁、幂等、审计和 outbox。数据库只追加枚举和占位字段约束的前向迁移，既有记录保持原状态。保留原因：持久化标记需复用跨设备与恢复边界，不能混入账目。
 
-看板读出占位并保护其员工行，统计与日历聚合排除；财务、工资、日结、经营分析、机器人和 AI 记工上下文在数据源查询时排除占位，避免二分付款状态把新状态误当已付款或待结账。Web 在普通卡片分支前单独渲染铺满整卡的两条 SVG 对角线与格式化的所选时间，并使用专用删除确认弹窗。保留原因：卡片位置和服务事实有不同消费范围，源头过滤避免虚假工数、工资变更和工作占用。
+看板读出占位并保护其员工行，统计与日历聚合排除；财务、工资、日结、经营分析、机器人和 AI 记工上下文在数据源查询时排除占位，避免二分付款状态把新状态误当已付款或待结账。Web 在普通卡片分支前单独渲染铺满整卡的两条 SVG 对角线与格式化的所选时间，卡片内分两步确认删除。通过记工链接定位占位时打开删除确认弹窗。保留原因：卡片位置和服务事实有不同消费范围，源头过滤避免虚假工数、工资变更和工作占用。
 
 ## 财务与历史数据
 
@@ -233,7 +242,11 @@ Web 表单
 `discount_items.rate_bps` 为可空万分比；预设折扣与自定义折扣复用既有记工比例快照和领域金额计算。礼物卡台账从已确认记工按规范化序列号分组补入无销售登记的老卡，查询不产生销售账目。销售、销售修改及付款确认由共享契约辅助函数识别：去除首尾空白后，四位数字为序列号，其他非空文本为用户名，请求模式提示不能覆盖判断。自动号码止于 9999，未改动的历史行保留已存类型。网上卖卡以 `GiftCardSale.isOnline` 区分，用户名复用 `serialNumber` 文本字段；付款在记工和付款快照保存 `giftCardIsOnline`。实体卡唯一索引仅覆盖有效实体卡，服务端继续检查实体卡删除历史；用户名允许重复购买、不分配实体号，也不关联系统用户。台账 `onlineAccounts` 按原用户名去除首尾空白后归组购买和使用，避免同号实体卡混合及重复核销。
 
 
-成员 `StoreMembership.dailySettlementEnabled` 默认为 false。每日全额结清沿用 `CashSettlementsService` 的营业日锁、版本、幂等和审计，结清快照存入 `DailyCashSettlement`，额外工资与非现金小费分开保存，原现金收取/留存字段保留各自含义。金额由 domain `calculateDailyFullSettlement` 计算，现金小费不进入交接金额但计入员工已经取得的收入；工资余额仅追加额外已发部分，避免重复扣现金工资。工资日历合并有效的每日全额结清快照，确认两种来源。记工写入、提成重算和审计撤销沿用营业日锁，按员工和营业日比较整次操作前后已确认的应结金额。只有现金结算金额或确认时每日全额结清的金额变化，才回退对应的结清。独立工资账本保留已付款项。已结快照不读取后来成员设置；结清期间以成员共享行锁串行化设置更新，已有工资确认和待结账记工阻止全额日结。保留原因：审计与结清快照保存人工意图和发薪事实，加载不能覆盖历史。
+`StoreMembership.dailySettlementEnabled` 默认为关闭。`CashSettlementsService` 在营业日锁内检查版本并对成员加共享行锁，避免确认过程中切换发放模式。模式和沿用原规则的金额存入 `DailyCashSettlement`。只有沿用原规则的项目进入 `calculateDailyFullSettlement`，已配置项目单独登记工资账本，避免同笔付款重复抵扣。
+
+`calculateSettlementDays` 先抵扣已付支票，再把全额日结模式下已配置项目的剩余金额转为日结现金，最后抵扣已付现金。已结快照优先于之后的成员设置。修改记工或重算提成导致原规则应结金额变化时，对应快照自动回退。手动取消交接还会撤回关联付款，独立登记的付款继续有效。
+
+看板与财务页共用[短信队列轮询](../../apps/web/app/use-closing-deliveries.ts)，按店铺和营业日隔离刷新队列。[个人日结](../../apps/web/app/employee-closing.tsx) 还按员工隔离，串行处理首次读取、实时同步与付款后刷新，避免过期响应覆盖当前选择的姓名、号码或收入。
 
 接手分成在已确认的记工单上保存收款人、整数美分、实付营业日和现金来源。记工写入锁定受影响的记工与实付营业日，事务记录变化，审计 outbox 刷新两日。现金余额按实付日读取钱匣分成。个人日结和工资结算按记工日读取带正负号的分成收入，已付分成不进入常规工资待发余额。
 

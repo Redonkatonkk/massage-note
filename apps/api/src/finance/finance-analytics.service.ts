@@ -1,4 +1,4 @@
-import { dateAtUtc } from "../common/utc-date.js";
+import { dateAtUtc, dateOnly } from "../common/utc-date.js";
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import type { User } from "@massage-note/database";
 import type { FinanceAnalyticsQuery, FinanceAnalyticsResponse } from "@massage-note/contracts";
@@ -6,7 +6,6 @@ import { calculateFinanceAnalytics, calculateFinanceTrends, calculateRevenue, ca
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
-const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
 
 @Injectable()
 export class FinanceAnalyticsService {

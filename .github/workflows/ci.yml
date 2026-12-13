@@ -51,6 +51,8 @@ jobs:
         run: pnpm -r typecheck
       - name: Run tooling, unit and component tests
         run: pnpm test:tooling && pnpm --filter @massage-note/domain --filter @massage-note/contracts --filter @massage-note/messages-agent --filter @massage-note/web test
+      - name: Test LangBot parsing and integration boundaries
+        run: python3 -B -m unittest discover -s integrations/langbot-plugin/tests
       - name: Run database and API integration tests
         run: |
           pnpm --filter @massage-note/database migrate:deploy

@@ -17,25 +17,31 @@ import { browserStorage } from "../lib/browser-storage";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { allowsMotion, useOverlayExitRef } from "./ui/interaction-motion";
 import { ApiError, apiRequest, errorMessage } from "../lib/api";
-import { formatMoneyInput, formatUsd, formatUsdPrecise } from "../lib/money";
+import { cents, draftCents, formatUsd, formatUsdPrecise } from "../lib/money";
 import { closedRecordBusinessDate, reopenRecordBusinessDay } from "../lib/record-closing";
 import { shouldConfirmPaymentOnSave } from "../lib/record-payment";
-import { absorbWorkRecordDialog, beginWorkRecordSaveMotion, cancelWorkRecordSaveMotion, preloadWorkRecordSaveMotion } from "../lib/work-record-save-motion";
+import {
+  absorbWorkRecordDialog,
+  beginWorkRecordSaveMotion,
+  cancelWorkRecordSaveMotion,
+  preloadWorkRecordSaveMotion,
+} from "../lib/work-record-save-motion";
 import { beginWorkRecordDeleteMotion, preloadWorkRecordDeleteMotion } from "../lib/work-record-delete-motion";
 import type { PreparedRecordSave } from "../lib/work-record-saves";
 import { defaultServicePriceOption } from "../lib/service-price-option";
+import { localDateTimeValue, zonedLocalToIso } from "../lib/time";
+import type { CatalogResponse, StoreDetails, StoreMember, WorkRecord } from "../lib/types";
+
 import {
-  localDateTimeValue,
-  zonedLocalToIso,
-} from "../lib/time";
-import type {
-  AddonItem,
-  CatalogResponse,
-  DiscountItem,
-  StoreDetails,
-  StoreMember,
-  WorkRecord,
-} from "../lib/types";
+  buildRecordUpdate,
+  type AddonDraft,
+  type DiscountDraft,
+  dollars,
+  serviceDurationValue,
+  addonDurationValue,
+  addonFromItem,
+  discountFromItem,
+} from "../lib/record-editor-draft";
 
 // Selection changes no draft values: focusing without typing preserves saved content.
 function selectEditorInput(event: { target: EventTarget }) {
@@ -74,87 +80,6 @@ interface RecordEditorProps {
   initialSaveError?: string | undefined;
   initialClosedBusinessDate?: string | null | undefined;
   sessionId?: string | undefined;
-}
-
-interface AddonDraft {
-  key: string;
-  sourceItemId: string;
-  name: string;
-  shortName: string;
-  amount: string;
-  durationMinutes: string;
-  commissionPercent: string;
-}
-
-interface DiscountDraft {
-  key: string;
-  sourceItemId: string;
-  name: string;
-  amount: string;
-}
-
-function dollars(cents: number | null): string {
-  return formatMoneyInput(cents);
-}
-
-function cents(value: string, label: string): number {
-  if (!/^\d+(?:\.\d{0,2})?$/.test(value.trim())) {
-    throw new Error(`${label}必须是非负金额，最多保留两位小数`);
-  }
-  return Math.round(Number(value) * 100);
-}
-
-function draftCents(value: string): number | null {
-  if (!/^\d+(?:\.\d{0,2})?$/.test(value.trim())) return null;
-  const amount = Math.round(Number(value) * 100);
-  return Number.isSafeInteger(amount) ? amount : null;
-}
-
-function serviceDurationValue(value: string): number | null {
-  const duration = Number(value);
-  return value.trim() && Number.isInteger(duration) && duration >= 1 && duration <= 720
-    ? duration
-    : null;
-}
-
-function addonDurationValue(item: AddonDraft): number {
-  const duration = Number(item.durationMinutes);
-  return item.durationMinutes.trim() &&
-    Number.isInteger(duration) &&
-    duration >= 0 &&
-    duration <= 720
-    ? duration
-    : 0;
-}
-
-function percentToBps(value: string, label: string): number {
-  if (!/^\d+(?:\.\d{0,2})?$/.test(value.trim())) {
-    throw new Error(`${label}必须是 0 到 100 之间的数字`);
-  }
-  const result = Math.round(Number(value) * 100);
-  if (result < 0 || result > 10_000) throw new Error(`${label}不能超过 100%`);
-  return result;
-}
-
-function addonFromItem(item: AddonItem): AddonDraft {
-  return {
-    key: crypto.randomUUID(),
-    sourceItemId: item.id,
-    name: item.name,
-    shortName: item.shortName,
-    amount: dollars(item.amountCents),
-    durationMinutes: item.durationMinutes?.toString() ?? "",
-    commissionPercent: "",
-  };
-}
-
-function discountFromItem(item: DiscountItem): DiscountDraft {
-  return {
-    key: crypto.randomUUID(),
-    sourceItemId: item.id,
-    name: item.name,
-    amount: item.rateBps == null ? dollars(item.amountCents) : `${item.rateBps / 100}%`,
-  };
 }
 
 export function RecordEditor({
@@ -613,99 +538,14 @@ export function RecordEditor({
   }
 
   function buildUpdate(version: number) {
-    const payload: Record<string, unknown> = {
-      version,
-      note,
-      customerType,
-    };
-    if (employeeId !== record.employeeMembershipId) {
-      payload.employeeMembershipId = employeeId;
-    }
-    if (startAt !== initialStart) payload.startAt = zonedLocalToIso(startAt, timezone);
-    if (endAt !== initialEnd) {
-      payload.endAt = endAt ? zonedLocalToIso(endAt, timezone) : null;
-    }
-    if (serviceChoice !== "__unassigned__") {
-      const originalChoice = service ? service.sourceServiceItemId ?? "__custom__" : "__unassigned__";
-      const changingPriceOption = serviceChoice !== "__custom__" &&
-        (serviceChoice !== originalChoice || priceChoice !== savedPriceChoice);
-      if (changingPriceOption && !selectedOption) throw new Error("请选择项目时长与价格");
-      const amountCents = cents(serviceAmount, "主要项目金额");
-      if (changingPriceOption || amountCents !== service?.amountCents) payload.mainServiceAmountCents = amountCents;
-      if (changingPriceOption && selectedOption) {
-        payload.serviceItemId = serviceChoice;
-        payload.serviceDurationMinutes = selectedOption.durationMinutes;
-        payload.servicePriceOptionId = selectedOption.id;
-      } else if (serviceChoice !== originalChoice) {
-        if (serviceChoice === "__custom__") {
-          payload.customService = {
-            name: serviceName.trim(),
-            shortName: serviceShortName.trim(),
-            amountCents,
-            durationMinutes: Number(serviceDuration),
-          };
-        }
-      } else if (
-        serviceChoice === "__custom__" &&
-        (serviceName !== service?.name ||
-          serviceShortName !== service?.shortName ||
-          Number(serviceDuration) !== service?.durationMinutes)
-      ) {
-        payload.customService = {
-          name: serviceName.trim(),
-          shortName: serviceShortName.trim(),
-          amountCents,
-          durationMinutes: Number(serviceDuration),
-        };
-      }
-      if (canManage && (service !== null || serviceCommission.trim() !== "")) {
-        const commissionBps = percentToBps(serviceCommission, "主要项目提成");
-        if (commissionBps !== service?.commissionBps) {
-          payload.mainServiceCommissionBps = commissionBps;
-        }
-      }
-    }
-    const addonSignature = JSON.stringify(addons.map(({ key: _key, ...item }) => item));
-    if (addonSignature !== initialAddonSignature) {
-      payload.addons = addons.map((item) => ({
-        sourceItemId: item.sourceItemId === "__custom__" ? undefined : item.sourceItemId,
-        isCustom: item.sourceItemId === "__custom__",
-        name: item.name.trim(),
-        shortName: item.shortName.trim(),
-        amountCents: cents(item.amount, `额外项目“${item.name}”金额`),
-        durationMinutes: item.durationMinutes === "" ? null : Number(item.durationMinutes),
-        ...(canManage && item.commissionPercent !== ""
-          ? {
-              commissionBps: percentToBps(
-                item.commissionPercent,
-                `额外项目“${item.name}”提成`,
-              ),
-            }
-          : {}),
-      }));
-    }
-    const discountSignature = JSON.stringify(
-      discounts.map(({ key: _key, ...item }) => item),
-    );
-    if (discountSignature !== initialDiscountSignature) {
-      payload.discounts = discounts.map((item) => ({
-        sourceItemId:
-          item.sourceItemId === "__custom__" ? undefined : item.sourceItemId,
-        isCustom: item.sourceItemId === "__custom__",
-        name: item.name.trim(),
-        ...parseDiscountInput(item.amount),
-      }));
-    }
-    if (automaticDiscountSuppressed !== record.automaticDiscountSuppressed) {
-      payload.automaticDiscountSuppressed = automaticDiscountSuppressed;
-    }
-    if (isDispatchExcluded !== record.isDispatchExcluded) {
-      payload.isDispatchExcluded = isDispatchExcluded;
-    }
-    if (isHighlighted !== record.isHighlighted) {
-      payload.isHighlighted = isHighlighted;
-    }
-    return payload;
+    return buildRecordUpdate(version, {
+      record, note, customerType, employeeId, startAt,
+      endAt, initialStart, initialEnd, timezone, serviceChoice,
+      priceChoice, savedPriceChoice, selectedOption, serviceAmount, serviceName,
+      serviceShortName, serviceDuration, canManage, serviceCommission, addons,
+      initialAddonSignature, discounts, initialDiscountSignature, automaticDiscountSuppressed, isDispatchExcluded,
+      isHighlighted,
+    });
   }
 
   async function saveDetails(): Promise<WorkRecord | undefined> {

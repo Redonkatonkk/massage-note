@@ -1,10 +1,10 @@
+import { dateOnly } from "../common/utc-date.js";
 import { Prisma } from "@massage-note/database";
 import type { ExpenseItemResponse, ExpenseMonthResponse } from "@massage-note/contracts";
 import { calculateExpenseMonth, type ExpenseRule } from "@massage-note/domain";
 
 export const include = { rules: { orderBy: { startDate: "asc" as const }, include: { periods: true } } };
 export type Item = Prisma.ExpenseItemGetPayload<{ include: typeof include }>;
-const dateOnly = (d: Date) => d.toISOString().slice(0, 10);
 export function ruleValue(rule: Item["rules"][number]): ExpenseRule {
   return { id: rule.id, startDate: dateOnly(rule.startDate), endExclusive: rule.endExclusive ? dateOnly(rule.endExclusive) : null, unit: rule.unit as ExpenseRule["unit"], interval: rule.interval, defaultAmountFrom: dateOnly(rule.defaultAmountFrom), amountCents: rule.amountCents };
 }

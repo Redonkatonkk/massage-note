@@ -17,7 +17,7 @@ export function AnalyticsOverview({ trends, loading = false, failed = false }: {
     { key: "income30", label: t("近30天总收入", "30-day total income") },
   ] as const;
   const amount = (value: string | null, count: boolean) => value === null ? "—" : count
-    ? `${decimal.format(Number(value))} ${t("单／日", "records/day")}` : formatUsdPrecise(Number(value), locale);
+    ? `${decimal.format(Number(value))} ${t("单／日", "records/day")}` : formatUsdPrecise(value, locale);
   const changeValue = (metric: FinanceTrendComparison | undefined) => {
     if (metric?.status === "NEW") return t("新增", "New");
     if (metric?.changeTenthsPercent == null) return "—";

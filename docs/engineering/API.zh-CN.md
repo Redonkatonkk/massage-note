@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`1.78.0`
+> 适用版本：`1.79.2`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -22,6 +22,10 @@
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
 | GET | `/health`、`/health/ready` | 存活与依赖就绪检查 |
+| GET/PUT | `/stores/:storeId/weekly-dispatch` | 读取或更新每周排工模板 |
+| POST | `/stores/:storeId/boards/:businessDate/apply-weekly-dispatch` | 将排工模板应用到指定营业日 |
+| GET | `/stores/:storeId/finance/analytics` | 按筛选条件读取经营分析 |
+| POST | `/stores/:storeId/audit-logs/:auditLogId/undo` | 撤销符合条件的审计操作 |
 | GET | `/auth/csrf` | 初始化短信登录前的 CSRF Cookie 与令牌 |
 | POST | `/auth/account-status` | 按手机号码判断新账号、密码账号或待补设密码的老账号 |
 | POST | `/auth/password` | 校验手机号码和密码并签发 Firebase Custom Token |
@@ -37,7 +41,7 @@
 | POST | `/stores/:storeId/owner-transfer` | 原子转移店主身份 |
 | POST | `/stores/:storeId/join-requests` | 提交加入申请；注册 First Name 匹配待认领员工时自动绑定账号 |
 | GET | `/stores/:storeId/join-requests` | 店主或经理查看加入申请 |
-| POST | `/stores/:storeId/join-requests/:joinRequestId/approve`、`reject` | 审批加入申请 |
+| POST | `/stores/:storeId/join-requests/:joinRequestId/approve`、`/stores/:storeId/join-requests/:joinRequestId/reject` | 审批加入申请 |
 | GET | `/stores/:storeId/members` | 成员列表；已关联账号同时返回注册手机号，供短信接收号码回填 |
 | POST | `/stores/:storeId/members` | 店主或经理以 `{ "name": "小林" }` 创建待认领员工，不需要姓氏或手机号 |
 | PATCH/DELETE | `/stores/:storeId/members/:membershipId` | 更新成员资料/角色或软删除成员关系；开启个人日结短信时，专用号码与关联账号注册手机号至少存在一个，否则拒绝更新 |
@@ -49,14 +53,14 @@
 | POST | `/stores/:storeId/catalog/reorder` | 原子调整一类项目的完整顺序 |
 | POST | `/stores/:storeId/catalog/items/:itemId/restore` | 恢复软删除项目 |
 | GET | `/stores/:storeId/members/:membershipId/commissions` | 读取员工默认与项目专属提成 |
-| PUT | `/stores/:storeId/members/:membershipId/commissions/default`、`item` | 保存员工默认或项目专属提成；按规则重算未日结当前营业日 |
+| PUT | `/stores/:storeId/members/:membershipId/commissions/default`、`/stores/:storeId/members/:membershipId/commissions/item` | 保存员工默认或项目专属提成；按规则重算未日结当前营业日 |
 | GET | `/stores/:storeId/business-days/current` | 设备当前营业日、设备时区及兼容旧截止字段 |
 | GET | `/stores/:storeId/business-days/open-work-dates` | 查询日期范围内有有效记工但尚未日结的营业日，供今日记工和财务日结日历标记；`dateFrom`、`dateTo` 必填，均包含端点，范围最多 63 天；Owner/Manager 返回全店日期，员工仅返回自己的记工日期 |
 | GET | `/stores/:storeId/boards/:businessDate` | 今日或历史记工表；包含该日有效礼物卡销售和店铺销售汇总；普通员工查看历史时仅返回本人行、班次、记工和本人统计，不返回全店卖卡记录 |
 | GET | `/stores/:storeId/lost-customers?businessDate=YYYY-MM-DD` | 读取所选营业日的有效跑客记录，按发生时间排序，返回 `id`、`storeId`、`businessDate`、`occurredTime`（设备本地 `HH:mm`）、`customerCount`（客人数）、`note`（备注，默认为空字符串）、`isWalkIn`（是否直接到店）和 `version`；当前营业日对所有活跃成员开放，历史日期仅拥有者和经理可读 |
 | POST | `/stores/:storeId/lost-customers` | 记录一次跑客；body 为 `{ "businessDate": "YYYY-MM-DD", "occurredTime": "HH:mm", "customerCount": 1, "note": "可选备注", "isWalkIn": true }`，`isWalkIn` 为可选布尔值，省略时为 `false`；需 `Idempotency-Key` |
-| PATCH/DELETE | `/stores/:storeId/lost-customers/:recordId` | 修改跑客时间、人数、备注、Walk-in 来源或软删除；`customerCount` 可选，1–999 整数，新增省略时为 1，修改省略时保留原人数；备注最多 500 字符并去除首尾空白，PATCH 省略 `note` 保留原备注，传空字符串清空；PATCH 省略 `isWalkIn` 保留原标记，传 `false` 取消；使用 `version`、`Idempotency-Key`、营业日锁，并在事务中写审计与 outbox |
-| POST | `/stores/:storeId/shifts/clock-in`、`shifts/:shiftId/clock-out` | 上下班；当前 Web 只向符合条件的普通员工显示“上班” |
+| PATCH/DELETE | `/stores/:storeId/lost-customers/:id` | 修改跑客时间、人数、备注、Walk-in 来源或软删除；`customerCount` 可选，1–999 整数，新增省略时为 1，修改省略时保留原人数；备注最多 500 字符并去除首尾空白，PATCH 省略 `note` 保留原备注，传空字符串清空；PATCH 省略 `isWalkIn` 保留原标记，传 `false` 取消；使用 `version`、`Idempotency-Key`、营业日锁，并在事务中写审计与 outbox |
+| POST | `/stores/:storeId/shifts/clock-in`、`/stores/:storeId/shifts/:shiftId/clock-out` | 上下班；当前 Web 只向符合条件的普通员工显示“上班” |
 | POST | `/stores/:storeId/boards/:businessDate/rows` | 新增每日员工行 |
 | PATCH | `/stores/:storeId/boards/:businessDate/rows/:rowId` | 隐藏/恢复每日员工行；今天/未来无未删除实际记工时移除，保留占位及删除历史；已日结历史允许，今天/未来已日结须先取消 |
 | POST | `/stores/:storeId/boards/:businessDate/reorder` | 原子调整每日员工行顺序 |
@@ -76,18 +80,23 @@
 | POST | `/stores/:storeId/gift-card-sales/:saleId/restore` | 恢复已删除卖卡记录 |
 | GET | `/stores/:storeId/closings/:businessDate/preview` | 全店日结预览 |
 | GET | `/stores/:storeId/closings/:businessDate/members/:membershipId/preview` | 个人日结预览；员工仅可读取本人；返回目标员工按开始时间排序的逐笔记工、项目/加项名称、逐笔 `grossFeeBaseCents` 折前大费、`discountTotalCents` 折扣及 `isHighlighted` 高亮标记、现金/刷卡/礼物卡实收拆分、单笔工资收入，以及现金/刷卡大费分红、现金/刷卡小费分红和对应合计；仅计已确认付款；每日小结“现金大费”使用 `cashLargeFeeDividendCents` 表示店里应付员工的现金大费工资（现金大费实收为正时，按总大费工资 ×（现金大费实收＋折扣）/（全部大费实收＋折扣）舍入至美分；否则为零，不含现金小费）；`cashToSubmitToStoreCents` 仅保留旧口径兼容；不含全店或他人数据 |
-| POST | `/stores/:storeId/closings/:businessDate`、`.../cancel` | 正常日结、强制日结和取消日结。普通员工有应结现金时，手动日结须确认。取消日结保留员工现金结清状态，需要 `version`，可选填 `reason`。新取消操作的兼容响应字段 `reopenedCashSettlementCount` 为 0 |
+| POST | `/stores/:storeId/closings/:businessDate`、`/stores/:storeId/closings/:businessDate/cancel` | 正常日结、强制日结和取消日结。普通员工有应结现金时，手动日结须确认。取消日结保留员工现金结清状态，需要 `version`，可选填 `reason`。新取消操作的兼容响应字段 `reopenedCashSettlementCount` 为 0 |
 | GET | `/stores/:storeId/closings/:businessDate/deliveries` | 店主或经理查看个人日结短信发送历史、错误和 Mac 代理状态 |
 | POST | `/stores/:storeId/closings/:businessDate/deliveries/batch` | 日结后把所有已开启、号码有效且当天有记工的成员幂等加入发送队列 |
 | DELETE | `/stores/:storeId/closings/:businessDate/deliveries/:deliveryId` | 店主或经理取消仍处于排队状态的单条员工日结短信任务 |
 | POST | `/stores/:storeId/closings/:businessDate/deliveries/members/:membershipId` | 单独发送或补发一位员工的个人日结；未日结也可发送，按营业日和请求键保存当时快照 |
-| GET/POST/DELETE | `/stores/:storeId/closing-delivery-agent/status`、`credential` | 查看代理状态、生成一次性代理令牌或撤销令牌 |
+| GET | `/stores/:storeId/closing-delivery-agent/status` | 查看代理状态 |
+| POST/DELETE | `/stores/:storeId/closing-delivery-agent/credential` | 生成一次性代理令牌或撤销令牌 |
+| POST | `/closing-delivery-agent/heartbeat` | 上报代理在线状态 |
 | GET | `/stores/:storeId/dispatch-sms/status` | 店主或经理查看最近一次排工短信结果。店铺详情仅向这两个角色返回 `dispatchSms`，可在带版本的店铺 PATCH 中提交可选的 `dispatchSms: {enabled, sendTimeLocal, phoneE164}`。 |
-| GET/POST | `/dispatch-sms-agent/jobs/*` | 共用 Mac 代理令牌，领取任务、准备文本、授权提交、回写完成与失败、核对回执。`POST jobs/:id/authorize` 接受 `{ leaseToken, startDispatch: true }` 或旧格式 `{ leaseToken }`，并记录发送检查点。 |
-| POST | `/closing-delivery-agent/jobs/claim`、`jobs/:id/authorize`、`complete`、`fail`、`heartbeat` | Mac 代理使用 Bearer 令牌领取租约任务、发送前复核并回写结果 |
+| GET | `/dispatch-sms-agent/jobs/receipts` | 列出待核对回执的消息 |
+| POST | `/dispatch-sms-agent/jobs/claim`、`/dispatch-sms-agent/jobs/:id/prepare-text`、`/dispatch-sms-agent/jobs/:id/authorize`、`/dispatch-sms-agent/jobs/:id/complete`、`/dispatch-sms-agent/jobs/:id/fail`、`/dispatch-sms-agent/jobs/:id/receipt` | 共用 Mac 代理令牌，领取任务、准备文本、授权提交、回写完成与失败、核对回执。`POST jobs/:id/authorize` 接受 `{ leaseToken, startDispatch: true }` 或旧格式 `{ leaseToken }`，并记录发送检查点。 |
+| POST | `/closing-delivery-agent/jobs/claim`、`/closing-delivery-agent/jobs/:deliveryId/authorize`、`/closing-delivery-agent/jobs/:deliveryId/complete`、`/closing-delivery-agent/jobs/:deliveryId/fail` | 领取日结任务、授权提交并回写结果。代理状态通过 `POST /closing-delivery-agent/heartbeat` 上报。 |
+| GET | `/closing-delivery-agent/jobs/receipts` | 读取待核对回执的任务。 |
+| POST | `/closing-delivery-agent/jobs/:deliveryId/receipt` | 回写该任务的送达回执。 |
 | GET | `/stores/:storeId/cash-settlements/:businessDate` | 当日现金结算列表，只含当日有记工的员工，供财务日结表现金列读取；员工仅返回本人 |
 | POST | `/stores/:storeId/cash-settlements/:businessDate/settle-all` | 批量结清未结清员工 |
-| POST | `/stores/:storeId/cash-settlements/:businessDate/:membershipId/settle`、`reopen` | 单人结清或回退；个人日结的“已结现金”复用此接口，回退 `reason` 可省略 |
+| POST | `/stores/:storeId/cash-settlements/:businessDate/:membershipId/settle`、`/stores/:storeId/cash-settlements/:businessDate/:membershipId/reopen` | 单人结清或回退；个人日结的“已结现金”复用此接口，回退 `reason` 可省略 |
 | GET/POST | `/stores/:storeId/payroll-settlements` | 查询或新增工资结算账本 |
 | GET/PATCH/DELETE | `/stores/:storeId/payroll-settlements/:settlementId` | 工资结算详情、修改和软删除 |
 | POST | `/stores/:storeId/payroll-settlements/:settlementId/restore` | 恢复工资结算 |
@@ -96,16 +105,26 @@
 | POST | `/stores/:storeId/employee-settlements/confirm` | Owner/Manager 依据预览 revision 登记本次付款，要求幂等键。 |
 | POST | `/stores/:storeId/employee-settlements/shares` | Owner／Manager 创建 14 天不可变分享，要求 Idempotency-Key；返回 token、时间、employeeName、dateFrom、dateTo、totalIncomeCents，供复制分享消息。 |
 | GET | `/public/employee-settlements/:token` | 无需登录；返回 snapshot、createdAt 和 expiresAt，未知或失效链接返回 404；响应禁止缓存及索引。 |
+| GET/POST | `/stores/:storeId/employee-settlements/summary-deliveries` | 店主和经理可查看员工小计发送队列和代理状态。POST 将小计图片加入队列，须提供 `Idempotency-Key`。 |
 | DELETE | `/stores/:storeId/employee-settlements/deliveries/:deliveryId` | 取消仍在排队的员工小计发送任务 |
 | POST | `/stores/:storeId/employee-settlements/deliveries/:deliveryId/retry` | 重试失败的员工小计图片发送任务 |
 | POST | `/stores/:storeId/employee-settlements/deliveries/:deliveryId/retry-detail` | 对失败或已完成任务重发原不可变快照生成的员工小计图片；清除员工小计图片/整单完成时间 |
-| POST | `/employee-settlement-delivery-agent/jobs/claim`、`jobs/:id/authorize`、`checkpoint`、`complete`、`fail` | Mac 代理领取员工小计任务，并回写单张 JPEG 员工小计图片进度 |
+| POST | `/employee-settlement-delivery-agent/jobs/claim`、`/employee-settlement-delivery-agent/jobs/:deliveryId/authorize`、`/employee-settlement-delivery-agent/jobs/:deliveryId/checkpoint`、`/employee-settlement-delivery-agent/jobs/:deliveryId/complete`、`/employee-settlement-delivery-agent/jobs/:deliveryId/fail` | 领取员工小计任务、授权提交、记录 JPEG 附件进度并回写结果。 |
+| GET | `/employee-settlement-delivery-agent/jobs/receipts` | 读取待核对回执的任务。 |
+| POST | `/employee-settlement-delivery-agent/jobs/:deliveryId/receipt` | 回写该任务的送达回执。 |
 | GET | `/stores/:storeId/finance/summary` | 财务汇总、每日/员工小计和累计余额；总计包含总流水与店铺总结算，每日行包含 `dailyTurnoverCents`；`highlightFilter` 支持 `ALL`、`ONLY_HIGHLIGHTED`、`EXCLUDE_HIGHLIGHTED` |
 | GET | `/stores/:storeId/finance/details` | 与汇总筛选一致的组成明细，包括高亮状态 |
 | GET | `/stores/:storeId/finance/my-balance` | 当前成员的累计应得、已取得、已支付和尚欠/超付 |
 | GET | `/stores/:storeId/finance/export.csv` | 与汇总筛选一致且防公式注入的 UTF-8 CSV 导出，包括高亮标记列 |
 | GET | `/stores/:storeId/audit-logs` | 按时间、对象、动作和操作人查询审计 |
 | GET | `/stores/:storeId/events` | 支持 `Last-Event-ID` 的 SSE 实时事件流 |
+| GET/POST | `/stores/:storeId/ai/conversations` | 列出或创建对话 |
+| GET | `/stores/:storeId/ai/conversations/:conversationId` | 读取对话 |
+| POST | `/stores/:storeId/ai/conversations/:conversationId/select` | 选择当前对话 |
+| POST | `/stores/:storeId/ai/conversations/:conversationId/messages` | 在对话内发送消息 |
+| POST | `/stores/:storeId/ai/conversations/:conversationId/previews/:previewId/confirm` | 确认预览操作 |
+| DELETE | `/stores/:storeId/ai/conversations/:conversationId/previews/:previewId` | 取消预览操作 |
+| POST | `/stores/:storeId/ai/conversations/:conversationId/import-completed` | 在对话内记录导入完成 |
 | POST | `/stores/:storeId/ai/work/messages` | 生成记工操作预览，不直接写入 |
 | POST | `/stores/:storeId/ai/finance/messages` | 使用后端确定性统计回答财务问题 |
 | POST | `/stores/:storeId/ai/work/transcribe` | 语音转文字 |
@@ -113,10 +132,13 @@
 | GET/DELETE | `/stores/:storeId/ai/previews/:previewId` | 查看或取消一次性 AI 预览 |
 | POST | `/stores/:storeId/ai/previews/:previewId/confirm` | 重新鉴权并一次性确认 AI 预览 |
 | GET | `/stores/:storeId/work-bot` | Owner/Manager 查看群绑定、员工绑定、项目黑话和最近机器人操作 |
-| POST/PATCH/DELETE | `/stores/:storeId/work-bot/aliases...` | Owner/Manager 管理店铺级项目黑话及其项目、时长映射 |
+| PATCH | `/stores/:storeId/work-bot/instructions` | 更新店铺记工机器人指令 |
+| PATCH | `/stores/:storeId/work-bot/members/:bindingId/verification` | 确认或取消员工绑定验证 |
+| POST | `/stores/:storeId/work-bot/aliases` | 新增店铺项目别名 |
+| PATCH/DELETE | `/stores/:storeId/work-bot/aliases/:aliasId` | 修改或移除店铺项目别名 |
 | POST | `/integrations/langbot/work-context` | 使用专用 Bearer 令牌读取当前群的实时黑话技能供模型理解 |
 | POST | `/integrations/langbot/work-events` | 使用专用 Bearer 令牌提交受限记工事件；插件按原文解析并使用微信消息幂等键 |
-| DELETE | `/stores/:storeId/work-bot/groups/:bindingId`、`members/:bindingId` | Owner/Manager 解除群或员工微信绑定；有机器人进行中记录时拒绝解除 |
+| DELETE | `/stores/:storeId/work-bot/groups/:bindingId`、`/stores/:storeId/work-bot/members/:bindingId` | Owner/Manager 解除群或员工微信绑定；有机器人进行中记录时拒绝解除 |
 
 LangBot 的 `work-context` 同时返回启用的 `discounts`、`addons` 名称和简称。`FINISH` 支持 `memberName/memberMention` 指定员工，以及 `discounts/addons: [{ name, mention }]`；新增 `ADJUST` 使用相同可选字段单独添加折扣或加项。操作按同店在职员工唯一待付款记录定位，包含人工记工；多条匹配不写账，预设金额和提成由服务端读取。
 
@@ -455,9 +477,9 @@ v3 生成只采用前一非空营业日的 v3 标记及最终可见第一名，�
 ### 成员每日全部结清
 
 - `POST /stores/:storeId/members`、`PATCH /stores/:storeId/members/:membershipId` 接受可选布尔 `dailySettlementEnabled`。新成员省略为 `false`，更新省略则保留；成员响应包含此字段。保留原因：历史发薪使用当时快照，冲突和回退须防止重复支付。
-- 个人预览返回 `dailySettlementEnabled` 与 `dailySettlementPayoutCents`（全部已确认大费工资＋刷卡/礼物卡小费，不含现金小费）。已结日期使用结清时设置与金额快照。
-- 单人 `settle` 及 `settle-all.settlements[]` 接受可选 `dailySettlementEnabled` 作为预览设置校验；版本或设置变化返回 409。启用时保存 `additionalServiceWagePaidCents`（全部大费工资减原现金已取得工资）及 `nonCashTipPaidCents`。待结账记工返回 `DAILY_SETTLEMENT_PENDING_PAYMENT`，覆盖当日的有效工资确认返回 `DAILY_SETTLEMENT_PAYROLL_CONFLICT`；事务回滚。相同幂等请求复用原结果。
-- 现金列表补充 `dailySettlementEnabled`、`dailySettlementPayoutCents` 及上述金额快照。工资月历日期补充 `dailySettlementEnabled`；有效每日全额结清覆盖现金及非现金确认、未结金额为零。工资余额与汇总把额外已发工资/非现金小费计入已支付，仅在每日结算为 `SETTLED` 且未删除时生效。回退及自动回退失效，其他工资账本确认继续有效。
+- 个人预览返回生效的 `dailySettlementEnabled`，已结日期沿用结清时的模式。未配置发放规则时，全额日结使用 `dailySettlementPayoutCents`，包含已确认的大费工资和刷卡、礼卡小费。已配置规则时使用下文的拆分金额。
+- 单人 `settle` 和 `settle-all.settlements[]` 可传 `dailySettlementEnabled` 校验模式。版本或模式变化返回 409。首次全额结清时，待结账记工触发 `DAILY_SETTLEMENT_PENDING_PAYMENT`，覆盖当日且没有发放渠道的有效工资确认触发 `DAILY_SETTLEMENT_PAYROLL_CONFLICT`，均回滚事务。有渠道的付款抵扣对应余额。
+- 现金列表的 `dailySettlementPayoutCents` 只包含沿用原规则的日结工资，全额模式下含 `additionalServiceWagePaidCents` 和 `nonCashTipPaidCents`。已配置项目另计 `payout.dailyCashCents`。交接后只显示已配置项目的剩余待发金额。工资日历仅在全额结清快照有效、全部项目付清时标记 `dailySettlementEnabled`。
 
 ## 店铺支出
 
@@ -465,15 +487,15 @@ v3 生成只采用前一非空营业日的 v3 标记及最终可见第一名，�
 
 | 方法 | 相对路径 | 请求与行为 |
 | --- | --- | --- |
-| GET | `?month=YYYY-MM` | 返回月总额、整月天数、日均、周期／一次性合计、缺失期数、分摊明细及项目（含已删除项目和规则历史） |
-| POST | 空路径 | 创建 `kind=ONCE`：`name,note?,occurredOn,amountCents`；或 `kind=RECURRING`：`name,note?,rule` |
-| PATCH | `/:id` | `version` 加可选 `name,note`；一次性项目可更新 `occurredOn,amountCents` |
-| POST | `/:id/rules` | `version,rule`，追加规则并关闭上一条有效规则；HTTP 200 |
-| POST | `/:id/stop` | `version,effectiveFrom`，从该周期起点停止新周期；HTTP 200 |
-| POST | `/:id/periods` | `version,ruleId,periodStart,amountCents`，写入/替换整期实际金额；HTTP 200 |
-| DELETE | `/:id/periods` | `version,ruleId,periodStart`，清除实际金额覆盖 |
-| DELETE | `/:id` | `version`，软删除项目 |
-| POST | `/:id/restore` | `version`，恢复项目；HTTP 200 |
+| GET | `/stores/:storeId/expenses?month=YYYY-MM` | 返回月总额、整月天数、日均、周期／一次性合计、缺失期数、分摊明细及项目（含已删除项目和规则历史） |
+| POST | `/stores/:storeId/expenses` | 创建 `kind=ONCE`：`name,note?,occurredOn,amountCents`；或 `kind=RECURRING`：`name,note?,rule` |
+| PATCH | `/stores/:storeId/expenses/:id` | `version` 加可选 `name,note`；一次性项目可更新 `occurredOn,amountCents` |
+| POST | `/stores/:storeId/expenses/:id/rules` | `version,rule`，追加规则并关闭上一条有效规则；HTTP 200 |
+| POST | `/stores/:storeId/expenses/:id/stop` | `version,effectiveFrom`，从该周期起点停止新周期；HTTP 200 |
+| POST | `/stores/:storeId/expenses/:id/periods` | `version,ruleId,periodStart,amountCents`，写入/替换整期实际金额；HTTP 200 |
+| DELETE | `/stores/:storeId/expenses/:id/periods` | `version,ruleId,periodStart`，清除实际金额覆盖 |
+| DELETE | `/stores/:storeId/expenses/:id` | `version`，软删除项目 |
+| POST | `/stores/:storeId/expenses/:id/restore` | `version`，恢复项目；HTTP 200 |
 
 `rule` 为 `{ startDate, unit: DAY|MONTH, interval, amountCents }`，周期间隔为 1–1200；月周期开始日必须为每月第一天。`amountCents` 是常用整期金额，服务端将新规则的 `defaultAmountFrom` 设置为 `startDate`；请求兼容可选的 `amountMode: FIXED`，创建、追加规则和更新均拒绝 `BUDGET`，调用端不能自行指定 `defaultAmountFrom`。规则变更必须在最新规则的后续周期起点，停止允许在最新规则的起点；已停止规则可在其停止日期或之后的后续周期重新开始。已有未来实际账单时拒绝覆盖其生效范围，须先撤销对应单期覆盖。保留原因：项目版本保护规则及账单，周期变更不能隐去已录账目。
 
@@ -502,6 +524,8 @@ v3 生成只采用前一非空营业日的 v3 标记及最终可见第一名，�
 ### 店铺工资发放规则
 
 `PATCH /stores/:storeId` 可传 `payrollPayoutRules`，包含 `CASH_SERVICE`、`CASH_TIP`、`NON_CASH_SERVICE`、`NON_CASH_TIP` 四项。每项用 `null` 沿用原规则，或传 `{ cashTiming, checkBps }`。现金时间为 `DAILY` 或 `PERIOD`，现金小费还可用 `DIRECT`。比例用 0 到 10000 的整数万分比。GET 和 PATCH 返回最新的 `payrollPayoutSettings: { effectiveFrom, rules }` 或 `null`。历史按各营业日的生效版本读取。创建店铺时，在首个营业日写入默认规则：两项现金来源当天日结，支票比例为 0；两项刷卡来源随工资周期发，支票比例为 10000 万分比。
+
+成员每日结清优先于店铺发放规则。个人日结应发金额为 `payout.dailyCashCents` 加尚未结清的 `payout.legacyDailyCashCents`。成员设置变更后需刷新预览。
 
 有配置的工资预览返回 `payment.payout`，包括 `cashCents`、`checkCents`、`dailyCashCents`、`legacyCents` 和 `directCents`。确认时沿用预览的工资范围和 revision，已配置项目附 `payoutChannel: "CASH" | "CHECK"`，沿用原规则的项目省略渠道。将预览的 `payout.revision` 作为 `payoutRevision` 传给 `cash-settlements/.../settle` 或适用的 `settle-all` 项，即可在同一事务里确认现金交接并登记当天剩余待发现金。版本变化时返回冲突。取消交接只撤回由现金交接生成的工资付款。省略 `payoutRevision` 的现有请求和单独的 `dailyCashOnly: true` 工资确认仍可使用。
 

@@ -84,3 +84,29 @@ it("每个项目先按日舍入支票美分，日结实付只能抵扣该项目�
     { cashCents: 0n, checkCents: 1n },
   ]);
 });
+
+it.each([["DIRECT", 19000n], ["DAILY", 21000n]] as const)("每日结清 %s 保留已付支票和已付现金", (cashTiming, expected) => {
+  const businessDate = "2026-12-13";
+  const period = { cashTiming: "PERIOD", checkBps: 10000 } as const;
+  const day = { businessDate, dailySettlementEnabled: true, hasCash: true, hasNonCash: true,
+    cashIncomeCents: 8000n, cashTipCents: 2000n, nonCashIncomeCents: 13000n, nonCashTipCents: 2000n,
+    payoutRules: { CASH_SERVICE: period, CASH_TIP: { cashTiming, checkBps: 0 }, NON_CASH_SERVICE: period, NON_CASH_TIP: period } };
+  const entry = { periodStart: businessDate, periodEnd: businessDate, paymentScope: "ALL" } as const;
+  const due = (payments: Parameters<typeof calculateSettlementDays>[1]) => calculateSettlementDays([day], payments, [])[0]!
+    .payoutItems.reduce((sum, item) => sum + item.dailyCashCents, 0n);
+  expect(due([])).toBe(expected);
+  expect(due([{ ...entry, payoutChannel: "CHECK", appliedCents: 1200n },
+    { ...entry, payoutChannel: "CASH", dailyCashOnly: true, appliedCents: 500n }])).toBe(expected - 1700n);
+});
+
+it("全额日结快照仍有配置项待付时，不标记整日付清", () => {
+  const day = { ...days[0]!, payoutRules: {
+    CASH_SERVICE: null, CASH_TIP: null, NON_CASH_SERVICE: { cashTiming: "PERIOD" as const, checkBps: 10000 }, NON_CASH_TIP: null,
+  } };
+  const snapshot = [{ businessDate: day.businessDate, dailySettlementEnabled: true, cashRetainedCents: 3400n }];
+  const payment = { periodStart: day.businessDate, periodEnd: day.businessDate, paymentScope: "ALL" as const,
+    payoutChannel: "CASH" as const, dailyCashOnly: true };
+  const result = (appliedCents: bigint) => calculateSettlementDays([day], [{ ...payment, appliedCents }], snapshot)[0];
+  expect(result(5899n)).toMatchObject({ dailySettlementEnabled: false, nonCashUnsettledCents: 1n });
+  expect(result(5900n)).toMatchObject({ dailySettlementEnabled: true, nonCashUnsettledCents: 0n });
+});

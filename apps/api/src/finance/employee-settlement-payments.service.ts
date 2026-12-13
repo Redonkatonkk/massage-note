@@ -1,4 +1,4 @@
-import { dateAtUtc } from "../common/utc-date.js";
+import { dateAtUtc, dateOnly } from "../common/utc-date.js";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, type User } from "@massage-note/database";
 import type { ConfirmEmployeeSettlementInput, EmployeeSettlementCalendarQuery, EmployeeSettlementQuery } from "@massage-note/contracts";
@@ -11,7 +11,6 @@ import { StoreAccessService } from "../stores/store-access.service.js";
 import { EmployeeSettlementsService } from "./employee-settlements.service.js";
 import { payoutTotals, readSettlementState, settlementStateRevision } from "./settlement-payout-state.js";
 
-const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
 
 @Injectable()
 export class EmployeeSettlementPaymentsService {

@@ -157,8 +157,9 @@ button, summary { overflow-wrap: anywhere; }
   .audit-record-heading { grid-template-columns: 38px minmax(0, 1fr); }
   .audit-record-actions { grid-column: 2; }
   .mobile-data-card .closing-cash-details { margin-top: 16px; }
-  .mobile-data-card .closing-cash-details dl > div { min-width: 0; }
-  .mobile-data-card .closing-cash-details dd { white-space: normal; overflow-wrap: anywhere; }
+  .finance-shell .closing-cash-details dl > div { min-width: 0; flex-wrap: wrap; gap: 4px 12px; }
+  .finance-shell .closing-cash-details dd { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .finance-shell .mobile-data-card .status-chip { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; }
   .finance-details__heading { position: sticky; top: -16px; z-index: 2; flex-direction: row; align-items: start; gap: 12px; margin: -16px -16px 16px; padding: 16px; background: var(--surface); }
   .finance-details__heading > div { min-width: 0; }
   .finance-details__heading .close-button { flex: none; }

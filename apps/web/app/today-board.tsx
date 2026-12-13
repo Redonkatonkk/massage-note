@@ -36,13 +36,13 @@ import type {
   ServicePriceOption,
   ClosingPreview,
   ClosingDeliveryItem,
-  ClosingDeliveryList,
   CurrentBusinessDay,
   MembershipSummary,
   StoreDetails,
   StoreMember,
   WorkRecord,
 } from "../lib/types";
+import { useClosingDeliveries } from "./use-closing-deliveries";
 import { ClosingDeliveryQueueButton } from "./closing-delivery-queue";
 import { EmployeeClosingModal } from "./employee-closing";
 import { CashClosingConfirm } from "./cash-closing-confirm";
@@ -193,6 +193,9 @@ function TodayBoardContent({
   const recordLocked = (id: string) => saveTasks.some(task => task.storeId === scope.storeId && task.recordId === id && recordSaveLocked(task));
   useEffect(() => saves.registerView({ storeId: membership.store.id, businessDate: currentDay.businessDate, refresh: onSaveReload ?? onReload }), [saves, membership.store.id, currentDay.businessDate, onSaveReload, onReload]);
   const canManage = membership.role !== "EMPLOYEE";
+  const { list: deliveryList, failed: deliveriesFailed, refresh: refreshDeliveries } = useClosingDeliveries(
+    canManage ? membership.store.id : undefined, currentDay.businessDate, true,
+  );
   const cashBalance = board.statistics.cashBalance;
   const canChangeRowVisibility = canManage && (!board.isClosed || (!isCurrentBusinessDay && !isFutureBusinessDay));
   const [collapsed, setCollapsed] = useState<string[]>([]);
@@ -224,20 +227,13 @@ function TodayBoardContent({
   const [busy, setBusy] = useState(false);
   const actionInFlight = useRef(false);
   const { feedback, setNotice, setError } = useScreenFeedback();
-  const [deliveryList, setDeliveryList] = useState<ClosingDeliveryList | null>(null);
   useEffect(() => { if (loadError) setError(loadError); }, [loadError, setError]);
   const [statusNow, setStatusNow] = useState(() => {
     const serverTime = Date.parse(currentDay.serverTime);
     return Number.isFinite(serverTime) ? serverTime : Date.now();
   });
 
-  useEffect(() => {
-    if (!canManage) { setDeliveryList(null); return; }
-    const load = () => void apiRequest<ClosingDeliveryList>(`/stores/${membership.store.id}/closings/${currentDay.businessDate}/deliveries`).then(setDeliveryList).catch(() => undefined);
-    load();
-    const timer = window.setInterval(load, 15_000);
-    return () => window.clearInterval(timer);
-  }, [board.isClosed, canManage, currentDay.businessDate, membership.store.id]);
+  useEffect(() => { void refreshDeliveries(); }, [board.isClosed, refreshDeliveries]);
 
   useEffect(() => {
     if (!initialRecordId) return;
@@ -456,13 +452,13 @@ function TodayBoardContent({
   async function queueEmployeeClosings() {
     const result = await apiRequest<{ queuedCount: number; skippedCount: number }>(`/stores/${membership.store.id}/closings/${currentDay.businessDate}/deliveries/batch`, { method: "POST", idempotent: true });
     setNotice(`已排队 ${result.queuedCount} 位员工${result.skippedCount ? `，跳过 ${result.skippedCount} 位` : ""}`);
-    setDeliveryList(await apiRequest<ClosingDeliveryList>(`/stores/${membership.store.id}/closings/${currentDay.businessDate}/deliveries`));
+    await refreshDeliveries();
   }
 
   async function cancelEmployeeClosingDelivery(delivery: ClosingDeliveryItem) {
     await apiRequest(`/stores/${membership.store.id}/closings/${currentDay.businessDate}/deliveries/${delivery.id}`, { method: "DELETE" });
     setNotice(`已取消 ${delivery.membership.displayName} 的短信发送任务`);
-    setDeliveryList(await apiRequest<ClosingDeliveryList>(`/stores/${membership.store.id}/closings/${currentDay.businessDate}/deliveries`));
+    await refreshDeliveries();
   }
 
   async function setRowHidden(row: BoardResponse["rows"][number], isHidden: boolean, target?: HTMLElement | null) {
@@ -587,7 +583,8 @@ function TodayBoardContent({
   }
 
   const secondaryActions = <>
-    {canManage && board.isClosed && <button className="secondary-action" type="button" disabled={busy || deliveryList?.batchAllowed === false} title={deliveryList?.batchBlockedReason ?? undefined} onClick={() => run(queueEmployeeClosings)}>{deliveryList?.batchAllowed === false ? "仅可逐人补发" : "发送员工小结"}</button>}
+    {canManage && board.isClosed && <button className="secondary-action" type="button" disabled={busy || !deliveryList?.batchAllowed} title={deliveryList?.batchBlockedReason ?? undefined} onClick={() => run(queueEmployeeClosings)}>{deliveryList?.batchAllowed === false ? "仅可逐人补发" : "发送员工小结"}</button>}
+    {deliveriesFailed && <button className="secondary-action compact" type="button" onClick={() => void refreshDeliveries()}>重新加载短信队列</button>}
     {canManage && deliveryList && <ClosingDeliveryQueueButton compact={wideLayout} key={currentDay.businessDate} value={deliveryList} busy={busy} onCancel={(delivery) => void run(() => cancelEmployeeClosingDelivery(delivery))} />}
     {canManage && board.isClosed && <button className="secondary-action board-reopen-action" type="button" disabled={busy} onClick={() => run(cancelBusinessDayClosing)}>取消日结</button>}
     {returnToToday}

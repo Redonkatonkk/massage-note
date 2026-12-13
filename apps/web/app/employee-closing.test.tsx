@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { EmployeeClosingSummary } from "./employee-closing";
+import { EmployeeClosingModal, EmployeeClosingSummary } from "./employee-closing";
 import { generateEmployeeClosingImage, type GeneratedClosingImage } from "../lib/employee-closing-image";
 import { apiRequest } from "../lib/api";
 import type { EmployeeClosingPreview } from "../lib/types";
@@ -55,4 +55,43 @@ it("生成期间切换预览时丢弃过期图片，员工仍没有短信管理�
   await act(async () => resolveImage(image));
   expect(container.querySelector("img")).toBeNull();
   expect(revoke).toHaveBeenCalledWith(image.url);
+});
+
+it("个人日结只显示一个应发金额，合并未付的原规则工资，结清后可以撤销", async () => {
+  const payout = { revision: "r1", cashCents: 13000, dailyCashCents: 13000, checkCents: 0, directCents: 2000,
+    legacyCents: 6000, legacyDailyCashCents: 6000, cashHandoffCents: 10000 };
+  const pending: EmployeeClosingPreview = { ...preview, payout, dailySettlementEnabled: true,
+    records: [{ id: "one", startAt: "2026-10-12T16:00:00Z", endAt: "2026-10-12T17:00:00Z", status: "CONFIRMED",
+      serviceShortName: "全身", serviceName: "按摩", addons: [], isHighlighted: false, discountTotalCents: 0,
+      grossFeeBaseCents: 10000, cashServiceCents: 10000, cardServiceCents: 0, giftCardServiceCents: 0,
+      totalLargeFeeWageCents: 6000, totalTipCents: 2000, cashTipCents: 2000, cardTipCents: 0, giftCardTipCents: 0, employeeIncomeCents: 8000 }] };
+  const paid = { ...pending, cashSettlement: { status: "SETTLED", version: 1, settledAt: null },
+    payout: { ...payout, dailyCashCents: 0 } };
+  vi.mocked(apiRequest).mockResolvedValueOnce(paid.cashSettlement).mockResolvedValueOnce(paid)
+    .mockResolvedValueOnce(pending.cashSettlement).mockResolvedValueOnce(pending);
+  await render(pending, true);
+  const section = container.querySelector(".employee-closing-handoff")!;
+  expect(section.textContent).toBe("今日应发现金$190.00已结现金");
+  await click("已结现金");
+  expect(section.textContent).toBe("今日应发现金$0.00取消已结现金");
+  await click("取消已结现金");
+  expect(section.textContent).toBe("今日应发现金$190.00已结现金");
+});
+
+it("个人日结切换营业日后隔离旧预览，加载失败后可以重试", async () => {
+  const show = async (businessDate: string) => {
+    await act(async () => root.render(<EmployeeClosingModal storeId={preview.storeId} businessDate={businessDate}
+      membershipId="employee" displayName="小美" onClose={() => {}} />));
+  };
+  const next = { ...preview, businessDate: "2026-10-13" };
+  vi.mocked(apiRequest).mockResolvedValueOnce(preview).mockRejectedValueOnce(new Error("读取失败")).mockResolvedValueOnce(next);
+  await show(preview.businessDate);
+  expect(container.querySelector(".closing-template")).not.toBeNull();
+  await show(next.businessDate);
+  expect(container.querySelector(".closing-template")).toBeNull();
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("读取失败");
+  await click("重新加载");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.querySelector(".closing-template")).not.toBeNull();
+  expect(apiRequest).toHaveBeenLastCalledWith("/stores/store/closings/2026-10-13/members/employee/preview");
 });

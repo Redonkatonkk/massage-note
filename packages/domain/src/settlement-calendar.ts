@@ -1,3 +1,5 @@
+import { payrollPayoutItems, splitPayrollPayout, type PayrollPayoutChannel, type PayrollPayoutRules } from "./payroll-payout.js";
+
 export type SettlementScope = "CASH" | "NON_CASH" | "ALL";
 export type SettlementAmountType = "SERVICE" | "TIP" | "ALL";
 
@@ -11,6 +13,7 @@ export interface SettlementDayIncome {
   hasNonCashService?: boolean;
   hasCash: boolean;
   hasNonCash: boolean;
+  dailySettlementEnabled?: boolean;
   payoutRules?: PayrollPayoutRules | undefined;
 }
 
@@ -72,7 +75,7 @@ export function calculateSettlementDays(
     });
     return { day, dailyCash, full, cashTips, nonCashTips, cashWage, nonCashWage, items };
   });
-  for (const entry of confirmations) {
+  function apply(entry: SettlementRangeConfirmation) {
     let unallocated = entry.appliedCents;
     for (const { day, items } of balances) {
       if (day.businessDate < entry.periodStart || day.businessDate > entry.periodEnd) continue;
@@ -94,6 +97,22 @@ export function calculateSettlementDays(
       }
     }
   }
+  // Honor checks already posted before the member switched to daily cash.
+  // Checks and cash have independent balances until this conversion.
+  for (const entry of confirmations) if (entry.payoutChannel === "CHECK") apply(entry);
+  for (const { day, dailyCash, items } of balances) {
+    if (!(dailyCash?.dailySettlementEnabled ?? day.dailySettlementEnabled)) continue;
+    for (const item of items) {
+      const cash = item.buckets.find(bucket => bucket.channel === "CASH");
+      const check = item.buckets.find(bucket => bucket.channel === "CHECK");
+      if (!cash || !check) continue;
+      cash.due += check.due;
+      cash.daily = true;
+      cash.confirmed = cash.due === 0n;
+      item.buckets = [cash];
+    }
+  }
+  for (const entry of confirmations) if (entry.payoutChannel !== "CHECK") apply(entry);
   return balances.map(({ day, dailyCash, full, cashTips, nonCashTips, cashWage, nonCashWage, items }) => {
     const [cashService, cashTip, nonCashService, nonCashTip] = items;
     const confirmed = (item: EarningsItem) => item.buckets.every(bucket => bucket.confirmed);
@@ -109,7 +128,7 @@ export function calculateSettlementDays(
     const hasNonCash = amountType === "ALL" ? day.hasNonCash : amountType === "TIP" ? nonCashTips !== 0n : day.hasNonCashService ?? (nonCashWage !== 0n || (day.hasNonCash && nonCashTips === 0n));
     return {
       businessDate: day.businessDate,
-      dailySettlementEnabled: full && !day.payoutRules,
+      dailySettlementEnabled: full && items.every(confirmed),
       hasCash, hasNonCash, cashConfirmed, nonCashConfirmed,
       cashSettled: hasCash && (cashConfirmed || (Boolean(dailyCash) && selected.every(item =>
         item.scope !== "CASH" || item.buckets.every(bucket => bucket.channel === undefined || bucket.confirmed)))),
@@ -136,4 +155,3 @@ export function settlementUnsettledTotal(
     + (scope !== "NON_CASH" ? day.cashUnsettledCents : 0n)
     + (scope !== "CASH" ? day.nonCashUnsettledCents : 0n), 0n);
 }
-import { payrollPayoutItems, splitPayrollPayout, type PayrollPayoutChannel, type PayrollPayoutRules } from "./payroll-payout.js";

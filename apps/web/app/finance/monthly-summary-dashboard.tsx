@@ -48,7 +48,7 @@ export function MonthlySummaryDashboard({ storeId, today, month, highlightFilter
 }) {
   const { locale } = useLanguage();
   const t = (zh: string, en: string) => locale === "en-US" ? en : zh;
-  const money = (value: number) => formatUsdPrecise(value, locale);
+  const money = (value: number | string) => formatUsdPrecise(value, locale);
   const count = (value: number) => value.toLocaleString(locale);
   const decimal = (value: number) => value.toLocaleString(locale, { maximumFractionDigits: 2 });
   const [includeNonHighlighted, setIncludeNonHighlighted] = useState(highlightFilter !== "ONLY_HIGHLIGHTED");
@@ -77,7 +77,7 @@ export function MonthlySummaryDashboard({ storeId, today, month, highlightFilter
   };
   const currentDays = monthlyAverageDays(averageResult.data, ranges.dateFrom, ranges.dateTo);
   const previousDays = monthlyAverageDays(averageResult.data, ranges.previousFrom, ranges.previousTo);
-  const averageDetail = (day: typeof currentDays[number]) => !day ? t("暂无数据", "Unavailable") : day.average30Cents === null ? t("—（未日结）", "— (not closed)") : `${money(Number(day.average30Cents))} · ${day.average30DayCount} ${t("个已日结日", "closed days")}`;
+  const averageDetail = (day: typeof currentDays[number]) => !day ? t("暂无数据", "Unavailable") : day.average30Cents === null ? t("—（未日结）", "— (not closed)") : `${money(day.average30Cents)} · ${day.average30DayCount} ${t("个已日结日", "closed days")}`;
   const points = Array.from({ length: Math.max(currentDays.length, previousDays.length) }, (_, index) => {
     const value = currentDays[index], secondary = previousDays[index];
     const label = String(index + 1).padStart(2, "0");

@@ -223,3 +223,10 @@ describe("bilingual UI translation", () => {
     ).toContain("without a separate total-tips card");
   });
 });
+
+it("translates counts, date ranges and payroll outcomes without losing values", () => {
+  expect(translateText("已排队 1 位员工", "en-US")).toBe("1 employee queued");
+  expect(translateText("已排队 12 位员工，跳过 3 位", "en-US")).toBe("12 employees queued, 3 skipped");
+  expect(translateText("2026-10-01 至 2026-10-31", "en-US")).toBe("2026-10-01 to 2026-10-31");
+  expect(translateText("工资结算已恢复", "en-US")).toBe("Payroll payment restored");
+});

@@ -1,4 +1,4 @@
-import { dateAtUtc } from "../common/utc-date.js";
+import { dateAtUtc, dateOnly } from "../common/utc-date.js";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, type StoreMembership, type User } from "@massage-note/database";
 import type { CreateLostCustomerInput, DeleteLostCustomerInput, UpdateLostCustomerInput } from "@massage-note/contracts";
@@ -9,7 +9,6 @@ import { IdempotencyService } from "../common/idempotency.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 
-const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
 
 @Injectable()
 export class LostCustomersService {

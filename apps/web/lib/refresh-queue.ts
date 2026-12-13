@@ -14,7 +14,12 @@ export function createRefreshQueue(refresh: () => Promise<void>) {
           try {
             while (pending && !disposed) {
               pending = false;
-              await refresh();
+              try {
+                await refresh();
+              } catch (error) {
+                // A later request still needs its own read, even if the current one failed.
+                if (!pending || disposed) throw error;
+              }
             }
           } finally {
             running = undefined;

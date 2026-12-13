@@ -1,11 +1,11 @@
 {
   "name": "massage-note",
-  "version": "1.78.0",
+  "version": "1.79.2",
   "private": true,
   "packageManager": "pnpm@11.9.0",
   "scripts": {
     "version:check": "node scripts/check-version.mjs",
-    "docs:check": "node scripts/check-doc-links.mjs && node scripts/check-doc-languages.mjs",
+    "docs:check": "node scripts/check-doc-links.mjs && node scripts/check-doc-languages.mjs && node scripts/check-api-routes.mjs",
     "ui:check": "node scripts/check-ui-styles.mjs",
     "ui:mobile": "node scripts/check-mobile-ui.mjs",
     "test:tooling": "node --test scripts/test/*.test.mjs",

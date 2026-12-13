@@ -48,8 +48,8 @@ describe("个人日结页面统一记工卡", () => {
     const empty = new JSDOM(renderToStaticMarkup(<EmployeeClosingStatement snapshot={{ ...snapshot, records: [] }} locale="zh-CN" />));
     expect(empty.window.document.querySelector(".closing-template-empty")!.textContent).toContain("没有记工"); empty.window.close();
     const checkerPath = pathToFileURL(resolve(process.cwd(), "../../scripts/check-mobile-ui.mjs")).href;
-    const { stylesAtWidth } = await import(/* @vite-ignore */ checkerPath);
-    const sources = await Promise.all(["globals.css", "design-system.css", "responsive.css", "workspace.css"].map(async name => ({ name, css: await readFile(resolve(process.cwd(), "app", name), "utf8") })));
+    const { stylesAtWidth, rootStyleFiles } = await import(/* @vite-ignore */ checkerPath);
+    const sources = await Promise.all(rootStyleFiles.map(async (name: string) => ({ name, css: await readFile(resolve(process.cwd(), "app", name), "utf8") })));
     const long = { ...snapshot, employee: { ...snapshot.employee, displayName: "Alexandria 很长的员工姓名".repeat(5) }, records: [{ ...record, serviceShortName: "VeryLongUnbrokenServiceName".repeat(8), cashServiceCents: 123456789012345 }] };
     const markup = renderToStaticMarkup(<EmployeeClosingStatement snapshot={long} locale="en-US" />);
     for (const width of [320, 360, 390, 760, 1200]) {

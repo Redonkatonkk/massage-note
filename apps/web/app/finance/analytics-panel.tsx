@@ -57,7 +57,7 @@ export function AnalyticsPanel({ storeId, today }: { storeId: string; today: str
   }, [storeId, range.from, range.to, highlightFilter, scope, requests]);
   const data = result?.scope === scope ? result.data : null;
   const heatMotion = useContentMotion<HTMLTableSectionElement>(data?.weekdays.map(day => day.hours.join(",")).join(";"));
-  const money = (cents: string | null) => cents === null ? "—" : formatUsdPrecise(Number(cents), locale);
+  const money = (cents: string | null) => cents === null ? "—" : formatUsdPrecise(cents, locale);
   const dollars = (cents: string | null) => cents === null ? null : Number(cents) / 100;
   const names = en ? ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] : ["星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日"];
   const select = (start: string, end: string) => { setFrom(start); setTo(end); setRange({ from: start, to: end }); };

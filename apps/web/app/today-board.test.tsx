@@ -587,8 +587,8 @@ describe("员工小卡直接操作", () => {
     const { pathToFileURL } = await import("node:url");
     const { JSDOM } = await import("jsdom");
     const checker = pathToFileURL(resolve(process.cwd(), "../../scripts/check-mobile-ui.mjs")).href;
-    const { stylesAtWidth } = await import(/* @vite-ignore */ checker);
-    const sources = await Promise.all(["globals.css", "design-system.css", "responsive.css", "workspace.css"].map(async name => ({ name, css: await readFile(resolve(process.cwd(), "app", name), "utf8") })));
+    const { stylesAtWidth, rootStyleFiles } = await import(/* @vite-ignore */ checker);
+    const sources = await Promise.all(rootStyleFiles.map(async (name: string) => ({ name, css: await readFile(resolve(process.cwd(), "app", name), "utf8") })));
     const dom = new JSDOM(`<html><head><style>${stylesAtWidth(sources, width)}</style></head><body>${container.innerHTML}</body></html>`);
     try {
       const style = (selector: string) => dom.window.getComputedStyle(dom.window.document.querySelector(selector)!);

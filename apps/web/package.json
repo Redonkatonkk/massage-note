@@ -1,6 +1,6 @@
 {
   "name": "@massage-note/web",
-  "version": "1.78.0",
+  "version": "1.79.2",
   "private": true,
   "scripts": {
     "dev": "next dev --port 3000",

@@ -3,6 +3,7 @@ import "reflect-metadata";
 import { randomUUID } from "node:crypto";
 import { NestFactory } from "@nestjs/core";
 import type { NextFunction, Request, Response } from "express";
+import { FirebaseAdminService } from "./auth/firebase-admin.service.js";
 import { AppModule } from "./app.module.js";
 import { ApiExceptionFilter } from "./common/api-exception.filter.js";
 import { RateLimitService } from "./common/rate-limit.service.js";
@@ -83,7 +84,8 @@ async function bootstrap(): Promise<void> {
   app.enableShutdownHooks();
 
   const port = Number(process.env.API_PORT ?? process.env.PORT ?? 4000);
-  await app.listen(port, "0.0.0.0");
+  const localLogin = app.get(FirebaseAdminService).developmentAuthEnabled();
+  await app.listen(port, localLogin ? "127.0.0.1" : "0.0.0.0");
 }
 
 void bootstrap();

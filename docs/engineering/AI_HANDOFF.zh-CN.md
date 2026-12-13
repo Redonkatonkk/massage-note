@@ -2,7 +2,7 @@
 
 **[English](AI_HANDOFF.md)** | **简体中文**
 
-> 最后核对：2026-11-02（America/New_York） · 当前版本：`1.78.0`
+> 最后核对：2026-12-13（America/New_York） · 当前版本：`1.79.2`
 
 ## 接手
 

@@ -43,3 +43,17 @@ it("allows retry after a failed read", async () => {
   await queue.request();
   expect(calls).toBe(2);
 });
+
+it("runs a pending refresh after a failed read and reports the final result", async () => {
+  let calls = 0;
+  let fail!: (error: Error) => void;
+  const queue = createRefreshQueue(async () => {
+    if (++calls === 1) await new Promise<void>((_, reject) => { fail = reject; });
+  });
+  const first = queue.request();
+  await Promise.resolve();
+  const second = queue.request();
+  fail(new Error("interrupted"));
+  await Promise.all([first, second]);
+  expect(calls).toBe(2);
+});

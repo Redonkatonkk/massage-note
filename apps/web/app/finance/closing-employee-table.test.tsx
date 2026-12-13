@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CashSettlementRow, ClosingEmployeeTotals } from "../../lib/types";
-import { CashSettlementDetails, ClosingEmployeeTable } from "./closing-employee-table";
+import { CashSettlementDetails, CashSettlementStatus, ClosingEmployeeTable } from "./closing-employee-table";
 
 const employee = (membershipId: string): ClosingEmployeeTotals => ({
   membershipId, displayName: membershipId, role: "EMPLOYEE", recordCount: 1,
@@ -78,4 +78,13 @@ describe("合并员工日结与现金", () => {
     expect(markup).toContain("工资缺口");
     expect(markup).not.toContain("<button");
   });
+});
+
+it("员工和管理端合并原规则与配置项的待发金额，已交接的原规则工资不重复计算", () => {
+  const row = { ...cashRow("first"), dailySettlementEnabled: true, dailySettlementPayoutCents: 4701,
+    payout: { cashCents: 2402, dailyCashCents: 2402, checkCents: 0, legacyCents: 4701, directCents: 0, revision: "r" } };
+  const status = (value: CashSettlementRow) => renderToStaticMarkup(createElement(CashSettlementStatus, { row: value }));
+  expect(status(row)).toBe("当天待发现金 $71.03");
+  expect(render([row], [employee("first")])).toContain(status(row));
+  expect(status({ ...row, status: "SETTLED" })).toBe("当天待发现金 $24.02");
 });

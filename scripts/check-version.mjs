@@ -23,10 +23,27 @@ for (const file of packageFiles) {
   if (value.version !== expected) mismatches.push(`${file}: ${value.version ?? "未设置"}`);
 }
 
+// Each image target has its own default. A single matching tag cannot validate the others.
+const releaseFiles = [
+  ["Dockerfile", /^\s*ARG\s+APP_VERSION=([^\s#]*)/gm],
+  ["docker-compose.nas.yml", /^\s*image:\s*.*?\$\{MASSAGE_NOTE_IMAGE_TAG:-([^}]*)\}/gm],
+  [".env.nas.example", /^MASSAGE_NOTE_IMAGE_TAG=([^\s#]*)/gm],
+];
+for (const [file, pattern] of releaseFiles) {
+  const contents = await readFile(resolve(root, file), "utf8");
+  const versions = Array.from(contents.matchAll(pattern), match => match[1]);
+  if (!versions.length || versions.some(version => version !== expected)) {
+    mismatches.push(`${file}: ${versions.join(", ") || "未设置"}`);
+  }
+}
+
+for (const file of ["CHANGELOG.md", "CHANGELOG.zh-CN.md"]) {
+  const contents = await readFile(resolve(root, file), "utf8");
+  const latest = /^## (\d+\.\d+\.\d+)(?=\s|$)/m.exec(contents)?.[1];
+  if (latest !== expected) mismatches.push(`${file}: ${latest ?? "未设置"}`);
+}
+
 const versionedFiles = [
-  ["Dockerfile", `ARG APP_VERSION=${expected}`],
-  ["docker-compose.nas.yml", `MASSAGE_NOTE_IMAGE_TAG:-${expected}`],
-  [".env.nas.example", `MASSAGE_NOTE_IMAGE_TAG=${expected}`],
   ["README.md", `Current version: \`${expected}\``],
   ["README.zh-CN.md", `当前版本：\`${expected}\``],
   ["docs/product/PRODUCT.md", `Applies to version: \`${expected}\``],
@@ -43,8 +60,6 @@ const versionedFiles = [
   ["docs/engineering/UI_DESIGN.zh-CN.md", `适用版本：\`${expected}\``],
   ["docs/operations/NAS_DEPLOYMENT.md", `Current version: \`${expected}\``],
   ["docs/operations/NAS_DEPLOYMENT.zh-CN.md", `当前版本：\`${expected}\``],
-  ["CHANGELOG.md", `## ${expected}`],
-  ["CHANGELOG.zh-CN.md", `## ${expected}`],
 ];
 for (const [file, marker] of versionedFiles) {
   const contents = await readFile(resolve(root, file), "utf8");

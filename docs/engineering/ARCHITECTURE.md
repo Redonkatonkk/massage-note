@@ -4,13 +4,13 @@
 
 **English** | **[简体中文](ARCHITECTURE.zh-CN.md)**
 
-> Verified against version: `1.78.0`
+> Verified against version: `1.79.2`
 
 Massage note is a TypeScript modular monolith managed by the pnpm workspace. Web, API and shared packages are developed and tested in the same repository. Production can be run as a Web/API dual container or simultaneously in a Synology single image.
 
 <a id="系统全景"></a>
 
-## System panorama
+## System overview
 
 ```mermaid
 flowchart LR
@@ -19,7 +19,7 @@ flowchart LR
     LangBot --> API
     Web --> API["NestJS API<br/>apps/api · /api/v1"]
     API --> Auth["Firebase Auth"]
-    API --> AI["OpenAI Text and Transcription"]
+    API --> AI["OpenAI text · OpenAI or MiniMax transcription"]
     API --> Redis["Redis<br/>Distributed rate limiting"]
     API --> Domain["domain rules<br/>packages/domain"]
     API --> Prisma["Prisma Client<br/>packages/database"]
@@ -33,7 +33,7 @@ Core principles: PostgreSQL is the source of business truth; SSE only notifies t
 
 <a id="仓库边界"></a>
 
-## Repository boundary
+## Repository layout
 
 | Path | Responsibilities | Not Responsible | Reason |
 | --- | --- | --- | --- |
@@ -64,9 +64,9 @@ Historical hiding reuses `DailyEmployeeRow.isHidden`, preserving closed historic
 
 <a id="web-结构"></a>
 
-## Web structure
+## Web application
 
-The current public routes only have the following pages. Stores and business day are mostly expressed through query parameters and page status. The `/s/[storeId]/...` route in the old design is not used:
+The App Router exposes these pages. Store and business date usually come from query parameters or page state.
 
 | Path | Entry Component | Purpose |
 | --- | --- | --- |
@@ -77,18 +77,21 @@ The current public routes only have the following pages. Stores and business day
 | `/login` | `login-form.tsx` | Mobile verification code, password and controlled development login |
 | `/assistant` | `assistant-page-client.tsx` | Compatible with old bookmarks; the main entrance is the business page floating assistant |
 | `/help`, `/offline` | Page components | Chinese and English help and disconnection instructions |
+| `/share/settlement` | `shared-settlement.tsx` | Read an immutable payroll statement with a time-limited link |
+| `/share/daily-snapshot` | `shared-daily-snapshot.tsx` | Read the saved daily statement and eligible earlier dates for one employee |
+| `/preview/daily-snapshot` | `daily-snapshot-preview.tsx` | Preview the daily statement with synthetic data |
 
-The date interception and UTC date addition and subtraction reused internally in the financial page are placed in `apps/web/app/finance/date-utils.ts`.
+Finance components share date extraction and UTC date arithmetic through `apps/web/app/finance/date-utils.ts`.
 
-Web only builds Next standalone products, `prepare-standalone-web.mjs` complements static resources, and Docker runs the same `server.js` as the local production entrance. Reason: The current build, startup and deployment links all rely on standalone, and the old `WEB_STATIC_EXPORT` branch does not have a corresponding delivery entry.
+Production uses Next.js standalone output. `prepare-standalone-web.mjs` copies static assets so Docker and local production run the same `server.js`. The separate [portfolio demo](DEVELOPMENT.md#public-portfolio-demo) sets `NEXT_PUBLIC_PORTFOLIO_DEMO=true` to export a read-only site backed by synthetic data.
 
-Web visuals are loaded in order of `globals.css` (basic rules and color variables), `design-system.css` (shared visuals and light animations), `responsive.css` (breakpoint layout). `app/ui/primitives.tsx` reuses SVG icons, brands and indicators; `app-nav.tsx` uses the same set of menus to present the desktop with automatically shrinking sidebars and small screen bottom bars, retaining store parameters and navigation height measurements. Only 64px is reserved for the main desktop area. The sidebar expands to 216px and covers the content through CSS hover or `:focus-visible`. Mouse click focus will not make it permanent. `lib/app-navigation.ts` unifies the role menu, `use-navigation-tab.ts` synchronizes URLs and page partitions; desktop finance and store settings parent items use buttons to switch subdirectories independently, and are collapsed by default; subitems retain native deep links, and only ordinary clicks on the current page use partition callbacks. The small screen parent is still a page link and uses page tags. The member page uses `manage/members-panel.tsx` to organize the employee directory, file selection and confirmation form. `lib/member-management.ts` verifies the complete draft and then submits the information and commission version interface in sequence; the DOM process test uses React/jsdom without starting the browser. The appearance of the work record auxiliary module is maintained by `.board-panel`, and the title and content of the member fieldset are laid out separately; `scripts/check-ui-styles.mjs` checks the color/rounded variables and breakpoint coverage boundaries. For the design basis, see [UI Design](UI_DESIGN.md). Reason: The actual entry, style cascading and life cycle have public implementations, and repeated implementations will lose consistency.
+The root layout loads `globals.css` → `styles/*.css` → `design-system.css` → `responsive.css` → `workspace.css` → `work-record-motion.css` → `interaction-motion.css`. Style checks read this order from `layout.tsx`. Shared UI primitives provide icons, branding and indicators. The same navigation model powers the 64px desktop rail and mobile bottom bar. Hover or keyboard focus expands the rail to 216px over the content. Desktop section buttons toggle submenus. Child links retain native navigation and store parameters. On mobile, parent links open pages with tabs. The member directory validates a complete draft before saving profile and commission changes with their respective versions. React and jsdom exercise that flow. Shared `.board-panel` styles keep board sections consistent. See [UI design](UI_DESIGN.md) for the layout rules.
 
 `apps/web/lib` contains shared client capabilities:
 
 - `api.ts`: API base address shared by login, business requests and real-time connections, as well as unified cookie requests, idempotency keys, error translations and directory name registration.
 - `i18n.ts`: interface entries, stable error code translation and custom project name mapping.
-- `types.ts`: Some handwritten response types; roles, weekly schedules and settlement scopes reuse domain/contract types, and the rest of the responses must be synchronized when changing. Reason: The actual entry, style cascading and life cycle have public implementations, and repeated implementations will lose consistency.
+- `types.ts` re-exports the shared [response types](../../packages/contracts/src/responses) and keeps the browser’s AI preview model local. [API type checks](../../apps/api/test/response-contracts.test.ts) compare serialized service results with these types so a nullable payment field cannot silently become a required number.
 - `money.ts`, `time.ts`, `closing.ts`, etc.: UI-less display and status helper functions and tests.
 - `svg-png.ts` loads the SVG, checks canvas capacity, converts it to PNG and releases temporary URLs for Web daily-statement export. The shared SVG template supplies the content, and the API supplies the financial amounts.
 - `realtime.ts` / `realtime-client.ts`: Sharing SSE connections on the same page and in the same store, serially merging REST reloads; the heartbeat pauses for 10 seconds to rebuild the connection, supplementary reading every 30 seconds during abnormal periods, paused when hidden or offline, complete supplementary reading when visible/connected again. `realtime-scope.ts` selects the refresh scope by entity and business day; changes in employee rows/tables of earlier dates also refresh the subsequent dates being viewed, and future automatic scheduling will use the latest attendance accordingly, and today's initialized order will be retained.
@@ -98,19 +101,25 @@ Browser local storage only saves language, current store preferences, and up to 
 
 <a id="api-模块"></a>
 
-## API module
+## API modules
+
+Board reads live in `board-queries.ts`. The board service coordinates writes and calls `prepare-dispatch.ts` for rotation. The work-record service owns the transaction and delegates snapshot pricing and commission selection to `work-record-pricing.ts`. The editor builds the change set in `record-editor-draft.ts`, keeping form state separate from the payload.
+
+The board, closing preview and cash list use [batched payouts](../../apps/api/src/finance/settlement-payout-state.ts). Overlapping payment periods extend each employee’s range independently. Employees with identical ranges share a query filter. Records, cash and payroll are partitioned by employee before applying deductions and computing revisions. This keeps an unrelated employee’s payment from changing the current revision.
 
 `apps/api/src/app.module.ts` combines the following modules:
 
 | Module | Main Responsibilities |
 | --- | --- |
 | `auth` | Firebase ID tokens, passwords, CSRF, session cookies and revocation |
+| `database` | Provides the shared Prisma client to API modules |
+| `store-data` | Exports store data, validates import previews and applies transactional replacements |
 | `users` | Current user information and password update |
 | `stores` | Stores, members, membership requests, catalogs, commissions and store access checks |
-| `boards` | business day, shift, daily table row and daily opening ranking |
+| `boards` | Business days, shifts, board rows and opening rotation |
 | `work-records` | work record snapshot, payment confirmation, soft deletion and recovery |
 | `gift-cards` | Sell cards, serial numbers, discount snapshots and usage ledgers |
-| `lost-customers` | Time, number of passengers, remarks, Walk-in source and audit snapshot |
+| `lost-customers` | Visit time, party size, notes, walk-in source and audit snapshot |
 | `work-bot` | WeChat robot group/employee binding, restricted intent submission, query and management |
 | `finance` | Financial inquiries, daily closing, cash settlement and payroll ledger |
 | `audit` | Query immutable audit logs by store |
@@ -123,9 +132,9 @@ The Controller is only responsible for HTTP adaptation and shared contract resol
 
 <a id="典型写入链路"></a>
 
-## Typical write link
+## Write request lifecycle
 
-The API uses [`dateAtUtc`](../../apps/api/src/common/utc-date.ts) to turn calendar-date strings into UTC-midnight values for database filters and writes. [`businessDateFor`](../../packages/domain/src/business-day.ts) determines the natural date in the effective time zone. Keep time-zone selection separate from database date conversion so device dates, scheduling and historical snapshots keep their own meaning.
+The API uses [`dateAtUtc`](../../apps/api/src/common/utc-date.ts) to convert calendar dates to UTC midnight for database filters and writes. The same module provides `dateOnly` for the reverse conversion. [`businessDateFor`](../../packages/domain/src/business-day.ts) determines the natural date in the effective time zone. Keep time-zone selection separate from database date conversion so device dates, scheduling and historical snapshots keep their own meaning.
 
 ```text
 Web form
@@ -145,11 +154,11 @@ The work record, form, daily closing and cash settlement of the same store's bus
 
 <a id="占位数据流"></a>
 
-### Placeholder data stream
+### Placeholder records
 
-The fast work record placeholder reuses the date, employee, sequence time, version and soft deletion fields of `WorkRecord`, and determines them separately by `PLACEHOLDER` status, without adding zero-dollar items or payment snapshots. Create the requested `isPlaceholder: true` branch to skip items, commissions, discounts and cash settlement fallbacks, updates and payment entries are explicitly rejected; delete recovery reuses original permissions, business day locks, idempotency, auditing and outboxes. The database only adds forward migration of enumeration and placeholder field constraints, and existing records remain in their original state. Reason: Persistent tags need to be reused across device and recovery boundaries and cannot be mixed into accounts.
+A placeholder reuses the date, employee, time, version and soft-delete fields of `WorkRecord`. Creating a record with `isPlaceholder: true` sets its status to `PLACEHOLDER` and skips pricing, commissions, discounts and payment snapshots. The API rejects edits and payments for these records. Deletion and restoration use the same permissions, business-day locks, idempotency, audit events and outbox as regular records. The forward migration adds the status and field constraints without rewriting existing records.
 
-Kanban reads placeholders and protects its employee rows, statistics and calendar aggregation are excluded; finance, payroll, daily closing, business analysis, robots and AI work record contexts exclude placeholders when querying the data source to avoid the binary payment status from mistaking the new status for paid or pending settlement. Web renders two SVG diagonal lines covering the entire card and the formatted selected time separately before the normal card branch, and uses a dedicated delete confirmation pop-up window. Reason: Card locations and service facts have different consumption ranges, and source filtering avoids false work numbers, wage changes, and job occupancy.
+The board keeps placeholders in their employee rows. A placeholder shows the selected time and two diagonal strokes. Opening its link brings up a two-step deletion dialog. Reports, calendars, payroll, closing, bot queries and AI context exclude placeholders at the source so they cannot count as services, payments or earnings.
 
 <a id="财务与历史数据"></a>
 
@@ -179,7 +188,7 @@ The domain function `calculateCashChange` computes expected drawer movement for 
 
 <a id="运行与部署形态"></a>
 
-## Operation and deployment form
+## Runtime and deployment
 
 | Scene | Form |
 | --- | --- |
@@ -192,7 +201,7 @@ The one-shot `migrate` service applies database migrations, followed by `harden`
 
 <a id="修改位置速查"></a>
 
-## Edit location quick check
+## Where to make changes
 
 | Change type | Primary position | Must be linked | Reason |
 | --- | --- | --- | --- |
@@ -239,7 +248,7 @@ Catalog prices store an optional fixed or percentage discount per duration in `S
 
 <a id="business-analytics--经营分析"></a>
 
-### Business analytics / business analysis
+### Business analytics
 
 
 `FinanceAnalyticsService` extends its existing RepeatableRead read transaction with the latest closed date at or before the selected end and narrow record/sale projections for the preceding 60 calendar days. `calculateFinanceTrends` derives adjacent 7/30-day comparisons independently of the selected start, using only closed-date samples and the current highlight filter. It reuses `calculateRevenue`, `calculateStoreIncome`, and `calculateStoreSettlement`, aggregating fee inputs once per window. Fractions stay unrounded until comparison/display. `FinanceAnalyticsResponse.trends` contains the cutoff, period ranges/counts, values, statuses and changes. `AnalyticsOverview` consumes it directly in the panel, independently of daily subtotal loading, with the existing analytics manual refresh queue and stale-scope guards. No migration or extra HTTP request is introduced. Reason: consistent fee rounding and isolated request lifecycles preserve reliable trends without loading full summaries for every window.
@@ -265,13 +274,17 @@ The pop-up "Apply" uses `replace-weekly-dispatch` to overwrite the selected date
 `discount_items.rate_bps` is a nullable ratio; preset discounts and custom discounts reuse existing work record ratio snapshots and field amount calculations. The gift card ledger is added to the old cards without sales registration from the confirmed work record according to the standardized serial number group, and the query does not generate a sales account. The shared contract helper infers the type on sales, sale edits and payment confirmations: trimmed four-digit text is a serial number, all other nonempty text is a username; request mode hints cannot override this. Automatic serials stop at 9999, and untouched historical rows retain their stored type. Online card sales are distinguished by `GiftCardSale.isOnline`, and the user name reuses the `serialNumber` text field; payments are saved in work record and payment snapshots as `giftCardIsOnline`. The unique index of physical cards only covers valid physical cards, and the server continues to check the deletion history of physical cards; user names allow repeated purchases, are not assigned physical numbers, and are not associated with system users. The ledger `onlineAccounts` is grouped for purchase and use according to the original user name after removing the leading and trailing spaces, to avoid mixing and repeated write-offs of physical cards with the same number.
 
 
-Member `StoreMembership.dailySettlementEnabled` defaults to false. Daily full settlement continues to use the business day lock, version, idempotency and audit of `CashSettlementsService`. The settlement snapshot is stored in `DailyCashSettlement`. Extra wages and non-cash tips are saved separately. The original cash collection/retention fields retain their respective meanings. The amount is calculated by domain `calculateDailyFullSettlement`. Cash tips do not enter the handover amount but are included in the employee's income; only the additional paid part is added to the salary balance to avoid repeated deductions of cash wages. The payroll calendar uses valid daily full settlement snapshots to confirm both sources. Within the existing business-day lock, record writes, commission recalculation and audit reversal compare the confirmed amounts before and after the whole operation per employee and business date. They reopen an existing settlement when its cash amounts change or its confirmed daily full settlement amounts change. The separate payroll ledger keeps its payments. The closed snapshot does not read subsequent member settings; during the settlement period, member shared row lock serialization settings are updated, and existing salary confirmation and pending work records prevent the full daily closing. Reason: Audit and settlement snapshots save manual intentions and payroll facts, and loading cannot overwrite the history.
+`StoreMembership.dailySettlementEnabled` defaults to false. Under the business-day lock, `CashSettlementsService` checks the version and locks the membership for reading so the mode cannot change during confirmation. It saves the mode and inherited amounts in `DailyCashSettlement`. Only inherited items enter `calculateDailyFullSettlement`. The payroll ledger records configured payouts separately. This keeps one payment from reducing the balance twice.
+
+`calculateSettlementDays` applies posted checks before converting the remaining configured balance to cash for members on full daily settlement, then applies cash payments. A settled snapshot takes precedence over later membership changes. Record edits and commission recalculations reopen affected snapshots when the inherited amounts change. A manual reversal also withdraws the payments linked to that handoff. Independent ledger payments remain effective.
+
+The board and Finance share [delivery polling](../../apps/web/app/use-closing-deliveries.ts). Each store and business date has its own refresh queue. The [personal statement](../../apps/web/app/employee-closing.tsx) also scopes reads to one employee and serializes initial, realtime and post-payment refreshes. Late responses cannot replace another selection's names, phone numbers or earnings.
 
 <a id="店铺支出数据流"></a>
 
 Handoff splits are stored on confirmed work records with the recipient, cents, posting date and cash source. Work-record updates lock affected work and posting dates. The transaction records changes, and audit outbox events refresh both dates. Cash balance reads drawer-funded splits by posting date. Personal and payroll statements read signed earnings by the work date. Amounts already paid stay outside the normal wage payout balances.
 
-## Store expenditure data flow
+## Store expenses
 
 The financial `expenses` tag uses an independent `ExpensesPanel` to request by store and natural month; reuse LatestRequest, refresh queue and real-time subscription. Invalidate old requests when switching months/stores or uninstalling. The `expense_item` event only refreshes expenditures, avoiding rechecking income and daily closing.
 

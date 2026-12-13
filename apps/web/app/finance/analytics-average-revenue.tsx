@@ -16,7 +16,7 @@ export function AnalyticsAverageRevenue({ data }: { data: FinanceAnalyticsRespon
     { id: "7", label: en ? "Trailing 7-day average" : "最近7天平均", color: "var(--chart-secondary)", dash: "6 4", amount: "averageCents", count: "averageDayCount" },
   ] as const;
   const selected = options.filter(option => visible.includes(option.id));
-  const money = (cents: string | null) => cents === null ? "—" : formatUsdPrecise(Number(cents), locale);
+  const money = (cents: string | null) => cents === null ? "—" : formatUsdPrecise(cents, locale);
   return <Chart className="analytics-average-revenue" title={en ? "Average revenue curves" : "平均营业额曲线"}
     description={en ? "30/7-day averages use closed days in each trailing window, including dates before the selected start. Cumulative average runs from the selected start through each date. Open days are gaps; empty closed days count as zero." : "近30天／7天均值使用各自窗口内的已日结日期，包含所选起日前的样本。累计均值从所选起日算到当天。未日结留空，空日结计零。"}
     currency fitToData controls={<fieldset className="analytics-curve-options">

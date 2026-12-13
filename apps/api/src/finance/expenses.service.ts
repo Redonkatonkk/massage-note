@@ -1,4 +1,4 @@
-import { dateAtUtc } from "../common/utc-date.js";
+import { dateAtUtc, dateOnly } from "../common/utc-date.js";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@massage-note/database";
 import type { ClearExpensePeriodInput, CreateExpenseInput, ExpenseMonthResponse, ExpensePeriodInput, ReviseExpenseInput, StopExpenseInput, UpdateExpenseInput } from "@massage-note/contracts";
@@ -10,7 +10,6 @@ import { toJsonSafe } from "../common/json-safe.interceptor.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 
-const dateOnly = (d: Date) => d.toISOString().slice(0, 10);
 @Injectable()
 export class ExpensesService {
   constructor(private readonly prisma: PrismaService, private readonly access: StoreAccessService, private readonly idempotency: IdempotencyService) {}

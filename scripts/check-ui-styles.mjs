@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
@@ -10,7 +11,10 @@ const postcss = webRequire(webRequire.resolve("postcss", {
 }));
 
 // Check source styles in their real loading order, including rules inside media queries.
-export const uiStyleFiles = ["globals.css", "design-system.css", "responsive.css", "workspace.css", "work-record-motion.css", "interaction-motion.css", "share/settlement/settlement-share.css", "daily-snapshot.css"];
+const layout = readFileSync(resolve(root, "apps/web/app/layout.tsx"), "utf8");
+export const rootStyleFiles = Array.from(layout.matchAll(/^import ["']\.\/([^"']+\.css)["'];?/gm), match => match[1]);
+if (!rootStyleFiles.includes("globals.css")) throw new Error("Missing global CSS entry in layout.tsx");
+export const uiStyleFiles = [...rootStyleFiles, "share/settlement/settlement-share.css", "daily-snapshot.css"];
 const frameProperties = new Set(["background", "background-color", "border", "border-color", "border-radius", "box-shadow"]);
 const boardSurfaces = new Set([".gift-card-sales", ".lost-customers", ".add-employee-panel", ".board-empty-state"]);
 

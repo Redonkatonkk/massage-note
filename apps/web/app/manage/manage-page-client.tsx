@@ -20,7 +20,7 @@ import { browserStorage } from "../../lib/browser-storage";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { apiRequest, errorMessage } from "../../lib/api";
 import { dispatchRuleLabels } from "../../lib/dispatch-rules";
-import { formatMoneyInput, formatUsd } from "../../lib/money";
+import { cents as parseMoney, formatMoneyInput, formatUsd } from "../../lib/money";
 import type {
   AddonItem,
   AuditLogItem,
@@ -170,11 +170,6 @@ const entityText: Record<string, string> = {
 
 function money(cents: number) {
   return formatUsd(cents);
-}
-
-function parseMoney(value: string, label: string) {
-  if (!/^\d+(?:\.\d{0,2})?$/.test(value.trim())) throw new Error(`${label}格式不正确`);
-  return Math.round(Number(value) * 100);
 }
 
 function parsePercent(value: string, label: string, nullable = false) {

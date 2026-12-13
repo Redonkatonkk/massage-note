@@ -1,5 +1,5 @@
 import { netHandoffEarnings, readHandoffEarnings } from "./handoff-splits.js";
-import { dateAtUtc } from "../common/utc-date.js";
+import { dateAtUtc, dateOnly } from "../common/utc-date.js";
 import { idempotencyRequestHash } from "../common/idempotency.service.js";
 import { claimedDeliveryWhere, deliveryFailureState, dispatchCheckpointWhere, requireDeliveryLease } from "./delivery-lease.js";
 import { randomUUID } from "node:crypto";
@@ -25,7 +25,6 @@ import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 import { FinanceQueriesService } from "./finance-queries.service.js";
 
-const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
 const resetSettlementDispatch = {
   ...clearDeliveryReceipt, detailSentAt: null, sentAt: null,
   dispatchStartedAt: null, sendRound: { increment: 1 },

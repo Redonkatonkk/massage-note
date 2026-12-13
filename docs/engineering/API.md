@@ -1,17 +1,17 @@
 <a id="api-使用说明"></a>
 
-# API usage instructions
+# API reference
 
 **English** | **[简体中文](API.zh-CN.md)**
 
-> Applies to version: `1.78.0`
-> The precise input fields are subject to the Zod schema of `packages/contracts/src`; this page is responsible for HTTP paths, common semantics and cross-end conventions.
+> Applies to version: `1.79.2`
+> See `packages/contracts/src` for Zod request schemas and shared response types. This guide covers HTTP routes, permissions and client behavior.
 
 The HTTP API of this system is shared by current Chinese and English web applications and future native clients. The default prefix is `/api/v1`, all business amounts use integer cents, dates use `YYYY-MM-DD`, and time points use ISO 8601 strings with time zones.
 
 <a id="认证与通用规则"></a>
 
-## Certification and General Rules
+## Authentication and request conventions
 
 - First-time registration verifies the phone number by Firebase Phone Auth and submits both a name and an 8- to 72-character password in `POST /auth/session`; the password is only saved in a randomly salted `scrypt` digest.
 - Old users can exchange their password for Firebase Custom Token, or they can continue to use verification codes. The client eventually submits the Firebase ID Token to `POST /auth/session`, and the server returns the `HttpOnly` session cookie.
@@ -23,17 +23,21 @@ The HTTP API of this system is shared by current Chinese and English web applica
 
 <a id="主要端点"></a>
 
-## Primary endpoint
+## Endpoint reference
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/health`, `/health/ready` | Survival and dependency readiness checks |
-| GET | `/auth/csrf` | CSRF Cookie and token before initializing SMS login |
-| POST | `/auth/account-status` | Determine the new account, password account or old account whose password needs to be reset by phone number |
+| GET | `/health`, `/health/ready` | Liveness and dependency readiness checks |
+| GET/PUT | `/stores/:storeId/weekly-dispatch` | Read or update the weekly rotation template |
+| POST | `/stores/:storeId/boards/:businessDate/apply-weekly-dispatch` | Apply the template to a business date |
+| GET | `/stores/:storeId/finance/analytics` | Read business analytics for the selected filters |
+| POST | `/stores/:storeId/audit-logs/:auditLogId/undo` | Undo an eligible change from the audit log |
+| GET | `/auth/csrf` | Get the CSRF cookie and token before SMS sign-in |
+| POST | `/auth/account-status` | Check whether a phone number needs registration, password sign-in or a password reset |
 | POST | `/auth/password` | Verify phone number and password and issue Firebase Custom Token |
 | POST | `/auth/session` | Use Firebase ID Token to establish a session; save name/password when registering for the first time or upgrading an old account |
 | POST | `/auth/dev-session` | Local development login used only when non-production and both sides are explicitly enabled |
-| DELETE | `/auth/session`, `/auth/sessions` | Exit the current device and revoke all device sessions |
+| DELETE | `/auth/session`, `/auth/sessions` | Sign out on this device or revoke all sessions |
 | GET | `/me` | Current account, profile status and active store membership |
 | PATCH | `/me/profile`, `/me/password` | Update name information, set or modify password |
 | GET | `/stores` | List the valid stores of the current user |
@@ -43,26 +47,26 @@ The HTTP API of this system is shared by current Chinese and English web applica
 | POST | `/stores/:storeId/owner-transfer` | Atomic transfer of store owner identity |
 | POST | `/stores/:storeId/join-requests` | Submit a joining application; register the First Name and automatically bind the account when it matches the employee to be claimed |
 | GET | `/stores/:storeId/join-requests` | The store owner or manager views the join request |
-| POST | `/stores/:storeId/join-requests/:joinRequestId/approve`, `reject` | Approval of join application |
+| POST | `/stores/:storeId/join-requests/:joinRequestId/approve`, `/stores/:storeId/join-requests/:joinRequestId/reject` | Approval of join application |
 | GET | `/stores/:storeId/members` | Member list; the associated account will also return the registered phone number for backfilling the SMS receiving number |
 | POST | `/stores/:storeId/members` | The store owner or manager creates an employee to be claimed with `{ "name": "小林" }`, no last name or phone number is required |
 | PATCH/DELETE | `/stores/:storeId/members/:membershipId` | Update member information/role or soft deletion membership relationship; when turning on the individual daily statement SMS, there must be at least one dedicated number and associated account registered phone number, otherwise the update will be refused |
 | POST | `/stores/:storeId/members/:membershipId/restore` | Restore membership |
-| GET | `/stores/:storeId/catalog` | Project directory |
-| POST | `/stores/:storeId/catalog/setup` | Set the project directory in batches for the first time |
+| GET | `/stores/:storeId/catalog` | Service catalog |
+| POST | `/stores/:storeId/catalog/setup` | Set the service catalog in batches for the first time |
 | POST | `/stores/:storeId/catalog/items` | Add main, additional or discounted items |
-| PATCH/DELETE | `/stores/:storeId/catalog/items/:itemId` | Modify or soft deletion items |
-| POST | `/stores/:storeId/catalog/reorder` | Atomicly adjust the complete order of a category of items |
-| POST | `/stores/:storeId/catalog/items/:itemId/restore` | Restore soft deletion items |
+| PATCH/DELETE | `/stores/:storeId/catalog/items/:itemId` | Edit or soft-delete catalog items |
+| POST | `/stores/:storeId/catalog/reorder` | Atomically adjust the complete order of a category of items |
+| POST | `/stores/:storeId/catalog/items/:itemId/restore` | Restore deleted catalog items |
 | GET | `/stores/:storeId/members/:membershipId/commissions` | Read employee default and project-specific commissions |
-| PUT | `/stores/:storeId/members/:membershipId/commissions/default`, `item` | Save employee default or project-specific commission; recalculate according to rules not closed current business day |
+| PUT | `/stores/:storeId/members/:membershipId/commissions/default`, `/stores/:storeId/members/:membershipId/commissions/item` | Save employee default or project-specific commission; recalculate according to rules not closed current business day |
 | GET | `/stores/:storeId/business-days/current` | The device's current business day, device time zone and compatible old cutoff fields |
 | GET | `/stores/:storeId/business-days/open-work-dates` | Query business days that have valid work records but are not closed within the date range, for today's work record and financial daily closing calendar marking; `dateFrom` and `dateTo` are required, both include endpoints, and the range is up to 63 days; Owner/Manager returns the whole store date, and employees only return their own work record dates |
 | GET | `/stores/:storeId/boards/:businessDate` | Today's or historical work record table; contains valid gift card sales and store sales summary on that day; when ordinary employees view the history, only their own row, shift, work record and personal statistics are returned, and the whole store's card sales records are not returned |
 | GET | `/stores/:storeId/lost-customers?businessDate=YYYY-MM-DD` | Read the valid customer records of the selected business day, sort by the occurrence time, return `id`, `storeId`, `businessDate`, `occurredTime` (local to the device `HH:mm`), `customerCount` (number of guests), `note` (note, default is empty string), `isWalkIn` (whether to go directly to the store) and `version`; the current business day is open to all active members, and the historical date is only readable by the owner and manager |
 | POST | `/stores/:storeId/lost-customers` | Record a runner; body is `{ "businessDate": "YYYY-MM-DD", "occurredTime": "HH:mm", "customerCount": 1, "note": "可选备注", "isWalkIn": true }`, `isWalkIn` is an optional Boolean value, when omitted it is `false`;need `Idempotency-Key` |
-| PATCH/DELETE | `/stores/:storeId/lost-customers/:recordId` | Modify customer time, number of people, remarks, Walk-in source or soft deletion; `customerCount` is optional, 1-999 integer, 1 when added and omitted, retain the original number of people when modified and omitted; remarks can be up to 500 characters and remove leading and trailing blanks, PATCH omits `note` Keep the original note, pass an empty string to clear it; PATCH omit `isWalkIn` to retain the original mark, pass `false` to cancel; use `version`, `Idempotency-Key`, business day lock, and write audit and outbox in the transaction |
-| POST | `/stores/:storeId/shifts/clock-in`, `shifts/:shiftId/clock-out` | Commute to and from get off work; currently the Web only displays "to work" for ordinary employees who meet the conditions |
+| PATCH/DELETE | `/stores/:storeId/lost-customers/:id` | Modify customer time, number of people, remarks, Walk-in source or soft deletion; `customerCount` is optional, 1-999 integer, 1 when added and omitted, retain the original number of people when modified and omitted; remarks can be up to 500 characters and remove leading and trailing blanks, PATCH omits `note` Keep the original note, pass an empty string to clear it; PATCH omit `isWalkIn` to retain the original mark, pass `false` to cancel; use `version`, `Idempotency-Key`, business day lock, and write audit and outbox in the transaction |
+| POST | `/stores/:storeId/shifts/clock-in`, `/stores/:storeId/shifts/:shiftId/clock-out` | Clock in or out. The web app offers clock-in to eligible employees. |
 | POST | `/stores/:storeId/boards/:businessDate/rows` | Add daily employee rows |
 | PATCH | `/stores/:storeId/boards/:businessDate/rows/:rowId` | Hide/restore daily employee rows; today/future rows without undeleted service records are removed, preserving placeholders/deleted records; closed historical dates allow visibility changes, today/future closed dates must be reopened |
 | POST | `/stores/:storeId/boards/:businessDate/reorder` | Atomic adjustment of daily employee row order |
@@ -82,18 +86,23 @@ The HTTP API of this system is shared by current Chinese and English web applica
 | POST | `/stores/:storeId/gift-card-sales/:saleId/restore` | Restore deleted card sales records |
 | GET | `/stores/:storeId/closings/:businessDate/preview` | Whole store daily closing preview |
 | GET | `/stores/:storeId/closings/:businessDate/members/:membershipId/preview` | individual daily statement preview; employees can only read the individual; return the target employee's work record sorted by start time, project/add-on name, each `grossFeeBaseCents` pre-discount service fee, `discountTotalCents` discount and `isHighlighted` highlight Marks, cash/card/gift card actual receipt split, single salary income, as well as cash/card service fee dividends, cash/card tips dividends and corresponding totals; only confirmed payments are included; the daily summary "cash service fee" uses `cashLargeFeeDividendCents` to represent the cash service commission payable to employees in the store (with positive cash service receipts, total service commission × (cash receipts + discounts) / (all service receipts + discounts), rounded to cents, excluding cash tips; otherwise zero); `cashToSubmitToStoreCents` Only old definition compatibility is retained; no store-wide or other people’s data is included |
-| POST | `/stores/:storeId/closings/:businessDate`, `.../cancel` | Daily closing and cancellation. Unsettled cash due to regular employees requires a manual closing confirmation. Cancellation preserves employee cash settlements. Cancel with `version` and an optional `reason`. The legacy `reopenedCashSettlementCount` response field is 0 for new cancellations |
+| POST | `/stores/:storeId/closings/:businessDate`, `/stores/:storeId/closings/:businessDate/cancel` | Daily closing and cancellation. Unsettled cash due to regular employees requires a manual closing confirmation. Cancellation preserves employee cash settlements. Cancel with `version` and an optional `reason`. The legacy `reopenedCashSettlementCount` response field is 0 for new cancellations |
 | GET | `/stores/:storeId/closings/:businessDate/deliveries` | Store owner or manager views individual daily statement SMS delivery history, errors and Mac agent status |
 | POST | `/stores/:storeId/closings/:businessDate/deliveries/batch` | After daily closing, add all member idempotencies that are opened, have valid numbers, and have work records on the day to the sending queue. |
 | DELETE | `/stores/:storeId/closings/:businessDate/deliveries/:deliveryId` | The store owner or manager cancels a single employee daily closing SMS task that is still in queue |
 | POST | `/stores/:storeId/closings/:businessDate/deliveries/members/:membershipId` | Send or reissue an employee's individual daily statement; not closed can also be sent, press the business day and request keys to save the snapshot at that time |
-| GET/POST/DELETE | `/stores/:storeId/closing-delivery-agent/status`, `credential` | View agent status, generate one-time agent token or revoke token |
+| GET | `/stores/:storeId/closing-delivery-agent/status` | Check agent status |
+| POST/DELETE | `/stores/:storeId/closing-delivery-agent/credential` | Issue a one-time agent token or revoke it |
+| POST | `/closing-delivery-agent/heartbeat` | Report agent availability |
 | GET | `/stores/:storeId/dispatch-sms/status` | Latest dispatch text result for the owner or manager. Store details expose `dispatchSms` only to those roles. Include optional `dispatchSms: {enabled, sendTimeLocal, phoneE164}` in the versioned store PATCH. |
-| GET/POST | `/dispatch-sms-agent/jobs/*` | Shared Mac agent token. Claim, prepare text, authorize dispatch, complete, fail, and reconcile receipts. `POST jobs/:id/authorize` accepts `{ leaseToken, startDispatch: true }` or the legacy `{ leaseToken }` and records the send checkpoint. |
-| POST | `/closing-delivery-agent/jobs/claim`, `jobs/:id/authorize`, `complete`, `fail`, `heartbeat` | Mac agent uses Bearer token to claim lease tasks, review before sending and write back the results |
+| GET | `/dispatch-sms-agent/jobs/receipts` | List messages awaiting receipt checks |
+| POST | `/dispatch-sms-agent/jobs/claim`, `/dispatch-sms-agent/jobs/:id/prepare-text`, `/dispatch-sms-agent/jobs/:id/authorize`, `/dispatch-sms-agent/jobs/:id/complete`, `/dispatch-sms-agent/jobs/:id/fail`, `/dispatch-sms-agent/jobs/:id/receipt` | Shared Mac agent token. Claim, prepare text, authorize dispatch, complete, fail, and reconcile receipts. `POST jobs/:id/authorize` accepts `{ leaseToken, startDispatch: true }` or the legacy `{ leaseToken }` and records the send checkpoint. |
+| POST | `/closing-delivery-agent/jobs/claim`, `/closing-delivery-agent/jobs/:deliveryId/authorize`, `/closing-delivery-agent/jobs/:deliveryId/complete`, `/closing-delivery-agent/jobs/:deliveryId/fail` | Claim a daily statement job, authorize submission and report the result. Send agent status to `POST /closing-delivery-agent/heartbeat`. |
+| GET | `/closing-delivery-agent/jobs/receipts` | List jobs awaiting receipt checks. |
+| POST | `/closing-delivery-agent/jobs/:deliveryId/receipt` | Report the delivery receipt for this job. |
 | GET | `/stores/:storeId/cash-settlements/:businessDate` | The day's cash settlement list only includes employees with work records on that day, for the financial daily closing performance column to read; employees only return themselves |
 | POST | `/stores/:storeId/cash-settlements/:businessDate/settle-all` | Batch settlement of outstanding employees |
-| POST | `/stores/:storeId/cash-settlements/:businessDate/:membershipId/settle`, `reopen` | Single settlement or rollback; "Cash settled" of individual daily statement reuses this interface, rollback `reason` can be omitted |
+| POST | `/stores/:storeId/cash-settlements/:businessDate/:membershipId/settle`, `/stores/:storeId/cash-settlements/:businessDate/:membershipId/reopen` | Single settlement or rollback; "Cash settled" of individual daily statement reuses this interface, rollback `reason` can be omitted |
 | GET/POST | `/stores/:storeId/payroll-settlements` | Query or add salary settlement ledger |
 | GET/PATCH/DELETE | `/stores/:storeId/payroll-settlements/:settlementId` | Payroll settlement details, modifications and soft deletion |
 | POST | `/stores/:storeId/payroll-settlements/:settlementId/restore` | Restore salary settlement |
@@ -102,16 +111,26 @@ The HTTP API of this system is shared by current Chinese and English web applica
 | POST | `/stores/:storeId/employee-settlements/confirm` | Owner/Manager records a payment against the preview revision. Requires an idempotency key. |
 | POST | `/stores/:storeId/employee-settlements/shares` | Owner/Manager creates a 14-day immutable share; requires Idempotency-Key. Returns token, timestamps, employeeName, dateFrom, dateTo and totalIncomeCents for the copied message. |
 | GET | `/public/employee-settlements/:token` | No login required. Returns snapshot, createdAt and expiresAt; unknown/expired links return 404. Responses are no-store and noindex. |
+| GET/POST | `/stores/:storeId/employee-settlements/summary-deliveries` | Owners and managers can read the subtotal queue and agent status. POST queues a subtotal image and requires `Idempotency-Key`. |
 | DELETE | `/stores/:storeId/employee-settlements/deliveries/:deliveryId` | Cancel the employee subtotal sending task that is still queued |
 | POST | `/stores/:storeId/employee-settlements/deliveries/:deliveryId/retry` | Retry a failed subtotal image sending task |
 | POST | `/stores/:storeId/employee-settlements/deliveries/:deliveryId/retry-detail` | Resend the subtotal image generated by the original immutable snapshot for failed or completed tasks; clear the subtotal image/entire order completion time |
-| POST | `/employee-settlement-delivery-agent/jobs/claim`, `jobs/:id/authorize`, `checkpoint`, `complete`, `fail` | The Mac agent receives the employee subtotal task and writes back a single JPEG long picture of the progress |
+| POST | `/employee-settlement-delivery-agent/jobs/claim`, `/employee-settlement-delivery-agent/jobs/:deliveryId/authorize`, `/employee-settlement-delivery-agent/jobs/:deliveryId/checkpoint`, `/employee-settlement-delivery-agent/jobs/:deliveryId/complete`, `/employee-settlement-delivery-agent/jobs/:deliveryId/fail` | Claim an employee subtotal job, authorize submission, checkpoint its JPEG attachment and report the result. |
+| GET | `/employee-settlement-delivery-agent/jobs/receipts` | List jobs awaiting receipt checks. |
+| POST | `/employee-settlement-delivery-agent/jobs/:deliveryId/receipt` | Report the delivery receipt for this job. |
 | GET | `/stores/:storeId/finance/summary` | Financial summary, daily/employee subtotal and cumulative balance; total contains total turnover and store total settlement, daily row contains `dailyTurnoverCents`; `highlightFilter` supports `ALL`, `ONLY_HIGHLIGHTED`, `EXCLUDE_HIGHLIGHTED` |
 | GET | `/stores/:storeId/finance/details` | Composition details consistent with summary filtering, including highlight status |
 | GET | `/stores/:storeId/finance/my-balance` | The current member’s accumulated due, acquired, paid and outstanding/overpaid |
 | GET | `/stores/:storeId/finance/export.csv` | UTF-8 CSV export consistent with rollup filtering and protected against formula injection, including highlight marker columns |
 | GET | `/stores/:storeId/audit-logs` | Query audit by time, object, action and operator |
 | GET | `/stores/:storeId/events` | SSE real-time event streaming supporting `Last-Event-ID` |
+| GET/POST | `/stores/:storeId/ai/conversations` | List or create conversations |
+| GET | `/stores/:storeId/ai/conversations/:conversationId` | Read a conversation |
+| POST | `/stores/:storeId/ai/conversations/:conversationId/select` | Select the active conversation |
+| POST | `/stores/:storeId/ai/conversations/:conversationId/messages` | Send a message in this conversation |
+| POST | `/stores/:storeId/ai/conversations/:conversationId/previews/:previewId/confirm` | Confirm a proposed action |
+| DELETE | `/stores/:storeId/ai/conversations/:conversationId/previews/:previewId` | Cancel a proposed action |
+| POST | `/stores/:storeId/ai/conversations/:conversationId/import-completed` | Record a completed import in the conversation |
 | POST | `/stores/:storeId/ai/work/messages` | Generate work record operation preview, do not write directly |
 | POST | `/stores/:storeId/ai/finance/messages` | Answer financial questions using backend deterministic statistics |
 | POST | `/stores/:storeId/ai/work/transcribe` | Speech to text |
@@ -119,10 +138,13 @@ The HTTP API of this system is shared by current Chinese and English web applica
 | GET/DELETE | `/stores/:storeId/ai/previews/:previewId` | View or cancel one-time AI previews |
 | POST | `/stores/:storeId/ai/previews/:previewId/confirm` | Re-authenticate and confirm AI preview once |
 | GET | `/stores/:storeId/work-bot` | Owner/Manager View group bindings, employee bindings, project slang and recent robot operations |
-| POST/PATCH/DELETE | `/stores/:storeId/work-bot/aliases...` | Owner/Manager manages store-level project aliases and their project and duration mapping |
+| PATCH | `/stores/:storeId/work-bot/instructions` | Update the store’s bot instructions |
+| PATCH | `/stores/:storeId/work-bot/members/:bindingId/verification` | Verify or revoke an employee binding |
+| POST | `/stores/:storeId/work-bot/aliases` | Add a service alias |
+| PATCH/DELETE | `/stores/:storeId/work-bot/aliases/:aliasId` | Edit or remove a service alias |
 | POST | `/integrations/langbot/work-context` | Use a dedicated Bearer token to read the real-time slang skills of the current group for the model to understand |
 | POST | `/integrations/langbot/work-events` | Submit restricted work record events using a dedicated Bearer token; the plugin parses the original text and uses the WeChat message idempotency key |
-| DELETE | `/stores/:storeId/work-bot/groups/:bindingId`, `members/:bindingId` | Owner/Manager Unbind the group or employee WeChat; refuse to unbind if there is a robot recording in progress |
+| DELETE | `/stores/:storeId/work-bot/groups/:bindingId`, `/stores/:storeId/work-bot/members/:bindingId` | Owner/Manager Unbind the group or employee WeChat; refuse to unbind if there is a robot recording in progress |
 
 LangBot's `work-context` also returns the names and short names of enabled `discounts` and `addons`. `FINISH` supports `memberName/memberMention` to specify employees, and `discounts/addons: [{ name, mention }]`; new `ADJUST` to add discounts or add-ons individually using the same optional fields. The operation is positioned based on the only pending payment record of employees working in the same store, including manual work records; no accounting is written for multiple matches, and the preset amount and commission are read by the server.
 
@@ -243,7 +265,7 @@ Today's work record page only calls `POST /stores/:storeId/shifts/clock-in` to s
 
 `POST /stores/:storeId/work-records` may submit `{ employeeMembershipId, startAt, isPlaceholder: true }` to create a placeholder; it is prohibited to submit `serviceItemId`, `serviceDurationMinutes`, `durationMinutes`, `customService`, `isHighlighted` or `isDispatchExcluded` simultaneously, including an explicit `false` flag. When `isPlaceholder` is omitted or `false` is submitted, the original normal work record verification is still used. Reason: The placeholder does not select the project, highlight will affect the business rules, and the two creation branches must be clearly distinguished.
 
-Placeholder response `status: "PLACEHOLDER"`, `startAt` is only used for date attribution and kanban card sequence, the required amount is zero, the end time, duration and payment fields are empty, the project snapshot is empty, the add-on and discount arrays are empty. Kanban `workRecords` retains placeholders, but the number of work and all financial, daily closing, business analysis, salary, robot query and work occupancy exclude placeholders; only placeholders do not generate financial calendar marks. Reason: The placeholders must be permanently synchronized and the history can be viewed, and cannot form service or payment facts.
+Placeholder response `status: "PLACEHOLDER"`, `startAt` is only used for date attribution and board order, the required amount is zero, the end time, duration and payment fields are empty, the project snapshot is empty, the add-on and discount arrays are empty. Kanban `workRecords` retains placeholders, but the number of work and all financial, daily closing, business analysis, salary, robot query and work occupancy exclude placeholders; only placeholders do not generate financial calendar marks. Reason: The placeholders must be permanently synchronized and the history can be viewed, and cannot form service or payment facts.
 
 The placeholder uses the original DELETE and restore interfaces, retains permissions, business day locks, versions, idempotency, auditing and outbox, and does not roll back cash settlement; PATCH, save and confirm-payment return `400 PLACEHOLDER_READ_ONLY`. The recycle bin can be restored by the administrator. The database expands the state and restricts placeholder business fields through new forward migration; old service records and creation requests remain compatible. Reason: Deletion recovery is still controlled writing, and space without business content cannot be replaced by ordinary editing or payment portals.
 
@@ -303,7 +325,7 @@ The response header `X-Request-Id` and error body `requestId` can be used to cor
 
 <a id="记工机器人自然语言说明"></a>
 
-### Work record robot natural language description
+### Natural language commands for the work bot
 
 `GET /stores/:storeId/work-bot` returns `instructions` and `instructionsVersion`.
 `PATCH /stores/:storeId/work-bot/instructions` accepts `{ instructions, version }`, requires store settings management permission, up to 12,000 characters; version conflict returns 409. Keep an audit log for records.
@@ -326,7 +348,7 @@ The response header `X-Request-Id` and error body `requestId` can be used to cor
 
 <a id="完整微信记工与数据查询"></a>
 
-### Complete WeChat work record and data query
+### WeChat work records and reporting
 
 `POST /integrations/langbot/work-context` returns protocol version 2, the store's current business day/time zone, employee ID and real-time intent JSON Schema. `work-events` extends QUERY and MANAGE; QUERY supports the last 1–366 business days or complete start and end dates, employee/status/highlight filtering, grouping by record/day/employee, and 20 paging per page. The total covers the complete range. MANAGE supports CREATE, UPDATE, PAYMENT, DELETE, and RESTORE. The input facts must be based on the original text. Editing and payment share transactions; see `packages/contracts/src/work-bot.ts` for the complete contract. Reason: Binding names is not authentication, and queries and writes are performed based on actual member permissions.
 
@@ -336,7 +358,7 @@ The amount of off-duty services represents actual receipts and does not automati
 
 <a id="群机器人上工开始时间"></a>
 
-### Start time of group robot work
+### How the bot chooses a start time
 
 The start time of START is parsed from rawText by the API, using the store time zone and occurredAt as the base. Example: Send "jessie goes to work at 1:00, one hour of hard work" at 13:28, starts at 13:00, and is expected to end at 14:00. Unspecified time periods 1–12 o'clock take the hours that have occurred in the last 12 hours; clear AM/PM or 24-hour time periods take the last 24 hours. Supports "one o'clock in the afternoon", "ten thirty" and full-width time. "Today" limits the local day. Unwritten times use message time; invalid, multiple, daylight saving time ambiguity or unsupported date/relative time returns START_TIME_UNCLEAR and does not create a work record. Historical supplementary records are processed on the web page. Business day, permissions, and daily closing locks continue to be verified based on the resolved start time.
 
@@ -373,11 +395,11 @@ Revenue is uniformly included in actual income when selling cards, and only the 
 
 <a id="营业日日历已日结金额"></a>
 
-### Business day calendar closed amount
+### Revenue on closed business days
 
 `GET /stores/:storeId/business-days/open-work-dates` retains `dates` not closed date array and returns `closedDates: [{ date, discountedFeePerformanceCents, revenueCents }]`. Only the current CLOSED date is returned, and the amount is summarized by the database by business day. The discounted item amount (integer cents) of the undeleted work record is returned. The calendar display adds `revenueCents`, which is the discounted service performance minus the gift card service fee and the actual receipt of the card sold; the store owner/manager can see the whole store, closed without work record and no sold card shows zero; employees only return the date and amount of the work record they have. Canceling daily closing no longer returns the amount for that date. The front end only displays dollar values, without currency, units or labels; the work record page reuses the monthly cache within the page, retains the same month mark during refresh, and reads it when the financial page is opened; old requests cannot overwrite the expired context. For caching rules, see [Product Rules](../product/PRODUCT.md). Reason: Samples, permissions, and cache lifetime jointly determine the visible amount, and the daily closing is not zero samples.
 
-The closed work record Kanban board returns `statistics.recentClosedRevenue: { dayCount, averageCents }` to the owner and manager. The window is the selected day and the previous 29 calendar days, and only the current `CLOSED` date is included. `dayCount` is the actual number of closed dates (1–30), not a fixed 30; `averageCents` is the undeleted work record of the entire store on these dates. The discounted service performance minus the gift card service fee plus the actual receipts from the undeleted card sales is divided by `dayCount`, rounded to the nearest cent. The day's work record and card sales are summarized and counted only once. Missing daily closing or not closed dates will not be counted, closed but no work record and no sold cards will be counted as zero, and will not be made up outside the window. Returns `null` when the selected day is not closed, after canceling daily closing or when requested by an employee.
+The board for a closed business day returns `statistics.recentClosedRevenue: { dayCount, averageCents }` to the owner and manager. The window is the selected day and the previous 29 calendar days, and only the current `CLOSED` date is included. `dayCount` is the actual number of closed dates (1–30), not a fixed 30; `averageCents` is the undeleted work record of the entire store on these dates. The discounted service performance minus the gift card service fee plus the actual receipts from the undeleted card sales is divided by `dayCount`, rounded to the nearest cent. The day's work record and card sales are summarized and counted only once. Missing daily closing or not closed dates will not be counted, closed but no work record and no sold cards will be counted as zero, and will not be made up outside the window. Returns `null` when the selected day is not closed, after canceling daily closing or when requested by an employee.
 
 `finance/summary.totals` added `averageRevenueCents: number | null` and `averageRevenueDayCount: number`. Calculate the currently filtered discounted service fee performance minus gift card service fee and the average of the actual receipts from the cards sold based on the deduplicated `CLOSED` business day within the selected date range (including both ends). Daily closing days without matching work records and cards sold are counted as zero, and field layer integer cent rounding is used; if there is no closed date, `null` and `0` are returned respectively. It does not include the not closed date and tips; selling cards follows the permissions and filtering rules of store-level sales, and is not limited to 30 days.
 
@@ -409,7 +431,7 @@ The bound `POST /integrations/langbot/work-context` response adds `storeId` for 
 
 <a id="多人员指令"></a>
 
-## Multiple personnel instructions
+## Commands for multiple employees
 
 `Ling Jessie 上工 大力` It means that Ling and Jessie work separately, sharing clear projects and store default duration. The plug-in recognizes the complete employee name and does not spell multiple people into one name; each person can have different specific projects and durations. The common amount for multiple people off work must be clearly stated as the amount per person. If the total or allocation is unclear, please clarify first. Reason: The amount and identity of each person must be clear, message-level idempotency and the same transaction to prevent partial or repeated submission.
 
@@ -420,7 +442,7 @@ Please refer to [Agent Manual](../operations/MESSAGES_AGENT.md) for sending retr
 
 <a id="business-analytics-trends--经营分析顶部趋势"></a>
 
-## Business analytics trends / top trends in business analytics
+## Business trends
 
 
 The existing `GET /stores/:storeId/finance/analytics` response adds `trends: FinanceAnalyticsTrends | null`. No closing on or before `dateTo` returns null. Otherwise `asOf` is that latest closed date; `revenue7`, `revenue30`, `records30`, and `income30` each return `current` / `previous` (`dateFrom`, `dateTo`, `closedDayCount`, `value`), `changeTenthsPercent`, `difference`, `direction`, and `status`. Money values/differences are signed integer-cent strings; service averages are one-decimal strings. Missing samples use null, not zero. `changeTenthsPercent: 125` means +12.5%; direction is UP/DOWN/FLAT or null. Status is COMPARABLE, NO_SAMPLES, NO_BASELINE, NEW, ZERO_BASELINE, or NEGATIVE_BASELINE. Positive baselines use the unrounded change ratio, both-zero gives 0%, and nonpositive baselines use the explicit status and absolute difference. Reason: clients must distinguish missing history and noncomparable changes from actual zero growth.
@@ -430,7 +452,7 @@ Windows are inclusive: current7 = [asOf−6, asOf], previous7 = [asOf−13, asOf
 
 <a id="经营分析"></a>
 
-## Business analysis
+## Analytics
 
 `GET /stores/:storeId/finance/analytics`: Only active members of the current store with the `FINANCE_READ_STORE` capability can read.
 
@@ -450,7 +472,7 @@ The hourly statistics interface still returns a complete 24 hours; the two hourl
 
 <a id="排序解释快照"></a>
 
-### Sorting explanation snapshot
+### Rotation order snapshots
 
 The explanation question mark is independent of the generation action on historical and closed dates. Owners/managers read the saved snapshot without writes, regeneration or changes to closing. A missing snapshot has a read-only explanation; management access restrictions remain in force.
 
@@ -464,7 +486,7 @@ Existing `POST .../rank` saves both order and snapshot within the original busin
 
 <a id="网上卖卡与用户名使用"></a>
 
-### Selling cards online and using usernames
+### Online gift cards and usernames
 
 Sales POST/PATCH infer `isOnline` from the trimmed `serialNumber`: exactly four digits are a physical serial number; every other nonempty value is a username. Legacy `isOnline` hints do not control classification, and a flag alone is not a valid PATCH. Usernames are 1–120 character text, allow repeat purchases and do not require an account or advance the serial counter. Omitting `serialNumber` on creation allocates an atomic physical number from 1001 through 9999. When exhausted, return 409 `GIFT_CARD_SERIAL_EXHAUSTED`; ledger `nextSerialNumber` and board `nextGiftCardSerialNumber` are empty strings, so the user enters an unused four-digit serial or a username. Amounts, access, day locks, versions, idempotency and soft deletion retain their existing rules. Untouched historical rows retain their saved type.
 
@@ -474,7 +496,7 @@ The ledger `sales` retains all valid sales, and the `usageRecords` of online sal
 
 <a id="老礼物卡使用台账"></a>
 
-### Old gift card usage ledger
+### Legacy gift card usage
 
 The gift card ledger response retains `sales` and `nextSerialNumber`, and adds `legacyUsages: [{ serialNumber, usageRecords }]`. Each group is a serial number that does not have a valid sales registration but has not been deleted in this store and has been used in the confirmed work record; the serial numbers are merged according to the same normalization rules as sales. The usage details structure is the same as `sales[].usageRecords`, supporting the use of only gift card tips. Old cards are not included in the quantity or amount sold; the front-end directly displays single uses, folds and summarizes multiple uses, and sorts the two types of cards naturally by serial number. Reason: Old cards only have usage facts and cannot make up income without sales data.
 
@@ -504,12 +526,12 @@ New current/future row-removal and hiding transactions mark `afterJson.isFullTim
 
 <a id="成员每日全部结清"></a>
 
-### All members are cleared every day
+### Daily payouts by employee
 
 - `POST /stores/:storeId/members`, `PATCH /stores/:storeId/members/:membershipId` accept optional boolean `dailySettlementEnabled`. Omitted as `false` for new members, retained if omitted for updates; member responses contain this field. Reason: Historical paychecks use current snapshots, and conflicts and rollbacks must prevent repeated payments.
-- Personal preview returns `dailySettlementEnabled` and `dailySettlementPayoutCents` (all confirmed service commission + credit card/gift card tips, excluding cash tips). The closed date uses a snapshot of the settings and amounts at the time of settlement.
-- Single-player `settle` and `settle-all.settlements[]` accept optional `dailySettlementEnabled` as a preview settings check; return 409 for version or settings changes. Save `additionalServiceWagePaidCents` (all service commissions minus cash earned wages) and `nonCashTipPaidCents` when enabled. The work record to be checked out returns `DAILY_SETTLEMENT_PENDING_PAYMENT`, and the effective salary confirmation of the day is covered by `DAILY_SETTLEMENT_PAYROLL_CONFLICT`; the transaction is rolled back. The same idempotency request reuses the original results.
-- The cash list is supplemented by `dailySettlementEnabled`, `dailySettlementPayoutCents` and the above amount snapshots. Salary calendar date supplement `dailySettlementEnabled`; effective daily full settlement covers cash and non-cash confirmation, and the outstanding amount is zero. Salary balances and summaries count additional paid wages/non-cash tips as paid, which only takes effect when each daily closing counts as `SETTLED` and is not deleted. The rollback and automatic rollback are invalid, and other payroll ledger confirmations will continue to be valid.
+- Personal previews report the effective `dailySettlementEnabled` and use the saved mode for settled days. Without payout rules, full daily pay uses `dailySettlementPayoutCents` for confirmed commissions and card or gift card tips. With rules, use the split amounts below.
+- `settle` and `settle-all.settlements[]` accept an optional `dailySettlementEnabled` check. A version or mode mismatch returns 409. On first full settlement, pending records cause `DAILY_SETTLEMENT_PENDING_PAYMENT`. An active payroll confirmation without a payout channel covering that day causes `DAILY_SETTLEMENT_PAYROLL_CONFLICT`. Both roll back the transaction. Payments with a channel reduce the matching balance.
+- In the cash list, `dailySettlementPayoutCents` covers inherited daily wages, including `additionalServiceWagePaidCents` and `nonCashTipPaidCents` in full daily mode. Add `payout.dailyCashCents` only for configured items. After handoff, only the remaining configured amount is due. The payroll calendar sets `dailySettlementEnabled` only for a valid full settlement with every item paid.
 
 <a id="店铺支出"></a>
 
@@ -519,15 +541,15 @@ All paths are located in `/stores/:storeId/expenses` and only active store owner
 
 | Methods | Relative paths | Requests and behaviors |
 | --- | --- | --- |
-| GET | `?month=YYYY-MM` | Returns the monthly total, number of days in the month, daily average, period/one-time total, missing periods, apportionment details and items (including deleted items and rule history) |
-| POST | Empty path | Create `kind=ONCE`: `name,note?,occurredOn,amountCents`; or `kind=RECURRING`: `name,note?,rule` |
-| PATCH | `/:id` | `version` plus optional `name,note`; one-time items can be updated `occurredOn,amountCents` |
-| POST | `/:id/rules` | `version,rule`, append rules and close the last valid rule; HTTP 200 |
-| POST | `/:id/stop` | `version,effectiveFrom`, stop the new cycle from the beginning of this cycle; HTTP 200 |
-| POST | `/:id/periods` | `version,ruleId,periodStart,amountCents`, write/replace the actual amount of the entire period; HTTP 200 |
-| DELETE | `/:id/periods` | `version,ruleId,periodStart`, clear actual amount override |
-| DELETE | `/:id` | `version`, soft deletion item |
-| POST | `/:id/restore` | `version`, restore item; HTTP 200 |
+| GET | `/stores/:storeId/expenses?month=YYYY-MM` | Returns the monthly total, number of days in the month, daily average, period/one-time total, missing periods, apportionment details and items (including deleted items and rule history) |
+| POST | `/stores/:storeId/expenses` | Create `kind=ONCE`: `name,note?,occurredOn,amountCents`; or `kind=RECURRING`: `name,note?,rule` |
+| PATCH | `/stores/:storeId/expenses/:id` | `version` plus optional `name,note`; one-time items can be updated `occurredOn,amountCents` |
+| POST | `/stores/:storeId/expenses/:id/rules` | `version,rule`, append rules and close the last valid rule; HTTP 200 |
+| POST | `/stores/:storeId/expenses/:id/stop` | `version,effectiveFrom`, stop the new cycle from the beginning of this cycle; HTTP 200 |
+| POST | `/stores/:storeId/expenses/:id/periods` | `version,ruleId,periodStart,amountCents`, write/replace the actual amount of the entire period; HTTP 200 |
+| DELETE | `/stores/:storeId/expenses/:id/periods` | `version,ruleId,periodStart`, clear actual amount override |
+| DELETE | `/stores/:storeId/expenses/:id` | `version`, soft deletion item |
+| POST | `/stores/:storeId/expenses/:id/restore` | `version`, restore item; HTTP 200 |
 
 `rule` is `{ startDate, unit: DAY|MONTH, interval, amountCents }`, the period interval is 1–1200; the start day of the monthly period must be the first day of each month. `amountCents` is the commonly used whole-period amount. The server sets the `defaultAmountFrom` of the new rule to `startDate`; the request is compatible with the optional `amountMode: FIXED`, and `BUDGET` is rejected for creation, appending rules and updates. The calling end cannot specify `defaultAmountFrom` by itself. Rule changes must be made at the starting point of the latest rule's subsequent period, and stopping is allowed at the starting point of the latest rule; stopped rules can be restarted at the start of the subsequent period on or after their stop date. If you refuse to cover the effective scope of future actual bills, you must first cancel the corresponding single-period coverage. Reason: Project version protection rules and bills, cycle changes cannot hide recorded accounts.
 
@@ -556,6 +578,8 @@ The target store ID/code and current Owner account remain; the source Owner prof
 ### Store payroll payout rules
 
 `PATCH /stores/:storeId` accepts optional `payrollPayoutRules` with the four keys `CASH_SERVICE`, `CASH_TIP`, `NON_CASH_SERVICE` and `NON_CASH_TIP`. Each takes `null` to inherit or `{ cashTiming, checkBps }`. Timing is `DAILY` or `PERIOD`, plus `DIRECT` for cash tips. Percentages use integer basis points from 0 to 10,000. GET and PATCH return the latest `payrollPayoutSettings: { effectiveFrom, rules }` or `null`. Historical reads select the version effective on each business date. Store creation saves the default rule on its first business date: daily cash for the two cash items (0 basis points by check), and payroll-cycle checks for the two card items (10,000 basis points).
+
+Member daily settlement takes priority over store payout rules. The personal cash due combines `payout.dailyCashCents` with any unsettled `payout.legacyDailyCashCents`. Refresh the preview after a member setting changes.
 
 Settlement previews include `payment.payout` for configured earnings, with `cashCents`, `checkCents`, `dailyCashCents`, `legacyCents` and `directCents`. Confirm with the same earnings scope and revision, plus `payoutChannel: "CASH" | "CHECK"` for a configured payment. Omit the channel for inherited earnings. To confirm cash handoff and pay the remaining configured daily cash in one transaction, pass the preview's `payout.revision` as `payoutRevision` to `cash-settlements/.../settle` or on each applicable `settle-all` item. A changed revision returns a conflict. Reopening reverses only ledger payments created by cash handoff. Existing requests without `payoutRevision` and separate `dailyCashOnly: true` payroll confirmations still work.
 

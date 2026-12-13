@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](DEVELOPMENT.zh-CN.md)**
 
-> Applies to version: `1.78.0`
+> Applies to version: `1.79.2`
 
 This guide describes the current repository’s development workflow. See [`PRODUCT.md`](../product/PRODUCT.md) for business rules, [`ARCHITECTURE.md`](ARCHITECTURE.md) for code boundaries, and [`API.md`](API.md) for HTTP details.
 
@@ -19,7 +19,7 @@ This guide describes the current repository’s development workflow. See [`PROD
 
 <a id="第一次启动"></a>
 
-## First start
+## First run
 
 ```bash
 cp .env.example .env
@@ -57,6 +57,8 @@ After importing the snapshot locally, map the Owner identity to the fixed local 
 
 The following local development configuration must be maintained in `.env`; the key is only used to sign local sessions and may not be copied to production. Reason: Development session signing is not a replacement for production authentication.
 
+When development login is active, the API binds to `127.0.0.1`. Use the same computer for local testing to keep the SMS-free login off the local network.
+
 ```dotenv
 NEXT_PUBLIC_DEV_AUTH_ENABLED=true
 DEV_AUTH_ENABLED=true
@@ -80,7 +82,7 @@ Run `pnpm demo:seed` only when the user explicitly requests synthetic demo scena
 | `pnpm test` | Runs repository tools, domain rules, contracts, Mac agents, web helpers and API non-database tests |
 | `pnpm test:tooling` | Node.js built-in tests that run repository scripts |
 | `pnpm test:integration` | Create/migrate standalone test databases and run database and API integration tests |
-| `python3 -m unittest discover -s integrations/langbot-plugin/tests -v` | Run LangBot plug-in boundary and parsing tests (CI is not currently executed) |
+| `python3 -m unittest discover -s integrations/langbot-plugin/tests -v` | Run the same LangBot boundary and parsing tests as CI |
 | `pnpm build` | Check version consistency and build all workspaces |
 | `pnpm db:generate` | Generate Prisma Client |
 | `pnpm db:validate` | Validate Prisma schema |
@@ -89,7 +91,7 @@ Run `pnpm demo:seed` only when the user explicitly requests synthetic demo scena
 | `pnpm demo:seed` | Apply migrations and create or refresh pinned local demo data |
 | `pnpm docker:status` | Check the PostgreSQL/Redis status of this project |
 | `pnpm version:check` | Check version number, image tag and document tag |
-| `pnpm docs:check` | Check the local file/directory link target of the repository Markdown |
+| `pnpm docs:check` | Check local links, bilingual pairs and documented HTTP routes |
 | `pnpm ui:check` | Check the color/rounded source of all style breakpoints and work record panel sharing rules |
 | `pnpm ui:mobile` | Check all routes and the DOM cascading style of common spring layers at 320–760px without starting the browser |
 
@@ -110,12 +112,14 @@ Do not stop, delete, or rebuild containers and data volumes that are not part of
 
 <a id="修改规则"></a>
 
-## Modify rules
+## Making changes
+
+[The route checker](../../scripts/check-api-routes.mjs) compares Nest controller decorators with the HTTP tables in both API guides. Expand every path from the API root, including parameter names. Separate methods with `/` only when they share all listed paths. Query examples are ignored and SSE counts as GET. This catches omitted routes and obsolete method/path pairs. Keep response types in `packages/contracts/src/responses` and extend `apps/api/test/response-contracts.test.ts` when a service starts returning a new shared result.
 
 - Interface changes synchronize the shared contract, Controller, Service, Web calls and [API document](API.md); formula changes first modify the domain functions and corresponding tests. Reason: Multiple callers must use the same input semantics and amount source.
 - Writes inherit existing permissions, object ownership, business day locks, versions, idempotency, audit/outbox and transactions, verifying good and failed paths. Reason: Refactoring does not make cross-store, duplicate requests, or half-bills valid writes.
 - Only descriptive forward migrations are appended to the database, and published migrations are not changed; `prisma migrate deploy` is used in production, and destructive changes are staged. Reason: Existing databases must be able to be replayed and upgraded according to the same history, and old containers must also be compatible with the transition schema.
-- Web refresh reuses `refresh-queue.ts`, and store cut/uninstall invalidates old results; calendar caching rules are subject to [Product Rules](../product/PRODUCT.md). Reason: There is a public implementation for isolating merge requests and expired responses, and repeatedly defining the cache invalidation range will cause conflicts.
+- Web refresh reuses `refresh-queue.ts`, and switching stores or unmounting invalidates old responses; calendar caching rules are subject to [Product Rules](../product/PRODUCT.md). Reason: There is a public implementation for isolating merge requests and expired responses, and repeatedly defining the cache invalidation range will cause conflicts.
 - Visual maintenance follows [UI Design](UI_DESIGN.md), style changes run `pnpm ui:check`, `pnpm ui:mobile`; member interaction changes run `pnpm --filter @massage-note/web exec vitest run app/manage/members-panel.test.tsx`. Reason: Variable sources, mobile cascading styles, and draft/conflict processes are covered by corresponding checks respectively; CI runs two style checks simultaneously, and code verification does not represent visual measurement.
 - Payroll shares use settlement-calendar.integration.test.ts to verify creation permissions, idempotency, accurate snapshots, fixed 14-day expiry and anonymous reads. Web component tests cover copied name/dates/total/link, clipboard failure, stale responses and public loading/expiry/error states. Individual daily-statement PNG conversion remains in svg-png.ts and employee-closing-image.ts with shared employee-closing-template.ts content. Reason: snapshot access requires different checks from image conversion.
 - Loading, double-click protection, and 409 checks are retained; the front end does not count final financial or persistent cache business responses. Reason: Waiting states, failure recovery, and accounting truth cannot be lost through cleanup.
@@ -142,20 +146,20 @@ Release CI runs full verification and image building in parallel; the image stag
 
 <a id="版本同步位置"></a>
 
-## Version synchronization location
+## Version synchronization
 
 Modification and version rules are subject to [AGENTS.md](../../AGENTS.md). Reason: `scripts/check-version.mjs` for the following sync manifest will verify them item by item.
 
 - Root directory `VERSION`, root directory and `package.json` of all workspaces.
-- `CHANGELOG.md`, `Dockerfile` of `APP_VERSION`.
+- First release heading in each changelog and every `APP_VERSION` default in `Dockerfile`.
 - Image tags for `docker-compose.nas.yml` and `.env.nas.example`.
-- English `README.md`, Chinese `README.zh-CN.md`, version tags for current product, API, architecture, development, handoff and NAS documentation.
+- English `README.md`, Chinese `README.zh-CN.md`, version tags for current product, API, architecture, development, UI design, handoff and NAS documentation.
 
 Published images do not overwrite old version tags. Reason: Production upgrades and rollbacks must locate traceable fixed products.
 
 <a id="文档分工"></a>
 
-## Document division of labor
+## Documentation map
 
 | Content | Maintenance location |
 | --- | --- |
@@ -174,20 +178,20 @@ Don't include disposable container IDs, PIDs, temporary tunnels, real domain cre
 
 <a id="documentation-language--文档语言"></a>
 
-### Documentation language / Documentation language
+### Documentation language
 
 
 All documentation follows the English-first bilingual policy in [AGENTS.md](../../AGENTS.md). New documents and content updates must include both English and Chinese, with synchronized capabilities, architecture, commands, and implementation references. Use the English document as the default entry point; paired files must link to each other prominently at the top, or place English before Chinese in a shared document. Reason: external portfolio reviewers need an English entry point, and Chinese readers need an equivalent, current version.
 
 <a id="修改后的本地测试服务"></a>
 
-## Modified local test service
+## Restarting local development services
 
 Every time you complete any project changes, including code, configuration and documentation, you must re-run `pnpm dev`, keep using `http://localhost:3000` for the Web, confirm readiness through the command line for user testing, and do not open the browser by default. First check the process ownership of port 3000/4000, and only restart the service of this project; when the port is occupied by other projects, it is not allowed to terminate or use other ports without authorization. After confirming that the web is accessible and the API `/api/v1/health/ready` is ready, keep the development process running. Reason: User testing must access this code, and fixed port and process ownership can avoid affecting other projects; this requirement does not grant NAS deployment permissions.
 
 <a id="改动交接"></a>
 
-## Change handover
+## Handoff
 
 - Report modified modules, actual verification results, unverified external dependencies and necessary migration boundaries. Reason: Local validation does not equal production or external platform acceptance.
 - Check `git status --short` and `git diff` before submitting, and only process files for this task. Reason: The same workspace may be hosting other uncommitted tasks at the same time.

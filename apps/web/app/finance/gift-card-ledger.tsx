@@ -1,10 +1,10 @@
 import type { GiftCardLedgerResponse, GiftCardSale } from "../../lib/types";
-import { formatUsd } from "../../lib/money";
+import { formatUsdPrecise } from "../../lib/money";
 import { dateOnly } from "./date-utils";
 import { MobileDataCard, RecordFacts, ResponsiveDataView } from "../ui/responsive-data-view";
 
 function money(cents: number): string {
-  return formatUsd(cents);
+  return formatUsdPrecise(cents);
 }
 
 function paymentMethod(cashCents: number, cardCents: number): string {

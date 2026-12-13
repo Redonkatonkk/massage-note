@@ -1,4 +1,4 @@
-import { dateAtUtc } from "../common/utc-date.js";
+import { dateAtUtc, dateOnly } from "../common/utc-date.js";
 import {
   BadRequestException,
   ConflictException,
@@ -27,7 +27,6 @@ import { StoreAccessService } from "../stores/store-access.service.js";
 import { payrollPayoutHistory, payrollPayoutRulesOn } from "./payroll-payout-rules.js";
 import { configuredPayoutDue } from "./settlement-payout-state.js";
 
-const dateOnly = (date: Date) => date.toISOString().slice(0, 10);
 
 const payrollInclude = {
   confirmation: true,

@@ -2,7 +2,7 @@
 
 **[English](DEVELOPMENT.md)** | **简体中文**
 
-> 适用版本：`1.78.0`
+> 适用版本：`1.79.2`
 
 本文只记录当前仓库的开发流程。业务含义看 [`PRODUCT.md`](../product/PRODUCT.zh-CN.md)，代码边界看 [`ARCHITECTURE.md`](ARCHITECTURE.zh-CN.md)，HTTP 细节看 [`API.md`](API.zh-CN.md)。
 
@@ -49,6 +49,8 @@ Firebase、OpenAI 和可选的 MiniMax 转写的运行边界见 [安全说明](.
 
 `.env` 中须保持以下本地开发配置；密钥只用于签署本机会话，不得复制到生产环境。保留原因：开发会话签名不能替代生产身份验证。
 
+启用开发登录时，API 只监听 `127.0.0.1`。请从同一台电脑访问本地服务，避免把免短信登录暴露给局域网。
+
 ```dotenv
 NEXT_PUBLIC_DEV_AUTH_ENABLED=true
 DEV_AUTH_ENABLED=true
@@ -68,7 +70,7 @@ DEV_AUTH_SECRET=replace-with-a-local-random-secret-at-least-32-characters
 | `pnpm test` | 运行仓库工具、领域、契约、Mac 代理、Web 辅助函数和 API 非数据库测试 |
 | `pnpm test:tooling` | 运行仓库脚本的 Node.js 内置测试 |
 | `pnpm test:integration` | 创建/迁移独立测试库并运行数据库与 API 集成测试 |
-| `python3 -m unittest discover -s integrations/langbot-plugin/tests -v` | 运行 LangBot 插件边界与解析测试（CI 当前未执行） |
+| `python3 -m unittest discover -s integrations/langbot-plugin/tests -v` | 运行 LangBot 插件边界与解析测试（已纳入 CI） |
 | `pnpm build` | 检查版本一致性并构建全部 workspace |
 | `pnpm db:generate` | 生成 Prisma Client |
 | `pnpm db:validate` | 校验 Prisma schema |
@@ -77,7 +79,7 @@ DEV_AUTH_SECRET=replace-with-a-local-random-secret-at-least-32-characters
 | `pnpm demo:seed` | 应用迁移并创建或刷新固定本地演示数据 |
 | `pnpm docker:status` | 查看本项目 PostgreSQL/Redis 状态 |
 | `pnpm version:check` | 检查版本号、镜像标签和文档标记 |
-| `pnpm docs:check` | 检查仓库 Markdown 的本地文件/目录链接目标 |
+| `pnpm docs:check` | 检查本地链接、双语配对与 HTTP 路由表 |
 | `pnpm ui:check` | 检查全部样式断点的颜色/圆角来源和记工面板共享规则 |
 | `pnpm ui:mobile` | 核对全部路由与常用弹层在 320–760px 的 DOM 层叠样式，不启动浏览器 |
 
@@ -97,6 +99,8 @@ MASSAGE_NOTE_TEST_DATABASE_URL='postgresql://massage:massage@localhost:55432/mas
 [页面点击回归](../../apps/web/app/page-clicks.test.tsx)使用共用上下文和合成 API 响应挂载真实记工页，在 Strict Mode 下重放按下、聚焦、松开、一次点击，覆盖后台刷新、定时更新、语言切换和弹窗操作，确认按住的按钮在松开前仍连接在 DOM 中。此范围运行 `pnpm --filter @massage-note/web exec vitest run app/page-clicks.test.tsx`。保留原因：只调用 `.click()` 会漏掉鼠标按下到松开之间的变化；jsdom 仍不能证明 Chrome 原生事件派发、点击命中或窗口焦点行为。
 
 ## 修改规则
+
+[路由检查](../../scripts/check-api-routes.mjs) 比对 Nest 控制器装饰器与两份 API 手册的 HTTP 表格。填写相对 API 根路径的完整路径及参数名，只有所有列出路径都支持相同方法时才用 `/` 合并方法。查询示例不参与比对，SSE 按 GET 处理。这样能发现漏写和过期的方法、路径组合。响应类型集中在 `packages/contracts/src/responses`，新增共享返回结果时扩展 `apps/api/test/response-contracts.test.ts`。
 
 - 接口变化同步共享契约、Controller、Service、Web 调用与 [API 文档](API.zh-CN.md)；公式变化先修改领域函数和对应测试。保留原因：多个调用端必须采用相同输入语义和金额来源。
 - 写入沿用现有权限、对象归属、营业日锁、版本、幂等、审计/outbox 与事务，验证正常和失败路径。保留原因：重构不能使跨店、重复请求或半笔账成为有效写入。
@@ -129,9 +133,9 @@ CI 发布运行将完整验证与镜像构建并行，生产构建由镜像阶�
 修改与版本规则以 [AGENTS.md](../../AGENTS.zh-CN.md) 为准。以下同步清单的保留原因：`scripts/check-version.mjs` 会逐项校验它们。
 
 - 根目录 `VERSION`、根目录及所有 workspace 的 `package.json`。
-- `CHANGELOG.md`、`Dockerfile` 的 `APP_VERSION`。
+- 两份更新日志的首个版本标题和 `Dockerfile` 各阶段的 `APP_VERSION` 默认值。
 - `docker-compose.nas.yml` 和 `.env.nas.example` 的镜像标签。
-- 英文 `README.md`、中文 `README.zh-CN.md`、当前产品、API、架构、开发、接管及 NAS 文档的版本标记。
+- 英文 `README.md`、中文 `README.zh-CN.md`、当前产品、API、架构、开发、UI 设计、接管及 NAS 文档的版本标记。
 
 已发布镜像不覆盖旧版本标签。保留原因：生产升级和回滚须定位可追溯的固定产物。
 
@@ -152,7 +156,7 @@ CI 发布运行将完整验证与镜像构建并行，生产构建由镜像阶�
 
 不要把一次性容器 ID、PID、临时 tunnel、真实域名凭据或逐日开发流水写入当前文档。历史设计需要保留时移到 `docs/archive/`，并明确标为归档。保留原因：当前手册应可重复执行，临时标识与旧计划不是维护规则。
 
-### Documentation language / 文档语言
+### 文档语言
 
 
 所有文档遵循 [AGENTS.md](../../AGENTS.zh-CN.md) 中的英文优先双语规则；新建文档和内容更新均提供英文与中文，同步项目能力、架构、命令与实现入口。默认入口使用英文；分文件时顶部显眼互链，同文件时英文在前。保留原因：求职评审需要英文入口，中文读者也需要内容对应且同步更新的版本。

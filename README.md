@@ -6,7 +6,7 @@
 
 **[Latest release](https://github.com/Redonkatonkk/massage-note/releases/latest)** · **[Changelog](CHANGELOG.md)**
 
-Current version: `1.78.0`
+Current version: `1.79.2`
 
 A full-stack TypeScript application for massage shop operations in the United States, with an English/Chinese interface for phones, tablets, and desktops. It connects service records, split payments, employee commissions, daily closing, payroll tracking, and business analytics in one auditable workflow.
 
@@ -33,7 +33,7 @@ A single service can combine a discount, an add-on, cash, a card payment, a gift
 - **Business analytics:** revenue trends, weekday comparisons, service activity heatmaps, recurring expenses, and one-time expenses.
 - **Multiple stores and roles:** Owner, Manager, and Employee access, membership approval, store switching, and employee-specific financial visibility.
 - **Bilingual access across devices:** responsive English/Chinese screens, live change notifications, temporary form drafts, and downloadable employee statement images.
-- **Optional integrations:** a MiniMax text/voice assistant, a LangBot WeChat work-record plugin, and a macOS Messages agent for employee statements. Core manual workflows remain available without an AI provider.
+- **Optional integrations:** an OpenAI text assistant with OpenAI or MiniMax transcription, a LangBot WeChat work-record plugin, and a macOS Messages agent for employee statements. Core manual workflows remain available without an AI provider.
 
 <a id="工程重点"></a>
 
@@ -62,7 +62,7 @@ flowchart LR
     API --> DB[("PostgreSQL / Prisma")]
     API --> Redis["Redis rate limiting"]
     API --> Auth["Firebase Auth"]
-    API --> AI["MiniMax · optional"]
+    API --> AI["OpenAI / MiniMax · optional"]
     API -->|SSE change notifications| Web
     Agent["macOS Messages agent · optional"] -->|HTTPS polling| API
     Bot["LangBot / WeChat · optional"] -->|Scoped integration API| API
@@ -116,7 +116,7 @@ DEV_AUTH_ENABLED=true
 DEV_AUTH_SECRET=replace-with-a-local-random-secret-at-least-32-characters
 ```
 
-Generate your own secret with `openssl rand -hex 32`. Development login is disabled in production. Firebase is needed for normal phone/password authentication; MiniMax credentials are optional for the assistant.
+Generate your own secret with `openssl rand -hex 32`. Development login is disabled in production. Normal authentication uses Firebase. The optional assistant uses `OPENAI_API_KEY` for text. See [transcription settings](docs/operations/DEPLOYMENT.md) for voice providers.
 
 ```bash
 pnpm docker:up
@@ -167,7 +167,7 @@ pnpm test:integration
 pnpm build
 ```
 
-Integration tests use a separate `massage_note_test` database. The suite covers domain rules, contracts, API behavior, database constraints, web helpers/components, and the Messages agent. The LangBot plugin has a separate Python suite: `python3 -m unittest discover -s integrations/langbot-plugin/tests -v`.
+Integration tests use a separate `massage_note_test` database. The suite covers domain rules, contracts, API behavior, database constraints, web helpers/components, and the Messages agent. CI also runs the LangBot plugin’s Python suite with `python3 -m unittest discover -s integrations/langbot-plugin/tests -v`.
 
 These are the full development checks; select checks appropriate to each change. NAS releases follow the [deployment workflow](docs/operations/NAS_DEPLOYMENT.md#default-update-deployment-process), which reuses CI verification rather than repeating the full suite locally.
 

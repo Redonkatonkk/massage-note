@@ -1,9 +1,9 @@
-import { formatUsd } from "../../lib/money";
+import { formatUsdPrecise } from "../../lib/money";
 import type { FinanceDetailsResponse } from "../../lib/types";
 import { MobileDataCard, RecordFacts } from "../ui/responsive-data-view";
 import { dateOnly } from "./date-utils";
 
-const money = (value: number | null | undefined) => value == null ? "—" : formatUsd(value);
+const money = (value: number | null | undefined) => value == null ? "—" : formatUsdPrecise(value);
 
 export function FinanceRecordCards({ details }: { details: FinanceDetailsResponse }) {
   const scope = details.filters.paymentMethod === "CASH" ? "现金" : details.filters.paymentMethod === "NON_CASH" ? "刷卡＋礼物卡" : "全部付款";

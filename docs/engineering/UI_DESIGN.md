@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](UI_DESIGN.zh-CN.md)**
 
-> Applies to version: `1.78.0` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
+> Applies to version: `1.79.2` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
 
 This article is the design basis for subsequent AI modifications to the front end and generation of payroll share pages and individual daily statement images. Aesthetic judgment comes from store working scenes, user feedback on adjacent panels, highlight colors, member operations, phone reading and generated pictures, and existing implementations. New requirements from users are given priority; specific business rules are subject to [Product Document](../product/PRODUCT.md). For specific style values, check the source code entry below. Reason: The design rationale needs to be sustained and needs to be able to be revised with clear feedback.
 
@@ -156,7 +156,8 @@ In Store settings, keep the short rule guidance under the picker and a 44px ques
 
 - Numeric fields share [NumericInput](../../apps/web/app/numeric-input.tsx); [WorkTimeInput](../../apps/web/app/work-time-input.tsx) composes its hour/minute fields with the existing AM/PM selector. Keep numeric/decimal keyboards, required/range states and editing shortcuts. Record discounts use one amount-or-percentage field in the existing wrapping line-item grid, with an explicit trailing-percent exception and a text keyboard so `%` remains accessible on phones. Reason: one input boundary keeps character restrictions consistent across setup, settings, work records and financial pages without changing their reading order.
 
-- Root tokens and base rules are in `globals.css`, shared components and motion are in `design-system.css`, and common breakpoints are in `responsive.css`. The root layout loads them in that order before `workspace.css`. Reason: In actual cascading dependency order, writing independent surfaces again across files will overwrite the shared design.
+- Keep tokens and base rules in `globals.css` and feature styles in `styles/`. Follow the import order in `layout.tsx` for shared components, breakpoints, workspace and motion. The checks read these imports so they exercise the same cascade.
+- Financial reports, ledgers, handoffs and closing details show cents. Label earnings, actual pay, cash kept and cash due separately so the same amount cannot be mistaken for a second payment. Long names, labels and amounts wrap on phones. Failed reads offer a retry on the active tab. A failed payroll refresh keeps the draft and blocks submission until the ledger is current.
 - `.board-panel` is shared by work record empty table, employee operation, card selling and runner; breakpoints only adjust the layout, mobile card selling/runner are single columns. Reason: These modules use the same work surface and the old "always side by side" does not comply with the current breakpoint.
 - The native text, date, month and drop-down box use a common baseline, the fieldset title/content are laid out separately, and the top of the field is aligned. Reason: Native semantics and disabled propagation must be preserved, and auxiliary instructions must not stretch adjacent controls.
 - Use shared variables for color and rounded corners, and run `pnpm ui:check` and `pnpm ui:mobile` to modify the style. Reason: The former checks the variable source, and the latter checks the surface, field, touch height and layout of the phone breakpoint according to the actual loading sequence, and covers the four data combinations of selling cards/walkouts; the degradation sample verification checker can find coverage issues.
@@ -306,7 +307,7 @@ The existing audit tab/link becomes Data operations. Owners first see peer expor
 
 Use one flat settings panel with cash and card receipt groups. Place the groups side by side when there is room and stack them in the same order at narrower widths. Keep the check field narrow with a percent suffix. On phones place the two labeled controls below each earnings name. Keep example amounts in a short summary under the fields, with the effective date or a save notice directly below. The drawer balance remains a peer section with the shared Save button.
 
-In personal and finance closing, place Confirm cash handoff beside the employee's amounts and status. Save in a single click and show Daily cash settled after confirmation. Use Undo handoff for the settled row and Confirm all cash handoffs for the existing bulk action. Keep the amount due visible before confirmation and the same actions in the narrow layout.
+The personal statement shows only Cash due today and Cash settled or Undo cash settlement. Stack the action below the amount on narrow screens. Finance retains Confirm cash handoff, Undo handoff and Confirm all cash handoffs. The employee view, desktop table and mobile cards share one cash status with exact cents. Changing the date clears the old statement and SMS queue. A failed read shows a retry action. Batch sending waits for the current queue to allow it so staff can review the right recipients.
 
 ### Homepage cash-balance metric
 

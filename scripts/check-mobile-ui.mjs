@@ -2,6 +2,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+export { rootStyleFiles } from "./check-ui-styles.mjs";
 import { uiStyleFiles } from "./check-ui-styles.mjs";
 
 const root = resolve(import.meta.dirname, "..");

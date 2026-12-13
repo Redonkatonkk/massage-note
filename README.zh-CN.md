@@ -6,7 +6,7 @@
 
 **[最新正式版](https://github.com/Redonkatonkk/massage-note/releases/latest)** · **[更新记录](CHANGELOG.zh-CN.md)**
 
-当前版本：`1.78.0`
+当前版本：`1.79.2`
 
 面向美国按摩店的全栈 TypeScript 管理应用，提供适配手机、平板和电脑的中英文界面，把记工、混合付款、员工提成、日结、工资支付登记和经营分析串成可追溯的业务流程。
 
@@ -29,7 +29,7 @@
 - **经营分析：** 营业额趋势、星期对比、服务时段热图、周期支出与一次性支出。
 - **多店与权限：** Owner、Manager、Employee 角色、加入审批、店铺切换与员工个人财务隔离。
 - **中英文多设备使用：** 响应式界面、实时变化通知、限时表单草稿和员工收入图片下载。
-- **可选集成：** MiniMax 文字／语音助手、LangBot 微信记工插件及 macOS“信息”员工资料发送代理；未配置 AI 时仍可手工记工和查账。
+- **可选集成：** OpenAI 文字助手及 OpenAI 或 MiniMax 语音转写、LangBot 微信记工插件及 macOS“信息”员工资料发送代理；未配置 AI 时仍可手工记工和查账。
 
 ## 工程重点
 
@@ -54,7 +54,7 @@ flowchart LR
     API --> DB[("PostgreSQL / Prisma")]
     API --> Redis["Redis 限流"]
     API --> Auth["Firebase Auth"]
-    API --> AI["MiniMax · 可选"]
+    API --> AI["OpenAI / MiniMax · 可选"]
     API -->|SSE 变化通知| Web
     Agent["macOS 信息代理 · 可选"] -->|HTTPS 轮询| API
     Bot["LangBot / 微信 · 可选"] -->|受限集成接口| API
@@ -106,7 +106,7 @@ DEV_AUTH_ENABLED=true
 DEV_AUTH_SECRET=replace-with-a-local-random-secret-at-least-32-characters
 ```
 
-使用 `openssl rand -hex 32` 生成自己的随机密钥。开发登录在生产环境强制关闭；正常手机号／密码认证需要 Firebase，助手的 MiniMax 凭据为可选项。
+使用 `openssl rand -hex 32` 生成自己的随机密钥。开发登录在生产环境强制关闭；常规认证使用 Firebase。可选助手使用 `OPENAI_API_KEY` 处理文字，语音服务见[转写配置](docs/operations/DEPLOYMENT.zh-CN.md)。
 
 ```bash
 pnpm docker:up
@@ -153,7 +153,7 @@ pnpm test:integration
 pnpm build
 ```
 
-集成测试使用独立的 `massage_note_test` 数据库。测试范围包括领域、契约、API 行为、数据库约束、Web 辅助函数／组件和 Mac 代理；LangBot 插件另有 Python 测试：`python3 -m unittest discover -s integrations/langbot-plugin/tests -v`。
+集成测试使用独立的 `massage_note_test` 数据库。测试范围包括领域、契约、API 行为、数据库约束、Web 辅助函数／组件和 Mac 代理；CI 同时运行 LangBot 插件的 Python 测试，命令为 `python3 -m unittest discover -s integrations/langbot-plugin/tests -v`。
 
 以上是开发阶段的完整检查入口，每次修改按影响选择必要验证。NAS 发布遵循[默认更新部署流程](docs/operations/NAS_DEPLOYMENT.zh-CN.md#默认更新部署流程)，复用 CI 验证，不在本地重复执行完整检查。
 

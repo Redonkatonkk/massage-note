@@ -1,3 +1,4 @@
+import type { DailyPayrollPayout, StoreRole } from "@massage-note/contracts";
 import { dateAtUtc } from "../common/utc-date.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import {
@@ -23,14 +24,14 @@ import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 import { cashSettlementRecordAmounts, inheritedCashSettlementAmounts } from "./cash-settlement-changes.js";
 import { payrollPayoutHistory, payrollPayoutRulesOn } from "./payroll-payout-rules.js";
-import { dailyPayout } from "./settlement-payout-state.js";
+import { dailyPayout, dailyPayouts } from "./settlement-payout-state.js";
 
 type FinanceClient = Prisma.TransactionClient | PrismaService;
 
 interface CalculatedCashRow {
   membershipId: string;
   displayName: string;
-  role: string;
+  role: StoreRole;
   cashServiceCents: bigint;
   cashTipCents: bigint;
   cashReceivedCents: bigint;
@@ -51,7 +52,6 @@ interface CalculatedCashRow {
   settledAt: Date | null;
   version: number;
   settlementId: string | null;
-  payout?: NonNullable<Awaited<ReturnType<typeof dailyPayout>>>;
 }
 
 @Injectable()
@@ -69,18 +69,19 @@ export class CashSettlementsService {
       "CASH_SETTLEMENT_MANAGE",
     );
     const rows = await this.calculateRows(this.prisma, storeId, businessDate, mayReadAll ? undefined : membership.id);
+    const payouts = await dailyPayouts(this.prisma, storeId,
+      rows.filter(row => row.configuredPayout && row.role !== "OWNER").map(row => row.membershipId), businessDate);
     return {
       storeId,
       businessDate,
-      rows: await Promise.all(rows.map(async ({ configuredPayout, configuredCashTips, ...row }) => {
-        const payout = configuredPayout && row.role !== "OWNER"
-          ? await dailyPayout(this.prisma, storeId, row.membershipId, businessDate) : undefined;
+      rows: rows.map(({ configuredPayout: _, configuredCashTips, ...row }) => {
+        const payout = payouts.get(row.membershipId);
         const directCashTips = BigInt(payout?.directCents ?? 0);
         return { ...row, ...(payout ? { payout, cashTipCents: row.cashTipCents + configuredCashTips,
           cashReceivedCents: row.cashReceivedCents + configuredCashTips,
           cashRetainedCents: row.cashRetainedCents + directCashTips,
           cashToSubmitToStoreCents: row.cashToSubmitToStoreCents + configuredCashTips - directCashTips } : {}) };
-      })),
+      }),
     };
   }
 
@@ -111,7 +112,7 @@ export class CashSettlementsService {
       },
       async (transaction) => {
         await lockBusinessDay(transaction, storeId, businessDate);
-        const rows = await this.calculateRows(transaction, storeId, businessDate);
+        const rows = await this.calculateRows(transaction, storeId, businessDate, membershipId);
         const row = rows.find((item) => item.membershipId === membershipId);
         if (!row) this.throwCashRowNotFound();
         if (input.dailySettlementEnabled !== undefined && input.dailySettlementEnabled !== row.dailySettlementEnabled) {
@@ -173,6 +174,9 @@ export class CashSettlementsService {
             messageZh: "一键结清必须包含当前页面的全部员工及最新版本",
           });
         }
+        const payouts = await dailyPayouts(transaction, storeId, rows
+          .filter(row => row.role !== "OWNER" && requested.get(row.membershipId)?.payoutRevision)
+          .map(row => row.membershipId), businessDate);
         const settlements = [];
         for (const row of rows) {
           const expected = requested.get(row.membershipId);
@@ -197,6 +201,7 @@ export class CashSettlementsService {
               expected.payoutRevision,
               requestId,
               "cash_settlement.settled_via_all",
+              payouts,
             ),
           );
         }
@@ -311,6 +316,7 @@ export class CashSettlementsService {
     payoutRevision: string | undefined,
     requestId: string,
     action: string,
+    batch?: ReadonlyMap<string, DailyPayrollPayout>,
   ) {
     const current = await transaction.dailyCashSettlement.findUnique({
       where: {
@@ -329,7 +335,8 @@ export class CashSettlementsService {
       });
     }
     const payout = payoutRevision && row.role !== "OWNER"
-      ? await dailyPayout(transaction, storeId, row.membershipId, businessDate) : undefined;
+      ? (batch ? batch.get(row.membershipId) : await dailyPayout(transaction, storeId, row.membershipId, businessDate))
+      : undefined;
     if (payoutRevision && payout?.revision !== payoutRevision) {
       throw new ConflictException({ code: "SETTLEMENT_DATA_CHANGED", messageZh: "当天待发现金已变化，请刷新后核对" });
     }
@@ -530,37 +537,28 @@ export class CashSettlementsService {
         settledByName.set(item.userId, item.displayName);
       }
     }
-    const identities = new Map<
-      string,
-      { id: string; displayName: string; role: string; dailySettlementEnabled: boolean }
-    >();
+    const employees = new Map<string, {
+      membership: (typeof records)[number]["employee"];
+      confirmed: ReturnType<typeof cashSettlementRecordAmounts>[];
+      incompleteRecordCount: number;
+    }>();
     for (const record of records) {
-      if (!identities.has(record.employeeMembershipId)) {
-        identities.set(record.employeeMembershipId, {
-          id: record.employeeMembershipId,
-          displayName: record.employee.displayName,
-          role: record.employee.role,
-          dailySettlementEnabled: record.employee.dailySettlementEnabled,
-        });
-      }
+      const id = record.employeeMembershipId;
+      const group = employees.get(id) ?? { membership: record.employee, confirmed: [], incompleteRecordCount: 0 };
+      if (record.status === "CONFIRMED") group.confirmed.push(cashSettlementRecordAmounts(record));
+      else group.incompleteRecordCount++;
+      employees.set(id, group);
     }
     const storedByMembership = new Map(
       existing.map((settlement) => [settlement.membershipId, settlement]),
     );
-    return [...identities.values()].map((membership) => {
-      const memberRecords = records
-        .filter(
-          (record) =>
-            record.employeeMembershipId === membership.id &&
-            record.status === "CONFIRMED",
-        )
-        .map(cashSettlementRecordAmounts);
+    return [...employees].map(([membershipId, { membership, confirmed: memberRecords, incompleteRecordCount }]) => {
       const inherited = memberRecords.map(record => inheritedCashSettlementAmounts(record, rules));
       const calculated = calculateDailyCashSettlement(inherited);
-      const stored = storedByMembership.get(membership.id);
+      const stored = storedByMembership.get(membershipId);
       const amounts = stored?.status === "SETTLED" ? stored : calculated;
       const dailySettlementEnabled = stored?.status === "SETTLED" ? stored.dailySettlementEnabled
-        : membership.dailySettlementEnabled && (!rules || Object.values(rules).some(rule => rule === null));
+        : membership.dailySettlementEnabled;
       const daily = calculateDailyFullSettlement(inherited);
       const additionalServiceWagePaidCents = stored?.status === "SETTLED" ? stored.additionalServiceWagePaidCents : dailySettlementEnabled ? daily.additionalServiceWagePaidCents : 0n;
       const nonCashTipPaidCents = stored?.status === "SETTLED" ? stored.nonCashTipPaidCents : dailySettlementEnabled ? daily.nonCashTipPaidCents : 0n;
@@ -571,8 +569,8 @@ export class CashSettlementsService {
         additionalServiceWagePaidCents,
         nonCashTipPaidCents,
         dailySettlementPayoutCents: amounts.cashAcquiredServiceWageCents + additionalServiceWagePaidCents + nonCashTipPaidCents,
-        incompleteRecordCount: records.filter((record) => record.employeeMembershipId === membership.id && record.status !== "CONFIRMED").length,
-        membershipId: membership.id,
+        incompleteRecordCount,
+        membershipId,
         displayName: membership.displayName,
         role: membership.role,
         cashServiceCents: amounts.cashServiceCents,

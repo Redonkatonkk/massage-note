@@ -52,7 +52,7 @@ it("日历金额在日期下，区分已日结零值、未日结与范围外，�
   expect(calendarDay("2026-10-04").querySelector("small")).toBeNull();
   expect(calendarDay("2026-10-08").disabled).toBe(true);
   const cells = [...container.querySelectorAll(".finance-daily-table tbody td")].map(cell => cell.textContent);
-  expect(cells.slice(0, 4)).toEqual(["2026-10-05", "星期一", "$120", "$75"]);
+  expect(cells.slice(0, 4)).toEqual(["2026-10-05", "星期一", "$120.00", "$75.00"]);
   expect(container.textContent).toContain("全店参考");
   await click(button("显示全部列"));
   expect(container.querySelector(".finance-daily-table")!.classList.contains("is-expanded")).toBe(true);
@@ -145,4 +145,12 @@ it("英文日历、星期和每日小计保持相同语义", async () => {
   expect(container.textContent).toContain("Daily subtotals");
   expect(container.querySelector(".finance-daily-table tbody td:nth-child(2)")!.textContent).toBe("Monday");
   expect(calendarDay("2026-10-07").getAttribute("aria-label")).toContain("Not closed");
+});
+
+it("preserves string cents beyond the safe integer range in calendar and accessible label", async () => {
+  data.days[0]!.revenueCents = "-18014398509481983";
+  await render();
+  const day = calendarDay("2026-10-05");
+  expect(day.querySelector("small")?.textContent).toBe("-180143985094819.83");
+  expect(day.getAttribute("aria-label")).toContain("-$180,143,985,094,819.83");
 });

@@ -3,6 +3,7 @@
 import { newPriceOption, priceOptionsPayload, ServicePriceOptions } from "./manage/service-price-options";
 import { NumericInput } from "./numeric-input";
 
+import { cents as amount } from "../lib/money";
 import { appHref } from "../lib/demo-mode";
 
 import { useAutoDismissState } from "./use-auto-dismiss-state";
@@ -140,7 +141,6 @@ function CatalogSetup({ membership, onDone, storeSwitcher }: { membership: Membe
     <form className="setup-card setup-card--wide" onSubmit={(event) => {
       event.preventDefault(); setBusy(true); setError("");
       try {
-        const amount = (value: string, label: string) => { if (!/^\d+(?:\.\d{0,2})?$/.test(value.trim())) throw new Error(`${label}必须是非负金额，最多两位小数`); return Math.round(Number(value) * 100); };
         const commission = (value: string, label: string) => { if (!/^\d+(?:\.\d{0,2})?$/.test(value.trim()) || Number(value) > 100) throw new Error(`${label}必须在 0% 到 100% 之间`); return Math.round(Number(value) * 100); };
         const serviceItems = services.map((item) => ({
           fullName: item.fullName.trim(), shortName: item.shortName.trim(), priceOptions: priceOptionsPayload(item.priceOptions),

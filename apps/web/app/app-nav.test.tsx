@@ -134,8 +134,8 @@ describe("侧栏目录展开与导航", () => {
 
   it("真实导航在小屏仅显示链接，桌面仅显示按钮，侧栏展开也不显示已收起的子目录", async () => {
     const checkerPath = pathToFileURL(resolve(process.cwd(), "../../scripts/check-mobile-ui.mjs")).href;
-    const { stylesAtWidth } = await import(/* @vite-ignore */ checkerPath);
-    const sources = await Promise.all(["globals.css", "design-system.css", "responsive.css", "workspace.css"].map(async name => ({ name, css: await readFile(resolve(process.cwd(), "app", name), "utf8") })));
+    const { stylesAtWidth, rootStyleFiles } = await import(/* @vite-ignore */ checkerPath);
+    const sources = await Promise.all(rootStyleFiles.map(async (name: string) => ({ name, css: await readFile(resolve(process.cwd(), "app", name), "utf8") })));
     await mount(<Workspace className="app-shell" navigation={{ active: "finance", role: "OWNER" }}>{null}</Workspace>);
     for (const expanded of [false, true, false]) {
       if (expanded || toggle("财务").getAttribute("aria-expanded") === "true") await act(async () => toggle("财务").click());

@@ -1,0 +1,491 @@
+.summary-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin-bottom: 20px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.summary-strip > div {
+  display: flex;
+  min-height: 92px;
+  flex-direction: column;
+  justify-content: center;
+  padding: 16px 22px;
+  border-right: 1px solid var(--line);
+}
+
+.summary-strip > div:last-child {
+  border-right: 0;
+}
+
+.summary-strip span,
+.employee-totals dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.summary-strip strong {
+  margin-top: 6px;
+  font-size: 1.35rem;
+}
+
+.board {
+  display: grid;
+  gap: 0;
+  overflow: hidden;
+}
+
+.employee-row {
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-work-card);
+}
+
+.employee-toggle {
+  display: flex;
+  width: 100%;
+  min-height: 76px;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 18px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.employee-toggle > span:nth-child(2) {
+  display: grid;
+  gap: 2px;
+}
+
+.employee-toggle strong {
+  font-size: 1.12rem;
+}
+
+.employee-avatar,
+.employee-status-symbol {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 46px;
+  place-items: center;
+}
+
+.employee-avatar {
+  border-radius: var(--radius-avatar);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 1.1rem;
+  font-weight: 650;
+}
+
+.chevron {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.employee-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  min-width: 0;
+}
+
+.employee-content--records-only {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.record-track {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  gap: 12px;
+  overflow-x: auto;
+  padding: 16px;
+  scrollbar-color: var(--line) transparent;
+}
+
+.record-card,
+.add-record {
+  flex: 0 0 177px;
+  width: 177px;
+  min-width: 177px;
+  min-height: 132px;
+  padding: 12px 6px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+/* Share right alignment without sharing highlight colors. */
+.record-track > .record-card--right-group:first-child,
+.record-track > :not(.record-card--right-group) + .record-card--right-group {
+  margin-left: auto;
+}
+
+.record-track-tail {
+  display: none;
+  flex: 0 0 var(--record-track-tail-width, 0px);
+  pointer-events: none;
+}
+
+.record-track[data-return-tail="true"] > .record-track-tail { display: block; }
+
+.record-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.record-card__open,
+.record-money {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: inherit;
+}
+
+.record-card__open {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.record-card :is(.record-card__open, .record-money, .record-addon-badge, .record-discount-badge) {
+  cursor: inherit;
+}
+
+.record-card--placeholder { overflow: hidden; }
+.record-placeholder-lines { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--line-strong); pointer-events: none; }
+.record-placeholder-time { position: relative; z-index: 1; align-self: flex-start; padding: 2px 4px; background-color: inherit; }
+
+.record-card[data-record-unavailable] {
+  opacity: 1;
+  color: var(--ink);
+  cursor: default;
+}
+
+.record-card--payment-mismatch .record-money {
+  padding-right: 26px;
+}
+
+.record-card--pending .record-money {
+  padding-right: 54px;
+}
+
+.record-card__indicators {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.record-card--has-note .record-money {
+  padding-right: 0;
+  padding-bottom: 30px;
+}
+
+.record-card--has-note .record-card__indicators {
+  right: 28px;
+}
+
+.record-note-badge {
+  position: absolute;
+  right: 7px;
+  bottom: 11px;
+  z-index: 2;
+  display: grid;
+  width: 23px;
+  height: 23px;
+  place-items: center;
+  color: var(--muted);
+}
+
+.record-payment-mismatch-badge {
+  display: grid;
+  width: 23px;
+  height: 23px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--danger);
+  color: var(--surface);
+  box-shadow: none;
+  font-size: .9rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.record-pending-badge {
+  display: inline-flex;
+  min-height: 23px;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 6px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-size: .75rem;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.record-card__topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.record-card__topline > strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.record-card__badges {
+  display: flex;
+  flex: 0 0 auto;
+  max-width: 122px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.record-card__badges > button {
+  position: relative;
+  z-index: 1;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+}
+
+.record-addon-badge > span {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 0.92rem;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: none;
+}
+
+.record-discount-badge > span {
+  display: inline-flex;
+  align-items: center;
+  min-width: 28px;
+  min-height: 24px;
+  justify-content: center;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-panel);
+  background: var(--danger);
+  color: var(--surface);
+  font-size: .85rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  text-transform: lowercase;
+  box-shadow: none;
+  white-space: nowrap;
+}
+
+.record-time {
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: .95rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.record-money {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  z-index: 1;
+  /* Keep the status inside the button and aligned with the note icon. */
+  padding-bottom: 2px;
+  margin-bottom: -2px;
+  border-radius: var(--radius-control);
+}
+
+@media (hover: hover) {
+  .record-money:hover:not(:disabled) { background: var(--focus-soft); }
+}
+
+.record-money b {
+  font-size: 1.25rem;
+}
+
+.record-money small {
+  color: var(--muted);
+}
+
+.record-service-amount {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.record-service-payment-box {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  color: var(--muted);
+  font-size: .75rem;
+  line-height: 1.35;
+}
+
+.record-service-payment-box--pending {
+  border-radius: 5px;
+  background: var(--page);
+}
+
+.record-service-payment-box .record-payment-breakdown,
+.record-service-payment-box .record-payment-empty,
+.record-service-due {
+  color: var(--ink);
+  font-size: .85rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-payment-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.record-payment-row > span:first-child {
+  flex: 0 0 2.4em;
+}
+
+.record-payment-breakdown {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink);
+  font-size: .85rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.record-payment-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.record-payment-plus {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.record-payment-amount {
+  display: inline-flex;
+  min-height: 20px;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 4px;
+  white-space: nowrap;
+}
+
+.record-payment-amount--card {
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+  background: var(--surface);
+}
+
+.record-payment-amount--cash {
+  padding-right: 1px;
+  padding-left: 1px;
+}
+
+.record-payment-amount--gift-card {
+  gap: 3px;
+  border-radius: 4px;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.record-payment-amount--gift-card small {
+  font-size: .85rem;
+  font-weight: 600;
+}
+
+.record-payment-empty {
+  color: var(--muted);
+  font-size: .85rem;
+}
+
+.add-record {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  text-align: center;
+  font-weight: 650;
+}
+
+.add-record span {
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.employee-totals {
+  display: grid;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  background: var(--page);
+}
+
+.employee-totals div {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+}
+
+.employee-totals dd {
+  margin: 0 0 0 auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

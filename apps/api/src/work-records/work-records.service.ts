@@ -1,5 +1,5 @@
-import { chooseServicePriceOption, servicePriceSnapshot } from "../common/service-price-options.js";
-import { dateAtUtc } from "../common/utc-date.js";
+import { servicePriceSnapshot } from "../common/service-price-options.js";
+import { dateAtUtc, dateOnly } from "../common/utc-date.js";
 import { automaticDiscounts } from "../common/automatic-discounts.js";
 import { businessDateFor, deviceNow, deviceTimezone } from "../common/device-time.js";
 import type { HandoffSplitInput, SaveWorkRecordInput } from "@massage-note/contracts";
@@ -24,7 +24,6 @@ import type {
 import {
   DomainError,
   calculateWorkRecordFinance,
-  calculateDiscountAmount,
   canWriteWorkRecord,
   hasStoreCapability,
   multiplyByBps,
@@ -39,43 +38,15 @@ import { IdempotencyService } from "../common/idempotency.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 import { reopenChangedCashSettlements, type CashSettlementChange } from "../finance/cash-settlement-changes.js";
 
-interface DesiredServiceSnapshot extends ServiceAutomaticDiscount {
-  sourceServiceItemId: string | null;
-  sourceServicePriceOptionId: string | null;
-  priceOptionLabel: string | null;
-  catalogPriceCents: bigint | null;
-  isCustom: boolean;
-  name: string;
-  shortName: string;
-  amountCents: bigint;
-  durationMinutes: number;
-  commissionBps: number;
-  commissionSource: string;
-  wageCents: bigint;
-}
-
-interface DesiredAddonSnapshot {
-  sourceAddonItemId: string | null;
-  isCustom: boolean;
-  name: string;
-  shortName: string;
-  amountCents: bigint;
-  durationMinutes: number | null;
-  commissionBps: number;
-  commissionSource: string;
-  wageCents: bigint;
-  position: number;
-}
-
-interface DesiredDiscountSnapshot {
-  rateBps?: number | null;
-  sourceDiscountItemId: string | null;
-  isCustom: boolean;
-  isAutomatic: boolean;
-  name: string;
-  amountCents: bigint;
-  position: number;
-}
+import {
+  type DesiredServiceSnapshot,
+  buildDesiredService,
+  buildDesiredAddons,
+  buildDesiredDiscounts,
+  resolveEmployeeDefaultCommission,
+  resolveEmployeeItemCommission,
+  resolveServiceSelection,
+} from "./work-record-pricing.js";
 
 type CompatibleConfirmedPayment = Omit<
   ConfirmedPayment,
@@ -222,7 +193,7 @@ export class WorkRecordsService {
         return record;
       }
 
-      const employeeDefaultBps = await this.resolveEmployeeDefaultCommission(
+      const employeeDefaultBps = await resolveEmployeeDefaultCommission(
         transaction,
         storeId,
         employee,
@@ -243,14 +214,14 @@ export class WorkRecordsService {
       };
 
       if (input.serviceItemId) {
-        const { item, option } = await this.resolveServiceSelection(
+        const { item, option } = await resolveServiceSelection(
           transaction,
           storeId,
           input.serviceItemId,
           input.serviceDurationMinutes,
           input.servicePriceOptionId,
         );
-        const employeeItemBps = await this.resolveEmployeeItemCommission(
+        const employeeItemBps = await resolveEmployeeItemCommission(
           transaction,
           storeId,
           employee.id,
@@ -414,7 +385,7 @@ export class WorkRecordsService {
       startAt: deviceNow(),
       timezone: record.storeTimezoneSnapshot,
     });
-    const recordDate = this.dateOnly(record.businessDate);
+    const recordDate = dateOnly(record.businessDate);
     const mayReadHistory =
       record.employeeMembershipId === actorMembership.id ||
       hasStoreCapability(actorMembership.role, "FINANCE_READ_STORE");
@@ -505,7 +476,7 @@ export class WorkRecordsService {
 
           const startAt = input.startAt ? new Date(input.startAt) : record.startAt;
           const businessDate = !input.startAt || startAt.getTime() === record.startAt.getTime()
-            ? this.dateOnly(record.businessDate)
+            ? dateOnly(record.businessDate)
             : businessDateFor({
               startAt,
               timezone: record.storeTimezoneSnapshot,
@@ -516,19 +487,19 @@ export class WorkRecordsService {
               messageZh: "营业日必须由开始时间的设备本地日期确定",
             });
           }
-          const originalBusinessDate = this.dateOnly(record.businessDate);
+          const originalBusinessDate = dateOnly(record.businessDate);
           const reassigningHandoff = record.handoffAmountCents != null && employee.id !== record.employeeMembershipId;
           if (reassigningHandoff && handoffEdit?.input === undefined) {
             throw new ConflictException({ code: "HANDOFF_PAYER_CHANGED", messageZh: "修改所属人员时，请同时更正或清除接手分成" });
           }
-          const paidDate = record.handoffPaidBusinessDate && this.dateOnly(record.handoffPaidBusinessDate);
+          const paidDate = record.handoffPaidBusinessDate && dateOnly(record.handoffPaidBusinessDate);
           await this.lockWorkDates(transaction, storeId, originalBusinessDate, businessDate, paidDate, handoffEdit?.postingDate);
           const recordStore = { id: store.id, timezone: record.storeTimezoneSnapshot };
           await this.assertCanWrite(transaction, actorMembership, recordStore, originalBusinessDate);
           if (businessDate !== originalBusinessDate) {
             await this.assertCanWrite(transaction, actorMembership, recordStore, businessDate);
           }
-          const employeeDefaultBps = await this.resolveEmployeeDefaultCommission(
+          const employeeDefaultBps = await resolveEmployeeDefaultCommission(
             transaction,
             storeId,
             employee,
@@ -538,7 +509,7 @@ export class WorkRecordsService {
             employee.id !== record.employeeMembershipId ||
             startAt.getTime() !== record.startAt.getTime();
 
-          const service = await this.buildDesiredService(
+          const service = await buildDesiredService(
             transaction,
             storeId,
             store.globalCommissionBps,
@@ -553,7 +524,7 @@ export class WorkRecordsService {
           const originalServiceDuration = record.serviceSnapshot?.durationMinutes ?? record.actualDurationMinutes ?? 0;
           const serviceDuration = service?.durationMinutes ?? originalServiceDuration;
           const serviceDurationChanged = serviceDuration !== originalServiceDuration;
-          const addons = await this.buildDesiredAddons(
+          const addons = await buildDesiredAddons(
             transaction,
             storeId,
             store.globalCommissionBps,
@@ -608,7 +579,7 @@ export class WorkRecordsService {
           const grossFeeBaseCents =
             (service?.amountCents ?? 0n) +
             addons.reduce((total, addon) => total + addon.amountCents, 0n);
-          const manualDiscounts = await this.buildDesiredDiscounts(
+          const manualDiscounts = await buildDesiredDiscounts(
             transaction,
             storeId,
             record.discountSnapshots,
@@ -796,7 +767,7 @@ export class WorkRecordsService {
               businessDate: updated.businessDate,
               beforeJson: {
                 employeeMembershipId: record.employeeMembershipId,
-                businessDate: this.dateOnly(record.businessDate),
+                businessDate: dateOnly(record.businessDate),
                 startAt: record.startAt.toISOString(),
                 grossFeeBaseCents: record.grossFeeBaseCents.toString(),
                 discountTotalCents: record.discountTotalCents.toString(),
@@ -864,8 +835,8 @@ export class WorkRecordsService {
           include: recordInclude,
         });
         if (!record) this.throwRecordNotFound();
-        const workDate = this.dateOnly(record.businessDate);
-        const paidDate = record.handoffPaidBusinessDate && this.dateOnly(record.handoffPaidBusinessDate);
+        const workDate = dateOnly(record.businessDate);
+        const paidDate = record.handoffPaidBusinessDate && dateOnly(record.handoffPaidBusinessDate);
         const recordStore = { id: storeId, timezone: record.storeTimezoneSnapshot };
         await this.lockWorkDates(transaction, storeId, workDate, paidDate);
         await this.assertCanWrite(transaction, actorMembership, recordStore, workDate);
@@ -976,8 +947,8 @@ export class WorkRecordsService {
           });
         }
         if (!record) this.throwRecordNotFound();
-        const workDate = this.dateOnly(record.businessDate);
-        const paidDate = record.handoffPaidBusinessDate && this.dateOnly(record.handoffPaidBusinessDate);
+        const workDate = dateOnly(record.businessDate);
+        const paidDate = record.handoffPaidBusinessDate && dateOnly(record.handoffPaidBusinessDate);
         const recordStore = { id: storeId, timezone: record.storeTimezoneSnapshot };
         await this.lockWorkDates(transaction, storeId, workDate, paidDate);
         await this.assertCanWrite(transaction, actorMembership, recordStore, workDate);
@@ -1000,7 +971,7 @@ export class WorkRecordsService {
         if (changed.count !== 1) {
           await this.throwRecordConflict(transaction, recordId, storeId);
         }
-        await ensureBoardRow(transaction, storeId, this.dateOnly(record.businessDate), record.employeeMembershipId, actor.id);
+        await ensureBoardRow(transaction, storeId, dateOnly(record.businessDate), record.employeeMembershipId, actor.id);
         const restored = await transaction.workRecord.findUniqueOrThrow({
           where: { id: recordId },
           include: recordInclude,
@@ -1078,7 +1049,7 @@ export class WorkRecordsService {
 
       if (input.handoffSplit) this.throwHandoffPaymentRequired();
       if (original.handoffPaidBusinessDate) {
-        await this.assertHandoffDayOpen(transaction, storeId, this.dateOnly(original.handoffPaidBusinessDate));
+        await this.assertHandoffDayOpen(transaction, storeId, dateOnly(original.handoffPaidBusinessDate));
       }
       const changed = await transaction.workRecord.updateMany({
         where: { id: recordId, storeId, deletedAt: null, version: updated.version },
@@ -1167,7 +1138,7 @@ export class WorkRecordsService {
           transaction,
           actorMembership,
           { id: storeId, timezone: record.storeTimezoneSnapshot },
-          this.dateOnly(record.businessDate),
+          dateOnly(record.businessDate),
         );
         if (!record.serviceSnapshot) {
           throw new ConflictException({
@@ -1365,7 +1336,7 @@ export class WorkRecordsService {
     const { input, original } = edit;
     const date = original.handoffPaidBusinessDate ?? (edit.postingDate ? dateAtUtc(edit.postingDate) : null);
     if (input === null) {
-      if (date) await this.assertHandoffDayOpen(transaction, record.storeId, this.dateOnly(date));
+      if (date) await this.assertHandoffDayOpen(transaction, record.storeId, dateOnly(date));
       return emptyHandoff;
     }
     if (input.recipientMembershipId === record.employeeMembershipId) {
@@ -1375,7 +1346,7 @@ export class WorkRecordsService {
     if (original.employeeMembershipId === record.employeeMembershipId &&
         original.handoffRecipientMembershipId === input.recipientMembershipId && original.handoffAmountCents === amount) return undefined;
     if (!date) throw new Error("Handoff payment requires a posting date");
-    await this.assertHandoffDayOpen(transaction, record.storeId, this.dateOnly(date));
+    await this.assertHandoffDayOpen(transaction, record.storeId, dateOnly(date));
     await this.requireActiveServiceProvider(transaction, record.storeId, input.recipientMembershipId);
     return {
       handoffRecipientMembershipId: input.recipientMembershipId,
@@ -1402,9 +1373,9 @@ export class WorkRecordsService {
       employeeMembershipId: record.employeeMembershipId,
       recipientMembershipId: record.handoffRecipientMembershipId,
       amountCents: record.handoffAmountCents.toString(),
-      paidBusinessDate: this.dateOnly(record.handoffPaidBusinessDate),
+      paidBusinessDate: dateOnly(record.handoffPaidBusinessDate),
       fromDrawer: record.handoffFromDrawer,
-      businessDate: this.dateOnly(record.businessDate),
+      businessDate: dateOnly(record.businessDate),
     } : null;
     const original = snapshot(before);
     const next = snapshot(after);
@@ -1423,378 +1394,6 @@ export class WorkRecordsService {
     }
   }
 
-  private async buildDesiredService(
-    transaction: Prisma.TransactionClient,
-    storeId: string,
-    storeDefaultBps: number,
-    employee: StoreMembership,
-    employeeDefaultBps: number | null,
-    effectiveAt: Date,
-    current: (ServiceAutomaticDiscount & {
-      sourceServiceItemId: string | null;
-      sourceServicePriceOptionId: string | null;
-      priceOptionLabel: string | null;
-      catalogPriceCents: bigint | null;
-      isCustom: boolean;
-      name: string;
-      shortName: string;
-      amountCents: bigint;
-      durationMinutes: number;
-      commissionBps: number;
-      commissionSource: string;
-    }) | null,
-    input: UpdateWorkRecordInput,
-    employeeOrTimeChanged: boolean,
-    mayOverrideCommission: boolean,
-  ): Promise<DesiredServiceSnapshot | null> {
-    if (
-      input.mainServiceCommissionBps !== undefined &&
-      !mayOverrideCommission
-    ) {
-      throw new ForbiddenException({
-        code: "COMMISSION_OVERRIDE_FORBIDDEN",
-        messageZh: "普通员工不能修改提成比例",
-      });
-    }
-    if (!current && !input.serviceItemId && !input.customService) {
-      if (input.mainServiceAmountCents !== undefined || input.mainServiceCommissionBps !== undefined) {
-        throw new BadRequestException({ code: "SERVICE_SELECTION_REQUIRED", messageZh: "请先选择项目" });
-      }
-      return null;
-    }
-    let sourceServiceItemId = current?.sourceServiceItemId ?? null;
-    let priceSnapshot: Pick<DesiredServiceSnapshot, "sourceServicePriceOptionId" | "priceOptionLabel" | "catalogPriceCents"> = {
-      sourceServicePriceOptionId: current?.sourceServicePriceOptionId ?? null,
-      priceOptionLabel: current?.priceOptionLabel ?? null,
-      catalogPriceCents: current?.catalogPriceCents ?? null,
-    };
-    let isCustom = current?.isCustom ?? false;
-    let name = current?.name ?? "";
-    let shortName = current?.shortName ?? "";
-    let amountCents = input.mainServiceAmountCents === undefined
-      ? (current?.amountCents ?? 0n)
-      : BigInt(input.mainServiceAmountCents);
-    let durationMinutes = current?.durationMinutes ?? 0;
-    let automaticDiscountAmountCents = current?.automaticDiscountAmountCents ?? null;
-    let automaticDiscountRateBps = current?.automaticDiscountRateBps ?? null;
-    let commissionBps = current?.commissionBps ?? 0;
-    let commissionSource = current?.commissionSource ?? "";
-
-    if (input.serviceItemId) {
-      const { item, option } = await this.resolveServiceSelection(
-        transaction,
-        storeId,
-        input.serviceItemId,
-        input.serviceDurationMinutes,
-        input.servicePriceOptionId,
-      );
-      const employeeItemBps = await this.resolveEmployeeItemCommission(
-        transaction,
-        storeId,
-        employee.id,
-        "SERVICE",
-        item.id,
-        effectiveAt,
-      );
-      const commission = resolveCommission({
-        employeeItemBps,
-        itemDefaultBps: item.defaultCommissionBps,
-        employeeDefaultBps,
-        storeDefaultBps,
-      });
-      if (sourceServiceItemId !== item.id || durationMinutes !== option.durationMinutes ||
-        ((input.servicePriceOptionId !== undefined || priceSnapshot.sourceServicePriceOptionId !== null) &&
-          priceSnapshot.sourceServicePriceOptionId !== option.id)) {
-        automaticDiscountAmountCents = option.automaticDiscountAmountCents;
-        automaticDiscountRateBps = option.automaticDiscountRateBps;
-      }
-      sourceServiceItemId = item.id;
-      priceSnapshot = servicePriceSnapshot(option);
-      isCustom = false;
-      name = item.fullName;
-      shortName = item.shortName;
-      amountCents = input.mainServiceAmountCents === undefined
-        ? option.priceCents
-        : BigInt(input.mainServiceAmountCents);
-      durationMinutes = option.durationMinutes;
-      commissionBps = commission.bps;
-      commissionSource = commission.source;
-    } else if (input.customService) {
-      const commission = resolveCustomItemCommission({
-        employeeDefaultBps,
-        storeDefaultBps,
-      });
-      sourceServiceItemId = null;
-      priceSnapshot = { sourceServicePriceOptionId: null, priceOptionLabel: null, catalogPriceCents: null };
-      isCustom = true;
-      automaticDiscountAmountCents = null;
-      automaticDiscountRateBps = null;
-      name = input.customService.name;
-      shortName = input.customService.shortName;
-      amountCents = input.mainServiceAmountCents === undefined
-        ? BigInt(input.customService.amountCents)
-        : BigInt(input.mainServiceAmountCents);
-      durationMinutes = input.customService.durationMinutes;
-      commissionBps = commission.bps;
-      commissionSource = commission.source;
-    } else if (employeeOrTimeChanged && current) {
-      if (current.sourceServiceItemId) {
-        const item = await transaction.serviceItem.findFirst({
-          where: { id: current.sourceServiceItemId, storeId },
-        });
-        if (item) {
-          const employeeItemBps = await this.resolveEmployeeItemCommission(
-            transaction,
-            storeId,
-            employee.id,
-            "SERVICE",
-            item.id,
-            effectiveAt,
-          );
-          const commission = resolveCommission({
-            employeeItemBps,
-            itemDefaultBps: item.defaultCommissionBps,
-            employeeDefaultBps,
-            storeDefaultBps,
-          });
-          commissionBps = commission.bps;
-          commissionSource = commission.source;
-        }
-      } else {
-        const commission = resolveCustomItemCommission({
-          employeeDefaultBps,
-          storeDefaultBps,
-        });
-        commissionBps = commission.bps;
-        commissionSource = commission.source;
-      }
-    }
-
-    if (input.mainServiceCommissionBps !== undefined) {
-      commissionBps = input.mainServiceCommissionBps;
-      commissionSource = "MANAGER_OVERRIDE";
-    }
-
-    return {
-      sourceServiceItemId,
-      ...priceSnapshot,
-      isCustom,
-      name,
-      shortName,
-      amountCents,
-      durationMinutes,
-      automaticDiscountAmountCents,
-      automaticDiscountRateBps,
-      commissionBps,
-      commissionSource,
-      wageCents: multiplyByBps(amountCents, commissionBps),
-    };
-  }
-
-  private async buildDesiredAddons(
-    transaction: Prisma.TransactionClient,
-    storeId: string,
-    storeDefaultBps: number,
-    employee: StoreMembership,
-    employeeDefaultBps: number | null,
-    effectiveAt: Date,
-    current: Array<{
-      sourceAddonItemId: string | null;
-      isCustom: boolean;
-      name: string;
-      shortName: string;
-      amountCents: bigint;
-      durationMinutes: number | null;
-      commissionBps: number;
-      commissionSource: string;
-      position: number;
-    }>,
-    input: UpdateWorkRecordInput,
-    employeeOrTimeChanged: boolean,
-    mayOverrideCommission: boolean,
-  ): Promise<DesiredAddonSnapshot[]> {
-    if (input.addons === undefined) {
-      const result: DesiredAddonSnapshot[] = [];
-      for (const addon of current) {
-        let commissionBps = addon.commissionBps;
-        let commissionSource = addon.commissionSource;
-        if (employeeOrTimeChanged) {
-          if (addon.sourceAddonItemId) {
-            const item = await transaction.addonItem.findFirst({
-              where: { id: addon.sourceAddonItemId, storeId },
-            });
-            if (item) {
-              const employeeItemBps = await this.resolveEmployeeItemCommission(
-                transaction,
-                storeId,
-                employee.id,
-                "ADDON",
-                item.id,
-                effectiveAt,
-              );
-              const commission = resolveCommission({
-                employeeItemBps,
-                itemDefaultBps: item.defaultCommissionBps,
-                employeeDefaultBps,
-                storeDefaultBps,
-              });
-              commissionBps = commission.bps;
-              commissionSource = commission.source;
-            }
-          } else {
-            const commission = resolveCustomItemCommission({
-              employeeDefaultBps,
-              storeDefaultBps,
-            });
-            commissionBps = commission.bps;
-            commissionSource = commission.source;
-          }
-        }
-        result.push({
-          ...addon,
-          commissionBps,
-          commissionSource,
-          wageCents: multiplyByBps(addon.amountCents, commissionBps),
-        });
-      }
-      return result;
-    }
-
-    const result: DesiredAddonSnapshot[] = [];
-    for (const [position, addon] of input.addons.entries()) {
-      if (addon.commissionBps !== undefined && !mayOverrideCommission) {
-        throw new ForbiddenException({
-          code: "COMMISSION_OVERRIDE_FORBIDDEN",
-          messageZh: "普通员工不能修改提成比例",
-        });
-      }
-      let sourceAddonItemId: string | null = null;
-      let name = addon.name;
-      let shortName = addon.shortName;
-      let durationMinutes = addon.durationMinutes ?? null;
-      let defaultBps: number | null = null;
-      if (!addon.isCustom) {
-        if (!addon.sourceItemId) {
-          throw new BadRequestException({
-            code: "ADDON_SOURCE_REQUIRED",
-            messageZh: "预设额外项目必须提供项目编号",
-          });
-        }
-        const item = await transaction.addonItem.findFirst({
-          where: {
-            id: addon.sourceItemId,
-            storeId,
-            isEnabled: true,
-            deletedAt: null,
-          },
-        });
-        if (!item) {
-          throw new NotFoundException({
-            code: "ADDON_ITEM_NOT_FOUND",
-            messageZh: "额外项目不存在或已经停用",
-          });
-        }
-        sourceAddonItemId = item.id;
-        name = item.name;
-        shortName = item.shortName;
-        // Explicit null means no added time; only omitted values use the catalog default.
-        durationMinutes = addon.durationMinutes === undefined ? item.durationMinutes : addon.durationMinutes;
-        defaultBps = item.defaultCommissionBps;
-      }
-      const employeeItemBps = sourceAddonItemId
-        ? await this.resolveEmployeeItemCommission(
-            transaction,
-            storeId,
-            employee.id,
-            "ADDON",
-            sourceAddonItemId,
-            effectiveAt,
-          )
-        : null;
-      const commission =
-        addon.commissionBps !== undefined
-          ? { bps: addon.commissionBps, source: "MANAGER_OVERRIDE" }
-          : sourceAddonItemId
-            ? resolveCommission({
-                employeeItemBps,
-                itemDefaultBps: defaultBps,
-                employeeDefaultBps,
-                storeDefaultBps,
-              })
-            : resolveCustomItemCommission({
-                employeeDefaultBps,
-                storeDefaultBps,
-              });
-      const amountCents = BigInt(addon.amountCents);
-      result.push({
-        sourceAddonItemId,
-        isCustom: addon.isCustom,
-        name,
-        shortName,
-        amountCents,
-        durationMinutes,
-        commissionBps: commission.bps,
-        commissionSource: commission.source,
-        wageCents: multiplyByBps(amountCents, commission.bps),
-        position,
-      });
-    }
-    return result;
-  }
-
-  private async buildDesiredDiscounts(
-    transaction: Prisma.TransactionClient,
-    storeId: string,
-    current: DesiredDiscountSnapshot[],
-    input: UpdateWorkRecordInput,
-    grossFeeBaseCents: bigint,
-  ): Promise<DesiredDiscountSnapshot[]> {
-    if (input.discounts === undefined) {
-      return current
-        .filter((discount) => !discount.isAutomatic)
-        .map((discount, position) => ({ ...discount, position, amountCents: calculateDiscountAmount(grossFeeBaseCents, discount.amountCents, discount.rateBps) }));
-    }
-    const result: DesiredDiscountSnapshot[] = [];
-    for (const [position, discount] of input.discounts.entries()) {
-      let sourceDiscountItemId: string | null = null;
-      let name = discount.name;
-      if (!discount.isCustom) {
-        if (!discount.sourceItemId) {
-          throw new BadRequestException({
-            code: "DISCOUNT_SOURCE_REQUIRED",
-            messageZh: "预设折扣必须提供项目编号",
-          });
-        }
-        const item = await transaction.discountItem.findFirst({
-          where: {
-            id: discount.sourceItemId,
-            storeId,
-            isEnabled: true,
-            deletedAt: null,
-          },
-        });
-        if (!item) {
-          throw new NotFoundException({
-            code: "DISCOUNT_ITEM_NOT_FOUND",
-            messageZh: "折扣项目不存在或已经停用",
-          });
-        }
-        sourceDiscountItemId = item.id;
-        name = item.name;
-      }
-      result.push({
-        sourceDiscountItemId,
-        isCustom: discount.isCustom,
-        isAutomatic: false,
-        name,
-        amountCents: calculateDiscountAmount(grossFeeBaseCents, BigInt(discount.amountCents), discount.rateBps),
-        rateBps: discount.rateBps ?? null,
-        position,
-      });
-    }
-    return result;
-  }
-
   private reopenChangedCash(
     transaction: Prisma.TransactionClient,
     storeId: string,
@@ -1806,48 +1405,6 @@ export class WorkRecordsService {
     return reopenChangedCashSettlements(transaction, {
       storeId, actorUserId: this.auditSource === "langbot" ? null : actor.id, actorMembershipId, requestId,
     }, changes);
-  }
-
-  private async resolveEmployeeDefaultCommission(
-    transaction: Prisma.TransactionClient,
-    storeId: string,
-    employee: StoreMembership,
-    effectiveAt: Date,
-  ): Promise<number | null> {
-    const history = await transaction.employeeDefaultCommission.findFirst({
-      where: {
-        storeId,
-        membershipId: employee.id,
-        effectiveFrom: { lte: effectiveAt },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gt: effectiveAt } }],
-      },
-      orderBy: { effectiveFrom: "desc" },
-      select: { commissionBps: true },
-    });
-    return history?.commissionBps ?? employee.defaultCommissionBps;
-  }
-
-  private async resolveEmployeeItemCommission(
-    transaction: Prisma.TransactionClient,
-    storeId: string,
-    membershipId: string,
-    itemType: "SERVICE" | "ADDON",
-    itemId: string,
-    effectiveAt: Date,
-  ): Promise<number | null> {
-    const history = await transaction.employeeItemCommission.findFirst({
-      where: {
-        storeId,
-        membershipId,
-        itemType,
-        itemId,
-        effectiveFrom: { lte: effectiveAt },
-        OR: [{ effectiveTo: null }, { effectiveTo: { gt: effectiveAt } }],
-      },
-      orderBy: { effectiveFrom: "desc" },
-      select: { commissionBps: true },
-    });
-    return history?.commissionBps ?? null;
   }
 
   private assertNotPlaceholder(record: { status: string }): void {
@@ -1953,40 +1510,6 @@ export class WorkRecordsService {
       messageZh: "记工已被其他设备修改，请刷新后重试",
       latestResource: latest,
     });
-  }
-
-  private async resolveServiceSelection(
-    transaction: Prisma.TransactionClient,
-    storeId: string,
-    serviceItemId: string,
-    durationMinutes?: number,
-    optionId?: string,
-  ) {
-    const item = await transaction.serviceItem.findFirst({
-      where: {
-        id: serviceItemId,
-        storeId,
-        isEnabled: true,
-        deletedAt: null,
-      },
-      include: {
-        priceOptions: {
-          orderBy: [{ position: "asc" }, { durationMinutes: "asc" }],
-        },
-      },
-    });
-    if (!item) {
-      throw new NotFoundException({
-        code: "SERVICE_ITEM_NOT_FOUND",
-        messageZh: "主要项目不存在或已经停用",
-      });
-    }
-    const option = chooseServicePriceOption(item.priceOptions, { durationMinutes, optionId });
-    return { item, option };
-  }
-
-  private dateOnly(value: Date): string {
-    return value.toISOString().slice(0, 10);
   }
 
   private assertJsonSafeMoney(value: object): void {

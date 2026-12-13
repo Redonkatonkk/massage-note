@@ -12,7 +12,7 @@ import { useMemo, useState } from "react";
 import { isGiftCardSerialNumber } from "@massage-note/contracts";
 import { apiRequest, errorMessage } from "../lib/api";
 import { giftCardActualDiscount, giftCardSerialNumberForCreate } from "../lib/gift-card";
-import { formatMoneyInput, formatUsd } from "../lib/money";
+import { cents, draftCents, formatMoneyInput, formatUsd } from "../lib/money";
 import type { GiftCardSale, StoreDetails, StoreMember } from "../lib/types";
 
 interface GiftCardSalesProps {
@@ -38,15 +38,6 @@ function money(cents: number): string {
 
 function dollars(cents: number): string {
   return formatMoneyInput(cents);
-}
-
-function cents(value: string, label: string): number {
-  if (!/^\d+(?:\.\d{0,2})?$/.test(value.trim())) {
-    throw new Error(`${label}必须是非负金额，最多保留两位小数`);
-  }
-  const result = Math.round(Number(value) * 100);
-  if (!Number.isSafeInteger(result)) throw new Error(`${label}超出系统允许范围`);
-  return result;
 }
 
 export function GiftCardSales({
@@ -78,24 +69,12 @@ export function GiftCardSales({
   const [error, setError] = useAutoDismissState("");
   const [notice, setNotice] = useAutoDismissState("");
 
-  const cashCents = cashAmount.trim() === ""
-    ? 0
-    : /^\d+(?:\.\d{0,2})?$/.test(cashAmount.trim())
-      ? Math.round(Number(cashAmount) * 100)
-      : null;
-  const cardCents = cardAmount.trim() === ""
-    ? 0
-    : /^\d+(?:\.\d{0,2})?$/.test(cardAmount.trim())
-      ? Math.round(Number(cardAmount) * 100)
-      : null;
-  const totalCents = cashCents !== null && cardCents !== null
+  const cashCents = draftCents(cashAmount.trim() || "0");
+  const cardCents = draftCents(cardAmount.trim() || "0");
+  const totalCents = cashCents !== null && cardCents !== null && Number.isSafeInteger(cashCents + cardCents)
     ? cashCents + cardCents
     : null;
-  const faceValueCents = faceValueAmount.trim() === ""
-    ? null
-    : /^\d+(?:\.\d{0,2})?$/.test(faceValueAmount.trim())
-      ? Math.round(Number(faceValueAmount) * 100)
-      : null;
+  const faceValueCents = draftCents(faceValueAmount);
   const discountThresholdCents = editing
     ? editing.discountThresholdCents
     : discountSettings.giftCardAutoDiscountEnabled
@@ -157,6 +136,7 @@ export function GiftCardSales({
       };
       if (!input.operatorMembershipId) throw new Error("请选择操作人");
       if (input.faceValueCents <= 0) throw new Error("礼物卡总金额必须大于 0");
+      if (totalCents === null) throw new Error("金额超出系统允许范围");
       if (input.cashCents + input.cardCents <= 0) throw new Error("礼物卡付款总额必须大于 0");
       if (input.cashCents + input.cardCents !== payableCents &&
         !await decision.confirm("实际收款与折后应付金额不一致，是否按实际收款保存？")) return;

@@ -3,12 +3,12 @@
 import { FinanceGiftSaleCards, FinanceRecordCards } from "./finance-detail-records";
 import { ResponsiveDataView } from "../ui/responsive-data-view";
 import { useOverlayExitRef } from "../ui/interaction-motion";
-import { formatUsd } from "../../lib/money";
+import { formatUsdPrecise } from "../../lib/money";
 import type { FinanceDetailsResponse } from "../../lib/types";
 import { dateOnly } from "./date-utils";
 
 function money(cents: number | null | undefined): string {
-  return cents == null ? "—" : formatUsd(cents);
+  return cents == null ? "—" : formatUsdPrecise(cents);
 }
 
 export function FinanceDetailsDialog({

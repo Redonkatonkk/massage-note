@@ -150,6 +150,10 @@ export class BoardsService {
     return this.queries.getBoard(actor, storeId, businessDate);
   }
 
+  getCashBalanceWorkRecords(actor: User, storeId: string, businessDate: string, membershipId: string) {
+    return this.queries.getCashBalanceWorkRecords(actor, storeId, businessDate, membershipId);
+  }
+
   async clockIn(
     actor: User,
     storeId: string,

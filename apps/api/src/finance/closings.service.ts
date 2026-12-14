@@ -145,7 +145,7 @@ export class ClosingsService {
       : null;
     const cashSettlement = await client.dailyCashSettlement.findFirst({
       where: { storeId, businessDate: dateAtUtc(businessDate), membershipId: targetMembershipId, deletedAt: null },
-      select: { status: true, version: true, settledAt: true, dailySettlementEnabled: true, cashAcquiredServiceWageCents: true, additionalServiceWagePaidCents: true, nonCashTipPaidCents: true },
+      select: { cashAllocatedServiceWageCents: true, status: true, version: true, settledAt: true, dailySettlementEnabled: true, cashAcquiredServiceWageCents: true, additionalServiceWagePaidCents: true, nonCashTipPaidCents: true },
     });
     const confirmedLargeFeeWageCents =
       this.safeNumber(BigInt(employee.cashLargeFeeDividendCents) + BigInt(employee.cardLargeFeeDividendCents));
@@ -159,6 +159,20 @@ export class ClosingsService {
     const dailySettlementPayoutCents = cashSettlement?.status === "SETTLED" && dailySettlementEnabled
       ? this.safeNumber(cashSettlement.cashAcquiredServiceWageCents + cashSettlement.additionalServiceWagePaidCents + cashSettlement.nonCashTipPaidCents)
       : this.safeNumber(BigInt(confirmedLargeFeeWageCents) + BigInt(employee.cardTipDividendCents));
+    let settledCashCents: number | undefined;
+    if (cashSettlement?.status === "SETTLED") {
+      const day = dateAtUtc(businessDate);
+      const payments = await client.payrollSettlement.aggregate({
+        where: {
+          storeId, membershipId: targetMembershipId, periodStart: day, periodEnd: day,
+          deletedAt: null, confirmation: { is: { fromCashHandoff: true } },
+        },
+        _sum: { totalPaidCents: true },
+      });
+      const inherited = dailySettlementEnabled
+        ? BigInt(dailySettlementPayoutCents) : cashSettlement.cashAllocatedServiceWageCents;
+      settledCashCents = this.safeNumber(inherited + (payments._sum.totalPaidCents ?? 0n));
+    }
     return {
       dailySettlementEnabled,
       dailySettlementPayoutCents,
@@ -179,7 +193,7 @@ export class ClosingsService {
           this.safeNumber(BigInt(confirmedLargeFeeWageCents) + BigInt(confirmedTipWageCents) + handoffNet),
         ...(handoffEarnings.length ? { handoffNetCents: this.safeNumber(handoffNet) } : {}),
       },
-      cashSettlement: cashSettlement ? { status: cashSettlement.status, version: cashSettlement.version, settledAt: cashSettlement.settledAt, dailySettlementEnabled: cashSettlement.dailySettlementEnabled } : { status: "UNSETTLED" as const, version: 0, settledAt: null },
+      cashSettlement: cashSettlement ? { ...(settledCashCents !== undefined && { settledCashCents }), status: cashSettlement.status, version: cashSettlement.version, settledAt: cashSettlement.settledAt, dailySettlementEnabled: cashSettlement.dailySettlementEnabled } : { status: "UNSETTLED" as const, version: 0, settledAt: null },
       ...(payout ? { payout } : {}),
       records: preview.personalRecords ?? [],
       ...(handoffEarnings.length ? { handoffEarnings } : {}),

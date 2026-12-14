@@ -59,6 +59,7 @@ import { PlaceholderDeleteDialog } from "./placeholder-delete-dialog";
 import { PlaceholderCard } from "./placeholder-card";
 import { AutoCloseDetails } from "./auto-close-details";
 import { OverviewMetric, UiIcon } from "./ui/primitives";
+import { CashBalanceMetric } from "./cash-balance-metric";
 import { CustomerTypeSwitch } from "./customer-type-switch";
 import { CustomerTypeMetric } from "./customer-type-metric";
 import { QuickWorkModeSwitch, type QuickWorkMode } from "./quick-work-mode-switch";
@@ -92,14 +93,6 @@ interface TodayBoardProps {
 
 function money(cents: number | null): string {
   return cents === null ? "未填写" : formatUsd(cents);
-}
-
-function CashBalanceMetric({ balance }: { balance: NonNullable<BoardResponse["statistics"]["cashBalance"]> }) {
-  const { locale, t } = useLanguage();
-  return <OverviewMetric label="现金余额"
-    value={balance.balanceCents === null ? "—" : formatUsdPrecise(balance.balanceCents, locale)}
-    title="期初现金加现金大费、卖卡现金和店内暂存小费，扣除已发现金工资和钱匣实付分成。"
-    note={balance.missingClosingDates.length ? `${t("历史数据不足，请补充日结：")}${balance.missingClosingDates.join(", ")}` : `${t("重置日：")}${balance.resetDate}`} />;
 }
 
 function PaymentBreakdown({
@@ -653,7 +646,7 @@ function TodayBoardContent({
           {board.isClosed && board.statistics.recentClosedRevenue && <OverviewMetric label={`过去${board.statistics.recentClosedRevenue.dayCount}天平均营业额`} value={money(board.statistics.recentClosedRevenue.averageCents)} />}
           <OverviewMetric label="折扣总额" value={money(board.statistics.discountTotalCents)} />
           <CustomerTypeMetric counts={board.statistics.customerTypeCounts ?? { newCount: 0, returningCount: 0, unmarkedCount: board.statistics.recordCount }} />
-          {cashBalance?.enabled && <CashBalanceMetric balance={cashBalance} />}
+          {cashBalance?.enabled && <CashBalanceMetric key={`${board.storeId}:${board.businessDate}`} balance={cashBalance} businessDate={board.businessDate} storeId={board.storeId} />}
           <OverviewMetric title="营业额＋现金小费＋刷卡小费－员工应得" label="店铺收入" value={money(board.statistics.storeIncomeCents)} />
           <OverviewMetric title="店铺收入＋店长收入＋经理收入；已加卖卡实收、减礼物卡使用的大费和小费" label="总收入" value={money(board.statistics.totalIncomeCents)} />
         </div>
@@ -668,7 +661,7 @@ function TodayBoardContent({
             <CustomerTypeMetric counts={board.statistics.customerTypeCounts ?? { newCount: 0, returningCount: 0, unmarkedCount: board.statistics.recordCount }} />
             {board.isClosed && board.statistics.recentClosedRevenue && <OverviewMetric label={`过去${board.statistics.recentClosedRevenue.dayCount}天平均营业额`} value={money(board.statistics.recentClosedRevenue.averageCents)} />}
             <OverviewMetric label="折扣总额" value={money(board.statistics.discountTotalCents)} />
-            {cashBalance?.enabled && <CashBalanceMetric balance={cashBalance} />}
+            {cashBalance?.enabled && <CashBalanceMetric key={`${board.storeId}:${board.businessDate}`} balance={cashBalance} businessDate={board.businessDate} storeId={board.storeId} />}
             <OverviewMetric title="营业额＋现金小费＋刷卡小费－员工应得" label="店铺收入" value={money(board.statistics.storeIncomeCents)} />
           </div>
         </details>

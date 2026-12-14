@@ -47,11 +47,15 @@ export function netHandoffEarnings(entries: readonly HandoffEarning[]) {
   return entries.reduce((sum, entry) => sum + BigInt(entry.amountCents), 0n);
 }
 
+export function drawerHandoffWhere(storeId: string, handoffPaidBusinessDate: Prisma.DateTimeNullableFilter): Prisma.WorkRecordWhereInput {
+  return { storeId, handoffPaidBusinessDate, handoffFromDrawer: true, status: "CONFIRMED", deletedAt: null };
+}
+
 export async function drawerHandoffPaidCents(
   client: Prisma.TransactionClient, storeId: string, handoffPaidBusinessDate: Prisma.DateTimeFilter,
 ) {
   const { _sum } = await client.workRecord.aggregate({
-    where: { storeId, handoffPaidBusinessDate, handoffFromDrawer: true, status: "CONFIRMED", deletedAt: null },
+    where: drawerHandoffWhere(storeId, handoffPaidBusinessDate),
     _sum: { handoffAmountCents: true },
   });
   return _sum.handoffAmountCents ?? 0n;

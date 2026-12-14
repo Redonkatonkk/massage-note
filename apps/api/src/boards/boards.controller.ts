@@ -96,6 +96,21 @@ export class BoardsController {
     );
   }
 
+  @Get("boards/:businessDate/members/:membershipId/work-records")
+  getCashBalanceWorkRecords(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("storeId") storeId: string,
+    @Param("businessDate") businessDate: string,
+    @Param("membershipId") membershipId: string,
+  ) {
+    return this.boards.getCashBalanceWorkRecords(
+      user,
+      parseRequest(uuidSchema, storeId),
+      parseRequest(boardDateSchema, businessDate),
+      parseRequest(uuidSchema, membershipId),
+    );
+  }
+
   @Post("shifts/clock-in")
   clockIn(
     @CurrentUser() user: AuthenticatedUser,

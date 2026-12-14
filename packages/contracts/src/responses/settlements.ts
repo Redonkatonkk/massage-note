@@ -214,7 +214,7 @@ export interface EmployeeClosingPreview {
   payout?: DailyPayrollPayout & { legacyDailyCashCents: number; cashHandoffCents: number };
   dailySettlementEnabled?: boolean;
   dailySettlementPayoutCents?: number;
-  cashSettlement: { dailySettlementEnabled?: boolean; status: "SETTLED" | "UNSETTLED"; version: number; settledAt: string | null };
+  cashSettlement: { settledCashCents?: number; dailySettlementEnabled?: boolean; status: "SETTLED" | "UNSETTLED"; version: number; settledAt: string | null };
   storeId: string;
   storeName: string;
   storeTimezone: string;

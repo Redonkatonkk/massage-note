@@ -4,6 +4,58 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.80.13 — 2026-12-14
+
+- Include tips handled through daily settlement in the displayed commission. Show only positive tip amounts handled through settlement.
+
+## 1.80.12 — 2026-12-14
+
+- Show service fees due, service fees collected, and employee commission in cash payout work details. For daily-settlement staff, also show cash, card, and gift card tips.
+
+## 1.80.11 — 2026-12-14
+
+- Keep the manual Cash settled action available on individual statements with $0.00 due. Confirming or undoing settlement refreshes the employee status on Today.
+
+## 1.80.10 — 2026-12-14
+
+- Show prior-period wages paid in the current drawer period under their original work dates. The payment flag shows each actual payment date and amount. Left-align the amounts and keep both icons in fixed columns.
+
+## 1.80.9 — 2026-12-14
+
+- Align employee cash amounts against fixed question-mark and payment-date columns. Move the cash balance details button to the bottom-right of the overview card.
+
+## 1.80.8 — 2026-12-14
+
+- Combine cash payroll amounts into one money area per employee and mark unpaid amounts before the value. Open each employee’s work records in a stacked list from their question mark, before the existing late-payment indicator.
+
+## 1.80.7 — 2026-12-14
+
+- Mark cash paid on a different date from the work date with a small exclamation point. Hover or focus to see the recorded payment dates and amounts.
+
+## 1.80.6 — 2026-12-14
+
+- Show each employee’s expected, paid, and unpaid cash on the work date that earned it. Apply later and partial payments to the work dates they cover.
+
+## 1.80.5 — 2026-12-14
+
+- Show daily cash payments and outstanding cash by employee in the cash balance details. Back payments show their work dates.
+
+## 1.80.4 — 2026-12-14
+
+- Fix the Cash balance question-mark button so that the details dialog stays open on the first click in development and can be reopened after dismissal.
+
+## 1.80.3 — 2026-12-14
+
+- Add a question-mark button below Cash balance. Owners and managers can see the opening amount, cash receipts, and the payments that make up the selected balance.
+
+## 1.80.2 — 2026-12-14
+
+- Individual statements show Cash due today as $0.00 for unsettled days with no cash due. Cash settled reflects a recorded settlement.
+
+## 1.80.1 — 2026-12-13
+
+- Individual statements retain the amount under Cash settled after manual settlement, including when reopened.
+
 ## 1.80.0 — 2026-12-13
 
 - Individual daily statement links open the saved day and let employees browse their own earnings through the current business date, including dates after the text was sent.

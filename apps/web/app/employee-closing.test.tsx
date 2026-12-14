@@ -25,7 +25,9 @@ beforeEach(() => {
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
-const render = async (value = preview, canSend = false) => { await act(async () => root.render(<EmployeeClosingSummary preview={value} canSend={canSend} />)); };
+const render = async (value = preview, canSend = false, onSettlementChanged?: () => Promise<void>) => {
+  await act(async () => root.render(<EmployeeClosingSummary preview={value} canSend={canSend} onSettlementChanged={onSettlementChanged} />));
+};
 const click = async (label: string) => { const button = [...container.querySelectorAll("button")].find(button => button.textContent === label)!; expect(button).toBeDefined(); await act(async () => button.click()); };
 
 it("模板之外保留生成、分享和管理者短信操作，预览更新后回收旧图片", async () => {
@@ -57,32 +59,42 @@ it("生成期间切换预览时丢弃过期图片，员工仍没有短信管理�
   expect(revoke).toHaveBeenCalledWith(image.url);
 });
 
-it("个人日结只显示一个应发金额，合并未付的原规则工资，结清后可以撤销", async () => {
-  const payout = { revision: "r1", cashCents: 13000, dailyCashCents: 13000, checkCents: 0, directCents: 2000,
-    legacyCents: 6000, legacyDailyCashCents: 6000, cashHandoffCents: 10000 };
+it.each([
+  { dailyCashCents: 13000, legacyDailyCashCents: 6000, amount: "$190.00" },
+  { dailyCashCents: 0, legacyDailyCashCents: 0, amount: "$0.00" },
+])("个人日结待发 $amount 时可手动结清和撤销，并刷新主页状态", async ({ dailyCashCents, legacyDailyCashCents, amount }) => {
+  const onSettlementChanged = vi.fn(async () => {});
+  const payout = { revision: "r1", cashCents: dailyCashCents, dailyCashCents, checkCents: 0, directCents: 2000,
+    legacyCents: legacyDailyCashCents, legacyDailyCashCents, cashHandoffCents: 10000 };
   const pending: EmployeeClosingPreview = { ...preview, payout, dailySettlementEnabled: true,
     records: [{ id: "one", startAt: "2026-10-12T16:00:00Z", endAt: "2026-10-12T17:00:00Z", status: "CONFIRMED",
       serviceShortName: "全身", serviceName: "按摩", addons: [], isHighlighted: false, discountTotalCents: 0,
       grossFeeBaseCents: 10000, cashServiceCents: 10000, cardServiceCents: 0, giftCardServiceCents: 0,
       totalLargeFeeWageCents: 6000, totalTipCents: 2000, cashTipCents: 2000, cardTipCents: 0, giftCardTipCents: 0, employeeIncomeCents: 8000 }] };
-  const paid = { ...pending, cashSettlement: { status: "SETTLED", version: 1, settledAt: null },
+  const paid = { ...pending, cashSettlement: { status: "SETTLED", settledCashCents: dailyCashCents + legacyDailyCashCents, version: 1, settledAt: null },
     payout: { ...payout, dailyCashCents: 0 } };
   vi.mocked(apiRequest).mockResolvedValueOnce(paid.cashSettlement).mockResolvedValueOnce(paid)
     .mockResolvedValueOnce(pending.cashSettlement).mockResolvedValueOnce(pending);
-  await render({ ...pending, payout: { ...payout, dailyCashCents: 0, legacyDailyCashCents: 0 } }, true);
-  const automatic = container.querySelector(".employee-closing-handoff")!;
-  expect(automatic.textContent).toBe("今日应发现金$0.00已结");
-  expect(automatic.querySelector("button")).toBeNull();
+  await render(pending, true, onSettlementChanged);
   expect(apiRequest).not.toHaveBeenCalled();
-  await render(pending, true);
+  expect(onSettlementChanged).not.toHaveBeenCalled();
   const section = container.querySelector(".employee-closing-handoff")!;
   expect(section.parentElement?.classList.contains("employee-closing-toolbar")).toBe(true);
   expect(section.nextElementSibling?.classList.contains("employee-closing-image-actions")).toBe(true);
-  expect(section.textContent).toBe("今日应发现金$190.00已结现金");
+  const settlementPath = "/stores/store/cash-settlements/2026-10-12/employee";
+  expect(section.textContent).toBe(`今日应发现金${amount}已结现金`);
   await click("已结现金");
-  expect(section.textContent).toBe("今日应发现金$0.00取消已结现金");
+  expect(apiRequest).toHaveBeenCalledWith(`${settlementPath}/settle`, {
+    method: "POST", idempotent: true, body: { version: 0, dailySettlementEnabled: true, payoutRevision: "r1" },
+  });
+  expect(section.textContent).toBe(`已结现金${amount}取消已结现金`);
+  expect(onSettlementChanged).toHaveBeenCalledTimes(1);
   await click("取消已结现金");
-  expect(section.textContent).toBe("今日应发现金$190.00已结现金");
+  expect(apiRequest).toHaveBeenCalledWith(`${settlementPath}/reopen`, {
+    method: "POST", idempotent: true, body: { version: 1 },
+  });
+  expect(section.textContent).toBe(`今日应发现金${amount}已结现金`);
+  expect(onSettlementChanged).toHaveBeenCalledTimes(2);
 });
 
 it("个人日结切换营业日后隔离旧预览，加载失败后可以重试", async () => {

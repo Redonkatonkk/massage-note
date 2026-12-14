@@ -11,6 +11,7 @@ import {
   calculateRevenue,
   calculateStoreIncome,
   calculateBoardTotalIncome,
+  directCashTipCents,
   hasStoreCapability,
 } from "@massage-note/domain";
 import { PrismaService } from "../database/prisma.service.js";
@@ -119,6 +120,67 @@ export class BoardQueries {
         .filter((date) => !closed.has(date))
         .sort(),
     };
+  }
+
+  async getCashBalanceWorkRecords(actor: User, storeId: string, businessDate: string, membershipId: string) {
+    await this.access.requireCapability(actor.id, storeId, "FINANCE_READ_STORE");
+    const day = dateAtUtc(businessDate);
+    const [records, settlement, store] = await Promise.all([
+      this.prisma.workRecord.findMany({
+        where: {
+          storeId, businessDate: day, employeeMembershipId: membershipId,
+          status: { in: ["PENDING_PAYMENT", "CONFIRMED"] }, deletedAt: null,
+        },
+        orderBy: [{ startAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          status: true,
+          startAt: true,
+          endAt: true,
+          storeTimezoneSnapshot: true,
+          discountedFeePerformanceCents: true,
+          actualServiceCollectedCents: true,
+          totalLargeFeeWageCents: true,
+          cashTipCents: true,
+          cardTipCents: true,
+          giftCardTipCents: true,
+          employee: { select: { dailySettlementEnabled: true } },
+          serviceSnapshot: { select: { name: true } },
+          addonSnapshots: { orderBy: { position: "asc" }, select: { name: true } },
+        },
+      }),
+      this.prisma.dailyCashSettlement.findFirst({
+        where: { storeId, businessDate: day, membershipId, status: "SETTLED", deletedAt: null },
+        select: { dailySettlementEnabled: true },
+      }),
+      this.prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { payrollPayoutRules: true } }),
+    ]);
+    const rules = payrollPayoutRulesOn(payrollPayoutHistory(store.payrollPayoutRules), businessDate);
+    let cashTips = 0n;
+    let directTips = 0n;
+    return records.map(({ employee, ...record }) => {
+      const dailySettlementEnabled = settlement?.dailySettlementEnabled ?? employee.dailySettlementEnabled;
+      const settlesTips = dailySettlementEnabled && record.status === "CONFIRMED";
+      let cashTipForSettlementCents = 0n;
+      if (settlesTips && rules?.CASH_TIP) {
+        const cashTip = record.cashTipCents ?? 0n;
+        cashTips += cashTip;
+        // Cash tip rules round once per employee and date. Allocate the change in the
+        // rounded running total so the displayed records add up to that day's split.
+        const directTipsThroughRecord = directCashTipCents(cashTips, rules);
+        cashTipForSettlementCents = cashTip - (directTipsThroughRecord - directTips);
+        directTips = directTipsThroughRecord;
+      }
+      const tipsForSettlement = settlesTips
+        ? cashTipForSettlementCents + (record.cardTipCents ?? 0n) + (record.giftCardTipCents ?? 0n)
+        : 0n;
+      return {
+        ...record,
+        dailySettlementEnabled,
+        cashTipForSettlementCents,
+        commissionForSettlementCents: record.totalLargeFeeWageCents + tipsForSettlement,
+      };
+    });
   }
 
   async getBoard(actor: User, storeId: string, businessDate: string) {

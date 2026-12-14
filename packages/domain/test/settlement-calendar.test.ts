@@ -85,6 +85,23 @@ it("每个项目先按日舍入支票美分，日结实付只能抵扣该项目�
   ]);
 });
 
+it("现金实付和抵扣沿用到期顺序分配到各营业日，并保留未发余额", () => {
+  const cashRule = { cashTiming: "DAILY", checkBps: 0 } as const;
+  const incomes = days.slice(0, 2).map(day => ({ ...day, payoutRules: {
+    CASH_SERVICE: cashRule, CASH_TIP: null, NON_CASH_SERVICE: null, NON_CASH_TIP: null,
+  } }));
+  const period = { periodStart: "2026-09-30", periodEnd: "2026-10-01", paymentScope: "ALL" as const, payoutChannel: "CASH" as const };
+  const entries = [
+    { ...period, appliedCents: 4000n, cashPaidCents: 3600n, cashPaymentDate: "2026-10-02" },
+    { ...period, appliedCents: 100n, cashPaidCents: 100n, cashPaymentDate: "2026-10-04" },
+  ];
+  const result = calculateSettlementDays(incomes, entries, []);
+  expect(result.map(day => day.payoutItems[0])).toMatchObject([
+    { cashPaidCents: 3400n, cashDeductedCents: 0n, cashCents: 0n, cashPaidByDate: new Map([["2026-10-02", 3400n]]) },
+    { cashPaidCents: 300n, cashDeductedCents: 400n, cashCents: 2700n, cashPaidByDate: new Map([["2026-10-02", 200n], ["2026-10-04", 100n]]) },
+  ]);
+});
+
 it.each([["DIRECT", 19000n], ["DAILY", 21000n]] as const)("每日结清 %s 保留已付支票和已付现金", (cashTiming, expected) => {
   const businessDate = "2026-12-13";
   const period = { cashTiming: "PERIOD", checkBps: 10000 } as const;

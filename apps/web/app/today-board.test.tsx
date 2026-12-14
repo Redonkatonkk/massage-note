@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ComponentProps, type ReactNode } from "react";
+import { act, StrictMode, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatUsd } from "../lib/money";
@@ -1458,12 +1458,146 @@ describe("经营概览的现金余额", () => {
     expect(metric.textContent).toContain("2026-10-05");
     if (balanceCents === null) expect(metric.textContent).toContain("历史数据不足");
   });
+  it.each([".board-desktop-metrics", ".board-summary-details"])("严格模式下可打开现金发放和个人记工明细：%s", async selector => {
+    props.board.statistics.cashBalance = {
+      ...balance, balanceCents: 38700,
+      breakdown: { openingCents: 50000, serviceReceiptsCents: 10000, giftCardReceiptsCents: 0, retainedTipsCents: 0,
+        payrollPaidCents: 19000, handoffPaidCents: 2300, payments: [
+          { id: "payroll-first", membershipId: "member-a", kind: "PAYROLL", date: "2026-10-05", name: "Taylor", periodStart: "2026-10-05", periodEnd: "2026-10-05", amountCents: 10000 },
+          { id: "payroll-second", membershipId: "member-a", kind: "PAYROLL", date: "2026-10-06", name: "Taylor", periodStart: "2026-10-05", periodEnd: "2026-10-05", amountCents: 9000 },
+          { id: "split", membershipId: "member-b", kind: "HANDOFF", date: "2026-10-06", name: "Robin", periodStart: "2026-10-06", periodEnd: "2026-10-06", amountCents: 2300 },
+        ], workDays: [
+          { membershipId: "member-b", businessDate: "2026-10-06", name: "Robin", expectedCents: 2300, paidCents: 2300, unpaidCents: 0, deductedCents: 0, handoffCents: 2300,
+            paymentDates: [{ date: "2026-10-06", amountCents: 2300 }] },
+          { membershipId: "member-a", businessDate: "2026-10-05", name: "Taylor", expectedCents: 21525, paidCents: 19000, unpaidCents: 2525, deductedCents: 0, handoffCents: 0,
+            paymentDates: [{ date: "2026-10-05", amountCents: 10000 }, { date: "2026-10-06", amountCents: 9000 }] },
+          { membershipId: "member-c", businessDate: "2026-10-05", name: "Morgan", expectedCents: 9000, paidCents: 0, unpaidCents: 9000, deductedCents: 0, handoffCents: 0 },
+        ] },
+    };
+    await act(async () => root.render(<StrictMode><WorkRecordFeedbackProvider><TodayBoard {...props} /></WorkRecordFeedbackProvider></StrictMode>));
+    const button = container.querySelector<HTMLButtonElement>(`${selector} [aria-label="查看现金余额明细"]`)!;
+    expect(button.textContent).toBe("?");
+    expect(button.parentElement?.className).toBe("cash-balance-metric__footer");
+    await act(async () => button.click());
+    const dialog = document.querySelector<HTMLDialogElement>(".cash-balance-dialog[open]")!;
+    expect(dialog.querySelector("h2")?.textContent).toBe("现金余额明细");
+    expect([...dialog.querySelectorAll("dd")].map(node => node.textContent)).toEqual([
+      "$500.00", "+$100.00", "$0.00", "-$190.00", "-$23.00", "$387.00",
+    ]);
+    const [recentDay, earlierDay] = [...dialog.querySelectorAll(".cash-balance-dialog__payments > section")];
+    expect(recentDay?.querySelector("h4")?.textContent).toBe("2026-10-06");
+    const robin = recentDay!.querySelector("li")!;
+    expect(robin.children[0]?.textContent).toBe("Robin接手分成 $23.00");
+    expect(robin.querySelector(".cash-balance-dialog__figures")?.textContent).toBe("$23.00");
+    expect(earlierDay?.querySelector("h4")?.textContent).toBe("2026-10-05");
+    const [morgan, taylor] = [...earlierDay!.querySelectorAll("li")];
+    expect(morgan?.querySelector(".cash-balance-dialog__figures")?.textContent).toBe("未发 $90.00");
+    expect([...taylor!.querySelectorAll(".cash-balance-dialog__figures > span")].map(amount => amount.textContent))
+      .toEqual(["未发 $25.25", "$190.00"]);
+    expect([robin, morgan, taylor].map(row => [...row!.querySelectorAll(".cash-balance-dialog__actions button")].map(button => button.textContent)))
+      .toEqual([["?"], ["?"], ["?", "!"]]);
+    const flags = [...dialog.querySelectorAll<HTMLButtonElement>('[aria-label="实际发放日期"]')];
+    expect(flags).toHaveLength(1);
+    const flag = flags[0]!;
+    expect(flag.textContent).toBe("!");
+    expect(flag.closest("li")).toBe(taylor);
+    const tooltip = document.getElementById(flag.getAttribute("aria-describedby")!);
+    expect(tooltip?.getAttribute("role")).toBe("tooltip");
+    expect(tooltip?.textContent).toBe("实际发放日期2026-10-05$100.002026-10-06$90.00");
+
+    const recordsDialog = dialog.querySelector<HTMLDialogElement>(".cash-balance-records-dialog")!;
+    const taylorPath = "/stores/store/boards/2026-10-05/members/member-a/work-records";
+    const morganPath = "/stores/store/boards/2026-10-05/members/member-c/work-records";
+    expect(request).not.toHaveBeenCalledWith(taylorPath);
+    const record = {
+      id: "first-record", startAt: "2026-10-05T14:00:00Z", endAt: "2026-10-05T15:00:00Z",
+      storeTimezoneSnapshot: "America/New_York", status: "CONFIRMED", serviceSnapshot: { name: "足疗" },
+      addonSnapshots: [{ name: "热石" }], totalLargeFeeWageCents: 3600,
+      dailySettlementEnabled: true, discountedFeePerformanceCents: 7500, actualServiceCollectedCents: 7000,
+      cashTipCents: 500, cardTipCents: 1200, giftCardTipCents: 0,
+      cashTipForSettlementCents: 0, commissionForSettlementCents: 4800,
+    };
+    request.mockImplementation(async path => {
+      if (path === taylorPath) return [record, {
+        ...record, id: "second-record", startAt: "2026-10-05T16:00:00Z", endAt: null, status: "PENDING_PAYMENT",
+        discountedFeePerformanceCents: 8000, actualServiceCollectedCents: null, totalLargeFeeWageCents: 4800,
+        cashTipCents: null, cardTipCents: null, giftCardTipCents: null, commissionForSettlementCents: 4800,
+      }, {
+        ...record, id: "third-record", startAt: "2026-10-05T18:00:00Z", endAt: null,
+        cashTipForSettlementCents: 500, cardTipCents: 0, giftCardTipCents: 300, commissionForSettlementCents: 4400,
+      }];
+      if (path === "/stores/store/boards/2026-10-06/members/member-b/work-records")
+        return [{ ...record, startAt: "2026-10-06T14:00:00Z", dailySettlementEnabled: false, commissionForSettlementCents: 3600 }];
+      return [];
+    });
+    await act(async () => taylor!.querySelector("button")!.click());
+    expect(dialog.open).toBe(true);
+    expect(recordsDialog.open).toBe(true);
+    expect(request).toHaveBeenCalledWith(taylorPath);
+    expect(recordsDialog.querySelector("h2")?.textContent).toBe("Taylor 的记工");
+    expect(recordsDialog.querySelector("header time")?.textContent).toBe("2026-10-05");
+    const [firstRecord, secondRecord, thirdRecord] = [...recordsDialog.querySelectorAll("li")];
+    const amounts = (row: Element) => [...row.querySelectorAll("dl > div")].map(cell => cell.textContent);
+    expect(amounts(firstRecord!)).toEqual(["应收$75.00", "实收$70.00", "分成$48.00", "刷卡小费$12.00"]);
+    expect(firstRecord?.textContent).not.toContain("足疗");
+    expect(secondRecord?.textContent).toContain("待结账");
+    expect(amounts(secondRecord!)).toEqual(["应收$80.00", "实收—", "分成$48.00"]);
+    expect(amounts(thirdRecord!)).toEqual(["应收$75.00", "实收$70.00", "分成$44.00", "现金小费$5.00", "礼卡小费$3.00"]);
+    await act(async () => recordsDialog.dispatchEvent(new Event("cancel", { bubbles: true, cancelable: true })));
+    expect(recordsDialog.open).toBe(false);
+    expect(dialog.open).toBe(true);
+    await act(async () => morgan!.querySelector("button")!.click());
+    expect(request).toHaveBeenCalledWith(morganPath);
+    expect(recordsDialog.textContent).toContain("当天没有记工。");
+    await act(async () => recordsDialog.querySelector("button")!.click());
+    expect(recordsDialog.open).toBe(false);
+    expect(dialog.open).toBe(true);
+    await act(async () => robin.querySelector("button")!.click());
+    expect(amounts(recordsDialog.querySelector("li")!)).toEqual(["应收$75.00", "实收$70.00", "分成$36.00"]);
+    await act(async () => recordsDialog.querySelector("button")!.click());
+
+    await act(async () => dialog.querySelector("button")!.click());
+    expect(dialog.open).toBe(false);
+    await act(async () => button.click());
+    expect(dialog.open).toBe(true);
+    expect(dialog.querySelector(".cash-balance-dialog__total dd")?.textContent).toBe("$387.00");
+    await act(async () => dialog.dispatchEvent(new Event("cancel", { cancelable: true })));
+    expect(dialog.open).toBe(false);
+  });
   it.each([false, true])("普通员工没有全店现金余额指标，已日结：%s", async isClosed => {
     props.membership = { ...props.membership, role: "EMPLOYEE", id: employee.id };
     props.board = { ...props.board, isClosed };
     props.board.statistics.cashBalance = balance;
     await render();
     expect(container.querySelector(".board-overview")).toBeNull();
+  });
+
+  it("本期只有往期补发时，显示原营业日、实际发放日及当天记工入口", async () => {
+    props.board.statistics.cashBalance = {
+      ...balance, balanceCents: 41000,
+      breakdown: {
+        openingCents: 50000, serviceReceiptsCents: 0, giftCardReceiptsCents: 0, retainedTipsCents: 0,
+        payrollPaidCents: 9000, handoffPaidCents: 0, payments: [], workDays: [],
+        priorPeriodPayouts: [{
+          membershipId: "member-c", businessDate: "2026-10-02", name: "Morgan", paidCents: 9000,
+          paymentDates: [{ date: "2026-10-06", amountCents: 9000 }],
+        }],
+      },
+    };
+    await render();
+    await click("查看现金余额明细", container.querySelector(".board-desktop-metrics")!);
+    const payments = document.querySelector(".cash-balance-dialog[open] .cash-balance-dialog__payments")!;
+    expect(payments.querySelector("h4 time")?.textContent).toBe("2026-10-02");
+    expect(payments.querySelector("h4")?.textContent).toContain("往期未结 · 本期补发");
+    expect(payments.querySelector(".cash-balance-dialog__figures")?.textContent).toBe("$90.00");
+    expect(payments.textContent).not.toContain("没有应发现金");
+    expect([...payments.querySelectorAll("button")].map(button => button.textContent)).toEqual(["?", "!"]);
+    const flag = button("实际发放日期", payments);
+    const tooltip = document.getElementById(flag.getAttribute("aria-describedby")!);
+    expect(tooltip?.textContent).toBe("往期未结，本期补发原营业日2026-10-02实际发放日期2026-10-06$90.00");
+    request.mockResolvedValueOnce([]);
+    await click("查看 Morgan 2026-10-02 的记工", payments);
+    expect(request).toHaveBeenCalledWith("/stores/store/boards/2026-10-02/members/member-c/work-records");
   });
 });
 

@@ -91,6 +91,7 @@ describe.skipIf(!enabled).sequential("打卡与今日表格", () => {
       await prisma.domainOutbox.deleteMany({ where: { storeId } });
       await prisma.idempotencyRequest.deleteMany({ where: { storeId } });
       await prisma.businessDayClosing.deleteMany({ where: { storeId } });
+      await prisma.dailyCashSettlement.deleteMany({ where: { storeId } });
       await prisma.workRecord.deleteMany({ where: { storeId } });
       await prisma.shift.deleteMany({ where: { storeId } });
       await prisma.dailyEmployeeRow.deleteMany({ where: { storeId } });
@@ -667,4 +668,67 @@ describe.skipIf(!enabled).sequential("打卡与今日表格", () => {
     expect((await read()).statistics).toEqual(before);
   });
 
+  it("现金发放明细按营业日读取离职员工的实际记工，且只允许核对全店财务的成员查看", async () => {
+    const date = "2025-01-10";
+    const firstId = randomUUID();
+    const secondId = randomUUID();
+    const fields = {
+      storeId, employeeMembershipId, businessDate: new Date(`${date}T00:00:00Z`),
+      storeTimezoneSnapshot: "America/New_York", businessCutoffSnapshot: "22:00",
+      mainServiceAmountCents: 0, grossFeeBaseCents: 0, discountedFeePerformanceCents: 0,
+      mainServiceWageCents: 0, totalLargeFeeWageCents: 0,
+      createdBy: employeeId, updatedBy: employeeId,
+    };
+    await prisma.workRecord.createMany({ data: [
+      { ...fields, id: secondId, startAt: new Date(`${date}T17:00:00Z`), status: "PENDING_PAYMENT" },
+      { ...fields, id: firstId, startAt: new Date(`${date}T16:00:00Z`), status: "CONFIRMED",
+        mainServiceAmountCents: 10000, grossFeeBaseCents: 10000, discountTotalCents: 1000, discountedFeePerformanceCents: 9000,
+        mainServiceWageCents: 4500, totalLargeFeeWageCents: 4500,
+        cashServiceCents: 0, cardServiceCents: 8500, giftCardServiceCents: 0, giftCardSerialNumber: "TEST",
+        cashTipCents: 500, cardTipCents: 1200, giftCardTipCents: 300, totalTipCents: 2000,
+        actualServiceCollectedCents: 8500, customerTotalPaidCents: 10500, paymentDifferenceCents: -500, employeeTotalIncomeCents: 6500,
+        cashAllocatedServiceWageCents: 0, cashAcquiredServiceWageCents: 0, cashWageShortfallCents: 0 },
+      { ...fields, startAt: new Date(`${date}T13:00:00Z`), status: "PLACEHOLDER" },
+      { ...fields, startAt: new Date(`${date}T14:00:00Z`), deletedAt: new Date() },
+      { ...fields, startAt: new Date(`${date}T15:00:00Z`), employeeMembershipId: ownerMembershipId },
+      { ...fields, startAt: new Date("2025-01-11T16:00:00Z"), businessDate: new Date("2025-01-11T00:00:00Z") },
+    ] });
+    await expect(boards.getCashBalanceWorkRecords(actor(employeeId), storeId, date, employeeMembershipId))
+      .rejects.toBeInstanceOf(ForbiddenException);
+    const read = () => boards.getCashBalanceWorkRecords(actor(ownerId), storeId, date, employeeMembershipId);
+    expect((await read())[0]?.dailySettlementEnabled).toBe(false);
+    await prisma.dailyCashSettlement.create({ data: {
+      storeId, businessDate: fields.businessDate, membershipId: employeeMembershipId,
+      status: "SETTLED", settledBy: ownerId, settledAt: new Date(), dailySettlementEnabled: true,
+      cashServiceCents: 0, cashTipCents: 500, cashReceivedCents: 500, cashAllocatedServiceWageCents: 0,
+      cashAcquiredServiceWageCents: 0, cashWageShortfallCents: 0, cashRetainedCents: 500, cashToSubmitToStoreCents: 0,
+      additionalServiceWagePaidCents: 4500, nonCashTipPaidCents: 1500,
+    } });
+    await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { status: "INACTIVE", dailySettlementEnabled: false } });
+    const records = await read();
+    expect(records.map(record => [record.id, record.status])).toEqual([
+      [firstId, "CONFIRMED"], [secondId, "PENDING_PAYMENT"],
+    ]);
+    expect(records[0]).toMatchObject({
+      dailySettlementEnabled: true, discountedFeePerformanceCents: 9000n, actualServiceCollectedCents: 8500n,
+      totalLargeFeeWageCents: 4500n, cashTipCents: 500n, cardTipCents: 1200n, giftCardTipCents: 300n,
+      cashTipForSettlementCents: 0n, commissionForSettlementCents: 6000n,
+    });
+    expect(records[1]).toMatchObject({
+      dailySettlementEnabled: true, actualServiceCollectedCents: null,
+      cashTipCents: null, cardTipCents: null, giftCardTipCents: null,
+      cashTipForSettlementCents: 0n, commissionForSettlementCents: 0n,
+    });
+    const cashTipRule = async (cashTiming: "DIRECT" | "DAILY", checkBps: number) => {
+      await prisma.store.update({ where: { id: storeId }, data: { payrollPayoutRules: [
+        { effectiveFrom: date, rules: {
+          CASH_SERVICE: null, CASH_TIP: { cashTiming, checkBps }, NON_CASH_SERVICE: null, NON_CASH_TIP: null,
+        } },
+      ] } });
+      return (await read())[0];
+    };
+    expect(await cashTipRule("DIRECT", 0)).toMatchObject({ cashTipForSettlementCents: 0n, commissionForSettlementCents: 6000n });
+    expect(await cashTipRule("DIRECT", 3333)).toMatchObject({ cashTipForSettlementCents: 167n, commissionForSettlementCents: 6167n });
+    expect(await cashTipRule("DAILY", 0)).toMatchObject({ cashTipForSettlementCents: 500n, commissionForSettlementCents: 6500n });
+  });
 });

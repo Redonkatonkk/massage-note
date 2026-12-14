@@ -88,7 +88,9 @@ export function EmployeeClosingSummary({ preview: initialPreview, refreshPreview
           payoutRevision: preview.payout?.revision,
         } },
       );
-      setCashSettlement(result);
+      setCashSettlement(cashSettled ? result : {
+        ...result, settledCashCents: (cashSettlement.settledCashCents ?? 0) + cashDue,
+      });
     });
   }
 
@@ -164,17 +166,17 @@ export function EmployeeClosingSummary({ preview: initialPreview, refreshPreview
   const legacyDue = preview.payout?.legacyDailyCashCents ??
     (preview.dailySettlementEnabled ? preview.dailySettlementPayoutCents ?? 0 : employee.cashLargeFeeDividendCents);
   const cashDue = dailyCashDueCents(cashSettlement.status, legacyDue, preview.payout);
+  const cashLabel = t(cashSettled ? "已结现金" : "今日应发现金");
+  const cashAmount = cashSettled ? cashSettlement.settledCashCents ?? legacyDue : cashDue;
   return (
     <section className="employee-closing-card" aria-label={`${employee.displayName}个人日结`}>
       <div className="employee-closing-toolbar">
-        <section className="employee-closing-handoff" aria-label={t("今日应发现金")}>
+        <section className="employee-closing-handoff" aria-label={cashLabel}>
           <article aria-live="polite">
-            <span>{t("今日应发现金")}</span>
-            <strong>{formatUsdPrecise(cashDue, locale)}</strong>
+            <span>{cashLabel}</span>
+            <strong>{formatUsdPrecise(cashAmount, locale)}</strong>
           </article>
-          {cashDue === 0 && !cashSettled ? (
-            <span className="status-chip">{t("已结")}</span>
-          ) : canSend && preview.records.length > 0 && (
+          {canSend && preview.records.length > 0 && (
             <button className={cashSettled ? "secondary-action" : "primary-action"} type="button"
               disabled={settlingCash} data-motion-busy={settlingCash} onClick={() => void toggleCashSettlement()}>
               {t(settlingCash ? "正在保存…" : cashSettled ? "取消已结现金" : "已结现金")}

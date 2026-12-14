@@ -23,6 +23,8 @@ export interface SettlementRangeConfirmation {
   paymentScope: SettlementScope;
   amountType?: SettlementAmountType;
   appliedCents?: bigint;
+  cashPaidCents?: bigint;
+  cashPaymentDate?: string;
   payoutChannel?: PayrollPayoutChannel | undefined;
   dailyCashOnly?: boolean;
 }
@@ -31,6 +33,9 @@ interface EarningsItem {
   scope: "CASH" | "NON_CASH";
   kind: "SERVICE" | "TIP";
   directCents: bigint;
+  cashPaidCents: bigint;
+  cashDeductedCents: bigint;
+  cashPaidByDate?: Map<string, bigint>;
   buckets: Array<{ channel: PayrollPayoutChannel | undefined; daily: boolean; due: bigint; confirmed: boolean }>;
 }
 
@@ -57,16 +62,17 @@ export function calculateSettlementDays(
     const items = payrollPayoutItems.map((item, index): EarningsItem => {
       const scope = index < 2 ? "CASH" as const : "NON_CASH" as const;
       const kind = index % 2 === 0 ? "SERVICE" as const : "TIP" as const;
+      const cashAllocation = { scope, kind, cashPaidCents: 0n, cashDeductedCents: 0n };
       const income = amounts[index]!;
       const rule = day.payoutRules?.[item];
       if (!rule) return {
-        scope, kind, directCents: 0n,
+        ...cashAllocation, directCents: 0n,
         buckets: [{ channel: undefined, daily: false, due: full ? 0n : remaining(income, acquired[index]!), confirmed: full }],
       };
       const { cashCents, checkCents } = splitPayrollPayout(income, rule);
       const directCents = rule.cashTiming === "DIRECT" ? cashCents : 0n;
       return {
-        scope, kind, directCents,
+        ...cashAllocation, directCents,
         buckets: [
           { channel: "CASH" as const, daily: rule.cashTiming === "DAILY", due: cashCents - directCents, confirmed: cashCents === directCents },
           { channel: "CHECK" as const, daily: false, due: checkCents, confirmed: checkCents === 0n },
@@ -77,6 +83,7 @@ export function calculateSettlementDays(
   });
   function apply(entry: SettlementRangeConfirmation) {
     let unallocated = entry.appliedCents;
+    let unallocatedCash = entry.cashPaidCents;
     for (const { day, items } of balances) {
       if (day.businessDate < entry.periodStart || day.businessDate > entry.periodEnd) continue;
       for (const item of items) {
@@ -89,6 +96,17 @@ export function calculateSettlementDays(
             bucket.confirmed = true;
           } else if (unallocated > 0n) {
             const applied = unallocated < bucket.due ? unallocated : bucket.due;
+            if (bucket.channel === "CASH" && unallocatedCash !== undefined) {
+              // Apply the cash portion first, then the deduction, in the same FIFO buckets.
+              const paid = unallocatedCash < applied ? unallocatedCash : applied;
+              item.cashPaidCents += paid;
+              item.cashDeductedCents += applied - paid;
+              unallocatedCash -= paid;
+              if (paid > 0n && entry.cashPaymentDate) {
+                const byDate = item.cashPaidByDate ??= new Map();
+                byDate.set(entry.cashPaymentDate, (byDate.get(entry.cashPaymentDate) ?? 0n) + paid);
+              }
+            }
             bucket.due -= applied;
             unallocated -= applied;
             bucket.confirmed = bucket.due === 0n;
@@ -137,6 +155,8 @@ export function calculateSettlementDays(
       nonCashUnsettledCents: scopeDue("NON_CASH"),
       payoutItems: selected.map(item => ({
         scope: item.scope, kind: item.kind, directCents: item.directCents,
+        cashPaidCents: item.cashPaidCents, cashDeductedCents: item.cashDeductedCents,
+        cashPaidByDate: item.cashPaidByDate,
         legacyCents: item.buckets.find(bucket => bucket.channel === undefined)?.due ?? 0n,
         cashCents: item.buckets.find(bucket => bucket.channel === "CASH")?.due ?? 0n,
         checkCents: item.buckets.find(bucket => bucket.channel === "CHECK")?.due ?? 0n,

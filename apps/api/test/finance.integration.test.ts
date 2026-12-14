@@ -1245,7 +1245,11 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     expect(await updateSettings(managerId, "2025-03-03T15:00:00Z", settings, key)).toMatchObject({ id: updated.id, version: updated.version });
     await expect(management.update(actor(managerId), storeId, settings, randomUUID(), randomUUID())).rejects.toBeInstanceOf(ConflictException);
     await expect(management.update(actor(employeeId), storeId, { ...settings, version: updated.version }, randomUUID(), randomUUID())).rejects.toBeInstanceOf(ForbiddenException);
-    expect((await read()).statistics.cashBalance).toEqual({ enabled: true, resetDate: dates[0], balanceCents: 36501, missingClosingDates: [] });
+    expect((await read()).statistics.cashBalance).toMatchObject({
+      enabled: true, resetDate: dates[0], balanceCents: 36501, missingClosingDates: [],
+      breakdown: { openingCents: 20000, serviceReceiptsCents: 15000, giftCardReceiptsCents: 1501, payrollPaidCents: 0, payments: [],
+        workDays: dates.map(businessDate => ({ businessDate, membershipId: employeeMembershipId, expectedCents: 3000, paidCents: 0, unpaidCents: 3000 })) },
+    });
     expect((await boards.getBoard(actor(employeeId), storeId, dates[2]!)).statistics.cashBalance).toBeNull();
     expect(await readOpenDay()).toMatchObject({
       isClosed: false,
@@ -1254,8 +1258,23 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     expect((await readOpenDay(employeeId)).statistics.cashBalance).toBeNull();
     expect((await readOpenDay(managerId, dates[2])).statistics.cashBalance).toBeNull();
     const mondayRow = (await cash.list(actor(managerId), storeId, dates[0]!)).rows[0]!;
-    await cash.settle(actor(managerId), storeId, dates[0]!, employeeMembershipId, { version: mondayRow.version }, randomUUID(), randomUUID());
-    expect((await read()).statistics.cashBalance?.balanceCents).toBe(33501);
+    vi.setSystemTime(new Date("2025-03-06T02:30:00Z"));
+    try {
+      await cash.settle(actor(managerId), storeId, dates[0]!, employeeMembershipId, { version: mondayRow.version }, randomUUID(), randomUUID());
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await read()).statistics.cashBalance).toMatchObject({
+      balanceCents: 33501,
+      breakdown: {
+        payments: [{ date: dates[0], paymentDate: dates[2], membershipId: employeeMembershipId, amountCents: 3000 }],
+        workDays: dates.map((businessDate, index) => ({
+          businessDate, membershipId: employeeMembershipId, expectedCents: 3000,
+          paidCents: index === 0 ? 3000 : 0, unpaidCents: index === 0 ? 0 : 3000,
+          paymentDates: index === 0 ? [{ date: dates[2], amountCents: 3000 }] : [],
+        })),
+      },
+    });
     await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { dailySettlementEnabled: true } });
     expect((await read()).statistics.cashBalance?.balanceCents).toBe(33501);
     const wednesdayRow = (await cash.list(actor(managerId), storeId, dates[2]!)).rows[0]!;

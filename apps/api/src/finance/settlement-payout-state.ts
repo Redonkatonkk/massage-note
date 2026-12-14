@@ -56,6 +56,45 @@ export async function readSettlementState(tx: Prisma.TransactionClient, storeId:
   return buildSettlementState(tx, storeId, query, inputs, includeHandoffCalendar);
 }
 
+export async function readDrawerPayrollByWorkDate(tx: Prisma.TransactionClient, storeId: string, dateFrom: string, dateTo: string, membershipIds?: string[]) {
+  const members = await tx.storeMembership.findMany({
+    where: {
+      storeId, role: { not: "OWNER" },
+      ...(membershipIds && { id: { in: membershipIds } }),
+      workRecords: { some: { storeId, businessDate: { gte: dateAtUtc(dateFrom), lte: dateAtUtc(dateTo) }, status: "CONFIRMED", deletedAt: null } },
+    },
+    select: { id: true, displayName: true, role: true, dailySettlementEnabled: true },
+  });
+  if (!members.length) return [];
+  const inputs = await loadSettlementInputs(tx, storeId, members.map(member => member.id), dateFrom, dateTo);
+  const rows: Array<{ membershipId: string; name: string; businessDate: string; paid: bigint; unpaid: bigint;
+    deducted: bigint; paidByDate: Map<string, bigint> }> = [];
+  for (const member of members) {
+    const query = { membershipId: member.id, dateFrom, dateTo, paymentScope: "ALL" } as const;
+    const { days, cash } = await buildSettlementState(tx, storeId, query, inputs, false);
+    const settlementModes = new Map(cash.map(row => [dateOnly(row.businessDate), row.dailySettlementEnabled]));
+    for (const day of days) {
+      const daily = settlementModes.get(day.businessDate) ?? member.dailySettlementEnabled;
+      const workDay = { membershipId: member.id, name: member.displayName, businessDate: day.businessDate,
+        paid: 0n, unpaid: 0n, deducted: 0n, paidByDate: new Map<string, bigint>() };
+      for (const item of day.payoutItems) {
+        // Under inherited rules, cash tips go directly to staff. Non-cash earnings
+        // only come out of the drawer for daily full settlement.
+        const fromDrawer = item.scope === "CASH" ? item.kind === "SERVICE" : daily;
+        const legacy = member.role === "EMPLOYEE" && fromDrawer ? item.legacyCents : 0n;
+        workDay.unpaid += item.cashCents + legacy;
+        workDay.paid += item.cashPaidCents;
+        workDay.deducted += item.cashDeductedCents;
+        for (const [date, amount] of item.cashPaidByDate ?? []) {
+          workDay.paidByDate.set(date, (workDay.paidByDate.get(date) ?? 0n) + amount);
+        }
+      }
+      if (workDay.paid || workDay.unpaid || workDay.deducted) rows.push(workDay);
+    }
+  }
+  return rows;
+}
+
 type Period = { periodStart: Date; periodEnd: Date };
 
 // Merge intersecting payments in start order before extending the requested range.
@@ -125,14 +164,17 @@ async function loadSettlementInputs(tx: Prisma.TransactionClient, storeId: strin
     }),
     tx.payrollSettlement.findMany({
       where: { ...selection, OR: payrollFilters },
-      select: { membershipId: true, id: true, periodStart: true, periodEnd: true, paymentScope: true, amountType: true, version: true, totalPaidCents: true, confirmation: true },
+      select: { membershipId: true, id: true, periodStart: true, periodEnd: true, settlementDate: true, paymentScope: true,
+        amountType: true, version: true, totalPaidCents: true, confirmation: true },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
     tx.store.findUniqueOrThrow({ where: { id: storeId }, select: { payrollPayoutRules: true } }),
   ]);
   const rules = payrollPayoutHistory(store.payrollPayoutRules);
+  // Keep display dates outside the rows used to hash an existing payment preview.
+  const paymentDates = new Map(payroll.map(row => [row.id, dateOnly(row.settlementDate)]));
   return { ranges, rules, records: byMember(records, "employeeMembershipId"),
-    cash: byMember(cash, "membershipId"), payroll: byMember(payroll, "membershipId") };
+    cash: byMember(cash, "membershipId"), payroll: byMember(payroll.map(({ settlementDate: _, ...row }) => row), "membershipId"), paymentDates };
 }
 
 async function buildSettlementState(tx: Prisma.TransactionClient, storeId: string, query: EmployeeSettlementQuery,
@@ -177,7 +219,11 @@ async function buildSettlementState(tx: Prisma.TransactionClient, storeId: strin
     ? [{ periodStart: dateOnly(entry.periodStart), periodEnd: dateOnly(entry.periodEnd), paymentScope: entry.paymentScope as SettlementScope, amountType: entry.amountType as SettlementAmountType,
       payoutChannel: (entry.confirmation.payoutChannel ?? undefined) as PayrollPayoutChannel | undefined,
       dailyCashOnly: entry.confirmation.dailyCashOnly,
-      ...(entry.confirmation.amountBased ? { appliedCents: entry.totalPaidCents + entry.confirmation.deductionCents } : {}) }] : []);
+      ...(entry.confirmation.amountBased ? {
+        appliedCents: entry.totalPaidCents + entry.confirmation.deductionCents,
+        ...(entry.confirmation.payoutChannel === "CASH"
+          ? { cashPaidCents: entry.totalPaidCents, cashPaymentDate: inputs.paymentDates.get(entry.id)! } : {}),
+      } : {}) }] : []);
   const days = calculateSettlementDays([...byDay.values()], confirmations,
     cash.map((item) => ({ businessDate: dateOnly(item.businessDate), cashRetainedCents: item.cashRetainedCents, cashTipCents: item.cashTipCents, dailySettlementEnabled: item.dailySettlementEnabled })), query.amountType ?? "ALL")
     .filter(day => day.businessDate >= query.dateFrom && day.businessDate <= query.dateTo)

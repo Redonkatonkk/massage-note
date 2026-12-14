@@ -6,6 +6,7 @@ import { IdempotencyService } from "../src/common/idempotency.service.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { StoreAccessService } from "../src/stores/store-access.service.js";
 import { WorkRecordsService } from "../src/work-records/work-records.service.js";
+import { deviceTimeContext } from "../src/common/device-time.js";
 import { FinanceQueriesService } from "../src/finance/finance-queries.service.js";
 import { EmployeeSettlementsService } from "../src/finance/employee-settlements.service.js";
 import { EmployeeSettlementSharesService } from "../src/finance/employee-settlement-shares.service.js";
@@ -17,7 +18,8 @@ import { MembershipsService } from "../src/stores/memberships.service.js";
 import { CashSettlementsService } from "../src/finance/cash-settlements.service.js";
 import { StoreManagementService } from "../src/stores/store-management.service.js";
 import { businessDateFor } from "@massage-note/domain";
-import { readCashBalance } from "../src/boards/cash-balance.js";
+import { readBoardCashBalance, readCashBalance } from "../src/boards/cash-balance.js";
+import { readDrawerPayrollByWorkDate } from "../src/finance/settlement-payout-state.js";
 import { financeQuerySchema, type EmployeeSettlementPaymentScope } from "@massage-note/contracts";
 
 const enabled = process.env.DATABASE_INTEGRATION_TESTS === "1";
@@ -419,6 +421,11 @@ describe.skipIf(!enabled).sequential("工资日历、抵扣与结清事务", () 
     await expect(payments.confirm(owner, storeId, body, key(), key())).rejects.toBeInstanceOf(ConflictException);
     const rest = await payments.preview(owner, storeId, q);
     expect(rest.payment.payout).toMatchObject({ cashCents: 1100, dailyCashCents: 1100, checkCents: 6200 });
+    const mixedAndCardPayroll = () => readDrawerPayrollByWorkDate(prisma, storeId, mixedDate, cardDate).then(rows =>
+      rows.filter(row => row.membershipId === otherMemberId));
+    expect(await mixedAndCardPayroll()).toMatchObject([
+      { businessDate: mixedDate, paid: 0n, unpaid: 1800n }, { businessDate: cardDate, paid: 700n, unpaid: 1100n },
+    ]);
     await payments.confirm(owner, storeId, { ...q, payoutChannel: "CHECK", deductionCents: 0, paidCents: 6200, revision: rest.payment.revision }, key(), key());
     const oldHandoff = await cash.settle(owner, storeId, cardDate, otherMemberId, { version: 0 }, key(), key());
     await expect(cash.settle(owner, storeId, cardDate, otherMemberId, { version: oldHandoff.version, payoutRevision: daily.payout!.revision }, key(), key()))
@@ -437,6 +444,10 @@ describe.skipIf(!enabled).sequential("工资日历、抵扣与结清事务", () 
     await expect(payroll.remove(owner, storeId, recorded[0]!.id, { version: recorded[0]!.version }, key(), key()))
       .rejects.toMatchObject({ response: { code: "PAYROLL_CASH_HANDOFF_PAYMENT" } });
     expect((await payments.preview(owner, storeId, q)).payment).toMatchObject({ unsettledCents: 0, fullyConfirmed: true });
+    expect(await mixedAndCardPayroll()).toMatchObject([
+      { businessDate: mixedDate, paid: 0n, unpaid: 1800n },
+      { businessDate: cardDate, paid: 1800n, unpaid: 0n, paidByDate: new Map([[postingDate, 1800n]]) },
+    ]);
     expect((await closings.previewMember(owner, storeId, cardDate, otherMemberId)).warnings.map(warning => warning.code)).not.toContain("CASH_UNSETTLED");
     expect((await readCashBalance(prisma, storeId, postingDate, store)).balanceCents).toBe(drawer.balanceCents - 1800);
 
@@ -585,5 +596,56 @@ describe.skipIf(!enabled).sequential("工资日历、抵扣与结清事务", () 
     const paid = await handoffs();
     expect(paid).toHaveLength(2);
     expect(paid.reduce((n, row) => n + row.totalPaidCents, 0n)).toBe(18599n);
+  });
+
+  it("本期明细只列往期工资在本期发放的部分，并保留各笔实际发放日", async () => {
+    const friday = "2026-11-06", monday = "2026-11-09", tuesday = "2026-11-10";
+    await prisma.store.update({ where: { id: storeId }, data: {
+      cashSettlementEnabled: true, cashSettlementCycle: "WEEKLY", cashResetWeekday: 1, cashResetAmountCents: 20000n,
+      payrollPayoutRules: [{ effectiveFrom: friday, rules: {
+        CASH_SERVICE: { cashTiming: "DAILY", checkBps: 0 },
+        CASH_TIP: { cashTiming: "DIRECT", checkBps: 0 },
+        NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 10000 },
+        NON_CASH_TIP: { cashTiming: "PERIOD", checkBps: 10000 },
+      } }],
+    } });
+    await prisma.storeMembership.update({ where: { id: membershipId }, data: { dailySettlementEnabled: false } });
+    await record(friday);
+    await record(monday);
+    const post = (date: string, paidCents: number, periodEnd = friday) =>
+      deviceTimeContext.run({ now: new Date(`${date}T18:00:00Z`), timezone: "America/New_York" }, async () => {
+        const selection = { ...query(friday, periodEnd, "CASH"), amountType: "SERVICE" as const };
+        const { payment } = await payments.preview(owner, storeId, selection);
+        await payments.confirm(owner, storeId, {
+          ...selection, paidCents, deductionCents: 0, payoutChannel: "CASH", revision: payment.revision,
+        }, key(), key());
+      });
+
+    const saturday = "2026-11-07";
+    await post(saturday, 500);
+    await post(monday, 1300);
+    await post(tuesday, 1000, monday);
+
+    const postedOnMonday = { date: monday, amountCents: 1300 };
+    const postedOnTuesday = { date: tuesday, amountCents: 600 };
+    expect(await readBoardCashBalance(prisma, storeId, monday)).toMatchObject({
+      resetDate: monday, balanceCents: 22700, breakdown: {
+        payrollPaidCents: 1300,
+        priorPeriodPayouts: [{ membershipId, businessDate: friday, paidCents: 1300, paymentDates: [postedOnMonday] }],
+      },
+    });
+    expect(await readBoardCashBalance(prisma, storeId, tuesday)).toMatchObject({
+      balanceCents: 21700, breakdown: {
+        payrollPaidCents: 2300,
+        workDays: [{ membershipId, businessDate: monday, paidCents: 400 }],
+        priorPeriodPayouts: [{ membershipId, businessDate: friday, paidCents: 1900, paymentDates: [postedOnMonday, postedOnTuesday] }],
+      },
+    });
+    expect(await readBoardCashBalance(prisma, storeId, "2026-11-08")).toMatchObject({
+      balanceCents: 23500, breakdown: {
+        payrollPaidCents: 500, priorPeriodPayouts: [],
+        workDays: [{ membershipId, businessDate: friday, paidCents: 2400, unpaidCents: 0 }],
+      },
+    });
   });
 });

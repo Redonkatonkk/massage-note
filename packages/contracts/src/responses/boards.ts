@@ -45,11 +45,67 @@ export interface BoardRow {
   statistics: BoardStatistics;
 }
 
+export interface CashBalancePayment {
+  id: string;
+  membershipId?: string;
+  kind: "DAILY_SETTLEMENT" | "PAYROLL" | "HANDOFF";
+  date: string;
+  paymentDate?: string;
+  name: string | null;
+  periodStart: string;
+  periodEnd: string;
+  amountCents: number;
+}
+
+export interface CashBalanceWorkDay {
+  membershipId: string;
+  name: string;
+  businessDate: string;
+  expectedCents: number;
+  paidCents: number;
+  unpaidCents: number;
+  deductedCents: number;
+  handoffCents: number;
+  paymentDates?: Array<{ date: string; amountCents: number }>;
+}
+
+export type CashBalancePriorPeriodPayout = Pick<
+  CashBalanceWorkDay,
+  "membershipId" | "name" | "businessDate" | "paidCents"
+> & Required<Pick<CashBalanceWorkDay, "paymentDates">>;
+
+export type CashBalanceWorkRecord = Pick<
+  WorkRecord,
+  "id" | "startAt" | "endAt" | "storeTimezoneSnapshot" | "totalLargeFeeWageCents"
+  | "discountedFeePerformanceCents" | "actualServiceCollectedCents"
+  | "cashTipCents" | "cardTipCents" | "giftCardTipCents"
+> & {
+  status: Exclude<WorkRecord["status"], "PLACEHOLDER">;
+  dailySettlementEnabled: boolean;
+  commissionForSettlementCents: number;
+  cashTipForSettlementCents: number;
+  serviceSnapshot: { name: string } | null;
+  addonSnapshots: Array<{ name: string }>;
+};
+
+export interface CashBalanceBreakdown {
+  openingCents: number;
+  serviceReceiptsCents: number;
+  giftCardReceiptsCents: number;
+  retainedTipsCents: number;
+  payrollPaidCents: number;
+  handoffPaidCents: number;
+  payments: CashBalancePayment[];
+  workDays?: CashBalanceWorkDay[];
+  priorPeriodPayouts?: CashBalancePriorPeriodPayout[];
+}
+
 export interface CashBalance {
   enabled: boolean;
   resetDate: string | null;
   balanceCents: number | null;
   missingClosingDates: string[];
+  breakdown?: CashBalanceBreakdown;
 }
 
 export interface BoardResponse {

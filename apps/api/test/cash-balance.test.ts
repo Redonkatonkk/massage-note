@@ -6,11 +6,17 @@ import { cashSettlementSettingsOn } from "../src/stores/cash-settlement-settings
 const settings = { cashSettlementEnabled: true, cashSettlementCycle: "WEEKLY", cashResetWeekday: 1, cashResetMonthDay: 1, cashResetAmountCents: 20000n };
 function fixture() {
   const client = {
-    workRecord: { aggregate: vi.fn().mockResolvedValue({ _sum: { cashServiceCents: 10000n } }) },
+    workRecord: {
+      aggregate: vi.fn().mockResolvedValue({ _sum: { cashServiceCents: 10000n } }),
+      findMany: vi.fn().mockResolvedValue([]),
+      groupBy: vi.fn().mockResolvedValue([]),
+    },
     giftCardSale: { aggregate: vi.fn().mockResolvedValue({ _sum: { cashCents: 1501n } }) },
     dailyCashSettlement: { findMany: vi.fn().mockResolvedValue([]) },
+    payrollSettlement: { findMany: vi.fn().mockResolvedValue([]) },
   };
-  return { client, read: (options = settings) => readCashBalance(client as unknown as Prisma.TransactionClient, "store", "2026-11-11", options) };
+  return { client, read: (options: Parameters<typeof readCashBalance>[3] = settings) =>
+    readCashBalance(client as unknown as Prisma.TransactionClient, "store", "2026-11-11", options) };
 }
 
 describe("cash balance", () => {
@@ -33,7 +39,11 @@ describe("cash balance", () => {
 
   it("includes confirmed receipts and only posted employee payouts within the inclusive reset period", async () => {
     const test = fixture();
-    expect(await test.read()).toEqual({ enabled: true, resetDate: "2026-11-09", balanceCents: 31501, missingClosingDates: [] });
+    expect(await test.read()).toEqual({
+      enabled: true, resetDate: "2026-11-09", balanceCents: 31501, missingClosingDates: [],
+      breakdown: { openingCents: 20000, serviceReceiptsCents: 10000, giftCardReceiptsCents: 1501,
+        retainedTipsCents: 0, payrollPaidCents: 0, handoffPaidCents: 0, payments: [] },
+    });
     const scope = { storeId: "store", deletedAt: null, businessDate: {
       gte: new Date("2026-11-09"), lte: new Date("2026-11-11"),
     } };
@@ -42,11 +52,35 @@ describe("cash balance", () => {
     expect(test.client.dailyCashSettlement.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { ...scope, status: "SETTLED", membership: { role: "EMPLOYEE" } },
     }));
+    const membership = { displayName: "Alex" };
     test.client.dailyCashSettlement.findMany.mockResolvedValue([
-      { dailySettlementEnabled: false, cashAcquiredServiceWageCents: 1000n },
-      { dailySettlementEnabled: true, cashAcquiredServiceWageCents: 3000n, additionalServiceWagePaidCents: 3000n, nonCashTipPaidCents: 701n },
+      { id: "ordinary", businessDate: new Date("2026-11-09"), membership, dailySettlementEnabled: false, cashAcquiredServiceWageCents: 1000n },
+      { id: "daily", businessDate: new Date("2026-11-10"), membership, dailySettlementEnabled: true,
+        cashAcquiredServiceWageCents: 3000n, additionalServiceWagePaidCents: 3000n, nonCashTipPaidCents: 701n },
     ]);
     expect((await test.read()).balanceCents).toBe(23800);
+    test.client.payrollSettlement.findMany.mockResolvedValue([{
+      id: "payout", settlementDate: new Date("2026-11-11"), periodStart: new Date("2026-11-08"), periodEnd: new Date("2026-11-10"),
+      membership, totalPaidCents: 1900n,
+    }]);
+    test.client.workRecord.findMany.mockResolvedValue([{
+      id: "handoff", businessDate: new Date("2026-11-10"), handoffPaidBusinessDate: new Date("2026-11-11"),
+      handoffRecipient: { displayName: "Sara" }, handoffAmountCents: 230n,
+    }]);
+    test.client.workRecord.groupBy.mockResolvedValueOnce([{ businessDate: new Date("2026-11-11"), _sum: { cashTipCents: 450n } }]);
+    const result = await test.read({ ...settings, payrollPayoutRules: [{
+      effectiveFrom: "2026-11-09", rules: { CASH_SERVICE: null, CASH_TIP: { cashTiming: "DIRECT", checkBps: 0 }, NON_CASH_SERVICE: null, NON_CASH_TIP: null },
+    }] });
+    expect(result.balanceCents).toBe(21670);
+    expect(result.breakdown).toMatchObject({
+      retainedTipsCents: 0, payrollPaidCents: 9601, handoffPaidCents: 230,
+      payments: [
+        { id: "payout", kind: "PAYROLL", date: "2026-11-11", name: "Alex", periodStart: "2026-11-08", periodEnd: "2026-11-10", amountCents: 1900 },
+        { id: "handoff", kind: "HANDOFF", date: "2026-11-11", name: "Sara", amountCents: 230 },
+        { id: "daily", kind: "DAILY_SETTLEMENT", date: "2026-11-10", amountCents: 6701 },
+        { id: "ordinary", kind: "DAILY_SETTLEMENT", date: "2026-11-09", amountCents: 1000 },
+      ],
+    });
   });
 
   it("counts empty days as zero and guards safe-number conversion", async () => {

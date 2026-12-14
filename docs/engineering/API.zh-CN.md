@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`1.80.0`
+> 适用版本：`1.80.13`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -57,6 +57,7 @@
 | GET | `/stores/:storeId/business-days/current` | 设备当前营业日、设备时区及兼容旧截止字段 |
 | GET | `/stores/:storeId/business-days/open-work-dates` | 查询日期范围内有有效记工但尚未日结的营业日，供今日记工和财务日结日历标记；`dateFrom`、`dateTo` 必填，均包含端点，范围最多 63 天；Owner/Manager 返回全店日期，员工仅返回自己的记工日期 |
 | GET | `/stores/:storeId/boards/:businessDate` | 今日或历史记工表；包含该日有效礼物卡销售和店铺销售汇总；普通员工查看历史时仅返回本人行、班次、记工和本人统计，不返回全店卖卡记录 |
+| GET | `/stores/:storeId/boards/:businessDate/members/:membershipId/work-records` | 按开始时间列出一名员工在指定营业日的已确认及待结账记工，包含离职员工的历史记工。返回折后应收、实收服务费、分成和各付款方式的小费。日结标记优先使用当日有效结清登记，否则使用员工设置。`commissionForSettlementCents` 在服务分成上计入日结发放的小费。`cashTipForSettlementCents` 按原营业日生效的现金小费规则计算，按开始时间把员工当日留待发放的现金小费分到每笔记工。需要全店财务读取权限。 |
 | GET | `/stores/:storeId/lost-customers?businessDate=YYYY-MM-DD` | 读取所选营业日的有效跑客记录，按发生时间排序，返回 `id`、`storeId`、`businessDate`、`occurredTime`（设备本地 `HH:mm`）、`customerCount`（客人数）、`note`（备注，默认为空字符串）、`isWalkIn`（是否直接到店）和 `version`；当前营业日对所有活跃成员开放，历史日期仅拥有者和经理可读 |
 | POST | `/stores/:storeId/lost-customers` | 记录一次跑客；body 为 `{ "businessDate": "YYYY-MM-DD", "occurredTime": "HH:mm", "customerCount": 1, "note": "可选备注", "isWalkIn": true }`，`isWalkIn` 为可选布尔值，省略时为 `false`；需 `Idempotency-Key` |
 | PATCH/DELETE | `/stores/:storeId/lost-customers/:id` | 修改跑客时间、人数、备注、Walk-in 来源或软删除；`customerCount` 可选，1–999 整数，新增省略时为 1，修改省略时保留原人数；备注最多 500 字符并去除首尾空白，PATCH 省略 `note` 保留原备注，传空字符串清空；PATCH 省略 `isWalkIn` 保留原标记，传 `false` 取消；使用 `version`、`Idempotency-Key`、营业日锁，并在事务中写审计与 outbox |
@@ -79,7 +80,7 @@
 | GET | `/stores/:storeId/gift-card-sales/deleted` | 店长查看已删除卖卡记录 |
 | POST | `/stores/:storeId/gift-card-sales/:saleId/restore` | 恢复已删除卖卡记录 |
 | GET | `/stores/:storeId/closings/:businessDate/preview` | 全店日结预览 |
-| GET | `/stores/:storeId/closings/:businessDate/members/:membershipId/preview` | 个人日结预览；员工仅可读取本人；返回目标员工按开始时间排序的逐笔记工、项目/加项名称、逐笔 `grossFeeBaseCents` 折前大费、`discountTotalCents` 折扣及 `isHighlighted` 高亮标记、现金/刷卡/礼物卡实收拆分、单笔工资收入，以及现金/刷卡大费分红、现金/刷卡小费分红和对应合计；仅计已确认付款；每日小结“现金大费”使用 `cashLargeFeeDividendCents` 表示店里应付员工的现金大费工资（现金大费实收为正时，按总大费工资 ×（现金大费实收＋折扣）/（全部大费实收＋折扣）舍入至美分；否则为零，不含现金小费）；`cashToSubmitToStoreCents` 仅保留旧口径兼容；不含全店或他人数据 |
+| GET | `/stores/:storeId/closings/:businessDate/members/:membershipId/preview` | 结清后 `cashSettlement.settledCashCents` 包含当日现金交接及其关联付款。个人日结预览；员工仅可读取本人；返回目标员工按开始时间排序的逐笔记工、项目/加项名称、逐笔 `grossFeeBaseCents` 折前大费、`discountTotalCents` 折扣及 `isHighlighted` 高亮标记、现金/刷卡/礼物卡实收拆分、单笔工资收入，以及现金/刷卡大费分红、现金/刷卡小费分红和对应合计；仅计已确认付款；每日小结“现金大费”使用 `cashLargeFeeDividendCents` 表示店里应付员工的现金大费工资（现金大费实收为正时，按总大费工资 ×（现金大费实收＋折扣）/（全部大费实收＋折扣）舍入至美分；否则为零，不含现金小费）；`cashToSubmitToStoreCents` 仅保留旧口径兼容；不含全店或他人数据 |
 | POST | `/stores/:storeId/closings/:businessDate`、`/stores/:storeId/closings/:businessDate/cancel` | 正常日结、强制日结和取消日结。普通员工有应结现金时，手动日结须确认。取消日结保留员工现金结清状态，需要 `version`，可选填 `reason`。新取消操作的兼容响应字段 `reopenedCashSettlementCount` 为 0 |
 | GET | `/stores/:storeId/closings/:businessDate/deliveries` | 店主或经理查看个人日结短信发送历史、错误和 Mac 代理状态 |
 | POST | `/stores/:storeId/closings/:businessDate/deliveries/batch` | 日结后把所有已开启、号码有效且当天有记工的成员幂等加入发送队列 |
@@ -533,7 +534,7 @@ v3 生成只采用前一非空营业日的 v3 标记及最终可见第一名，�
 
 `GET/PATCH /stores/:storeId` 包含 `cashSettlementEnabled`（默认 false）、`cashSettlementCycle`（默认 `WEEKLY`，可选 `MONTHLY`）、`cashResetWeekday`（周一=1 至周日=7，默认 1）、`cashResetMonthDay`（1–31，默认 1）和 `cashResetAmountCents`（非负安全整数美分，默认 0）。PATCH 五项一起提交，沿用版本、设置权限、幂等和审计保护。重置发生在营业开始时，短月取最后一天。完整／演示备份保留设置；校验通过的旧备份五项全部缺失时默认关闭，部分缺失则拒绝。设置变更从店铺时区的保存当天生效，更早的营业日沿用当时的设置。用所选营业日有效的设置计算重置日和期初现金。
 
-`GET /stores/:storeId/boards/:businessDate` 为所选日期和可查看的员工行返回 `rows[].cashSettled` 和 `rows[].cashUnsettled`。日结后，普通员工按日结预览口径有应结金额且缺少有效结清记录时，`cashUnsettled` 为真。店长和经理查看当前或已日结日期时得到 `statistics.cashBalance`，结构为 `{ enabled, resetDate, balanceCents, missingClosingDates }`。开启时，在同一个可重复读事务中查询重置日到所选日期的有效已确认现金大费、卖卡现金及普通员工有效的 `SETTLED` 支付，含首尾两天。旧日结同样读取这些来源，`missingClosingDates` 保留为空列表以兼容旧客户端。累计余额按查询实时计算。
+`GET /stores/:storeId/boards/:businessDate` 为所选日期和可查看的员工行返回 `rows[].cashSettled` 和 `rows[].cashUnsettled`。日结后，普通员工按日结预览口径有应结金额且缺少有效结清记录时，`cashUnsettled` 为真。店长和经理查看当前或已日结日期时得到 `statistics.cashBalance`，结构为 `{ enabled, resetDate, balanceCents, missingClosingDates }`。开启时，在同一个可重复读事务中查询重置日到所选日期的有效已确认现金大费、卖卡现金及普通员工有效的 `SETTLED` 支付，含首尾两天。旧日结同样读取这些来源，`missingClosingDates` 保留为空列表以兼容旧客户端。累计余额按查询实时计算。开启时还在同一事务返回 `breakdown`，包含期初、现金大费、卖卡现金、店铺暂存现金小费、员工现金发放和钱匣实付接手分成，金额使用美分。`payments` 提供每笔计入余额的实付金额、计入日期、收款人或员工、付款类型与对应营业日。`workDays` 返回重置周期内每位员工各营业日的应发、实发、未发、抵扣和接手分成金额。工资账本按结算顺序归入对应营业日，也包含所选日期之后登记的付款。各行的 `paymentDates` 按登记的发放日期汇总已发现金。`priorPeriodPayouts` 列出在本期入账、归于重置日前营业日的现金工资，按员工和原营业日返回本期实付美分及 `paymentDates`。工资使用账本登记日，接手分成使用保存的实付营业日，旧现金结清使用店铺时区下可用的结清时间。钱匣余额本身仍按截至所选营业日已登记的付款计算。
 
 `statistics.cashChangeCents` 和日结 `storeTotals.cashChangeCents` 保留预计变动的旧口径及冻结快照，供既有客户端读取。沿用原规则时，普通结清扣除实际取得的现金工资，每日全额结清扣除保存的大费工资和刷卡／礼卡小费，店长经理工资和现金小费不扣除。已配置的项目计入店铺保管的现金小费，并按登记日扣除实际发放的现金工资。保留原因：日结后补结仍要更新余额，同时保留日结时的快照。
 

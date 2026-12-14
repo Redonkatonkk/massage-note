@@ -4,6 +4,18 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.80.0 — 2026-12-13
+
+- Individual daily statement links open the saved day and let employees browse their own earnings through the current business date, including dates after the text was sent.
+
+## 1.79.5 — 2026-12-13
+
+- Individual statements automatically show Settled when no cash is due, without recording a payment. Manual settlements remain reversible.
+
+## 1.79.4 — 2026-12-13
+
+- Show cash due and settlement controls above image and SMS actions at the top of individual daily statements.
+
 ## 1.79.3 — 2026-12-13
 
 - Use the cash drawer settings effective on the selected business day. Opening cash changes apply from the day they are saved and leave earlier balances on their previous settings. Recover existing changes from store audits. No database migration is required.

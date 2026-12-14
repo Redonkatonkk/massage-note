@@ -1,6 +1,6 @@
 {
   "name": "@massage-note/api",
-  "version": "1.79.3",
+  "version": "1.80.0",
   "private": true,
   "type": "module",
   "scripts": {

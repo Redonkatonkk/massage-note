@@ -2,7 +2,7 @@
 
 **[English](DEVELOPMENT.md)** | **简体中文**
 
-> 适用版本：`1.79.3`
+> 适用版本：`1.80.0`
 
 本文只记录当前仓库的开发流程。业务含义看 [`PRODUCT.md`](../product/PRODUCT.zh-CN.md)，代码边界看 [`ARCHITECTURE.md`](ARCHITECTURE.zh-CN.md)，HTTP 细节看 [`API.md`](API.zh-CN.md)。
 
@@ -37,7 +37,7 @@ Firebase、OpenAI 和可选的 MiniMax 转写的运行边界见 [安全说明](.
 
 ## 每日收入快照
 
-员工入口 `/share/daily-snapshot` 使用链接片段中的令牌读取保存的营业日或本人较早日期。常显日历和来源表展示 API 返回的已确认收入及本月至今金额。[本地设计预览](http://localhost:3000/preview/daily-snapshot) 使用合成样例。快照组件和 API 集成测试覆盖日期切换、链接过期、员工隔离和金额核对。部署 NAS 后按 [Mac 信息代理手册](../operations/MESSAGES_AGENT.zh-CN.md) 更新安装版代理。
+员工入口 `/share/daily-snapshot` 使用链接片段中的令牌打开保存的营业日，并可切换查看本人截至店铺当前营业日的工资。常显日历和来源表展示 API 返回的已确认收入及本月至今金额。[本地设计预览](http://localhost:3000/preview/daily-snapshot) 使用合成样例。快照组件和 API 集成测试覆盖日期切换、链接过期、员工隔离和金额核对。部署 NAS 后按 [Mac 信息代理手册](../operations/MESSAGES_AGENT.zh-CN.md) 更新安装版代理。
 
 ## 本地手工测试数据
 

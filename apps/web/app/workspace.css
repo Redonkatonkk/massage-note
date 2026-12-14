@@ -620,7 +620,6 @@ html:root .assistant-layout .chat-panel { border-radius: var(--radius-panel); }
 html:root .chat-message { max-width: min(68ch, 100%); }
 html:root .floating-ai-heading > div > span[aria-hidden] { display: none; }
 html:root .finance-details__heading { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-html:root .employee-closing-handoff { padding: 12px; background: var(--surface-soft); border-radius: var(--radius-panel); }
 html:root .gift-card-sale-total { background: var(--surface-soft); }
 html:root .gift-card-sale-actions { border-top: 1px solid var(--line); padding-top: 12px; }
 html:root .member-sheet__body { padding-block: 16px; }

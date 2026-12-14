@@ -38,11 +38,11 @@ export class DailySnapshotSharesService {
 
   async read(authorization: string | undefined, date: string | undefined): Promise<DailySnapshotResponse> {
     return this.prisma.$transaction(async tx => {
-      const { share, minDate, maxDate } = await this.scope(tx, authorization);
-      const selectedDate = date ?? maxDate;
+      const { share, anchorDate, minDate, maxDate } = await this.scope(tx, authorization);
+      const selectedDate = date ?? anchorDate;
       if (selectedDate < minDate || selectedDate > maxDate) throw unavailable();
       const { delivery } = share;
-      const isAnchor = selectedDate === maxDate;
+      const isAnchor = selectedDate === anchorDate;
       const snapshot = isAnchor
         ? publicDailySnapshot(delivery.snapshotJson)
         : publicDailySnapshot(await this.closings.buildMemberPreview(delivery.storeId, selectedDate, delivery.membershipId, tx, false));
@@ -55,17 +55,18 @@ export class DailySnapshotSharesService {
 
   async calendar(authorization: string | undefined, month: string): Promise<DailySnapshotCalendar> {
     return this.prisma.$transaction(async tx => {
-      const { share, minDate, maxDate } = await this.scope(tx, authorization);
+      const { share, anchorDate, minDate, maxDate } = await this.scope(tx, authorization);
       if (month < minDate.slice(0, 7) || month > maxDate.slice(0, 7)) throw unavailable();
       const { delivery } = share;
       const from = dateAtUtc(month === minDate.slice(0, 7) ? minDate : `${month}-01`);
       const nextMonth = dateAtUtc(`${month}-01`);
       nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+      const businessDate = { gte: from, lte: dateAtUtc(maxDate), lt: nextMonth };
       const rows = await tx.workRecord.groupBy({
         by: ["businessDate", "status"],
         where: {
           storeId: delivery.storeId, employeeMembershipId: delivery.membershipId, status: { not: "PLACEHOLDER" }, deletedAt: null,
-          businessDate: { gte: from, lte: delivery.businessDate, lt: nextMonth },
+          businessDate,
         },
         _sum: snapshotEarningsFields,
       });
@@ -79,7 +80,7 @@ export class DailySnapshotSharesService {
           amounts.set(date, 0);
         }
       }
-      const splits = await readHandoffEarnings(tx, delivery.storeId, { gte: from, lte: delivery.businessDate, lt: nextMonth }, delivery.membershipId);
+      const splits = await readHandoffEarnings(tx, delivery.storeId, businessDate, delivery.membershipId);
       for (const entry of splits.get(delivery.membershipId)?.entries ?? []) {
         amounts.set(entry.businessDate, snapshotEarningsCents(BigInt(amounts.get(entry.businessDate) ?? 0) + BigInt(entry.amountCents)));
       }
@@ -91,12 +92,12 @@ export class DailySnapshotSharesService {
         select: { businessDate: true },
       });
       const closed = new Set(closings.map(row => snapshotDateOnly(row.businessDate)));
-      if (maxDate.startsWith(month)) {
+      if (anchorDate.startsWith(month)) {
         const anchor = publicDailySnapshot(delivery.snapshotJson);
-        if (anchor.records.length || anchor.handoffEarnings?.length || anchor.isClosed) amounts.set(maxDate, anchor.employee.confirmedIncomeCents);
-        else amounts.delete(maxDate);
-        if (anchor.isClosed) closed.add(maxDate);
-        else closed.delete(maxDate);
+        if (anchor.records.length || anchor.handoffEarnings?.length || anchor.isClosed) amounts.set(anchorDate, anchor.employee.confirmedIncomeCents);
+        else amounts.delete(anchorDate);
+        if (anchor.isClosed) closed.add(anchorDate);
+        else closed.delete(anchorDate);
       }
       const dates: string[] = [];
       const closedDates: DailySnapshotCalendar["closedDates"] = [];
@@ -137,16 +138,23 @@ export class DailySnapshotSharesService {
     if (membership.storeId !== delivery.storeId || (membership.closingDeliveryPhoneE164 ?? membership.user?.phoneE164) !== delivery.recipientPhoneE164) {
       throw unavailable();
     }
-    const maxDate = snapshotDateOnly(delivery.businessDate);
-    if (maxDate > businessDateFor({ startAt: now, timezone: store.timezone })) throw unavailable();
+    const anchorDate = snapshotDateOnly(delivery.businessDate);
+    const maxDate = businessDateFor({ startAt: now, timezone: store.timezone });
+    if (anchorDate > maxDate) throw unavailable();
     const first = await tx.workRecord.findFirst({
       where: {
-        storeId: delivery.storeId, employeeMembershipId: delivery.membershipId, status: { not: "PLACEHOLDER" },
-        deletedAt: null, businessDate: { lte: delivery.businessDate },
+        storeId: delivery.storeId, deletedAt: null, businessDate: { lt: delivery.businessDate },
+        OR: [
+          { employeeMembershipId: delivery.membershipId, status: { not: "PLACEHOLDER" } },
+          {
+            handoffRecipientMembershipId: delivery.membershipId, status: "CONFIRMED",
+            handoffAmountCents: { not: null }, handoffPaidBusinessDate: { not: null },
+          },
+        ],
       },
       orderBy: { businessDate: "asc" },
       select: { businessDate: true },
     });
-    return { share, minDate: first ? snapshotDateOnly(first.businessDate) : maxDate, maxDate };
+    return { share, anchorDate, minDate: first ? snapshotDateOnly(first.businessDate) : anchorDate, maxDate };
   }
 }

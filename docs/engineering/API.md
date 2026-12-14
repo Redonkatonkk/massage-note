@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](API.zh-CN.md)**
 
-> Applies to version: `1.79.3`
+> Applies to version: `1.80.0`
 > See `packages/contracts/src` for Zod request schemas and shared response types. This guide covers HTTP routes, permissions and client behavior.
 
 The HTTP API of this system is shared by current Chinese and English web applications and future native clients. The default prefix is `/api/v1`, all business amounts use integer cents, dates use `YYYY-MM-DD`, and time points use ISO 8601 strings with time zones.
@@ -381,7 +381,7 @@ The SMS task stores `businessDate` independently; not closed the `closingId` of 
 | POST | `/closing-delivery-agent/jobs/claim` | The agent requests `X-Closing-Delivery-Protocol: text-v1` and receives a daily job with `deliveryMode: TEXT`. |
 | POST | `/closing-delivery-agent/jobs/:deliveryId/prepare-text` | An authorized agent sends `{ leaseToken }` and receives `{ authorized: true, text }` for a fresh text submission, or `{ authorized: false }` for a canceled or ineligible task. |
 
-The snapshot endpoints are rate limited and use `Cache-Control: no-store`. The 14-day token binds the request to a store, recipient and delivery. Invalid, expired and ineligible links return an unavailable response. The API accepts only the employee's eligible historical dates through the saved business date. Existing authorize, completion and receipt routes support recovering earlier submissions.
+The snapshot endpoints are rate limited and use `Cache-Control: no-store`. The 14-day token binds the request to a store, recipient and delivery. Invalid, expired and ineligible links return an unavailable response. The range starts at the earliest of the saved business date, the employee’s first eligible work record and their first received handoff earnings. It extends through the current business date in the store’s time zone. The saved day uses the queued snapshot and month-to-date total. Other days use the employee’s current records for the selected date. Existing authorize, completion and receipt routes support recovering earlier submissions.
 
 <a id="今日看板顶部总收入"></a>
 

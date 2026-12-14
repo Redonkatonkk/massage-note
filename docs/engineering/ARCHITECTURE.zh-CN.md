@@ -2,7 +2,7 @@
 
 **[English](ARCHITECTURE.md)** | **简体中文**
 
-> 状态：与 `1.79.3` 代码结构核对。
+> 状态：与 `1.80.0` 代码结构核对。
 
 Massage note 是一个 pnpm workspace 管理的 TypeScript 模块化单体。Web、API 和共享包在同一仓库开发与测试，生产可以按 Web/API 双容器运行，也可以在群晖单镜像中同时运行。
 
@@ -70,7 +70,7 @@ App Router 提供下列页面。店铺和营业日通常由查询参数或页面
 | `/assistant` | `assistant-page-client.tsx` | 兼容旧书签；主入口是业务页悬浮助手 |
 | `/help`、`/offline` | 页面组件 | 中英文帮助和断网说明 |
 | `/share/settlement` | `shared-settlement.tsx` | 通过限时链接只读查看不可变工资结算单 |
-| `/share/daily-snapshot` | `shared-daily-snapshot.tsx` | 只读查看单名员工的当日快照和允许查询的历史日期 |
+| `/share/daily-snapshot` | `shared-daily-snapshot.tsx` | 只读打开单名员工的已保存日结，并查看截至当前营业日的个人工资 |
 | `/preview/daily-snapshot` | `daily-snapshot-preview.tsx` | 使用模拟数据预览个人日结 |
 
 财务页面内部复用的日期截取与 UTC 日期加减放在 `apps/web/app/finance/date-utils.ts`。
@@ -260,7 +260,7 @@ Web 表单
 
 记工的 `isDispatchExcluded` 由共享创建／更新契约、WorkRecordsService 和数据库独立保存，Web 草稿与看板读取同一字段；`recordTrackItems` 将它与高亮记录共同按时间从右向左排序，`record-card--right-group` 只控制右对齐，`isHighlighted` 继续独立控制颜色和金额规则。保留原因：把展示位置与高亮语义分开，避免排工标记改变财务计算。
 
-个人日结使用 `employee-closing-template.ts` 统一本人与管理端的双语展示。管理端预览和 Web PNG 导出继续使用共享展示模型。日结文字任务保存员工营业日和本月至今收入，访问授权存储令牌哈希与有效期。免登录页面通过授权读取保存的营业日和限定范围的历史。API 在当前租约下生成四行短信，Mac 代理保存恢复该次提交需要的状态。详见 [Mac 信息代理手册](../operations/MESSAGES_AGENT.zh-CN.md)。
+个人日结使用 `employee-closing-template.ts` 统一本人与管理端的双语展示。管理端预览和 Web PNG 导出继续使用共享展示模型。日结文字任务保存员工营业日和本月至今收入，访问授权存储令牌哈希与有效期。免登录页面通过授权打开保存的营业日，并读取该员工截至当前营业日的其他日期记录。API 在当前租约下生成四行短信，Mac 代理保存恢复该次提交需要的状态。详见 [Mac 信息代理手册](../operations/MESSAGES_AGENT.zh-CN.md)。
 
 ## 店铺数据迁移边界
 

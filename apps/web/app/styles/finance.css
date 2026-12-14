@@ -132,10 +132,10 @@ button.employee-subtotal-value:hover, button.employee-subtotal-value:focus-visib
 .closing-template-empty { margin: 0; padding: 12px; color: var(--muted); }
 .closing-template-footer { display: grid; gap: 4px; margin-top: 15px; color: var(--muted); font-size: .75rem; text-align: center; }
 .closing-template-footer p { margin: 0; overflow-wrap: anywhere; }
-.employee-closing-handoff { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; margin: 14px 18px; }
-.employee-closing-handoff article { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 3px 12px; padding: 11px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-panel); background: var(--pending); }
+.employee-closing-handoff { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; margin-bottom: 10px; }
+.employee-closing-handoff article { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 3px 12px; padding: 11px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-panel); background: var(--pending); }
 .employee-closing-handoff article span { color: var(--pending-ink); font-size: .85rem; font-weight: 650; }
-.employee-closing-handoff article strong { justify-self: end; font-size: clamp(1.1rem, 2.5vw, 1.4rem); font-variant-numeric: tabular-nums; }
+.employee-closing-handoff article strong { margin-left: auto; font-size: clamp(1.1rem, 2.5vw, 1.4rem); font-variant-numeric: tabular-nums; }
 .employee-closing-image-actions { display: flex; gap: 10px; padding: 0 18px 18px; }
 .employee-closing-image-actions button { flex: 1; }
 .employee-closing-image-message { margin: 0 18px 16px; color: var(--success); font-size: .85rem; font-weight: 700; }
@@ -325,6 +325,6 @@ button.employee-subtotal-value:hover, button.employee-subtotal-value:focus-visib
   .closing-actions { display: grid; }
   .employee-closing-backdrop { align-items: stretch; padding: 0; }
   .employee-closing-modal { width: 100vw; max-height: 100dvh; padding: 10px; }
-  .employee-closing-handoff { grid-template-columns: 1fr; margin: 12px 10px; }
+  .employee-closing-handoff { grid-template-columns: 1fr; gap: 10px; }
   .employee-closing-image-actions { display: grid; }
 }

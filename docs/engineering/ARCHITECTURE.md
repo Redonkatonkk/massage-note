@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](ARCHITECTURE.zh-CN.md)**
 
-> Verified against version: `1.79.3`
+> Verified against version: `1.80.0`
 
 Massage note is a TypeScript modular monolith managed by the pnpm workspace. Web, API and shared packages are developed and tested in the same repository. Production can be run as a Web/API dual container or simultaneously in a Synology single image.
 
@@ -78,7 +78,7 @@ The App Router exposes these pages. Store and business date usually come from qu
 | `/assistant` | `assistant-page-client.tsx` | Compatible with old bookmarks; the main entrance is the business page floating assistant |
 | `/help`, `/offline` | Page components | Chinese and English help and disconnection instructions |
 | `/share/settlement` | `shared-settlement.tsx` | Read an immutable payroll statement with a time-limited link |
-| `/share/daily-snapshot` | `shared-daily-snapshot.tsx` | Read the saved daily statement and eligible earlier dates for one employee |
+| `/share/daily-snapshot` | `shared-daily-snapshot.tsx` | Open the saved daily statement and browse one employee’s earnings through the current business date |
 | `/preview/daily-snapshot` | `daily-snapshot-preview.tsx` | Preview the daily statement with synthetic data |
 
 Finance components share date extraction and UTC date arithmetic through `apps/web/app/finance/date-utils.ts`.
@@ -294,7 +294,7 @@ Field `calculateExpenseMonth` uses a BigInt to directly locate the intersecting 
 
 The `isDispatchExcluded` of the work record is saved independently by the shared creation/update contract, WorkRecordsService and database. Web drafts and Kanban boards read the same field; `recordTrackItems` sorts it together with the highlight record from right to left in time, `record-card--right-group` only controls right alignment, and `isHighlighted` continues to control the color and amount rules independently. Reason: Separate placement and highlight semantics to avoid scheduling tags that change financial calculations.
 
-The individual daily statement uses `employee-closing-template.ts` for bilingual display. The manager preview and Web PNG export continue using the shared display model. For daily text delivery, the queue freezes the selected employee's business date and month-to-date earnings. The delivery grant stores a token hash and TTL. The anonymous page requests the saved day or scoped history using that grant. The API prepares the four-line text under the active lease, and the Mac agent stores only the state needed to recover the exact submission. See the [Messages agent guide](../operations/MESSAGES_AGENT.md).
+The individual daily statement uses `employee-closing-template.ts` for bilingual display. The manager preview and Web PNG export continue using the shared display model. For daily text delivery, the queue freezes the selected employee's business date and month-to-date earnings. The delivery grant stores a token hash and TTL. The anonymous page uses that grant to open the saved day and read the employee’s current records for other dates through the current business date. The API prepares the four-line text under the active lease, and the Mac agent stores only the state needed to recover the exact submission. See the [Messages agent guide](../operations/MESSAGES_AGENT.md).
 
 ## Store data transfer boundary
 

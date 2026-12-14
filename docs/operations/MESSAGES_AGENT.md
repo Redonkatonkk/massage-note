@@ -30,7 +30,7 @@ Daily statements and employee subtotals show Delivered, Sent · delivery unconfi
 
 Receipt reconciliation runs independently every minute, including after restarts and during cooldown. It checks the exact outbound task and recipient for up to 30 days and stops on delivery confirmation. A late Sent or Delivered receipt updates a task that was awaiting review. When devices disagree, the recipient’s phone can confirm actual receipt. Apply the NAS migration and update Web/API before upgrading the installed Mac agent.
 
-The API prepares the daily text under the current lease using the queued amount and the configured HTTPS Web origin. Its first three lines identify the employee, business date and confirmed income. The fourth gives the personal snapshot link. The Mac agent stores the prepared text in restricted local storage for resuming receipt observation. The production page opens the queued date and allows history reads for the same employee.
+The API prepares the daily text under the current lease using the queued amount and the configured HTTPS Web origin. Its first three lines identify the employee, business date and confirmed income. The fourth gives the personal snapshot link. The Mac agent stores the prepared text in restricted local storage for resuming receipt observation. The page opens the queued date and lets the employee browse their own earnings through the store’s current business date.
 
 Payroll interval statements use a separate 14-day share workflow. The agent handles personal daily texts and employee subtotal images.
 

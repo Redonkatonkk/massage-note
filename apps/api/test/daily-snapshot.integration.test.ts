@@ -2,9 +2,11 @@ import { createHash, randomInt, randomUUID } from "node:crypto";
 import { ForbiddenException, NotFoundException } from "@nestjs/common";
 import { CLOSING_DELIVERY_TEXT_PROTOCOL, DAILY_SNAPSHOT_TTL_MS } from "@massage-note/contracts";
 import type { User } from "@massage-note/database";
+import { businessDateFor } from "@massage-note/domain";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { deviceTimeContext } from "../src/common/device-time.js";
 import { IdempotencyService } from "../src/common/idempotency.service.js";
+import { dateAtUtc } from "../src/common/utc-date.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { ClosingDeliveriesService } from "../src/finance/closing-deliveries.service.js";
 import { ClosingsService } from "../src/finance/closings.service.js";
@@ -32,6 +34,9 @@ const phone = "+12025550101";
 const anchor = "2026-10-10";
 const prior = "2026-10-02";
 const first = "2026-09-30";
+const firstHandoff = "2026-09-29";
+const later = "2026-10-11";
+const nextMonth = "2026-11-01";
 
 async function record(date: string, employeeMembershipId = employee, hour = "16", confirmed = true) {
   const saved = await work.create(owner, storeId, {
@@ -61,6 +66,11 @@ describe.skipIf(!enabled).sequential("Employee daily snapshot and text delivery"
     await prisma.serviceItem.create({ data: {
       id: serviceItemId, storeId, fullName: "Body massage", shortName: "Body", durationMinutes: 60,
       priceCents: 10000n, position: 0, priceOptions: { create: { durationMinutes: 60, priceCents: 10000n, position: 0 } },
+    } });
+    const handoff = await record(firstHandoff, other);
+    await prisma.workRecord.update({ where: { id: handoff.id }, data: {
+      handoffRecipientMembershipId: employee, handoffAmountCents: 500n, handoffPaidBusinessDate: dateAtUtc(firstHandoff),
+      handoffFromDrawer: true,
     } });
     await record(first);
     priorRecordId = (await record(prior)).id;
@@ -126,9 +136,10 @@ describe.skipIf(!enabled).sequential("Employee daily snapshot and text delivery"
       expect(await prisma.employeeDailySnapshotShare.findUnique({ where: { deliveryId: claim!.id } })).toEqual(grant);
 
       const initial = await shares.read(accessHeader, undefined);
+      const today = businessDateFor({ startAt: new Date(), timezone: "America/New_York" });
       expect(initial).toMatchObject({
         snapshot: { businessDate: anchor, isClosed: true, employee: { confirmedIncomeCents: 9300 } },
-        minDate: first, maxDate: anchor, locale: "zh_CN", expiresAt: grant.expiresAt.toISOString(),
+        minDate: firstHandoff, maxDate: today, locale: "zh_CN", expiresAt: grant.expiresAt.toISOString(),
         monthToDate: { dateFrom: "2026-10-01", dateTo: anchor, cashIncomeCents: 6800, nonCashIncomeCents: 11800, totalIncomeCents: 18600 },
       });
       expect(initial.snapshot.records.map(row => row.status)).toEqual(["CONFIRMED", "PENDING_PAYMENT"]);
@@ -146,14 +157,41 @@ describe.skipIf(!enabled).sequential("Employee daily snapshot and text delivery"
       const empty = await shares.read(accessHeader, "2026-10-03");
       expect(empty.snapshot.records).toEqual([]);
       expect(empty.monthToDate.totalIncomeCents).toBe(9300);
-      expect((await shares.read(accessHeader, first)).monthToDate).toMatchObject({ dateFrom: "2026-09-01", totalIncomeCents: 9300 });
+      expect(await shares.read(accessHeader, firstHandoff)).toMatchObject({
+        snapshot: { records: [], employee: { confirmedIncomeCents: 500 }, handoffEarnings: [{ amountCents: 500 }] },
+      });
+      expect((await shares.read(accessHeader, first)).monthToDate).toMatchObject({ dateFrom: "2026-09-01", totalIncomeCents: 9800 });
+
+      // Records added after issuing the SMS are available through the same token.
+      await record(later);
+      await record(later, other);
+      await record("2026-10-12", other);
+      await record(nextMonth);
+      await cash.settle(owner, storeId, nextMonth, employee, { version: 0 }, randomUUID(), randomUUID());
+      await closings.close(owner, storeId, nextMonth, { force: false }, randomUUID(), randomUUID());
+      const laterDay = await shares.read(accessHeader, later);
+      expect(laterDay).toMatchObject({
+        snapshot: { businessDate: later, isClosed: false, employee: { confirmedIncomeCents: 9300 } },
+        monthToDate: { dateTo: later, totalIncomeCents: 27900 },
+      });
+      expect(laterDay.snapshot.records).toHaveLength(1);
+      expect(await shares.read(accessHeader, nextMonth)).toMatchObject({
+        snapshot: { businessDate: nextMonth, isClosed: true, employee: { confirmedIncomeCents: 9300 } },
+        monthToDate: { dateFrom: nextMonth, dateTo: nextMonth, totalIncomeCents: 9300 },
+      });
       await expect(shares.calendar(accessHeader, "2026-10")).resolves.toEqual({
-        dates: ["2026-10-04"],
+        dates: ["2026-10-04", later],
         closedDates: [{ date: prior, revenueCents: 9300 }, { date: anchor, revenueCents: 9300 }],
       });
-      await expect(shares.calendar(accessHeader, "2026-11")).rejects.toThrow(NotFoundException);
-      await expect(shares.read(accessHeader, "2026-10-11")).rejects.toThrow(NotFoundException);
-      await expect(shares.read(accessHeader, "2026-09-29")).rejects.toThrow(NotFoundException);
+      await expect(shares.calendar(accessHeader, "2026-11")).resolves.toEqual({
+        dates: [], closedDates: [{ date: nextMonth, revenueCents: 9300 }],
+      });
+      const future = dateAtUtc(today);
+      future.setUTCDate(future.getUTCDate() + 1);
+      await expect(shares.read(accessHeader, future.toISOString().slice(0, 10))).rejects.toThrow(NotFoundException);
+      future.setUTCMonth(future.getUTCMonth() + 1, 1);
+      await expect(shares.calendar(accessHeader, future.toISOString().slice(0, 7))).rejects.toThrow(NotFoundException);
+      await expect(shares.read(accessHeader, "2026-09-28")).rejects.toThrow(NotFoundException);
       await expect(shares.read(token, undefined)).rejects.toThrow(NotFoundException);
       await expect(shares.read(`Bearer ${"A".repeat(43)}`, undefined)).rejects.toThrow(NotFoundException);
 

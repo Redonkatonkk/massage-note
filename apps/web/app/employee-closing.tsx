@@ -167,6 +167,20 @@ export function EmployeeClosingSummary({ preview: initialPreview, refreshPreview
   return (
     <section className="employee-closing-card" aria-label={`${employee.displayName}个人日结`}>
       <div className="employee-closing-toolbar">
+        <section className="employee-closing-handoff" aria-label={t("今日应发现金")}>
+          <article aria-live="polite">
+            <span>{t("今日应发现金")}</span>
+            <strong>{formatUsdPrecise(cashDue, locale)}</strong>
+          </article>
+          {cashDue === 0 && !cashSettled ? (
+            <span className="status-chip">{t("已结")}</span>
+          ) : canSend && preview.records.length > 0 && (
+            <button className={cashSettled ? "secondary-action" : "primary-action"} type="button"
+              disabled={settlingCash} data-motion-busy={settlingCash} onClick={() => void toggleCashSettlement()}>
+              {t(settlingCash ? "正在保存…" : cashSettled ? "取消已结现金" : "已结现金")}
+            </button>
+          )}
+        </section>
         <div className="employee-closing-image-actions">
           <button className="primary-action" type="button" disabled={generating} data-motion-busy={generating} onClick={() => void createImage()}>{generating ? "正在生成…" : generated ? "重新生成图片" : "生成日结图片"}</button>
           {generated && <button className="secondary-action" type="button" onClick={() => void saveImage()}>保存到相册 / 分享</button>}
@@ -176,19 +190,6 @@ export function EmployeeClosingSummary({ preview: initialPreview, refreshPreview
         {imageError && <p className="form-error" role="alert">{imageError}</p>}
       </div>
       <EmployeeClosingStatement snapshot={preview} locale={locale} />
-
-      <section className="employee-closing-handoff" aria-label={t("今日应发现金")}>
-        <article aria-live="polite">
-          <span>{t("今日应发现金")}</span>
-          <strong>{formatUsdPrecise(cashDue, locale)}</strong>
-        </article>
-        {canSend && preview.records.length > 0 && (
-          <button className={cashSettled ? "secondary-action" : "primary-action"} type="button"
-            disabled={settlingCash} data-motion-busy={settlingCash} onClick={() => void toggleCashSettlement()}>
-            {t(settlingCash ? "正在保存…" : cashSettled ? "取消已结现金" : "已结现金")}
-          </button>
-        )}
-      </section>
 
       {generated && <figure className="employee-closing-image-preview" data-motion-content><img src={generated.url} alt={`${employee.displayName}的个人日结图片预览`} /><figcaption>图片包含全部逐笔记工；手机可通过系统分享菜单保存到相册。</figcaption></figure>}
     </section>

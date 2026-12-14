@@ -69,8 +69,15 @@ it("个人日结只显示一个应发金额，合并未付的原规则工资，�
     payout: { ...payout, dailyCashCents: 0 } };
   vi.mocked(apiRequest).mockResolvedValueOnce(paid.cashSettlement).mockResolvedValueOnce(paid)
     .mockResolvedValueOnce(pending.cashSettlement).mockResolvedValueOnce(pending);
+  await render({ ...pending, payout: { ...payout, dailyCashCents: 0, legacyDailyCashCents: 0 } }, true);
+  const automatic = container.querySelector(".employee-closing-handoff")!;
+  expect(automatic.textContent).toBe("今日应发现金$0.00已结");
+  expect(automatic.querySelector("button")).toBeNull();
+  expect(apiRequest).not.toHaveBeenCalled();
   await render(pending, true);
   const section = container.querySelector(".employee-closing-handoff")!;
+  expect(section.parentElement?.classList.contains("employee-closing-toolbar")).toBe(true);
+  expect(section.nextElementSibling?.classList.contains("employee-closing-image-actions")).toBe(true);
   expect(section.textContent).toBe("今日应发现金$190.00已结现金");
   await click("已结现金");
   expect(section.textContent).toBe("今日应发现金$0.00取消已结现金");

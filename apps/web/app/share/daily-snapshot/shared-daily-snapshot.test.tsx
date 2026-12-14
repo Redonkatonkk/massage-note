@@ -95,6 +95,24 @@ it("keeps date controls mounted, hides mismatched totals, and ignores a supersed
   expect(button("October 25, 2026").disabled).toBe(false);
 });
 
+it("opens the SMS date and lets the employee view later days through the same link", async () => {
+  request.mockImplementation(async input => {
+    const url = new URL(String(input));
+    if (url.pathname.endsWith("/calendar")) return calendarResponse();
+    return response(url.searchParams.get("date") ?? "2026-11-14");
+  });
+
+  await open();
+  expect(earnings()).toBe("$95.00");
+  expect(button("November 14, 2026").getAttribute("aria-pressed")).toBe("true");
+  await act(async () => button("Next day").click());
+  expect(earnings()).toBe("$265.00");
+  await act(async () => button("November 16, 2026").click());
+  expect(earnings()).toBe("$124.00");
+  expect(button("Next day").disabled).toBe(true);
+  expect(window.location.hash).toBe(`#${token}`);
+});
+
 it("retries a temporary error, then removes the personal statement at expiry", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-16T20:00:00Z"));

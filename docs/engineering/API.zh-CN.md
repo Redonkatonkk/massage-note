@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`1.79.3`
+> 适用版本：`1.80.0`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -357,7 +357,7 @@ START 的开始时间由 API 从 rawText 解析，使用店铺时区及 occurred
 | POST | `/closing-delivery-agent/jobs/claim` | 代理提交 `X-Closing-Delivery-Protocol: text-v1`，领取 `deliveryMode: TEXT` 的个人日结任务。 |
 | POST | `/closing-delivery-agent/jobs/:deliveryId/prepare-text` | 已授权代理提交 `{ leaseToken }`，符合发送条件时获取 `{ authorized: true, text }`。遇到已取消或不符合条件的任务时返回 `{ authorized: false }`。 |
 
-快照接口启用限流并使用 `Cache-Control: no-store`。令牌有效期为 14 天，绑定店铺、收件人和发送任务。无效、过期和失去资格的链接返回不可用。查询只接受员工本人可查看的历史日期，最晚到短信对应的营业日。已有授权、完成和回执接口支持恢复之前的提交。
+快照接口启用限流并使用 `Cache-Control: no-store`。令牌有效期为 14 天，绑定店铺、收件人和发送任务。无效、过期和失去资格的链接返回不可用。可查范围从短信营业日、本人的首条有效记工及首次收到交接收入三者中最早的一天起，至店铺时区的当前营业日。短信对应的日期使用排队时保存的快照和本月至今金额，其他日期读取该员工所选日的当前记录。已有授权、完成和回执接口支持恢复之前的提交。
 
 ### 今日看板顶部总收入
 

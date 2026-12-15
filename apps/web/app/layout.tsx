@@ -18,7 +18,7 @@ import "./interaction-motion.css";
 import { StandaloneToolbar } from "./workspace-menu";
 import { WorkRecordFeedbackProvider } from "./work-record-feedback";
 import { DecisionProvider } from "./decision-dialog";
-import { isAppLocale } from "../lib/i18n";
+import { DEFAULT_LOCALE, isAppLocale, LOCALE_COOKIE } from "../lib/locale";
 import { LanguageProvider } from "./language-provider";
 import { NetworkStatus } from "./network-status";
 import { ScrollBoundaryGuard } from "./scroll-boundary-guard";
@@ -42,9 +42,9 @@ export const viewport: Viewport = {
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  const preferences = isPortfolioDemo ? undefined : await cookies();
-  const savedLocale = isPortfolioDemo ? "en-US" : preferences?.get("massage_note_locale")?.value;
-  const initialLocale = isAppLocale(savedLocale) ? savedLocale : "zh-CN";
+  const buildLocale = isPortfolioDemo ? "en-US" : process.env.MASSAGE_NOTE_STATIC_LOCALE;
+  const savedLocale = buildLocale ?? (await cookies()).get(LOCALE_COOKIE)?.value;
+  const initialLocale = isAppLocale(savedLocale) ? savedLocale : DEFAULT_LOCALE;
   return (
     <html lang={initialLocale} suppressHydrationWarning={isPortfolioDemo}>
       <body>

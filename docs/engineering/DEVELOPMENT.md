@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](DEVELOPMENT.zh-CN.md)**
 
-> Applies to version: `1.81.0`
+> Applies to version: `1.82.1`
 
 This guide describes the current repository’s development workflow. See [`PRODUCT.md`](../product/PRODUCT.md) for business rules, [`ARCHITECTURE.md`](ARCHITECTURE.md) for code boundaries, and [`API.md`](API.md) for HTTP details.
 
@@ -40,6 +40,8 @@ http://localhost:4000/api/v1/health/ready
 ```
 
 For the operating boundaries of Firebase, OpenAI and optional MiniMax transcription, see [Security Instructions](../operations/SECURITY.md); when Firebase is not available locally, development login must be explicitly enabled on both the Web and API sides. Reason: One-sided enablement cannot establish a development session, and production authentication is protected by force-off logic.
+
+For the isolated Workers build, D1 transaction tests and NAS route comparison, see the [Cloudflare migration candidate](../operations/CLOUDFLARE.md).
 
 ## Daily earnings snapshot
 

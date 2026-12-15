@@ -4,6 +4,14 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 1.82.1 — 2026-12-15
+
+- Deduct drawer-funded handoff splits from the Business overview total on the payment date. Cash balance details show each payment, and the original worker’s statements identify splits paid from the drawer.
+
+## 1.82.0 — 2026-12-15
+
+- Add the Cloudflare migration candidate with bilingual business Web exports, Durable Object rate limiting, D1 transaction tests, and NAS route and PostgreSQL schema inventories.
+
 ## 1.81.0 — 2026-12-15
 
 - Highlighted work records now count toward rotation and stay on the left by default. Store settings can automatically exclude new highlights, and record details allow manual overrides.

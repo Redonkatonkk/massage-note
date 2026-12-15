@@ -1,11 +1,7 @@
-export type AppLocale = "zh-CN" | "en-US";
+import { LOCALE_COOKIE, type AppLocale } from "./locale";
 
-export const LOCALE_COOKIE = "massage_note_locale";
-export const LOCALE_STORAGE_KEY = "massage_note_locale";
-
-export function isAppLocale(value: unknown): value is AppLocale {
-  return value === "zh-CN" || value === "en-US";
-}
+export { isAppLocale, LOCALE_COOKIE, type AppLocale } from "./locale";
+export const LOCALE_STORAGE_KEY = LOCALE_COOKIE;
 
 const ENGLISH_TRANSLATIONS: Record<string, string> = {
   "员工状态": "Employee status",
@@ -361,7 +357,7 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
   "说明": "Info",
   "营业额（折扣后）": "Revenue (after discounts)",
   "折后服务金额＋礼物卡销售实际收款": "Service revenue after discounts + gift card sales collected",
-  "店铺收入＋店长收入＋经理收入；已加卖卡实收、减礼物卡使用的大费和小费": "Store income + owner and manager earnings; includes gift card sales minus service and tip redemptions",
+  "店铺收入＋店长收入＋经理收入－当日钱匣实付接手分成": "Store income + owner and manager earnings − handoff splits paid from the drawer that day",
   "礼物卡总额": "Gift card total",
   "周一": "Monday", "周二": "Tuesday", "周三": "Wednesday", "周四": "Thursday", "周五": "Friday", "周六": "Saturday", "周日": "Sunday",
   "现金余额": "Cash balance",
@@ -1985,7 +1981,7 @@ Object.assign(ENGLISH_TRANSLATIONS, {
   "分给谁": "Recipient",
   "请选择收款员工": "Select a recipient",
   "分成实付金额（美元）": "Cash split paid (USD)",
-  "实付后扣店内现金余额": "Deducts from the store cash balance",
+  "实付后扣店内现金余额及实付日总收入": "Deducts from the store cash balance and total income on the payment date",
   "实付后扣本单员工现金收入": "Deducts from the employee’s cash earnings for this record",
   "确认客人付款后才可登记接手分成": "Confirm the customer payment before recording a handoff split",
   "请选择另一位员工收取分成": "Select another employee to receive the split",
@@ -1996,6 +1992,7 @@ Object.assign(ENGLISH_TRANSLATIONS, {
   "分成实付日已经日结，请先取消该日的日结": "Reopen the business day when the split was paid",
   "收到接手分成": "Handoff split received",
   "付出接手分成": "Handoff split paid",
+  "钱匣代付接手分成": "Handoff split paid from drawer",
   "接手分成已付": "Handoff split already paid",
   "已保存的收款员工": "Saved recipient",
   "礼物卡大费（美元）": "Gift card service fees (USD)",

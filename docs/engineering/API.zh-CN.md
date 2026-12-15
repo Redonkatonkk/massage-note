@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`1.81.0`
+> 适用版本：`1.82.1`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -260,7 +260,7 @@ Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提�
 
 占位使用原 DELETE 和 restore 接口，保留权限、营业日锁、版本、幂等、审计和 outbox，不回退现金结清；PATCH、save 和 confirm-payment 返回 `400 PLACEHOLDER_READ_ONLY`。回收站可由管理者恢复。数据库通过新增前向迁移扩展状态并限制占位的业务字段；旧服务记录及创建请求保持兼容。保留原因：删除恢复仍是受控写入，无业务内容的占位不能被普通编辑或付款入口补造成服务。
 
-**已付接手分成。** 详细新建和合并保存请求可传 `handoffSplit: { recipientMembershipId, amountCents }`。省略时保留，传 `null` 时清除。响应返回可空的 `handoffRecipientMembershipId`、`handoffAmountCents`、`handoffPaidBusinessDate` 和 `handoffFromDrawer`。服务端确定登记日及原单所属人员对应的现金来源。个人日结和区间结算预览以可选的 `handoffEarnings` 返回带正负号的现金收入及实付营业日。退回待结账时清空分成。软删除停止计入，恢复时沿用原实付日。
+**已付接手分成。** 详细新建和合并保存请求可传 `handoffSplit: { recipientMembershipId, amountCents }`。省略时保留，传 `null` 时清除。响应返回可空的 `handoffRecipientMembershipId`、`handoffAmountCents`、`handoffPaidBusinessDate` 和 `handoffFromDrawer`。服务端确定登记日及原单所属人员对应的现金来源。个人日结和区间结算预览以可选的 `handoffEarnings` 返回带正负号的金额及实付营业日。分出方的 `fromDrawer: true` 表示钱匣代付，仅在个人明细展示。退回待结账时清空分成。软删除停止计入，恢复时沿用原实付日。
 
 ## 财务查询参数
 
@@ -362,7 +362,7 @@ START 的开始时间由 API 从 rawText 解析，使用店铺时区及 occurred
 
 ### 今日看板顶部总收入
 
-`GET /stores/:storeId/boards/:businessDate` 的顶层 `statistics.totalIncomeCents` 由服务端整数美分计算：`storeIncomeCents + 店长大费工资及小费 + 所有经理大费工资及小费`。成员角色按当前记录关联成员读取，不依赖行是否隐藏；使用看板相同的未删除记录范围（包含待结账已知工资和小费），员工历史仍限定本人。看板不查询支出，不返回日均支出字段；支出账目变更不改变该总收入。该字段不额外加入礼物卡净收入或扣除信用卡手续费，区别于 `finance/summary` 的总结算字段。顶部营业额读取新增的 `revenueCents = discountedFeePerformanceCents - giftCardServiceCents + giftCardSalesAmountCents`；原 `discountedFeePerformanceCents` 仍仅为折后服务业绩，礼物卡总额读取 `giftCardSalesAmountCents`。
+`GET /stores/:storeId/boards/:businessDate` 的顶层 `statistics.totalIncomeCents` 以整数美分返回。它合计 `storeIncomeCents`、店长与所有经理的大费工资及小费，再扣除在所选营业日实付的钱匣接手分成。扣款独立于现金余额开关。成员角色按当前记录关联成员读取，不依赖行是否隐藏；使用看板相同的未删除记录范围（包含待结账已知工资和小费），员工历史仍限定本人。看板不查询支出，不返回日均支出字段；支出账目变更不改变该总收入。该字段不额外加入礼物卡净收入或扣除信用卡手续费，区别于 `finance/summary` 的总结算字段。顶部营业额读取新增的 `revenueCents = discountedFeePerformanceCents - giftCardServiceCents + giftCardSalesAmountCents`；原 `discountedFeePerformanceCents` 仍仅为折后服务业绩，礼物卡总额读取 `giftCardSalesAmountCents`。
 
 礼物卡对记工页总收入、财务每日小计及财务总结算均只影响一次：卖卡按实际收款增加，用卡按大费与小费合计减少；这些收支已包含在店铺收入中，礼物卡净收入字段只用于展示组成，不再次加减。财务总结算继续扣除信用卡手续费；记工页及每日小计保留手续费前口径，支出页面独立计算。保留原因：收入和成本各自核对，礼卡组成不能再次增加总收入。
 

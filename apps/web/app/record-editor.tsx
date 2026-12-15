@@ -910,7 +910,7 @@ export function RecordEditor({
           <NumericInput inputMode="decimal" value={handoffAmount} disabled={busy || dayClosed}
             onChange={event => setHandoffAmount(event.target.value)} />
         </label>
-        <p className="empty-note">{handoffFromDrawer ? "实付后扣店内现金余额" : "实付后扣本单员工现金收入"}</p>
+        <p className="empty-note">{handoffFromDrawer ? "实付后扣店内现金余额及实付日总收入" : "实付后扣本单员工现金收入"}</p>
       </div>}
     </section>
   );

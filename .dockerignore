@@ -1,7 +1,10 @@
 node_modules
 **/node_modules
 **/.next
+**/.next-cloudflare
+**/.wrangler
 **/dist
+apps/cloudflare/dist-build-*
 coverage
 .pnpm-store
 .git

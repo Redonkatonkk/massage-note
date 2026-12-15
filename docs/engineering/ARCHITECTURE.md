@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](ARCHITECTURE.zh-CN.md)**
 
-> Verified against version: `1.81.0`
+> Verified against version: `1.82.1`
 
 Massage note is a TypeScript modular monolith managed by the pnpm workspace. Web, API and shared packages are developed and tested in the same repository. Production can be run as a Web/API dual container or simultaneously in a Synology single image.
 
@@ -282,7 +282,7 @@ The board and Finance share [delivery polling](../../apps/web/app/use-closing-de
 
 <a id="店铺支出数据流"></a>
 
-Handoff splits are stored on confirmed work records with the recipient, cents, posting date and cash source. Work-record updates lock affected work and posting dates. The transaction records changes, and audit outbox events refresh both dates. Cash balance reads drawer-funded splits by posting date. Personal and payroll statements read signed earnings by the work date. Amounts already paid stay outside the normal wage payout balances.
+Handoff splits are stored on confirmed work records with the recipient, cents, posting date and cash source. Work-record updates lock affected work and posting dates. The transaction records changes, and audit outbox events refresh both dates. Cash balance and Business overview total income read drawer-funded splits by payment date. Personal and payroll statements read signed entries by work date. The payer’s drawer-funded entry is informational. Amounts already paid stay outside the normal wage payout balances.
 
 ## Store expenses
 

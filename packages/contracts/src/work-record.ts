@@ -214,6 +214,7 @@ export const handoffEarningSchema = z.object({
   paidBusinessDate: businessDateSchema,
   counterpartyName: z.string(),
   amountCents: z.number().int(),
+  fromDrawer: z.literal(true).optional(),
 });
 export type HandoffEarning = z.output<typeof handoffEarningSchema>;
 

@@ -145,7 +145,7 @@ export function SettlementRecords({ preview }: { preview: EmployeeSettlementStat
                 <strong>{locale === "en-US" ? `${day.records.length} records` : `${day.records.length} 笔记工`}</strong>
               </header>
               {!!day.handoffEarnings?.length && <dl className="handoff-earnings">{day.handoffEarnings.map(entry => <div key={entry.recordId}>
-                <dt>{entry.amountCents > 0 ? "收到接手分成" : "付出接手分成"} · {entry.counterpartyName} · <time dateTime={entry.paidBusinessDate}>{entry.paidBusinessDate}</time></dt>
+                <dt>{entry.fromDrawer ? "钱匣代付接手分成" : entry.amountCents > 0 ? "收到接手分成" : "付出接手分成"} · {entry.counterpartyName} · <time dateTime={entry.paidBusinessDate}>{entry.paidBusinessDate}</time></dt>
                 <dd>{money(entry.amountCents)}</dd>
               </div>)}</dl>}
               <div className="employee-settlement-day-track" aria-label={locale === "en-US" ? `${day.businessDate} records and summary` : `${day.businessDate} 记工与总结`}>

@@ -501,11 +501,11 @@ it("主表操作与读取失败都使用中央浮层，提示不插入页面布�
   expect([...container.children].map(node => [node.tagName, node.className])).toEqual(layout);
 });
 
-it.each([true, false])("总收入读取服务端结果并显示原收入公式，宽屏=%s", async wideLayout => {
+it.each([true, false])("总收入读取服务端结果并注明钱匣分成扣款，宽屏=%s", async wideLayout => {
   props.wideLayout = wideLayout;
   props.board.statistics = { ...props.board.statistics, totalIncomeCents: -1234 };
   await render();
-  const metric = [...container.querySelectorAll<HTMLElement>("[title]")].find(node => node.title === "店铺收入＋店长收入＋经理收入；已加卖卡实收、减礼物卡使用的大费和小费");
+  const metric = [...container.querySelectorAll<HTMLElement>("[title]")].find(node => node.title === "店铺收入＋店长收入＋经理收入－当日钱匣实付接手分成");
   expect(metric).toBeDefined(); expect(metric!.textContent).toContain(formatUsd(-1234));
   expect(metric!.title).not.toContain("支出");
   props.membership.role = "EMPLOYEE";
@@ -1619,6 +1619,21 @@ describe("经营概览的现金余额", () => {
     request.mockResolvedValueOnce([]);
     await click("查看 Morgan 2026-10-02 的记工", payments);
     expect(request).toHaveBeenCalledWith("/stores/store/boards/2026-10-02/members/member-c/work-records");
+  });
+
+  it("跨重置日的接手分成逐笔显示实际付款日期和原记工日期", async () => {
+    props.board.statistics.cashBalance = {
+      ...balance, balanceCents: 47700,
+      breakdown: {
+        openingCents: 50000, serviceReceiptsCents: 0, giftCardReceiptsCents: 0, retainedTipsCents: 0,
+        payrollPaidCents: 0, handoffPaidCents: 2300, workDays: [],
+        payments: [{ id: "split", kind: "HANDOFF", date: "2026-10-06", name: "Robin", periodStart: "2026-10-04", periodEnd: "2026-10-04", amountCents: 2300 }],
+      },
+    };
+    await render();
+    await click("查看现金余额明细", container.querySelector(".board-summary-details")!);
+    const payment = document.querySelector('.cash-balance-dialog[open] [aria-label="接手分成实付明细"] li');
+    expect(payment?.textContent).toBe("Robin实付日 2026-10-06记工日 2026-10-04-$23.00");
   });
 });
 

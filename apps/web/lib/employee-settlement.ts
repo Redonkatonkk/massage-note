@@ -85,8 +85,10 @@ export function groupEmployeeSettlementRecordsByDay(
       businessDate: entry.businessDate, records: [], summary: emptySummary(),
     };
     (day.handoffEarnings ??= []).push(entry);
-    day.summary.cashIncomeCents += entry.amountCents;
-    day.summary.totalIncomeCents += entry.amountCents;
+    if (!entry.fromDrawer) {
+      day.summary.cashIncomeCents += entry.amountCents;
+      day.summary.totalIncomeCents += entry.amountCents;
+    }
     groups.set(entry.businessDate, day);
   }
   return [...groups.values()].sort((left, right) => left.businessDate.localeCompare(right.businessDate));

@@ -57,4 +57,13 @@ describe("groupEmployeeSettlementRecordsByDay", () => {
   it("空记录返回空的日期列表", () => {
     expect(groupEmployeeSettlementRecordsByDay([])).toEqual([]);
   });
+
+  it("个人小计只扣员工自付的分成，钱匣代付只出明细", () => {
+    const work = record("work", "2026-08-31", "2026-08-31T17:00:00.000Z", 10_000);
+    const employeePayment = { recordId: "paid", businessDate: work.businessDate, paidBusinessDate: work.businessDate, counterpartyName: "Taylor", amountCents: -700 };
+    const drawerPayment = { ...employeePayment, recordId: "drawer", amountCents: -1_500, fromDrawer: true } as const;
+    const [day] = groupEmployeeSettlementRecordsByDay([work], [employeePayment, drawerPayment]);
+    expect(day?.handoffEarnings).toEqual([employeePayment, drawerPayment]);
+    expect(day?.summary).toMatchObject({ cashIncomeCents: 4400, totalIncomeCents: 4400 });
+  });
 });

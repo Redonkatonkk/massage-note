@@ -23,6 +23,9 @@ __pycache__/
 *.lbpkg
 
 .next-demo/
+.next-cloudflare/
+.wrangler/
+apps/cloudflare/dist-build-*/
 
 # Local taste-skill direction sheets
 .taste-skill/

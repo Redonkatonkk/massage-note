@@ -15,6 +15,7 @@ import {
   hasStoreCapability,
 } from "@massage-note/domain";
 import { PrismaService } from "../database/prisma.service.js";
+import { drawerHandoffPaidCents } from "../finance/handoff-splits.js";
 import { personalClosingCashDue, personalClosingPaymentRecord } from "../finance/personal-closing-payment.js";
 import { payrollPayoutHistory, payrollPayoutRulesOn } from "../finance/payroll-payout-rules.js";
 import { dailyPayouts } from "../finance/settlement-payout-state.js";
@@ -356,9 +357,12 @@ export class BoardQueries {
     }
     statistics.storeIncomeCents = calculateStoreIncome(statistics);
     const cashChangeCents = mayReadStoreFinance ? savedCashChange(closing?.totalsSnapshotJson) : null;
-    const cashBalance = mayReadStoreFinance && (closing || businessDate === currentDate)
-      ? await this.prisma.$transaction(transaction => readBoardCashBalance(transaction, storeId, businessDate), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
-      : null;
+    const [cashBalance, drawerHandoffPaid] = mayReadStoreFinance
+      ? await this.prisma.$transaction(transaction => Promise.all([
+        closing || businessDate === currentDate ? readBoardCashBalance(transaction, storeId, businessDate) : null,
+        drawerHandoffPaidCents(transaction, storeId, { equals: dateAtUtc(businessDate) }),
+      ]), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
+      : [null, 0n] as const;
     return {
       id: board?.id ?? null,
       storeId,
@@ -387,6 +391,7 @@ export class BoardQueries {
         revenueCents: calculateRevenue({ ...statistics, giftCardServiceCents }),
         totalIncomeCents: calculateBoardTotalIncome({
           storeIncomeCents: statistics.storeIncomeCents,
+          drawerHandoffPaidCents: drawerHandoffPaid,
           workers: records.filter((record) => record.status !== "PLACEHOLDER").map((record) => ({
             role: record.employee.role,
             incomeCents: record.totalLargeFeeWageCents + (record.totalTipCents ?? 0n),

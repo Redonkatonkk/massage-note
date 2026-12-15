@@ -64,6 +64,23 @@ jobs:
         if: github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && !inputs.build_nas_image)
         run: pnpm build
 
+  verify-cloudflare:
+    name: Verify Cloudflare candidate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 11.9.0 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @massage-note/contracts --filter @massage-note/domain build
+      - run: pnpm cloudflare:build
+      - run: pnpm exec tsc -p apps/cloudflare/tsconfig.json && pnpm cloudflare:routes && pnpm cloudflare:test
+      - run: pnpm exec wrangler deploy --dry-run --config apps/cloudflare/wrangler.jsonc
+
   build-nas-image:
     name: Build NAS image
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || inputs.build_nas_image)

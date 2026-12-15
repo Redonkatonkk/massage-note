@@ -1,6 +1,6 @@
 {
   "name": "massage-note",
-  "version": "1.81.0",
+  "version": "1.82.1",
   "private": true,
   "packageManager": "pnpm@11.9.0",
   "scripts": {
@@ -27,11 +27,16 @@
     "db:deploy": "pnpm --filter @massage-note/database migrate:deploy",
     "demo:seed": "pnpm db:deploy && docker compose exec -T postgres psql -U massage -d massage_note < scripts/seed-local-demo.sql",
     "demo:build": "node scripts/build-portfolio-demo.mjs",
+    "cloudflare:build": "node scripts/build-cloudflare-web.mjs",
+    "cloudflare:routes": "node scripts/check-cloudflare-routes.mjs",
+    "cloudflare:test": "vitest run apps/cloudflare/tests",
     "demo:fixtures": "pnpm predev && pnpm --filter @massage-note/api build && node scripts/generate-portfolio-data.mjs"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261208.1",
     "@types/node": "24.10.0",
     "typescript": "5.9.3",
-    "vitest": "4.1.7"
+    "vitest": "4.1.7",
+    "wrangler": "4.173.1"
   }
 }

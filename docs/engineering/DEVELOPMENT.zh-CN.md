@@ -2,7 +2,7 @@
 
 **[English](DEVELOPMENT.md)** | **简体中文**
 
-> 适用版本：`1.81.0`
+> 适用版本：`1.82.1`
 
 本文只记录当前仓库的开发流程。业务含义看 [`PRODUCT.md`](../product/PRODUCT.zh-CN.md)，代码边界看 [`ARCHITECTURE.md`](ARCHITECTURE.zh-CN.md)，HTTP 细节看 [`API.md`](API.zh-CN.md)。
 
@@ -32,6 +32,8 @@ Web 固定使用 `http://localhost:3000`，用 `curl --fail` 确认可访问，�
 http://localhost:4000/api/v1/health
 http://localhost:4000/api/v1/health/ready
 ```
+
+隔离环境的 Workers 构建、D1 事务测试和 NAS 路由对照见 [Cloudflare 迁移候选](../operations/CLOUDFLARE.zh-CN.md)。
 
 Firebase、OpenAI 和可选的 MiniMax 转写的运行边界见 [安全说明](../operations/SECURITY.zh-CN.md)；本地没有 Firebase 时，Web 与 API 两侧须显式开启开发登录。保留原因：单侧启用不能建立开发会话，生产认证另由强制关闭逻辑保护。
 

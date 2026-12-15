@@ -650,12 +650,12 @@ function TodayBoardContent({
           <CustomerTypeMetric counts={board.statistics.customerTypeCounts ?? { newCount: 0, returningCount: 0, unmarkedCount: board.statistics.recordCount }} />
           {cashBalance?.enabled && <CashBalanceMetric key={`${board.storeId}:${board.businessDate}`} balance={cashBalance} businessDate={board.businessDate} storeId={board.storeId} />}
           <OverviewMetric title="营业额＋现金小费＋刷卡小费－员工应得" label="店铺收入" value={money(board.statistics.storeIncomeCents)} />
-          <OverviewMetric title="店铺收入＋店长收入＋经理收入；已加卖卡实收、减礼物卡使用的大费和小费" label="总收入" value={money(board.statistics.totalIncomeCents)} />
+          <OverviewMetric title="店铺收入＋店长收入＋经理收入－当日钱匣实付接手分成" label="总收入" value={money(board.statistics.totalIncomeCents)} />
         </div>
         <div className="board-mobile-metrics">
         <div className="summary-strip board-key-metrics">
           <OverviewMetric title="折后服务金额＋礼物卡销售实际收款" label="营业额（折扣后）" value={money(board.statistics.revenueCents)} />
-          <OverviewMetric title="店铺收入＋店长收入＋经理收入；已加卖卡实收、减礼物卡使用的大费和小费" label="总收入" value={money(board.statistics.totalIncomeCents)} />
+          <OverviewMetric title="店铺收入＋店长收入＋经理收入－当日钱匣实付接手分成" label="总收入" value={money(board.statistics.totalIncomeCents)} />
         </div>
         <details className="board-summary-details">
           <summary>更多汇总</summary>

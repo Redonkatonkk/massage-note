@@ -1,0 +1,23 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "massage-note-local-candidate",
+  "compatibility_date": "2026-12-15",
+  "main": "src/worker.ts",
+  "workers_dev": false,
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "RATE_LIMIT", "class_name": "ApiRateLimit" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ApiRateLimit"] }],
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "run_worker_first": ["/api", "/api/*", "/_mn-pages", "/_mn-pages/*", "/share", "/share/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "massage-note-local-candidate",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}

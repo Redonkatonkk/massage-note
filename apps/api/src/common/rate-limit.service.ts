@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
+import { apiRateLimitRule } from "@massage-note/contracts";
 import { HttpException, HttpStatus, Injectable, OnModuleDestroy } from "@nestjs/common";
 import type { Request } from "express";
 import { Redis } from "ioredis";
-
-type LimitRule = { name: string; maximum: number; windowSeconds: number };
 
 @Injectable()
 export class RateLimitService implements OnModuleDestroy {
@@ -20,7 +19,7 @@ export class RateLimitService implements OnModuleDestroy {
   }
 
   async check(request: Request) {
-    const rule = this.ruleFor(request);
+    const rule = apiRateLimitRule(request.method, request.path);
     if (!rule) return;
     const identity = createHash("sha256").update(request.ip || request.socket.remoteAddress || "unknown").digest("hex").slice(0, 24);
     const window = Math.floor(Date.now() / (rule.windowSeconds * 1_000));
@@ -54,18 +53,4 @@ export class RateLimitService implements OnModuleDestroy {
     if (this.redis && this.redis.status !== "end") this.redis.disconnect();
   }
 
-  private ruleFor(request: Request): LimitRule | null {
-    const path = request.path;
-    if (request.method === "POST" && (path.endsWith("/auth/session") || path.endsWith("/auth/dev-session") || path.endsWith("/auth/password"))) return { name: "login", maximum: 10, windowSeconds: 600 };
-    if (request.method === "POST" && path.endsWith("/auth/account-status")) return { name: "account-status", maximum: 30, windowSeconds: 600 };
-    if (path.startsWith("/api/v1/public/employee-settlements/")) return { name: "settlement-share", maximum: 120, windowSeconds: 60 };
-    if (path === "/api/v1/public/daily-snapshots" || path.startsWith("/api/v1/public/daily-snapshots/")) return { name: "daily-snapshot-share", maximum: 120, windowSeconds: 60 };
-    if (request.method === "POST" && path.endsWith("/ai/work/transcribe-segment")) return { name: "ai-voice-segment", maximum: 120, windowSeconds: 60 };
-    if (path.includes("/ai/")) return { name: "ai", maximum: 20, windowSeconds: 60 };
-    if (path.endsWith("/finance/export.csv") || path.endsWith("/data/export")) return { name: "export", maximum: 10, windowSeconds: 60 };
-    if (path.endsWith("/join-requests") && request.method === "POST") return { name: "join", maximum: 10, windowSeconds: 3_600 };
-    if (path.endsWith("/events")) return { name: "events", maximum: 60, windowSeconds: 60 };
-    if (["POST", "PATCH", "DELETE", "PUT"].includes(request.method)) return { name: "mutation", maximum: 120, windowSeconds: 60 };
-    return null;
-  }
 }

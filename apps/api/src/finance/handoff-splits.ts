@@ -12,7 +12,7 @@ export async function readHandoffEarnings(
       storeId, businessDate, status: "CONFIRMED", deletedAt: null, handoffAmountCents: { not: null },
       ...(membershipId ? { OR: [
         { handoffRecipientMembershipId: membershipId },
-        { employeeMembershipId: membershipId, handoffFromDrawer: false },
+        { employeeMembershipId: membershipId },
       ] } : {}),
     },
     select: {
@@ -36,15 +36,16 @@ export async function readHandoffEarnings(
     };
     const cents = Number(record.handoffAmountCents);
     add(record.handoffRecipient, { ...entry, amountCents: cents, counterpartyName: record.employee.displayName });
-    if (!record.handoffFromDrawer) {
-      add(record.employee, { ...entry, amountCents: -cents, counterpartyName: record.handoffRecipient.displayName });
-    }
+    add(record.employee, {
+      ...entry, amountCents: -cents, counterpartyName: record.handoffRecipient.displayName,
+      ...(record.handoffFromDrawer ? { fromDrawer: true } : {}),
+    });
   }
   return groups;
 }
 
 export function netHandoffEarnings(entries: readonly HandoffEarning[]) {
-  return entries.reduce((sum, entry) => sum + BigInt(entry.amountCents), 0n);
+  return entries.reduce((sum, entry) => entry.fromDrawer ? sum : sum + BigInt(entry.amountCents), 0n);
 }
 
 export function drawerHandoffWhere(storeId: string, handoffPaidBusinessDate: Prisma.DateTimeNullableFilter): Prisma.WorkRecordWhereInput {

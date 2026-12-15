@@ -37,6 +37,7 @@ export function CashBalanceMetric({ balance, businessDate, storeId }: { balance:
     : balance.resetDate && `${t("重置日：")}${balance.resetDate}`;
   const value = balance.balanceCents === null ? "—" : money(balance.balanceCents);
   const breakdown = balance.breakdown;
+  const handoffPayments = breakdown?.payments.filter(payment => payment.kind === "HANDOFF") ?? [];
 
   return <OverviewMetric label="现金余额" value={value} note={note ?? ""}>
     <div className="cash-balance-metric__footer">
@@ -65,6 +66,19 @@ export function CashBalanceMetric({ balance, businessDate, storeId }: { balance:
           <div><dt>{text("钱匣支付的接手分成", "Cash drawer handoff split")}</dt><dd>{change(-breakdown.handoffPaidCents)}</dd></div>
           <div className="cash-balance-dialog__total"><dt>{text("现金余额", "Cash balance")}</dt><dd>{value}</dd></div>
         </dl>
+        {handoffPayments.length > 0 && <section className="cash-balance-dialog__payments" aria-label={text("接手分成实付明细", "Paid handoff split details")}>
+          <h3>{text("接手分成实付明细", "Paid handoff split details")}</h3>
+          <ul role="list">
+            {handoffPayments.map(payment => <li key={payment.id}>
+              <div>
+                {payment.name ?? text("收款人未知", "Unknown recipient")}
+                <small>{text("实付日", "Paid on")} <time dateTime={payment.date}>{payment.date}</time></small>
+                {payment.periodStart !== payment.date && <small>{text("记工日", "Work date")} <time dateTime={payment.periodStart}>{payment.periodStart}</time></small>}
+              </div>
+              <div className="cash-balance-dialog__amount">{change(-payment.amountCents)}</div>
+            </li>)}
+          </ul>
+        </section>}
         <CashBalanceDailyPayments breakdown={breakdown} locale={locale} storeId={storeId} />
       </> : <p>{note && balance.missingClosingDates.length ? note : text("这份余额暂时没有明细。", "Details are unavailable for this balance.")}</p>)}
     </dialog>, portalTarget)}

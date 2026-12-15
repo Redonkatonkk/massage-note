@@ -40,7 +40,7 @@ export interface ClosingSnapshot {
     confirmedIncomeCents: number;
   };
   records: ClosingRecord[];
-  handoffEarnings?: Array<{ amountCents: number; counterpartyName: string; recordId: string; businessDate: string; paidBusinessDate: string }> | undefined;
+  handoffEarnings?: Array<{ amountCents: number; counterpartyName: string; recordId: string; businessDate: string; paidBusinessDate: string; fromDrawer?: true | undefined }> | undefined;
 }
 
 export interface ClosingPaymentPart {
@@ -106,7 +106,8 @@ export function createEmployeeClosingTemplate(snapshot: EmployeeClosingTemplateI
     serviceWages: money(snapshot.employee.confirmedLargeFeeWageCents), tips: money(snapshot.employee.confirmedTipWageCents),
     handoffs: (snapshot.handoffEarnings ?? []).map(entry => ({
       key: entry.recordId,
-      label: entry.amountCents > 0 ? (en ? "Handoff split received" : "收到接手分成") : (en ? "Handoff split paid" : "付出接手分成"),
+      label: entry.fromDrawer ? (en ? "Handoff split paid from drawer" : "钱匣代付接手分成")
+        : entry.amountCents > 0 ? (en ? "Handoff split received" : "收到接手分成") : (en ? "Handoff split paid" : "付出接手分成"),
       counterparty: entry.counterpartyName,
       amount: money(entry.amountCents),
       paidDate: entry.paidBusinessDate,

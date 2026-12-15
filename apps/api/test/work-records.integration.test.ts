@@ -1747,10 +1747,16 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
       expect(await balance("2025-01-06")).toBe(20_000);
       expect(await balance("2025-01-07")).toBe(17_500);
       expect((await closings.preview(owner, storeId, "2025-01-07")).storeTotals.cashChangeCents).toBe(-2_500);
+      const boardTotal = async (date: string) => (await boards.getBoard(owner, storeId, date)).statistics.totalIncomeCents;
+      expect(await boardTotal("2025-01-06")).toBe(11_000n);
+      expect(await boardTotal("2025-01-07")).toBe(-2_500n);
 
       const statement = await closings.previewMember(actor(employeeId), storeId, "2025-01-06", employeeMembershipId);
       expect(statement.employee).toMatchObject({ recordCount: 0, confirmedIncomeCents: 2_500 });
       expect(statement.handoffEarnings).toMatchObject([{ recordId: saved.id, amountCents: 2_500, paidBusinessDate: "2025-01-07" }]);
+      const payerStatement = await closings.previewMember(owner, storeId, "2025-01-06", ownerMembershipId);
+      expect(payerStatement.employee.confirmedIncomeCents).toBe(payerStatement.employee.confirmedLargeFeeWageCents + 1_000);
+      expect(payerStatement.handoffEarnings).toMatchObject([{ recordId: saved.id, amountCents: -2_500, paidBusinessDate: "2025-01-07", fromDrawer: true }]);
       const settlements = new EmployeeSettlementsService(prisma, access, new FinanceQueriesService(prisma, access));
       const payments = new EmployeeSettlementPaymentsService(prisma, access, idempotency, settlements);
       const quote = await payments.preview(owner, storeId, { membershipId: employeeMembershipId, dateFrom: "2025-01-06", dateTo: "2025-01-06", paymentScope: "CASH" });
@@ -1761,14 +1767,17 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
 
       const deleted = await workRecords.remove(owner, storeId, saved.id, { version: saved.version }, randomUUID(), "cash-handoff-delete");
       expect(await balance("2025-01-07")).toBe(20_000);
+      expect(await boardTotal("2025-01-07")).toBe(0n);
       const restored = await workRecords.restore(owner, storeId, saved.id, { version: deleted.version }, randomUUID(), "cash-handoff-restore");
       expect(await balance("2025-01-07")).toBe(17_500);
+      expect(await boardTotal("2025-01-07")).toBe(-2_500n);
       const pending = await workRecords.save(owner, storeId, saved.id, {
         details: { version: restored.version },
         payment: { ...payment, version: restored.version, cardServiceCents: 0, cashTipCents: 0 },
       }, randomUUID(), "cash-handoff-pending");
       expect(pending).toMatchObject({ status: "PENDING_PAYMENT", handoffAmountCents: null });
       expect(await balance("2025-01-07")).toBe(20_000);
+      expect(await boardTotal("2025-01-07")).toBe(0n);
       expect((await closings.previewMember(actor(employeeId), storeId, "2025-01-06", employeeMembershipId)).employee.confirmedIncomeCents).toBe(0);
     });
   });
@@ -1789,6 +1798,7 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
       const payments = new EmployeeSettlementPaymentsService(prisma, access, idempotency, settlements);
       const range = { membershipId: employeeMembershipId, dateFrom: "2025-01-08", dateTo: "2025-01-08", paymentScope: "CASH" as const };
       const prior = await payments.preview(owner, storeId, range);
+      const beforeSplit = (await boards.getBoard(owner, storeId, "2025-01-08")).statistics.totalIncomeCents;
       const edit = { details: { version: saved.version }, payment: { ...payment, version: saved.version } };
       await expect(workRecords.save(owner, storeId, saved.id, {
         ...edit, handoffSplit: { recipientMembershipId: ownerMembershipId, amountCents: 4_001 },
@@ -1801,6 +1811,9 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
       expect(quote.summary.cashIncomeCents).toBe(2_500);
       expect(quote.payment.unsettledCents).toBe(prior.payment.unsettledCents);
       expect((await closings.preview(owner, storeId, "2025-01-08")).storeTotals.cashChangeCents).toBe(0);
+      expect((await boards.getBoard(owner, storeId, "2025-01-08")).statistics.totalIncomeCents).toBe(beforeSplit);
+      expect((await closings.previewMember(actor(employeeId), storeId, "2025-01-08", employeeMembershipId)).handoffEarnings)
+        .toMatchObject([{ recordId: saved.id, amountCents: -1_500 }]);
       expect((await closings.previewMember(owner, storeId, "2025-01-08", ownerMembershipId)).employee.confirmedIncomeCents).toBe(1_500);
     });
   });

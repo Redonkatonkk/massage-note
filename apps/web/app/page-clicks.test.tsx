@@ -168,7 +168,8 @@ it.each(["zh-CN", "en-US"] as AppLocale[])("keeps single-click navigation and di
   const queue = () => host.querySelector<HTMLButtonElement>('button.board-closing-action.secondary-action[aria-haspopup="dialog"]')!;
   const tracks = [...host.querySelectorAll<HTMLElement>(".record-track")];
   expect(tracks.map(track => track.querySelectorAll(".record-card").length)).toEqual([3, 4, 6, 4, 6]);
-  expect(tracks[2]!.querySelectorAll(".record-card--right-group")).toHaveLength(1);
+  expect(tracks[2]!.querySelectorAll(".record-card--right-group")).toHaveLength(0);
+  expect(tracks[2]!.querySelector(".record-card--highlighted ~ .add-record")).not.toBeNull();
   for (let index = 0; index < 4; index++) {
     await singleClick(toggle(), tick);
     expect(toggle().getAttribute("aria-expanded")).toBe("true");

@@ -546,6 +546,7 @@ export function FinancePageClient() {
           timezone={editingRecord.storeTimezoneSnapshot}
           businessDate={dateOnly(editingRecord.businessDate)}
           autoDiscountSettings={storeDetails}
+          excludeHighlightedFromDispatch={storeDetails.excludeHighlightedFromDispatch}
           record={editingRecord}
           catalog={catalog}
           members={members}

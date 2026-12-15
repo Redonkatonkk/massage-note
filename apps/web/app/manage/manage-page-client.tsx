@@ -307,6 +307,7 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
   const [payoutSettings, setPayoutSettings] = useState(() => payrollPayoutDraft(store.payrollPayoutSettings));
   const [closingDefaultLocale, setClosingDefaultLocale] = useState(store.closingDefaultLocale);
   const [automaticDispatchEnabled, setAutomaticDispatchEnabled] = useState(store.automaticDispatchEnabled);
+  const [excludeHighlightedFromDispatch, setExcludeHighlightedFromDispatch] = useState(store.excludeHighlightedFromDispatch ?? false);
   const [smsDraft, setSmsDraft] = useState<DispatchSmsSettings | null>(null);
   const savedSms = dispatchSmsDraft(store.dispatchSms);
   const sms = smsDraft ?? savedSms;
@@ -320,7 +321,7 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
 
   useEffect(() => {
     setSaved(false);
-  }, [cashSettings, payoutSettings, name, timezone, commission, autoDiscountEnabled, autoDiscountThreshold, autoDiscountAmount, giftCardDiscountEnabled, giftCardDiscountThreshold, giftCardDiscountPercent, closingDefaultLocale, automaticDispatchEnabled, dispatchRuleId]);
+  }, [cashSettings, payoutSettings, name, timezone, commission, autoDiscountEnabled, autoDiscountThreshold, autoDiscountAmount, giftCardDiscountEnabled, giftCardDiscountThreshold, giftCardDiscountPercent, closingDefaultLocale, automaticDispatchEnabled, excludeHighlightedFromDispatch, dispatchRuleId]);
 
   async function transferOwnership() {
     if (!await decision.confirm("确认把店主身份转移给所选成员吗？", { action: "转移店主身份", danger: true })) return;
@@ -365,6 +366,7 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
         giftCardAutoDiscountBps: giftCardDiscountBps,
         closingDefaultLocale,
         automaticDispatchEnabled,
+        excludeHighlightedFromDispatch,
         ...(canUseDispatch ? { dispatchRuleId: dispatchRuleId || null } : {}),
         ...(smsDraft ? { dispatchSms: dispatchSmsPayload({ ...smsDraft, enabled: automaticDispatchEnabled && smsDraft.enabled }, savedSms) } : {}),
       } });
@@ -416,6 +418,9 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
         </StoreSettingRule>
         {canManage && automaticDispatchEnabled && <DispatchSmsRule storeId={store.id} timezone={timezone}
           value={sms} disabled={fieldsDisabled} savedEnabled={savedSms.enabled} onChange={next => { setSaved(false); setSmsDraft(next); }} />}
+        <StoreSettingRule title="高亮记工默认不算排工"
+          description="新增高亮记工或将记工标为高亮时，自动勾选「不算排工」。可在记工详情中取消。"
+          enabled={excludeHighlightedFromDispatch} disabled={fieldsDisabled} onChange={setExcludeHighlightedFromDispatch} />
       </section>
       <section className="store-settings-group">
         <h2>自动优惠</h2>

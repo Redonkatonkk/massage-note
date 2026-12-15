@@ -1,6 +1,6 @@
 {
   "name": "@massage-note/domain",
-  "version": "1.80.13",
+  "version": "1.81.0",
   "private": true,
   "type": "module",
   "exports": {

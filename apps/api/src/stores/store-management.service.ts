@@ -40,6 +40,7 @@ function storeSnapshot(store: {
   payrollPayoutRules: Prisma.JsonValue | null;
   closingDefaultLocale: string;
   automaticDispatchEnabled: boolean;
+  excludeHighlightedFromDispatch: boolean;
   dispatchRuleId: string | null;
   ownerMembershipId: string | null;
   status: string;
@@ -69,6 +70,7 @@ function storeSnapshot(store: {
     payrollPayoutRules: store.payrollPayoutRules,
     closingDefaultLocale: store.closingDefaultLocale,
     automaticDispatchEnabled: store.automaticDispatchEnabled,
+    excludeHighlightedFromDispatch: store.excludeHighlightedFromDispatch,
     dispatchRuleId: store.dispatchRuleId,
     ownerMembershipId: store.ownerMembershipId,
     status: store.status,
@@ -240,6 +242,9 @@ export class StoreManagementService {
               : { closingDefaultLocale: input.closingDefaultLocale }),
             ...(payoutRevision ? { payrollPayoutRules: [...history.filter(item => item.effectiveFrom < payoutRevision.effectiveFrom), payoutRevision] } : {}),
             automaticDispatchEnabled: enabled,
+            ...(input.excludeHighlightedFromDispatch === undefined ? {} : {
+              excludeHighlightedFromDispatch: input.excludeHighlightedFromDispatch,
+            }),
             dispatchRuleId: ruleId,
             version: { increment: 1 },
           },

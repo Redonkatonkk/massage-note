@@ -10,6 +10,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { CatalogService } from "../src/stores/catalog.service.js";
 import { StoreAccessService } from "../src/stores/store-access.service.js";
+import { StoreManagementService } from "../src/stores/store-management.service.js";
+import { updateStoreSchema } from "@massage-note/contracts";
 import { CommissionsService } from "../src/stores/commissions.service.js";
 import { WorkRecordsService } from "../src/work-records/work-records.service.js";
 import { IdempotencyService } from "../src/common/idempotency.service.js";
@@ -1801,6 +1803,46 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
       expect((await closings.preview(owner, storeId, "2025-01-08")).storeTotals.cashChangeCents).toBe(0);
       expect((await closings.previewMember(owner, storeId, "2025-01-08", ownerMembershipId)).employee.confirmedIncomeCents).toBe(1_500);
     });
+  });
+
+  it("店铺可自动排除新高亮，保留显式选择和已有记工", async () => {
+    const owner = actor(ownerId);
+    const settings = new StoreManagementService(prisma, access, idempotency);
+    const base = { employeeMembershipId, startAt: "2025-01-09T17:00:00Z", durationMinutes: 60 };
+    const create = (input: Partial<typeof base & { isHighlighted: boolean; isDispatchExcluded: boolean }>) =>
+      workRecords.create(owner, storeId, { ...base, ...input }, randomUUID(), "highlighted-rotation-create");
+    const current = await settings.get(owner, storeId);
+    expect(current.excludeHighlightedFromDispatch).toBe(false);
+    const existing = await create({ isHighlighted: true });
+    expect(existing.isDispatchExcluded).toBe(false);
+
+    const enabled = await settings.update(owner, storeId, updateStoreSchema.parse({
+      version: current.version, excludeHighlightedFromDispatch: true,
+    }), randomUUID(), "highlighted-rotation-enable");
+    expect(enabled.excludeHighlightedFromDispatch).toBe(true);
+    expect((await settings.get(actor(employeeId), storeId)).excludeHighlightedFromDispatch).toBe(true);
+    const auto = await create({ isHighlighted: true });
+    expect(auto.isDispatchExcluded).toBe(true);
+    expect((await create({ isHighlighted: true, isDispatchExcluded: false })).isDispatchExcluded).toBe(false);
+
+    const ordinary = await create({});
+    expect(ordinary.isDispatchExcluded).toBe(false);
+    const highlighted = await workRecords.update(owner, storeId, ordinary.id, {
+      version: ordinary.version, isHighlighted: true,
+    }, randomUUID(), "highlighted-rotation-mark");
+    expect(highlighted.isDispatchExcluded).toBe(true);
+    const included = await workRecords.update(owner, storeId, highlighted.id, {
+      version: highlighted.version, isDispatchExcluded: false,
+    }, randomUUID(), "highlighted-rotation-include");
+    expect(included).toMatchObject({ isHighlighted: true, isDispatchExcluded: false });
+    const edited = await workRecords.update(owner, storeId, existing.id, {
+      version: existing.version, note: "保留已有排工状态",
+    }, randomUUID(), "highlighted-rotation-unrelated-edit");
+    expect(edited.isDispatchExcluded).toBe(false);
+
+    await settings.update(owner, storeId, { version: enabled.version, excludeHighlightedFromDispatch: false }, randomUUID(), "highlighted-rotation-disable");
+    expect((await workRecords.get(owner, storeId, auto.id)).isDispatchExcluded).toBe(true);
+    expect((await create({ isHighlighted: true })).isDispatchExcluded).toBe(false);
   });
 
 });

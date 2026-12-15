@@ -134,6 +134,8 @@ export class WorkRecordsService {
         businessDate,
       );
 
+      const isHighlighted = input.isHighlighted ?? false;
+      const isDispatchExcluded = input.isDispatchExcluded ?? (isHighlighted && store.excludeHighlightedFromDispatch);
       if (input.isPlaceholder || input.durationMinutes !== undefined) {
         const isPlaceholder = input.isPlaceholder === true;
         const endAt = isPlaceholder || input.durationMinutes == null ? null : new Date(startAt.getTime() + input.durationMinutes * 60_000);
@@ -148,9 +150,9 @@ export class WorkRecordsService {
             endAt,
             actualDurationMinutes: isPlaceholder ? null : input.durationMinutes ?? null,
             status: isPlaceholder ? "PLACEHOLDER" : "PENDING_PAYMENT",
-            isHighlighted: !isPlaceholder && (input.isHighlighted ?? false),
+            isHighlighted: !isPlaceholder && isHighlighted,
             customerType: isPlaceholder ? null : input.customerType ?? null,
-            isDispatchExcluded: !isPlaceholder && (input.isDispatchExcluded ?? false),
+            isDispatchExcluded: !isPlaceholder && isDispatchExcluded,
             mainServiceAmountCents: 0n,
             grossFeeBaseCents: 0n,
             discountedFeePerformanceCents: 0n,
@@ -277,7 +279,7 @@ export class WorkRecordsService {
         { amountCents, ...serviceDiscount },
         amountCents,
         [],
-        input.isHighlighted ?? false,
+        isHighlighted,
       );
       const discountTotalCents = discounts.reduce(
         (total, discount) => total + discount.amountCents,
@@ -295,9 +297,9 @@ export class WorkRecordsService {
           endAt,
           actualDurationMinutes: durationMinutes,
           status: "PENDING_PAYMENT",
-          isHighlighted: input.isHighlighted ?? false,
+          isHighlighted,
           customerType: input.customerType ?? null,
-          isDispatchExcluded: input.isDispatchExcluded ?? false,
+          isDispatchExcluded,
           mainServiceAmountCents: amountCents,
           addonTotalCents: 0n,
           grossFeeBaseCents: amountCents,
@@ -470,6 +472,9 @@ export class WorkRecordsService {
             });
           }
           const store = await this.requireActiveStore(transaction, storeId);
+          const isHighlighted = input.isHighlighted ?? record.isHighlighted;
+          const isDispatchExcluded = input.isDispatchExcluded ?? (record.isDispatchExcluded ||
+            (isHighlighted && !record.isHighlighted && store.excludeHighlightedFromDispatch));
           const employee = await this.requireActiveServiceProvider(
             transaction, storeId, input.employeeMembershipId ?? record.employeeMembershipId,
           );
@@ -597,7 +602,7 @@ export class WorkRecordsService {
                 service,
                 grossFeeBaseCents,
                 manualDiscounts,
-                input.isHighlighted ?? record.isHighlighted,
+                isHighlighted,
             )),
           ];
           let manualPriceFlag = record.manualPriceFlag;
@@ -686,13 +691,9 @@ export class WorkRecordsService {
                   }
                 : {}),
               ...(input.note === undefined ? {} : { note: input.note }),
-              ...(input.isHighlighted === undefined
-                ? {}
-                : { isHighlighted: input.isHighlighted }),
+              isHighlighted,
               ...(input.customerType === undefined ? {} : { customerType: input.customerType }),
-              ...(input.isDispatchExcluded === undefined
-                ? {}
-                : { isDispatchExcluded: input.isDispatchExcluded }),
+              isDispatchExcluded,
               ...(input.tipSettledManualFlag === undefined
                 ? {}
                 : { tipSettledManualFlag: input.tipSettledManualFlag }),
@@ -1424,6 +1425,7 @@ export class WorkRecordsService {
         timezone: true,
         businessCutoffLocal: true,
         globalCommissionBps: true,
+        excludeHighlightedFromDispatch: true,
         mondayThursdayAutoDiscountEnabled: true,
         mondayThursdayAutoDiscountThresholdCents: true,
         mondayThursdayAutoDiscountAmountCents: true,

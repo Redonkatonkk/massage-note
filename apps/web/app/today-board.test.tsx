@@ -50,7 +50,7 @@ const language = vi.hoisted(() => ({ locale: "zh-CN" as "zh-CN" | "en-US" }));
 vi.mock("./language-provider", () => ({ LanguageSwitcher: () => null, useLanguage: () => ({ ...language, t: (text: string) => text }) }));
 const stats: BoardStatistics = { recordCount: 0, grossFeeBaseCents: 0, discountTotalCents: 0, discountedFeePerformanceCents: 0, totalTipCents: 0, totalLargeFeeWageCents: 0, employeeIncomeCents: 0, giftCardSaleCount: 0, giftCardCashCents: 0, giftCardCardCents: 0, giftCardSalesAmountCents: 0, giftCardRedemptionCents: 0, storeIncomeCents: 0 };
 const employee: StoreMember = { id: "employee", displayName: "Alexandria · 姓名很长的员工", role: "EMPLOYEE", isServiceProvider: true, employmentType: "PART_TIME", status: "ACTIVE", version: 1, defaultCommissionBps: 6000, closingDeliveryEnabled: false, closingDeliveryPhoneE164: null, closingImageLocale: null, deletedAt: null };
-const store: StoreDetails = { id: "store", storeCode: "123456", name: "门店", timezone: "America/New_York", businessCutoffLocal: "04:00", status: "ACTIVE", globalCommissionBps: 6000, mondayThursdayAutoDiscountEnabled: false, mondayThursdayAutoDiscountThresholdCents: 6000, mondayThursdayAutoDiscountAmountCents: 1000, giftCardAutoDiscountEnabled: false, giftCardAutoDiscountThresholdCents: 10000, giftCardAutoDiscountBps: 1000, closingDefaultLocale: "zh_CN", version: 1, ownerMembershipId: "owner", ownerMembership: null, automaticDispatchEnabled: false, dispatchRuleId: null, availableDispatchRules: [], cashSettlementEnabled: false, cashSettlementCycle: "WEEKLY", cashResetWeekday: 1, cashResetMonthDay: 1, cashResetAmountCents: 0 };
+const store: StoreDetails = { id: "store", storeCode: "123456", name: "门店", timezone: "America/New_York", businessCutoffLocal: "04:00", status: "ACTIVE", globalCommissionBps: 6000, mondayThursdayAutoDiscountEnabled: false, mondayThursdayAutoDiscountThresholdCents: 6000, mondayThursdayAutoDiscountAmountCents: 1000, giftCardAutoDiscountEnabled: false, giftCardAutoDiscountThresholdCents: 10000, giftCardAutoDiscountBps: 1000, closingDefaultLocale: "zh_CN", version: 1, ownerMembershipId: "owner", ownerMembership: null, automaticDispatchEnabled: false, excludeHighlightedFromDispatch: false, dispatchRuleId: null, availableDispatchRules: [], cashSettlementEnabled: false, cashSettlementCycle: "WEEKLY", cashResetWeekday: 1, cashResetMonthDay: 1, cashResetAmountCents: 0 };
 const placeholder: WorkRecord = { id: "placeholder", employeeMembershipId: employee.id, businessDate: "2026-10-06", storeTimezoneSnapshot: store.timezone, businessCutoffSnapshot: "04:00", startAt: "2026-10-06T15:00:00.000Z", endAt: null, actualDurationMinutes: null, status: "PLACEHOLDER", mainServiceAmountCents: 0, addonTotalCents: 0, grossFeeBaseCents: 0, discountTotalCents: 0, discountedFeePerformanceCents: 0, cashServiceCents: null, cardServiceCents: null, giftCardSerialNumber: null, giftCardServiceCents: null, cashTipCents: null, cardTipCents: null, giftCardTipCents: null, totalTipCents: null, actualServiceCollectedCents: null, customerTotalPaidCents: null, paymentDifferenceCents: null, mainServiceWageCents: 0, addonWageCents: 0, totalLargeFeeWageCents: 0, employeeTotalIncomeCents: null, tipSettledManualFlag: false, largeFeeSettledManualFlag: false, automaticDiscountSuppressed: false, isHighlighted: false, isDispatchExcluded: false, note: "", version: 7, deletedAt: null, serviceSnapshot: null, addonSnapshots: [], discountSnapshots: [], payment: null };
 const ordinary: WorkRecord = { ...placeholder, id: "ordinary", startAt: "2026-10-06T14:00:00.000Z", endAt: "2026-10-06T15:00:00.000Z", status: "CONFIRMED", serviceSnapshot: { sourceServiceItemId: "service", isCustom: false, name: "足疗", shortName: "足疗", amountCents: 6000, durationMinutes: 60, commissionBps: 6000, commissionSource: "STORE", wageCents: 3600 } };
 let root: Root;
@@ -509,8 +509,13 @@ it.each([true, false])("总收入读取服务端结果并显示原收入公式�
   expect(metric).toBeDefined(); expect(metric!.textContent).toContain(formatUsd(-1234));
   expect(metric!.title).not.toContain("支出");
   props.membership.role = "EMPLOYEE";
+  props.membership.id = employee.id;
+  props.board.rows[0]!.statistics = { ...stats, employeeIncomeCents: 4500 };
   await render();
-  expect(container.textContent).not.toContain("总收入");
+  expect(metric!.isConnected).toBe(false);
+  const employeeTotal = container.querySelector(".employee-totals > div:last-child");
+  expect(employeeTotal?.querySelector("dt")?.textContent).toBe("总收入");
+  expect(employeeTotal?.querySelector("dd")?.textContent).toBe(formatUsd(4500));
 });
 
 describe("员工小卡直接操作", () => {
@@ -969,7 +974,10 @@ describe("快速记工占位", () => {
     expect(document.querySelectorAll('.quick-mode-switch [aria-checked="true"]')).toHaveLength(1);
     expect(document.querySelector(".quick-work-modal")!.getAttribute("data-quick-mode")).toBe(mode === "正常排工" ? "NORMAL" : mode === "不算排工" ? "DISPATCH_EXCLUDED" : "HIGHLIGHTED");
     await chooseDuration(60);
-    expect(writes()[0]![1]!.body).toMatchObject({ isHighlighted: mode === "★高亮标记", isDispatchExcluded: mode === "不算排工" });
+    const body = writes()[0]![1]!.body;
+    expect(body).toHaveProperty("isHighlighted", mode === "★高亮标记");
+    if (mode === "★高亮标记") expect(body).not.toHaveProperty("isDispatchExcluded");
+    else expect(body).toHaveProperty("isDispatchExcluded", mode === "不算排工");
     await click("新增记工"); await click("★高亮标记"); await click("关闭"); await click("新增记工");
     expect(button("正常排工").getAttribute("aria-checked")).toBe("true");
   });
@@ -1025,10 +1033,9 @@ describe("快速记工占位", () => {
     expect(writes()).toEqual([["/stores/store/work-records", { method: "POST", idempotent: true, headers: { "Idempotency-Key": expect.any(String) }, body: { employeeMembershipId: "employee", startAt: "2026-10-06T14:00:00.000Z", isPlaceholder: true } }]]);
     expect(document.querySelector(".quick-work-modal")).toBeNull(); expect(reload).toHaveBeenCalledTimes(1); expect(document.querySelector(".work-record-toast")!.textContent).toContain("记工已保存");
   });
-  it.each([false, true])("员工小卡宽布局=%s 只统计左侧普通记工与占位，排除高亮和不算排工", async wideLayout => {
+  it.each([false, true])("员工小卡宽布局=%s 统计左侧普通记工、高亮与占位，跳过不算排工", async wideLayout => {
     props.wideLayout = wideLayout;
     const rightRecords = [
-      { ...ordinary, id: "highlight", isHighlighted: true },
       { ...ordinary, id: "excluded", isDispatchExcluded: true },
       { ...ordinary, id: "both", isHighlighted: true, isDispatchExcluded: true },
     ];
@@ -1036,7 +1043,7 @@ describe("快速记工占位", () => {
       [[], 0],
       [[placeholder], 1],
       [rightRecords, 0],
-      [[ordinary, { ...ordinary, id: "pending", status: "PENDING_PAYMENT" }, placeholder, ...rightRecords], 3],
+      [[ordinary, { ...ordinary, id: "pending", status: "PENDING_PAYMENT" }, { ...ordinary, id: "highlight", isHighlighted: true }, placeholder, ...rightRecords], 4],
     ] as Array<[WorkRecord[], number]>) {
       props.board.rows[0]!.workRecords = records;
       await render();
@@ -1055,8 +1062,8 @@ describe("快速记工占位", () => {
     expect(time.id).toBe("placeholder-time-placeholder"); expect(card.getAttribute("aria-describedby")).toBe(time.id);
     const svg = card.querySelector("svg")!; expect(svg.getAttribute("viewBox")).toBe("0 0 100 100"); expect(svg.getAttribute("preserveAspectRatio")).toBe("none"); expect(svg.getAttribute("aria-hidden")).toBe("true");
     expect([...svg.querySelectorAll("line")].map((line) => [line.getAttribute("x1"), line.getAttribute("y1"), line.getAttribute("x2"), line.getAttribute("y2"), line.getAttribute("stroke-width"), line.getAttribute("vector-effect")])).toEqual([["0", "0", "100", "100", "2", "non-scaling-stroke"], ["100", "0", "0", "100", "2", "non-scaling-stroke"]]);
-    expect([...container.querySelector(".record-track")!.children].map((node) => node.className)).toEqual(["record-card", "record-card record-card--placeholder", "add-record", "record-card record-card--right-group record-card--highlighted"]);
-    expect(container.querySelector(".row-work-count strong")!.textContent).toBe("2");
+    expect([...container.querySelector(".record-track")!.children].map((node) => node.className)).toEqual(["record-card", "record-card record-card--placeholder", "record-card record-card--highlighted", "add-record"]);
+    expect(container.querySelector(".row-work-count strong")!.textContent).toBe("3");
     props.board.rows = [{ ...props.board.rows[0]!, isHidden: true }]; await render(); expect(container.querySelector(".hidden-rows-panel small")!.textContent).toBe("2 条记工");
   });
   it("在占位卡内二次确认删除，保留版本及删除动画", async () => {
@@ -1128,7 +1135,7 @@ describe("不算排工", () => {
     expect(button("正常排工").getAttribute("aria-checked")).toBe("true");
   });
   it("普通样式的小卡与高亮混排，取消标记回左侧，历史只读保持分组", async () => {
-    props.board.rows[0]!.workRecords = [ordinary, { ...ordinary, id: "excluded", isDispatchExcluded: true }, { ...ordinary, id: "highlight", isHighlighted: true }];
+    props.board.rows[0]!.workRecords = [ordinary, { ...ordinary, id: "excluded", isDispatchExcluded: true }, { ...ordinary, id: "highlight", isHighlighted: true, isDispatchExcluded: true }];
     await render();
     const cards = () => [...container.querySelectorAll<HTMLElement>(".record-track > :is(.record-card, .add-record)")];
     expect(cards().map(card => card.className)).toEqual(["record-card", "add-record", "record-card record-card--right-group record-card--highlighted", "record-card record-card--right-group"]);
@@ -1137,8 +1144,8 @@ describe("不算排工", () => {
     props.isCurrentBusinessDay = false; props.membership.role = "EMPLOYEE"; await render();
     expect(cards().at(-1)!.querySelector<HTMLButtonElement>(".record-card__open")!.disabled).toBe(true);
     expect(cards().at(-1)!.classList.contains("record-card--highlighted")).toBe(false);
-    props.board.rows[0]!.workRecords[1]!.isDispatchExcluded = false; await render();
-    expect(cards().map(card => card.className)).toEqual(["record-card", "record-card", "record-card record-card--right-group record-card--highlighted"]);
+    props.board.rows[0]!.workRecords[2]!.isDispatchExcluded = false; await render();
+    expect(cards().map(card => card.className)).toEqual(["record-card", "record-card record-card--highlighted", "record-card record-card--right-group"]);
     expect(container.querySelector(".row-work-count strong")!.textContent).toBe("2");
   });
   it("详情入口在高亮左侧，草稿恢复后保存，冲突不覆盖旧版本", async () => {
@@ -1149,7 +1156,7 @@ describe("不算排工", () => {
     expect([...document.querySelectorAll(".record-editor .sticky-heading button")].map(node => node.textContent)).toEqual(["不算排工", "★高亮标记", "关闭"]);
     await click("不算排工");
     const draftKey = `massage_note_record_draft_${record.id}`;
-    expect(JSON.parse(localStorage.getItem(draftKey)!).isDispatchExcluded).toBe(true);
+    expect(JSON.parse(localStorage.getItem(draftKey)!).dispatchExclusionOverride).toBe(true);
     await act(async () => root.render(null)); await renderEditor();
     expect(button("不算排工").getAttribute("aria-pressed")).toBe("true");
     expect(button("★高亮标记").getAttribute("aria-pressed")).toBe("false");
@@ -1279,6 +1286,20 @@ describe("详情折扣数值输入", () => {
 });
 
 describe("快速记工进入详细记工", () => {
+  it.each([false, true])("开启店铺默认排除后，详细记工预选不算排工，手动取消=%s", async override => {
+    editorRendering.actual = true;
+    props.store = { ...store, excludeHighlightedFromDispatch: true };
+    await render(); await click("新增记工"); await click("★高亮标记"); await click("详细记工");
+    expect(button("不算排工").getAttribute("aria-pressed")).toBe("true");
+    if (override) await click("不算排工");
+    await click("保存");
+    const body = writes()[0]![1]!.body;
+    expect(body).toHaveProperty("create.isHighlighted", true);
+    if (override) expect(body).toHaveProperty("create.isDispatchExcluded", false);
+    else expect(body).not.toHaveProperty("create.isDispatchExcluded");
+    expect(body).not.toHaveProperty("details.isDispatchExcluded");
+  });
+
   it("关闭位于详细记工右侧同排，沿用时间和标记，打开或取消均不写入", async () => {
     await render(); await click("新增记工"); await click("★高亮标记"); await click("不算排工");
     const heading = document.querySelector(".quick-work-modal > .modal-heading")!;

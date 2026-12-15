@@ -141,6 +141,7 @@ model Store {
   cashResetAmountCents                     BigInt      @default(0) @map("cash_reset_amount_cents")
   payrollPayoutRules                       Json?       @map("payroll_payout_rules")
   automaticDispatchEnabled                 Boolean     @default(false) @map("automatic_dispatch_enabled")
+  excludeHighlightedFromDispatch            Boolean     @default(false) @map("exclude_highlighted_from_dispatch")
   dispatchRuleId                           String?     @map("dispatch_rule_id")
   weeklyDispatchJson                       Json?       @map("weekly_dispatch_json")
   weeklyDispatchEffectiveFrom              DateTime?   @map("weekly_dispatch_effective_from") @db.Date

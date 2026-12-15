@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](API.zh-CN.md)**
 
-> Applies to version: `1.80.13`
+> Applies to version: `1.81.0`
 > See `packages/contracts/src` for Zod request schemas and shared response types. This guide covers HTTP routes, permissions and client behavior.
 
 The HTTP API of this system is shared by current Chinese and English web applications and future native clients. The default prefix is `/api/v1`, all business amounts use integer cents, dates use `YYYY-MM-DD`, and time points use ISO 8601 strings with time zones.
@@ -221,7 +221,7 @@ Work record details can be used to disable or restore automatic discounts for a 
 
 Setting `automaticDiscountSuppressed` to `true` removes both automatic discounts and preserves suppression on subsequent edits. Setting it to `false` evaluates the current weekday rule and the saved service duration rule. This write uses the existing permissions, business-day lock, version check, idempotency, audit and cash-settlement rules.
 
-Quick creation, PATCH and save.details support the optional Boolean field `isDispatchExcluded` (default `false`), which is returned in responses and Kanban records; independent of `isHighlighted`, it only controls the shuffle on the right side of the Kanban board and does not change the number of work records, automatic discounts, financial highlight filtering, handling fees or wages. Omitting the update field retains the original value, explicit `false` can be canceled. Submission of this field is prohibited during placeholder creation, and placeholder editing continues to be read-only; forward migration of the database makes the old records default to `false`, and audit records the values before and after modifications. Reason: Schedule display cannot borrow the highlight tag with the meaning of amount, and the caller needs to maintain an independent state.
+Quick and detailed creation, PATCH and save.details accept the optional Boolean `isDispatchExcluded`. It controls the right-side group and employee-card count, and responses include the saved value. The versioned store PATCH accepts `excludeHighlightedFromDispatch` and store details return it. This setting defaults to `false`, including for older backups. When enabled, omitting `isDispatchExcluded` defaults to exclusion on the creation of a highlighted record or a transition from unhighlighted to highlighted. Other updates preserve the saved flag. Explicit `true` or `false` takes precedence. Placeholders cannot submit the flag. Audit logs capture the store setting and record flag changes.
 
 Quick creation and detail updates accept `isHighlighted` for the card highlight, financial filtering and card-processing fees. Highlighted records skip the Monday–Thursday discount and continue to use the service duration rule. Clearing the highlight re-evaluates the weekday rule and keeps any record-level suppression. Manual discounts and actual payments are retained. Unhighlighted card payments are charged 2.5%. A highlighted work record with a card payment is charged $3. Financial summaries, details and CSV exports use the same `highlightFilter`.
 

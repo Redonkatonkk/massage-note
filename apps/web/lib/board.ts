@@ -1,11 +1,11 @@
 import { formatWholeDollarAmount } from "./money";
 
-/** API records are chronological; the shared right group reads from right to left. */
-export function recordTrackItems<T extends { isHighlighted: boolean; isDispatchExcluded?: boolean }>(records: readonly T[], canAdd: boolean): Array<T | null> {
+/** API records are chronological; excluded records read from right to left. */
+export function recordTrackItems<T extends { isDispatchExcluded?: boolean }>(records: readonly T[], canAdd: boolean): Array<T | null> {
   return [
-    ...records.filter((record) => !record.isHighlighted && !record.isDispatchExcluded),
+    ...records.filter((record) => !record.isDispatchExcluded),
     ...(canAdd ? [null] : []),
-    ...records.filter((record) => record.isHighlighted || record.isDispatchExcluded).reverse(),
+    ...records.filter((record) => record.isDispatchExcluded).reverse(),
   ];
 }
 
@@ -14,8 +14,8 @@ export function serviceRecordCount(records: readonly { status: string }[]): numb
 }
 
 /** The employee badge counts every left-track entry, including placeholders. */
-export function leftTrackRecordCount(records: readonly { isHighlighted: boolean; isDispatchExcluded?: boolean }[]): number {
-  return records.filter((record) => !record.isHighlighted && !record.isDispatchExcluded).length;
+export function leftTrackRecordCount(records: readonly { isDispatchExcluded?: boolean }[]): number {
+  return records.filter((record) => !record.isDispatchExcluded).length;
 }
 
 export function deduplicateMembershipRows<T extends { membershipId: string }>(rows: T[]): T[] {

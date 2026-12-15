@@ -495,7 +495,9 @@ function TodayBoardContent({
         request: { path: `/stores/${membership.store.id}/work-records`, method: "POST", body: {
           employeeMembershipId: quickEmployeeId, startAt,
           ...(option ? { customerType: quickCustomerType, serviceItemId: quickService!.id, serviceDurationMinutes: option.durationMinutes, servicePriceOptionId: option.id,
-            isHighlighted: quickMode === "HIGHLIGHTED", isDispatchExcluded: quickMode === "DISPATCH_EXCLUDED" } : { isPlaceholder: true }),
+            isHighlighted: quickMode === "HIGHLIGHTED",
+            ...(quickMode === "HIGHLIGHTED" ? {} : { isDispatchExcluded: quickMode === "DISPATCH_EXCLUDED" }),
+          } : { isPlaceholder: true }),
         } },
       });
       if (accepted) { quickDialog.current?.setAttribute("data-motion-skip-exit", ""); setQuickEmployeeId(null); setQuickMode("NORMAL"); setRestoredSave(null); }
@@ -753,7 +755,7 @@ function TodayBoardContent({
                           canDelete={isCurrentBusinessDay || canManage} isClosed={board.isClosed} locked={recordLocked(record.id)}
                           onChanged={onReload} onError={setError} {...recordCardHover} />
                       );
-                      const isRightGroup = record.isHighlighted || record.isDispatchExcluded;
+                      const isRightGroup = record.isDispatchExcluded;
                       const hasNote = Boolean(record.note.trim());
                       const hasPaymentMismatch = hasConfirmedPaymentMismatch(
                         record.status,
@@ -838,7 +840,7 @@ function TodayBoardContent({
                   {showTotals && <dl className="employee-totals">
                     <div><dt>大费</dt><dd>{money(row.statistics.grossFeeBaseCents)}</dd></div>
                     <div><dt>小费</dt><dd>{money(row.statistics.totalTipCents)}</dd></div>
-                    <div><dt>应得</dt><dd>{money(row.statistics.employeeIncomeCents)}</dd></div>
+                    <div><dt>总收入</dt><dd>{money(row.statistics.employeeIncomeCents)}</dd></div>
                   </dl>}
                 </div>
               )}
@@ -927,6 +929,7 @@ function TodayBoardContent({
           timezone={currentDay.timezone}
           businessDate={currentDay.businessDate}
           autoDiscountSettings={store}
+          excludeHighlightedFromDispatch={store.excludeHighlightedFromDispatch}
           record={(creatingRecord ?? editingRecord?.record)!}
           isNew={creatingRecord !== null}
           centered={editingRecord !== null}

@@ -71,6 +71,7 @@ export interface StoreDetails extends StoreSummary {
   ownerMembershipId: string | null;
   ownerMembership: null | { id: string; displayName: string; userId: string };
   automaticDispatchEnabled: boolean;
+  excludeHighlightedFromDispatch: boolean;
   dispatchRuleId: DispatchRuleId | null;
   availableDispatchRules: DispatchRuleId[];
   dispatchSms?: DispatchSmsSettings | null;

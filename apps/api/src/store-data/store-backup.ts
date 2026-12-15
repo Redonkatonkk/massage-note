@@ -75,6 +75,7 @@ export function validateBackup(input: unknown): StoreBackup {
     for (const row of rows) {
       if (table === "store") {
         if (!("dispatchRuleId" in row)) row.dispatchRuleId = null;
+        if (!("excludeHighlightedFromDispatch" in row)) row.excludeHighlightedFromDispatch = false;
         if (!("payrollPayoutRules" in row)) row.payrollPayoutRules = null;
         if (!payrollPayoutHistorySchema.nullable().safeParse(row.payrollPayoutRules).success) invalidBackup("工资发放规则无效");
         const defaults = { cashSettlementEnabled: false, cashSettlementCycle: "WEEKLY", cashResetWeekday: 1, cashResetMonthDay: 1, cashResetAmountCents: "0" };
@@ -233,7 +234,7 @@ export function anonymizeBackup(backup: StoreBackup): StoreBackup {
     if (typeof value === "object") {
       const result: BackupRow = {};
       for (const [childKey, entry] of Object.entries(value)) {
-        const known = !historical || containers.has(childKey) || nameFields.has(childKey) || /(?:Id|Ids|Cents|Bps|Count|Minutes|At|Date|From|To)$/.test(childKey) || /^(?:is[A-Z]|has[A-Z]|.*Enabled$)/.test(childKey) || ["id", "role", "status", "source", "action", "entityType", "kind", "unit", "interval", "position", "version", "cycleNo", "schemaVersion", "commissionSource", "paymentMethod", "paymentScope", "serialNumber", "serialNumberNormalized", "giftCardSerialNumber", "timezone", "businessCutoffLocal", "durationMinutes", "amountMode", "code", "severity", "level", "rank", "previousPosition", "newPosition", "employmentType", "customerType", "fromDrawer", "lastPosition", "targetPosition", "fullTimePosition", "rankingPending", "generatedPosition", "ahead", "rule"].includes(childKey) || textFields.test(childKey) || /phone/i.test(childKey);
+        const known = !historical || containers.has(childKey) || nameFields.has(childKey) || /(?:Id|Ids|Cents|Bps|Count|Minutes|At|Date|From|To)$/.test(childKey) || /^(?:is[A-Z]|has[A-Z]|.*Enabled$)/.test(childKey) || ["id", "role", "status", "source", "action", "entityType", "kind", "unit", "interval", "position", "version", "cycleNo", "schemaVersion", "commissionSource", "paymentMethod", "paymentScope", "serialNumber", "serialNumberNormalized", "giftCardSerialNumber", "timezone", "businessCutoffLocal", "durationMinutes", "amountMode", "code", "severity", "level", "rank", "previousPosition", "newPosition", "employmentType", "customerType", "excludeHighlightedFromDispatch", "fromDrawer", "lastPosition", "targetPosition", "fullTimePosition", "rankingPending", "generatedPosition", "ahead", "rule"].includes(childKey) || textFields.test(childKey) || /phone/i.test(childKey);
         if (!known) continue;
         const entryValue = walk(entry, childKey, value, historical, depth + 1);
         if (entryValue !== undefined) result[childKey] = entryValue;

@@ -62,6 +62,7 @@ interface RecordEditorProps {
     | "mondayThursdayAutoDiscountThresholdCents"
     | "mondayThursdayAutoDiscountAmountCents"
   >;
+  excludeHighlightedFromDispatch?: boolean | undefined;
   record: WorkRecord;
   isNew?: boolean;
   centered?: boolean;
@@ -87,6 +88,7 @@ export function RecordEditor({
   timezone,
   businessDate,
   autoDiscountSettings,
+  excludeHighlightedFromDispatch = false,
   record,
   isNew = false,
   centered = false,
@@ -184,7 +186,9 @@ export function RecordEditor({
     record.automaticDiscountSuppressed,
   );
   const [isHighlighted, setIsHighlighted] = useState(record.isHighlighted);
-  const [isDispatchExcluded, setIsDispatchExcluded] = useState(record.isDispatchExcluded);
+  const [dispatchExclusionOverride, setDispatchExclusionOverride] = useState<boolean | null>(null);
+  const isDispatchExcluded = dispatchExclusionOverride ?? (record.isDispatchExcluded ||
+    (excludeHighlightedFromDispatch && isHighlighted && (isNew || !record.isHighlighted)));
   const [cashService, setCashService] = useState(dollars(record.cashServiceCents));
   const [cardService, setCardService] = useState(dollars(record.cardServiceCents));
   const [usesGiftCard, setUsesGiftCard] = useState(
@@ -214,7 +218,7 @@ export function RecordEditor({
   const [newSessionId] = useState(() => sessionId ?? crypto.randomUUID());
   const draftKey = `massage_note_record_draft_${isNew ? newSessionId : record.id}`;
   function captureDraft(): Record<string, unknown> {
-    return { storeId, savedAt: Date.now(), recordVersion, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, priceChoice, savedPriceChoice, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note };
+    return { storeId, savedAt: Date.now(), recordVersion, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, priceChoice, savedPriceChoice, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, dispatchExclusionOverride, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note };
   }
   function submitInBackground(path: string, method: "POST" | "PATCH", body: unknown) {
     if (!onSubmitSave) return false;
@@ -270,7 +274,10 @@ export function RecordEditor({
           if (typeof draft.automaticDiscountSuppressed === "boolean") {
             setAutomaticDiscountSuppressed(draft.automaticDiscountSuppressed);
           }
-          if (typeof draft.isDispatchExcluded === "boolean") setIsDispatchExcluded(draft.isDispatchExcluded);
+          // Older drafts only stored the checkbox value, so infer a manual change from the original record.
+          const legacyExclusion = typeof draft.isDispatchExcluded === "boolean" && draft.isDispatchExcluded !== record.isDispatchExcluded
+            ? draft.isDispatchExcluded : null;
+          setDispatchExclusionOverride(typeof draft.dispatchExclusionOverride === "boolean" ? draft.dispatchExclusionOverride : legacyExclusion);
           if (typeof draft.isHighlighted === "boolean") {
             setIsHighlighted(draft.isHighlighted);
           }
@@ -323,8 +330,8 @@ export function RecordEditor({
 
   useEffect(() => {
     if (isNew || !draftLoaded || !draftDirty) return;
-    browserStorage.setItem(draftKey, JSON.stringify({ storeId, savedAt: Date.now(), recordVersion: record.version, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, priceChoice, savedPriceChoice, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note }));
-  }, [isNew, draftLoaded, draftDirty, draftKey, storeId, record.version, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, priceChoice, savedPriceChoice, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, isDispatchExcluded, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note]);
+    browserStorage.setItem(draftKey, JSON.stringify({ storeId, savedAt: Date.now(), recordVersion: record.version, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, priceChoice, savedPriceChoice, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, dispatchExclusionOverride, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note }));
+  }, [isNew, draftLoaded, draftDirty, draftKey, storeId, record.version, employeeId, startAt, endAt, serviceChoice, serviceName, serviceShortName, serviceDuration, priceChoice, savedPriceChoice, serviceAmount, serviceCommission, addons, discounts, automaticDiscountSuppressed, isHighlighted, dispatchExclusionOverride, cashService, cardService, usesGiftCard, giftCardSerialNumber, giftCardService, cashTip, cardTip, giftCardTip, usesHandoff, handoffRecipient, handoffAmount, customerType, note]);
 
   const initialAddonSignature = JSON.stringify(
     initialAddons.map(({ key: _key, ...item }) => item),
@@ -543,7 +550,8 @@ export function RecordEditor({
       endAt, initialStart, initialEnd, timezone, serviceChoice,
       priceChoice, savedPriceChoice, selectedOption, serviceAmount, serviceName,
       serviceShortName, serviceDuration, canManage, serviceCommission, addons,
-      initialAddonSignature, discounts, initialDiscountSignature, automaticDiscountSuppressed, isDispatchExcluded,
+      initialAddonSignature, discounts, initialDiscountSignature, automaticDiscountSuppressed,
+      dispatchExclusionOverride: isNew ? null : dispatchExclusionOverride,
       isHighlighted,
     });
   }
@@ -671,7 +679,7 @@ export function RecordEditor({
           servicePriceOptionId: details.servicePriceOptionId,
           customService: details.customService,
           isHighlighted,
-          isDispatchExcluded,
+          isDispatchExcluded: dispatchExclusionOverride ?? (record.isDispatchExcluded || undefined),
           customerType,
         },
         details,
@@ -913,7 +921,7 @@ export function RecordEditor({
         <header className="modal-heading sticky-heading" ref={editorHeading}>
           <h2 id="record-title" data-record-detail-part="service">{isNew ? "详细记工" : service?.name ?? "记工详情"}</h2>
           <div className="record-editor-heading-actions">
-            <button className={`highlight-toggle dispatch-excluded-toggle${isDispatchExcluded ? " active" : ""}`} type="button" aria-pressed={isDispatchExcluded} disabled={busy} onClick={() => { setDraftDirty(true); setIsDispatchExcluded((current) => !current); }}>不算排工</button>
+            <button className={`highlight-toggle dispatch-excluded-toggle${isDispatchExcluded ? " active" : ""}`} type="button" aria-pressed={isDispatchExcluded} disabled={busy} onClick={() => { setDraftDirty(true); setDispatchExclusionOverride(!isDispatchExcluded); }}>不算排工</button>
             <button className={`highlight-toggle${isHighlighted ? " active" : ""}`} type="button" aria-pressed={isHighlighted} disabled={busy} onClick={() => { setDraftDirty(true); setIsHighlighted((current) => !current); }}><span aria-hidden="true">★</span>{isHighlighted ? "已高亮" : "高亮标记"}</button>
             <button className="close-button" type="button" onClick={onClose} disabled={busy}>关闭</button>
           </div>

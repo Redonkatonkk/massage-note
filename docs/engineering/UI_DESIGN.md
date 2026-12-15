@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](UI_DESIGN.zh-CN.md)**
 
-> Applies to version: `1.80.13` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
+> Applies to version: `1.81.0` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
 
 This article is the design basis for subsequent AI modifications to the front end and generation of payroll share pages and individual daily statement images. Aesthetic judgment comes from store working scenes, user feedback on adjacent panels, highlight colors, member operations, phone reading and generated pictures, and existing implementations. New requirements from users are given priority; specific business rules are subject to [Product Document](../product/PRODUCT.md). For specific style values, check the source code entry below. Reason: The design rationale needs to be sustained and needs to be able to be revised with clear feedback.
 
@@ -61,7 +61,7 @@ The homepage retains sufficient space for work records, and the desktop sidebar 
 
 ### Color expresses definite meaning
 
-Cool gray frames a white work surface. Primary actions use ink, and blue-green marks selection and data. The work record card is still displayed according to its own payment status. It shares the right grouping with highlight and only changes its position. Use the shared highlight color in work record cards, editors and finance details. Green indicates success, and red indicates errors or destructive actions. Pair status cues with text. Chart comparison sequences inherit existing semantic variables. Reason: Only when the same color continues to express the same meaning can users form stable expectations.
+Cool gray frames a white work surface. Primary actions use ink, and blue-green marks selection and data. Cards marked Exclude from rotation sit to the right of the Add record control. The shared highlight tint applies on either side and in editors and finance details. Use the existing setting-row control for the store default under Dispatch and notifications and apply it through Save store settings. Green indicates success, and red indicates errors or destructive actions. Pair status cues with text. Chart comparison sequences inherit existing semantic variables. Reason: consistent visual cues help people read placement and highlight status independently.
 
 highlight should make records easy to find while keeping text and amounts clear and readable; highlight meaning is retained on hover, pressed, and read-only. New pages use existing color variables. When adding semantic colors, first describe the state that needs to be expressed, and then define it in the shared entry. Avoid assigning a separate set of brand colors to a module. Reason: Local emphasis cannot change the visual focus of the entire page, nor can it form a new color palette.
 

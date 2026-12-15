@@ -97,7 +97,7 @@ interface RecordDraft {
   discounts: DiscountDraft[];
   initialDiscountSignature: string;
   automaticDiscountSuppressed: boolean;
-  isDispatchExcluded: boolean;
+  dispatchExclusionOverride: boolean | null;
   isHighlighted: boolean;
 }
 
@@ -106,7 +106,7 @@ export function buildRecordUpdate(version: number, {
   endAt, initialStart, initialEnd, timezone, serviceChoice,
   priceChoice, savedPriceChoice, selectedOption, serviceAmount, serviceName,
   serviceShortName, serviceDuration, canManage, serviceCommission, addons,
-  initialAddonSignature, discounts, initialDiscountSignature, automaticDiscountSuppressed, isDispatchExcluded,
+  initialAddonSignature, discounts, initialDiscountSignature, automaticDiscountSuppressed, dispatchExclusionOverride,
   isHighlighted,
 }: RecordDraft) {
   const service = record.serviceSnapshot;
@@ -188,8 +188,8 @@ export function buildRecordUpdate(version: number, {
   if (automaticDiscountSuppressed !== record.automaticDiscountSuppressed) {
     payload.automaticDiscountSuppressed = automaticDiscountSuppressed;
   }
-  if (isDispatchExcluded !== record.isDispatchExcluded) {
-    payload.isDispatchExcluded = isDispatchExcluded;
+  if (dispatchExclusionOverride !== null) {
+    payload.isDispatchExcluded = dispatchExclusionOverride;
   }
   if (isHighlighted !== record.isHighlighted) {
     payload.isHighlighted = isHighlighted;

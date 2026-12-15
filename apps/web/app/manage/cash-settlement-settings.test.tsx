@@ -13,7 +13,7 @@ vi.mock("../../lib/api", () => ({ apiRequest: vi.fn(), errorMessage: (error: Err
 vi.mock("../decision-dialog", () => ({ useDecision: () => ({}) }));
 const store: StoreDetails = { id: "store", storeCode: "123456", name: "Test store", timezone: "America/New_York", businessCutoffLocal: "22:00", status: "ACTIVE", version: 3,
   globalCommissionBps: 6000, mondayThursdayAutoDiscountEnabled: false, mondayThursdayAutoDiscountThresholdCents: 0, mondayThursdayAutoDiscountAmountCents: 0,
-  giftCardAutoDiscountEnabled: false, giftCardAutoDiscountThresholdCents: 0, giftCardAutoDiscountBps: 0, closingDefaultLocale: "zh_CN", automaticDispatchEnabled: false, dispatchRuleId: null, availableDispatchRules: [fullTimePartTimeDispatchRule],
+  giftCardAutoDiscountEnabled: false, giftCardAutoDiscountThresholdCents: 0, giftCardAutoDiscountBps: 0, closingDefaultLocale: "zh_CN", automaticDispatchEnabled: false, excludeHighlightedFromDispatch: false, dispatchRuleId: null, availableDispatchRules: [fullTimePartTimeDispatchRule],
   ownerMembershipId: "owner", ownerMembership: { id: "owner", displayName: "Owner", userId: "owner" },
   cashSettlementEnabled: false, cashSettlementCycle: "WEEKLY", cashResetWeekday: 1, cashResetMonthDay: 1, cashResetAmountCents: 0 };
 let root: Root, container: HTMLDivElement;
@@ -33,6 +33,18 @@ async function select(index: number, value: string) {
   await act(async () => { const field = group().querySelectorAll("select")[index]!; field.value = value; field.dispatchEvent(new Event("change", { bubbles: true })); });
 }
 async function enable() { await act(async () => group().querySelector<HTMLInputElement>('input[type="checkbox"]')!.click()); }
+
+it("saves the highlighted rotation default independently of daily opening order", async () => {
+  await mount("OWNER", false, { ...store, availableDispatchRules: [] });
+  const toggle = checkbox("高亮记工默认不算排工");
+  expect(toggle.checked).toBe(false);
+  await act(async () => toggle.click());
+  await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+  expect(request).toHaveBeenCalledWith("/stores/store", expect.objectContaining({ method: "PATCH", body: expect.objectContaining({
+    version: store.version, automaticDispatchEnabled: false, excludeHighlightedFromDispatch: true,
+  }) }));
+});
+
 it("defaults off, retains both reset days across cycle changes, and saves with the store version", async () => {
   await mount();
   expect(group().querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);

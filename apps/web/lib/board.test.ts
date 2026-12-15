@@ -12,46 +12,46 @@ import {
 } from "./board";
 
 describe("今日表格行整理", () => {
-  it("不算排工与高亮共用右侧时间顺序，双标记只出现一次且仍计入服务工数", () => {
+  it("高亮默认计入左侧排工，只有不算排工的记工在右且仍计入服务工数", () => {
     const records = [
       { id: "early-excluded", status: "CONFIRMED", isHighlighted: false, isDispatchExcluded: true },
       { id: "highlight", status: "PENDING_PAYMENT", isHighlighted: true, isDispatchExcluded: false },
       { id: "ordinary", status: "CONFIRMED", isHighlighted: false, isDispatchExcluded: false },
       { id: "both", status: "CONFIRMED", isHighlighted: true, isDispatchExcluded: true },
     ];
-    expect(recordTrackItems(records, true).map(record => record?.id ?? "add")).toEqual(["ordinary", "add", "both", "highlight", "early-excluded"]);
-    expect(recordTrackItems(records, false).map(record => record?.id)).toEqual(["ordinary", "both", "highlight", "early-excluded"]);
+    expect(recordTrackItems(records, true).map(record => record?.id ?? "add")).toEqual(["highlight", "ordinary", "add", "both", "early-excluded"]);
+    expect(recordTrackItems(records, false).map(record => record?.id)).toEqual(["highlight", "ordinary", "both", "early-excluded"]);
     expect(serviceRecordCount(records)).toBe(4);
-    expect(leftTrackRecordCount(records)).toBe(1);
-    expect(leftTrackRecordCount(records.filter(record => record.id !== "ordinary"))).toBe(0);
-    expect(recordTrackItems([{ ...records[0]!, isDispatchExcluded: false }, ...records.slice(1)], true).map(record => record?.id ?? "add")).toEqual(["early-excluded", "ordinary", "add", "both", "highlight"]);
+    expect(leftTrackRecordCount(records)).toBe(2);
+    expect(leftTrackRecordCount(records.filter(record => record.isDispatchExcluded))).toBe(0);
+    expect(recordTrackItems([{ ...records[0]!, isDispatchExcluded: false }, ...records.slice(1)], true).map(record => record?.id ?? "add")).toEqual(["early-excluded", "highlight", "ordinary", "add", "both"]);
     expect(records[0]!.isHighlighted).toBe(false);
   });
   it("占位按普通时间顺序混排，计入左侧数量但不计入服务工数", () => {
     const records = [
-      { id: "first", status: "CONFIRMED", isHighlighted: false },
-      { id: "placeholder", status: "PLACEHOLDER", isHighlighted: false },
-      { id: "highlighted", status: "PENDING_PAYMENT", isHighlighted: true },
-      { id: "last", status: "PENDING_PAYMENT", isHighlighted: false },
+      { id: "first", status: "CONFIRMED", isDispatchExcluded: false },
+      { id: "placeholder", status: "PLACEHOLDER", isDispatchExcluded: false },
+      { id: "highlighted", status: "PENDING_PAYMENT", isDispatchExcluded: false },
+      { id: "last", status: "PENDING_PAYMENT", isDispatchExcluded: false },
     ];
-    expect(recordTrackItems(records, true).map((record) => record?.id ?? "add")).toEqual(["first", "placeholder", "last", "add", "highlighted"]);
+    expect(recordTrackItems(records, true).map((record) => record?.id ?? "add")).toEqual(["first", "placeholder", "highlighted", "last", "add"]);
     expect(serviceRecordCount(records)).toBe(3);
     expect(serviceRecordCount([records[1]!])).toBe(0);
-    expect(leftTrackRecordCount(records)).toBe(3);
+    expect(leftTrackRecordCount(records)).toBe(4);
     expect(leftTrackRecordCount([records[1]!])).toBe(1);
     expect(leftTrackRecordCount([])).toBe(0);
   });
-  it("普通记工在左、新增居中，高亮按原时间顺序从右向左排列且不修改源记录", () => {
+  it("普通记工在左、新增居中，不算排工从右向左排列且不修改源记录", () => {
     const records = [
-      { id: "early-highlight", isHighlighted: true },
-      { id: "ordinary", isHighlighted: false },
-      { id: "late-highlight", isHighlighted: true },
+      { id: "early-excluded", isDispatchExcluded: true },
+      { id: "ordinary", isDispatchExcluded: false },
+      { id: "late-excluded", isDispatchExcluded: true },
     ];
     expect(recordTrackItems(records, true).map((record) => record?.id ?? "add"))
-      .toEqual(["ordinary", "add", "late-highlight", "early-highlight"]);
+      .toEqual(["ordinary", "add", "late-excluded", "early-excluded"]);
     expect(recordTrackItems(records, false).map((record) => record?.id))
-      .toEqual(["ordinary", "late-highlight", "early-highlight"]);
-    expect(records[0]?.id).toBe("early-highlight");
+      .toEqual(["ordinary", "late-excluded", "early-excluded"]);
+    expect(records[0]?.id).toBe("early-excluded");
     expect(recordTrackItems([], true)).toEqual([null]);
     expect(recordTrackItems([], false)).toEqual([]);
   });

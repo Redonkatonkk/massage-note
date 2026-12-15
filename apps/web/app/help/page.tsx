@@ -44,7 +44,7 @@ export default function HelpPage() {
         <dl className="help-facts">
           <div><dt>快速记工</dt><dd>在员工行选择模式、时间、项目和时长。点选时长即保存为待结账。</dd></div>
           <div><dt>补录收款</dt><dd>打开记工卡填写实收。小费留空按零处理。礼物卡可填四位序列号或用户名。</dd></div>
-          <div><dt>占位和排工</dt><dd>占位只保存时间。不算排工的服务仍计入财务。高亮可在详情里调整。</dd></div>
+          <div><dt>占位和排工</dt><dd>占位只保存时间。高亮记工默认算排工；标为「不算排工」后移到右侧，仍计入财务。</dd></div>
         </dl>
       </details>
       <details className="help-card" id="help-ranking">

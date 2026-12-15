@@ -123,6 +123,7 @@ export const updateStoreSchema = z
     giftCardAutoDiscountBps: commissionBpsSchema.optional(),
     closingDefaultLocale: closingImageLocaleSchema.optional(),
     automaticDispatchEnabled: z.boolean().optional(),
+    excludeHighlightedFromDispatch: z.boolean().optional(),
     dispatchRuleId: dispatchRuleIdSchema.nullable().optional(),
     dispatchSms: dispatchSmsSettingsSchema.optional(),
   })
@@ -234,6 +235,7 @@ export const updateStoreSchema = z
       value.mondayThursdayAutoDiscountEnabled !== undefined ||
       value.giftCardAutoDiscountEnabled !== undefined ||
       value.automaticDispatchEnabled !== undefined ||
+      value.excludeHighlightedFromDispatch !== undefined ||
       value.dispatchRuleId !== undefined ||
       value.closingDefaultLocale !== undefined,
     "至少需要修改一个店铺字段",

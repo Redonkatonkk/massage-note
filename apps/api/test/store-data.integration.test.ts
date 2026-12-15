@@ -183,20 +183,22 @@ describe.skipIf(!enabled).sequential("single-store backup and recovery", () => {
     }
   });
 
-  it("preserves cash settings in full and demo restores and defaults legacy backups to disabled", async () => {
+  it("preserves cash and highlighted rotation settings in full and demo restores and defaults legacy backups to disabled", async () => {
     const configured = structuredClone(full);
     const fields = { cashSettlementEnabled: true, cashSettlementCycle: "MONTHLY", cashResetWeekday: 7, cashResetMonthDay: 31, cashResetAmountCents: "20001" };
-    Object.assign(configured.data.store, fields);
+    Object.assign(configured.data.store, fields, { excludeHighlightedFromDispatch: true });
     for (const backup of [sealBackup(configured), anonymizeBackup(sealBackup(configured))]) {
       const verified = validateBackup(backup);
-      expect(verified.data.store).toMatchObject(fields);
+      expect(verified.data.store).toMatchObject({ ...fields, excludeHighlightedFromDispatch: true });
       await service.confirm(actor(), stores[1]!, await prepare(verified), randomUUID(), randomUUID());
-      expect((await service.export(actor(), stores[1]!, "full")).data.store).toMatchObject(fields);
+      expect((await service.export(actor(), stores[1]!, "full")).data.store).toMatchObject({ ...fields, excludeHighlightedFromDispatch: true });
     }
     const legacy = structuredClone(full);
     for (const key of Object.keys(fields)) delete legacy.data.store[key];
+    delete legacy.data.store.excludeHighlightedFromDispatch;
     const normalized = validateBackup(sealBackup(legacy));
     expect(normalized.data.store).toMatchObject({ cashSettlementEnabled: false, cashSettlementCycle: "WEEKLY", cashResetWeekday: 1, cashResetMonthDay: 1, cashResetAmountCents: "0" });
+    expect(normalized.data.store.excludeHighlightedFromDispatch).toBe(false);
     expect(validateBackup(normalized)).toEqual(normalized);
     const partial = structuredClone(configured);
     delete partial.data.store.cashResetMonthDay;

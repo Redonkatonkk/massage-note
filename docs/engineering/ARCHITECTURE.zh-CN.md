@@ -2,7 +2,7 @@
 
 **[English](ARCHITECTURE.md)** | **简体中文**
 
-> 状态：与 `1.80.13` 代码结构核对。
+> 状态：与 `1.81.0` 代码结构核对。
 
 Massage note 是一个 pnpm workspace 管理的 TypeScript 模块化单体。Web、API 和共享包在同一仓库开发与测试，生产可以按 Web/API 双容器运行，也可以在群晖单镜像中同时运行。
 
@@ -258,7 +258,7 @@ Web 表单
 
 领域 `calculateExpenseMonth` 使用 BigInt，按查询月份直接定位相交周期，不从首次费用逐日扫描。月周期以整月为分摊单位，天周期以自然日为单位，余数归较早单位。单期修改优先；无修改时仅从 `defaultAmountFrom` 起沿用常用金额，之前返回空金额与缺失期数。服务端同时计算周期／一次性合计、整月日均及项目当月合计；`readExpenseMonth` 负责支出页授权后的持久化映射及领域计算，今日看板不读取支出、总收入只合计店铺与管理者服务收入；软删除项目不参与汇总。前端只格式化金额和编辑输入，按项目合并展示，不重新计算月成本。前向迁移按店铺当地升级月首对齐旧预算规则的首个合法周期边界；数据库 `amount_mode` 兼容保留但不参与计算，规则 ID、实际账单、周期历史和审计不重建。保留原因：月度展示、历史缺失与真实零必须来自同一套服务端口径。
 
-记工的 `isDispatchExcluded` 由共享创建／更新契约、WorkRecordsService 和数据库独立保存，Web 草稿与看板读取同一字段；`recordTrackItems` 将它与高亮记录共同按时间从右向左排序，`record-card--right-group` 只控制右对齐，`isHighlighted` 继续独立控制颜色和金额规则。保留原因：把展示位置与高亮语义分开，避免排工标记改变财务计算。
+创建记工或添加高亮时，WorkRecordsService 根据店铺设置补齐省略的 `isDispatchExcluded`，并独立保存到记工。其他更新保留已保存的排工标记，编辑草稿保留手动选择。`recordTrackItems` 和员工小卡数读取该标记，`record-card--right-group` 将不算排工的记工靠右排列。高亮样式和财务规则读取 `isHighlighted`。
 
 个人日结使用 `employee-closing-template.ts` 统一本人与管理端的双语展示。管理端预览和 Web PNG 导出继续使用共享展示模型。日结文字任务保存员工营业日和本月至今收入，访问授权存储令牌哈希与有效期。免登录页面通过授权打开保存的营业日，并读取该员工截至当前营业日的其他日期记录。API 在当前租约下生成四行短信，Mac 代理保存恢复该次提交需要的状态。详见 [Mac 信息代理手册](../operations/MESSAGES_AGENT.zh-CN.md)。
 

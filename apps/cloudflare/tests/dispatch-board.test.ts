@@ -36,8 +36,8 @@ beforeAll(async () => {
 });
 afterAll(async () => { await dispose?.(); });
 
-function request(method: string, path: string, body?: object, key = randomUUID()) {
-  const env = { DB: db, WEB_ORIGIN: origin,
+function request(method: string, path: string, body?: object, key = randomUUID(), database: Env["DB"] = db) {
+  const env = { DB: database, WEB_ORIGIN: origin,
     RATE_LIMIT: { getByName: () => ({ fetch: async () => new Response(null, { status: 204 }) }) },
     AUTH_PROCESSOR: { getByName: () => ({ fetch: async () => Response.json({ uid: "dispatch-owner" }) }) },
   } as unknown as Env;
@@ -177,4 +177,56 @@ it("applies future templates once and preserves attendance with activity and lat
     WHERE b.store_id = ? AND b.business_date = ?`).bind(store, target).all<{ id: string }>()).results;
   expect(saved.map(row => row.id).sort()).toEqual([b, d].sort());
   expect(await (await apply()).json()).toEqual({ applied: false });
+});
+
+it("saves a plain weekly template while a board changes concurrently, but keeps the ranking guard for order saves", async () => {
+  let armed = false;
+  let bump = false;
+  // Simulates a clock-in or board edit committing between the command's reads and its write batch.
+  const racing = new Proxy(db, {
+    get(target, property) {
+      if (property === "prepare") return (sql: string) => {
+        if (armed && sql.includes("employment_type = 'FULL_TIME'")) { armed = false; bump = true; }
+        return target.prepare(sql);
+      };
+      if (property === "batch") return async (statements: Parameters<Env["DB"]["batch"]>[0]) => {
+        if (bump) {
+          bump = false;
+          await target.prepare(`INSERT INTO store_ranking_versions (store_id, version) VALUES (?, 1)
+            ON CONFLICT (store_id) DO UPDATE SET version = version + 1`).bind(store).run();
+        }
+        return target.batch(statements);
+      };
+      const value = Reflect.get(target, property);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const storeVersion = await db.prepare("SELECT version FROM stores WHERE id = ?").bind(store).first<number>("version");
+  armed = true;
+  const plain = await request("PUT", "/weekly-dispatch", { version: storeVersion, schedule }, randomUUID(), racing);
+  expect(plain.status, JSON.stringify(await plain.clone().json())).toBe(200);
+  expect(armed || bump).toBe(false);
+
+  await db.prepare("UPDATE stores SET dispatch_rule_id = ?, version = version + 1 WHERE id = ?").bind(fullTimePartTimeDispatchRule, store).run();
+  const day = "2026-12-30";
+  const current = await db.prepare("SELECT version FROM stores WHERE id = ?").bind(store).first<number>("version");
+  armed = true;
+  const ordered = await request("PUT", "/weekly-dispatch",
+    { version: current, schedule, businessDate: day, boardVersion: 0, fullTimeOrder: [a, b] }, randomUUID(), racing);
+  expect(ordered.status).toBe(409);
+  expect(await ordered.json()).toMatchObject({ code: "BOARD_VERSION_CONFLICT" });
+  expect(armed || bump).toBe(false);
+  expect(await db.prepare("SELECT 1 FROM daily_boards WHERE store_id = ? AND business_date = ?").bind(store, day).first()).toBeNull();
+});
+
+it("rejects clock-in for an active member who no longer takes part in service before any write", async () => {
+  await db.prepare("UPDATE store_memberships SET is_service_provider = 0 WHERE id = ?").bind(a).run();
+  try {
+    const response = await request("POST", "/shifts/clock-in", {});
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "SERVICE_PROVIDER_DISABLED", messageZh: "你当前未参与记工，不能上班打卡" });
+    expect(await db.prepare("SELECT 1 FROM shifts WHERE store_id = ? AND membership_id = ?").bind(store, a).first()).toBeNull();
+  } finally {
+    await db.prepare("UPDATE store_memberships SET is_service_provider = 1 WHERE id = ?").bind(a).run();
+  }
 });

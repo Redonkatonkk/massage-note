@@ -133,6 +133,7 @@ export async function saveWeeklyDispatch(context: ApiContext) {
     const today = dispatchToday(context, store.timezone, new Date(now));
     const transactionId = crypto.randomUUID();
     const boardWrite: D1PreparedStatement[] = [];
+    const ordersBoard = Boolean(date && input.fullTimeOrder !== undefined);
     if (date && input.fullTimeOrder !== undefined) {
       if (!rotation) throw new ApiHttpError(409, "DAILY_RANKING_DISABLED", "每日开门排位尚未开启");
       if (date < today) throw new ApiHttpError(409, "DAILY_RANKING_PAST_DAY_NOT_ALLOWED", "不能修改过去日期的全职内部顺序");
@@ -180,7 +181,8 @@ export async function saveWeeklyDispatch(context: ApiContext) {
       body: { effectiveFrom: today, schedule },
       versionScope: `weekly-dispatch:${storeId}`,
       statements: [
-        requireRankingVersion(database, storeId, revision),
+        // Only a full-time order save depends on rotation state; a plain template save must not conflict with board edits.
+        ...(ordersBoard ? [requireRankingVersion(database, storeId, revision)] : []),
         ...boardWrite,
         database.prepare(`UPDATE stores SET weekly_dispatch_json = ?, weekly_dispatch_effective_from = ?, updated_at = ?, version = version + 1
           WHERE id = ? AND version = ?`).bind(JSON.stringify(schedule), today, now, storeId, input.version),

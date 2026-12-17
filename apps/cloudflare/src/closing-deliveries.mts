@@ -64,7 +64,7 @@ export async function listClosingDeliveries(context: ApiContext) {
       m.display_name AS memberName FROM employee_closing_deliveries d
       JOIN store_memberships m ON m.id = d.membership_id AND m.store_id = d.store_id
       LEFT JOIN business_day_closings c ON c.id = d.closing_id AND c.store_id = d.store_id
-      WHERE d.store_id = ? AND d.business_date = ? ORDER BY d.created_at DESC, d.id`).bind(scope.storeId, date),
+      WHERE d.store_id = ? AND d.business_date = ? ORDER BY d.created_at DESC, d.id DESC`).bind(scope.storeId, date),
     database.prepare(`SELECT ${agentStatusFields} FROM closing_delivery_agents WHERE store_id = ?`).bind(scope.storeId),
     database.prepare(`SELECT id FROM business_day_closings WHERE store_id = ? AND business_date = ? AND status = 'CLOSED'`).bind(scope.storeId, date),
   ]);

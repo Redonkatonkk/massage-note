@@ -11,7 +11,7 @@ import { ApiHttpError, apiResponse, readQuery, validate, type ApiContext } from 
 import { auditMutation } from "./audit-d1.mts";
 import { currentUser, verifiedIdentity, writeEpoch } from "./identity-d1.mts";
 import { writeAsStoreMember } from "./store-command.mts";
-import { parseImportBody, parseStoreBackup, readImportBody } from "./store-data-body.mts";
+import { parseImportBody, parseStoreBackup, readImportBody, storeTooLarge, workerStoreRowLimit } from "./store-data-body.mts";
 import {
   backupModel, backupSchema, captureStatements, captureStore, deleteStoreRows, insertRows, readCapture, storeDataMarkerSql, updateRow,
 } from "./store-data-d1.mts";
@@ -94,6 +94,11 @@ export async function exportStoreData(context: ApiContext): Promise<Response> {
   const previewId = query.previewId === undefined ? undefined : validate(uuidSchema.safeParse(query.previewId));
   const scope = await ownerScope(context, identity);
   const { database } = context;
+  const rows = await database.prepare(`SELECT (SELECT count(*) FROM work_records WHERE store_id = ?1) + (SELECT count(*) FROM audit_logs WHERE store_id = ?1)
+    + (SELECT count(*) FROM gift_card_sales WHERE store_id = ?1) + (SELECT count(*) FROM lost_customers WHERE store_id = ?1)
+    + (SELECT count(*) FROM domain_outbox WHERE store_id = ?1) + (SELECT count(*) FROM idempotency_requests WHERE store_id = ?1) AS total`)
+    .bind(scope.storeId).first<number>("total");
+  if ((rows ?? 0) > workerStoreRowLimit) storeTooLarge();
   const statements = captureStatements(database, scope.storeId);
   const results = await database.batch([...statements, ...(previewId ? [readPreview(database, scope, previewId)] : [])]);
   const preview = previewId ? (results.pop()!.results[0] as PreviewRow | undefined) : undefined;

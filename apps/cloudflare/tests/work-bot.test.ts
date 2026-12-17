@@ -284,3 +284,74 @@ it("stays within the Workers Free D1 query budget and refuses edits for members 
   vi.setSystemTime(blocked);
   expect((await send("wx-ming", "start-ming-2", "上工 大力", blocked)).body).not.toMatchObject({ outcome: "WORK_STARTED" });
 });
+
+it("refuses a multi-employee batch with more than one work-record route child before writing anything", async () => {
+  const at = new Date(startAt.getTime() + 6 * 60 * 60_000);
+  vi.setSystemTime(at);
+  const started = await send("wx-owner", "batch-start-two", "小王 店主 上工 大力", at, { parsedIntent: { kind: "BATCH", actions: [
+    { kind: "START", serviceAlias: "大力", memberName: "小王", memberMention: "小王" },
+    { kind: "START", serviceAlias: "大力", memberName: "店主", memberMention: "店主" }] } });
+  expect(started.body).toMatchObject({ outcome: "BATCH_COMPLETED" });
+  const pending = () => db.prepare(`SELECT id, version, status FROM work_records WHERE store_id = ? AND status = 'PENDING_PAYMENT'
+    AND deleted_at IS NULL ORDER BY id`).bind(storeId).all();
+  const before = (await pending()).results;
+  expect(before).toHaveLength(2);
+  const finishAt = new Date(at.getTime() + 60 * 60_000);
+  vi.setSystemTime(finishAt);
+  // NAS rolls the whole batch back in one transaction; each D1 work-record route commits on its own, so the Worker
+  // refuses the batch instead of risking a later child's business error after an earlier child committed.
+  const finish = (name: string) => ({ kind: "FINISH", memberName: name, memberMention: name, serviceAmount: "100", tipAmount: "5", paymentMethod: "CASH" });
+  const refused = await send("wx-owner", "batch-finish-two", "小王 店主 下了 各收 100 5 现金", finishAt,
+    { parsedIntent: { kind: "BATCH", actions: [finish("小王"), finish("店主")] } });
+  expect(refused).toMatchObject({ status: 400, body: { code: "WORK_BOT_BATCH_SPLIT_REQUIRED" } });
+  expect((await pending()).results).toEqual(before);
+  expect(await db.prepare("SELECT COUNT(*) AS rows FROM work_bot_operations WHERE message_id = 'batch-finish-two'").first("rows")).toBe(0);
+});
+
+it("keeps a confirmed preview claimed once its work-record route committed, and replays a create instead of duplicating it", async () => {
+  const createdAt = new Date(startAt.getTime() - 3 * 60 * 60_000).toISOString();
+  const rawText = `补录记工 小王 大力 60 分钟 ${createdAt}`;
+  const create = { employeeMembershipId: staffMember, startAt: createdAt, serviceItemId: serviceId, serviceDurationMinutes: 60 };
+  const preview = await send("wx-owner", "create-preview", rawText, undefined,
+    { parsedIntent: { kind: "MANAGE", operation: "CREATE", evidence: rawText, create } });
+  expect(preview.body).toMatchObject({ outcome: "CONFIRMATION_REQUIRED" });
+  const code = /确认 ([A-F0-9]{8})/u.exec(preview.body.reply as string)![1]!;
+  const created = () => db.prepare("SELECT id FROM work_records WHERE store_id = ? AND start_at = ?").bind(storeId, createdAt).all<{ id: string }>();
+
+  // The route commits the record, then the bot's own commit (receipt and preview reply) fails.
+  const sql = new WeakMap<object, string>();
+  type Statement = ReturnType<Env["DB"]["prepare"]>;
+  const failing = {
+    prepare: (query: string) => {
+      const statement = db.prepare(query);
+      const wrap = (inner: Statement): Statement => {
+        const bound = { inner, bind: (...values: unknown[]) => wrap(inner.bind(...values)),
+          first: (...args: [string?]) => inner.first(...args as []), all: () => inner.all(), run: () => inner.run(),
+          raw: (...args: unknown[]) => (inner.raw as (...values: unknown[]) => unknown)(...args) } as unknown as Statement;
+        sql.set(bound as object, query);
+        return bound;
+      };
+      return wrap(statement);
+    },
+    batch: (statements: Statement[]) => {
+      if (statements.some(statement => sql.get(statement as object)?.includes("UPDATE work_bot_operations SET reply = ?"))) {
+        return Promise.reject(new Error("simulated D1 failure after the route committed"));
+      }
+      return db.batch(statements.map(statement => (statement as unknown as { inner?: Statement }).inner ?? statement));
+    },
+  };
+  const confirm = (messageId: string, env: Record<string, unknown> = {}) => integration("work-events", message("wx-owner", messageId, `确认 ${code}`),
+    { key: `wechatpad:${group.botId}:${messageId}`, env }).then(async response => ({ status: response.status, body: await response.json() as Record<string, unknown> }));
+  expect((await confirm("create-confirm-fails", { DB: failing })).status).toBeGreaterThanOrEqual(500);
+  const first = (await created()).results;
+  expect(first).toHaveLength(1);
+  expect(await db.prepare("SELECT outcome FROM work_bot_operations WHERE message_id = 'create-preview'").first("outcome")).toBe("PREVIEW_CONFIRMED");
+  expect((await confirm("create-confirm-retry")).body).toMatchObject({ outcome: "CONFIRMATION_UNAVAILABLE" });
+  expect((await created()).results).toHaveLength(1);
+
+  // Even if the preview were reopened, the create route key belongs to the preview, so the route replays its first result.
+  await db.prepare("UPDATE work_bot_operations SET outcome = 'CONFIRMATION_REQUIRED' WHERE message_id = 'create-preview'").run();
+  const replayed = await confirm("create-confirm-replay");
+  expect(replayed.body).toMatchObject({ outcome: "WORK_CREATED", recordId: first[0]!.id });
+  expect((await created()).results).toHaveLength(1);
+});

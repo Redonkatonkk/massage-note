@@ -51,7 +51,16 @@ export async function agentRead<T>(database: D1Database, agent: DeliveryAgent, s
   return results;
 }
 
+// The idle Mac agent claims every 10 seconds; recording each claim would cost about 8,600 D1 rows written a day on the
+// Free plan. Claims refresh the timestamp at most once a minute, well within the 120-second availability window;
+// heartbeats (with a status) always write.
+const claimSeenIntervalMs = 60_000;
+
 export async function markAgentSeen(database: D1Database, agent: DeliveryAgent, epoch: number, now: string, status?: object) {
+  if (!status) {
+    const seen = await database.prepare("SELECT last_seen_at FROM closing_delivery_agents WHERE id = ?").bind(agent.id).first<string | null>("last_seen_at");
+    if (seen && Date.parse(now) - Date.parse(seen) < claimSeenIntervalMs) return;
+  }
   const eligible = `EXISTS (${authenticatedAgent}) AND EXISTS (
     SELECT 1 FROM application_write_control WHERE id = 1 AND enabled = 1 AND epoch = ?)`;
   const values = status ? [JSON.stringify(status)] : [];

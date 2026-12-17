@@ -5,6 +5,16 @@ import { ApiHttpError, readForm } from "./api-http.mts";
 // itself is limited to 50 MiB after parsing by `validateBackup`.
 export const importBodyLimit = 51 * 1024 * 1024;
 
+// The Workers Free plan allows 10 ms of CPU per request. Parsing, validating and fingerprinting a store file takes
+// about 11 ms per 400 KB, so the Worker handles small stores only; larger stores rely on the nightly NAS backup and
+// the transfer tool (docs/operations/CLOUDFLARE.md).
+export const workerStoreFileLimit = 256 * 1024;
+export const workerStoreRowLimit = 1_500;
+
+export function storeTooLarge(): never {
+  throw new ApiHttpError(413, "STORE_DATA_TOO_LARGE", "店铺数据超出 Cloudflare 免费版单次请求的处理能力。完整备份由 NAS 每晚自动生成；如需导入或导出，请联系维护者使用迁移工具。");
+}
+
 function oversized() {
   return new ApiHttpError(413, "REQUEST_BODY_TOO_LARGE", "请求文件过大，导入文件不能超过 50 MiB");
 }
@@ -38,6 +48,7 @@ export async function readImportBody(request: Request): Promise<unknown> {
     reader.releaseLock();
   }
   if (length === 0) return {};
+  if (length > workerStoreFileLimit) storeTooLarge();
   const decoder = new TextDecoder();
   let text = "";
   for (const chunk of chunks) text += decoder.decode(chunk, { stream: true });

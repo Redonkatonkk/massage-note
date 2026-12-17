@@ -127,6 +127,15 @@ async function planChange(session: BotSession, input: BotInput, intent: WorkChan
     const step = await planAction(session, input, intent);
     return "reply" in step ? step : { steps: [step] };
   }
+  // Intended difference from NAS, which runs a whole BATCH in one PostgreSQL transaction. Here each FINISH/ADJUST child runs a
+  // work-record route that commits its own D1 batch, and those routes apply checks (pricing and discount limits, payment and
+  // handoff rules, cash settlements, closed days, versions) that cannot be reproduced exactly before the first commit. A
+  // business error in a later child would leave earlier children committed, so a BATCH may hold at most one such child.
+  // START children only queue statements in the session batch, which is discarded when any child fails.
+  if (intent.actions.filter(action => action.kind !== "START").length > 1) {
+    throw botError(400, { code: "WORK_BOT_BATCH_SPLIT_REQUIRED",
+      messageZh: "多人下工或修改记工需要逐人发送，本条没有执行。请每位员工单独发一条消息。" });
+  }
   const clauses = input.rawText.split(/[，。；;\n]+|(?<!\d),|,(?!\d)/u);
   const members = intent.actions.map(action => normalizeWorkBotValue(action.memberMention!));
   const steps: ExecutableStep[] = [];
@@ -226,7 +235,7 @@ async function resolvePreview(session: BotSession, input: WorkBotEventInput, com
       return result;
     }
     if (!["START", "FINISH", "ADJUST", "MANAGE", "BATCH"].includes(intent.kind)) throw botError(409, "待确认操作无效，请重新发送指令");
-    const actionInput: BotInput = { ...input, rawText: preview.evidenceText, occurredAt: preview.occurredAt, receipt: input };
+    const actionInput: BotInput = { ...input, rawText: preview.evidenceText, occurredAt: preview.occurredAt, receipt: input, previewId };
     const stale = () => botError(409, { code: "WORK_BOT_PREVIEW_STALE", messageZh: "记录、目录或权限已变化，请重新发送指令。" });
     const plan = await planChange(session, actionInput, intent as WorkChange);
     if ("reply" in plan || plan.steps.length !== preview.fingerprints.length
@@ -237,8 +246,11 @@ async function resolvePreview(session: BotSession, input: WorkBotEventInput, com
     return result;
   } catch (error) {
     session.writes.length = 0;
-    await database.prepare("UPDATE work_bot_operations SET outcome = ? WHERE id = ? AND outcome = ?")
-      .bind(previewOutcome, previewId, command.confirm ? "PREVIEW_CONFIRMED" : "PREVIEW_CANCELLED").run();
+    // Once a work-record route has committed, the preview stays claimed: a new confirmation must not run it again.
+    if (!session.routeCommitted) {
+      await database.prepare("UPDATE work_bot_operations SET outcome = ? WHERE id = ? AND outcome = ?")
+        .bind(previewOutcome, previewId, command.confirm ? "PREVIEW_CONFIRMED" : "PREVIEW_CANCELLED").run();
+    }
     throw error;
   }
 }

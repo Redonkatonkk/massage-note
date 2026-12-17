@@ -8,7 +8,7 @@ import { getPlatformProxy, unstable_dev, type Unstable_DevWorker } from "wrangle
 import { nextDispatchDate } from "../../api/src/common/dispatch-sms-time.ts";
 import { hashDeliveryAgentToken } from "../../api/src/finance/delivery-agent-token.ts";
 import { firstToLastDispatchRule } from "../../../packages/contracts/src/store.ts";
-import { dispatchJobsForWindow, type DispatchSchedule } from "../src/dispatch-scheduler.mts";
+import { DispatchScheduler, dispatchJobsForWindow, type DispatchSchedule } from "../src/dispatch-scheduler.mts";
 import type { commitCommand } from "../src/command-transaction.ts";
 import { applyD1Migrations } from "./fixtures/d1-migrations.ts";
 
@@ -195,4 +195,74 @@ describe("dispatch alarms and Mac agent handoff in workerd", () => {
     }, { timeout: 19_000, interval: 250 });
     expect(recovered.weekly.filter(entry => ("store_code" in entry) && entry.store_code === "431008")).toHaveLength(1);
   }, 23_000);
+});
+
+describe("dispatch jobs skipped while writes are fenced or the store is ineligible", () => {
+  let db: Database;
+  let dispose: (() => Promise<void>) | undefined;
+  const storeId = randomUUID();
+  const jobs = new Map<string, unknown>();
+  let alarm: number | null = null;
+  const storage = {
+    async list(options: { prefix: string }) {
+      return new Map([...jobs].filter(([key]) => key.startsWith(options.prefix)).map(([key, value]) => [key, structuredClone(value)]));
+    },
+    async put(key: string, value: unknown) { jobs.set(key, structuredClone(value)); },
+    async delete(key: string) { return jobs.delete(key); },
+    async getAlarm() { return alarm; },
+    async setAlarm(time: number) { alarm = time; },
+    async deleteAlarm() { alarm = null; },
+    async transaction<T>(run: (transaction: unknown) => Promise<T>) { return run(storage); },
+  };
+  const scheduler = () => new DispatchScheduler({ storage } as unknown as DurableObjectState,
+    { DB: db as unknown as D1Database });
+  const plan = async () => expect((await scheduler().fetch(new Request("https://dispatch-scheduler.internal/plan", { method: "POST" }))).status).toBe(204);
+  const deliveries = async () => (await db.prepare("SELECT status FROM dispatch_sms_deliveries WHERE store_id = ? AND target_date = ?")
+    .bind(storeId, target).all()).results;
+
+  beforeAll(async () => {
+    const platform = await getPlatformProxy<{ DB: Database }>({
+      configPath: fileURLToPath(new URL("../wrangler.jsonc", import.meta.url)), persist: false, envFiles: [], remoteBindings: false,
+    });
+    db = platform.env.DB;
+    dispose = platform.dispose;
+    await applyD1Migrations(db);
+    const ownerId = randomUUID(), ownerMembership = randomUUID();
+    await db.batch([
+      db.prepare("UPDATE application_write_control SET enabled = 1 WHERE id = 1"),
+      db.prepare("INSERT INTO users (id, firebase_uid, phone_e164, updated_at) VALUES (?, 'dispatch-drop', '+12025550177', ?)").bind(ownerId, dateOfSettlement),
+      db.prepare(`INSERT INTO stores (id, store_code, name, timezone, business_cutoff_local, global_commission_bps, status,
+        automatic_dispatch_enabled, dispatch_rule_id, weekly_dispatch_json, weekly_dispatch_effective_from, updated_at)
+        VALUES (?, '431101', 'Dropped dispatch fixture', 'UTC', '22:00', 6000, 'ACTIVE', 1, ?, NULL, NULL, ?)`)
+        .bind(storeId, firstToLastDispatchRule, dateOfSettlement),
+      db.prepare(`INSERT INTO store_memberships (id, store_id, user_id, role, display_name, display_name_normalized, updated_at)
+        VALUES (?, ?, ?, 'OWNER', 'Manager', 'manager', ?)`).bind(ownerMembership, storeId, ownerId, dateOfSettlement),
+      db.prepare("UPDATE stores SET owner_membership_id = ? WHERE id = ?").bind(ownerMembership, storeId),
+      db.prepare(`INSERT INTO dispatch_sms_settings (store_id, enabled, send_time_local, phone_e164, start_on_date)
+        VALUES (?, 1, '00:00', '+12025550199', ?)`).bind(storeId, today),
+    ]);
+  });
+  afterAll(async () => { await dispose?.(); });
+
+  it("forgets fenced or ineligible jobs so the next plan recreates them once the store can send", async () => {
+    await plan();
+    expect(jobs.size).toBe(1);
+    await db.prepare("UPDATE application_write_control SET enabled = 0 WHERE id = 1").run();
+    await scheduler().alarm();
+    expect(jobs.size).toBe(0);
+    expect(await deliveries()).toEqual([]);
+    await db.prepare("UPDATE application_write_control SET enabled = 1 WHERE id = 1").run();
+    await plan();
+    expect(jobs.size).toBe(1);
+
+    await db.prepare("UPDATE dispatch_sms_settings SET enabled = 0 WHERE store_id = ?").bind(storeId).run();
+    await scheduler().alarm();
+    expect(jobs.size).toBe(0);
+    expect(await deliveries()).toEqual([]);
+    await db.prepare("UPDATE dispatch_sms_settings SET enabled = 1 WHERE store_id = ?").bind(storeId).run();
+    await plan();
+    await scheduler().alarm();
+    expect(await deliveries()).toHaveLength(1);
+    expect([...jobs.values()]).toMatchObject([{ retryAt: null }]);
+  });
 });

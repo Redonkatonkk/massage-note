@@ -84,6 +84,9 @@ export async function clockIn(context: ApiContext) {
   validate(clockInSchema.safeParse(await readForm(context.request)));
   const scope = await currentStoreScope(context);
   const { database } = context;
+  const provider = await database.prepare("SELECT is_service_provider FROM store_memberships WHERE id = ? AND store_id = ?")
+    .bind(scope.id, scope.storeId).first<number>("is_service_provider");
+  if (!provider) throw new ApiHttpError(409, "SERVICE_PROVIDER_DISABLED", "你当前未参与记工，不能上班打卡");
   const id = crypto.randomUUID();
   let businessDate = "";
   return executeStoreCommand(context, scope, "shifts/clock-in", {}, 201, async now => {

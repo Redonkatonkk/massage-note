@@ -2485,6 +2485,7 @@ const API_ERROR_ENGLISH: Record<string, string> = {
   REQUEST_BODY_TOO_LARGE: "The request is too large. Import files must not exceed 50 MiB.",
   INVALID_JSON_BODY: "The request is not valid JSON. Check the file and try again.",
   STORE_DATA_OWNER_REQUIRED: "Only the store owner can import or export store data.",
+  STORE_DATA_TOO_LARGE: "This store's data exceeds what one Cloudflare free-plan request can process. The NAS creates a full backup every night; ask the maintainer to import or export with the transfer tool.",
   STORE_BACKUP_INVALID: "The data file is invalid or incompatible. Check its format, checksum, and references.",
   STORE_IMPORT_PREVIEW_EXPIRED: "The import preview expired. Validate the file again.",
   STORE_IMPORT_PREVIEW_INVALID: "The file does not match this preview. Validate it again.",

@@ -61,6 +61,39 @@ function request(uid: string, method: string, body?: object, route = "", key = r
 const sms = { enabled: true, phoneE164: "+12025550153", sendTimeLocal: "17:15" };
 const cash = { cashSettlementEnabled: true, cashSettlementCycle: "MONTHLY", cashResetWeekday: 4, cashResetMonthDay: 15, cashResetAmountCents: 53102 };
 
+it("reports validation and dispatch errors in the same order as NAS", async () => {
+  const codeOf = async (response: Response | Promise<Response>) => {
+    const result = await response;
+    return { status: result.status, code: ((await result.json()) as { code: string }).code };
+  };
+  const invalid = { status: 400, code: "VALIDATION_FAILED" };
+  const forbidden = { status: 403, code: "STORE_CAPABILITY_REQUIRED" };
+  // NAS checks the dispatch rule and roster against the current row before its version-guarded update.
+  expect(await codeOf(request("owner", "PATCH", { version: 99, automaticDispatchEnabled: true })))
+    .toEqual({ status: 409, code: "DISPATCH_RULE_REQUIRED" });
+  expect(await codeOf(request("owner", "PATCH", { version: 99, automaticDispatchEnabled: true, dispatchRuleId: fullTimePartTimeDispatchRule })))
+    .toEqual({ status: 409, code: "DAILY_RANKING_EMPLOYMENT_TYPE_REQUIRED" });
+  const stale = await request("owner", "PATCH", { version: 99, name: "Stale" });
+  expect(await stale.json()).toMatchObject({ code: "STORE_VERSION_CONFLICT", latestResource: { id: storeId, version: 1 } });
+  expect(await codeOf(request("next", "PATCH", { version: 1, name: "No access" }, "", "short"))).toEqual(invalid);
+
+  // NAS controllers parse params, body and Idempotency-Key before the service checks capability.
+  expect(await codeOf(request("next", "POST", {}, "/members"))).toEqual(invalid);
+  expect(await codeOf(request("next", "POST", { name: "Valid" }, "/members"))).toEqual(forbidden);
+  for (const [method, suffix, body] of [["PATCH", "", { version: 1, displayName: "Renamed" }], ["DELETE", "", { version: 1, reason: "Left" }],
+    ["POST", "/restore", { version: 1 }]] as const) {
+    expect(await codeOf(request("next", method, body, `/members/not-a-uuid${suffix}`))).toEqual(invalid);
+    expect(await codeOf(request("next", method, {}, `/members/${unclaimed}${suffix}`))).toEqual(invalid);
+    expect(await codeOf(request("next", method, body, `/members/${unclaimed}${suffix}`))).toEqual(forbidden);
+  }
+  const commission = { version: 1, commissionBps: 5000 };
+  expect(await codeOf(request("next", "PUT", commission, "/members/not-a-uuid/commissions/default"))).toEqual(invalid);
+  expect(await codeOf(request("next", "PUT", {}, `/members/${unclaimed}/commissions/default`))).toEqual(invalid);
+  expect(await codeOf(request("next", "PUT", commission, `/members/${unclaimed}/commissions/default`, "short"))).toEqual(invalid);
+  expect(await codeOf(request("next", "PUT", commission, `/members/${unclaimed}/commissions/default`))).toEqual(forbidden);
+  expect(await db.prepare("SELECT version FROM stores WHERE id = ?").bind(storeId).first("version")).toBe(1);
+});
+
 it("keeps historical payout dates and only cancels unstarted dispatches when settings change", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(now));

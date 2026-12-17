@@ -308,4 +308,16 @@ describe.sequential("store data export and import on D1", () => {
       .bind(spare).run();
     expect(await marker()).not.toBe(next);
   });
+  it("refuses store files and stores too large for one free-plan request", async () => {
+    const large = JSON.stringify({ backup: { ...fixture, padding: "x".repeat(300 * 1024) } });
+    expect(await json(await call("POST", `${target}/data/import/preview`, { raw: large }), 413)).toMatchObject({ code: "STORE_DATA_TOO_LARGE" });
+    const ids = Array.from({ length: 1_501 }, () => crypto.randomUUID());
+    const outbox = db.prepare(`INSERT INTO domain_outbox (store_id, topic, aggregate_type, aggregate_id, payload_json, created_at)
+      VALUES (?, 'store.changed', 'test', ?, '{}', ?)`);
+    for (let offset = 0; offset < ids.length; offset += 500) {
+      await db.batch(ids.slice(offset, offset + 500).map(id => outbox.bind(target, id, new Date().toISOString())));
+    }
+    expect(await json(await call("GET", `${target}/data/export?mode=full`), 413)).toMatchObject({ code: "STORE_DATA_TOO_LARGE" });
+    await db.prepare("DELETE FROM domain_outbox WHERE aggregate_type = 'test' AND store_id = ?").bind(target).run().catch(() => undefined);
+  });
 });

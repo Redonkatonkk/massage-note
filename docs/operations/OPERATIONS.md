@@ -104,6 +104,8 @@ Mac Messages sending agent installation, permissions, attachment routing, and sp
 
 ## Store data files
 
+On the Cloudflare Worker, these files are limited to small stores: the Workers Free plan allows 10 ms of CPU per request, so export refuses stores with more than 1,500 business rows and import refuses files above 256 KB with `STORE_DATA_TOO_LARGE`. Larger stores are covered by the nightly NAS backup of the whole D1 database and the transfer tool; see [Cloudflare production](CLOUDFLARE.md#backups).
+
 In **Management → Data operations**, an Owner can download one JSON file, choosing **Anonymized demo data** (default) or **Full data**. Both modes are importable. This is a portable business-data file; PostgreSQL 17 still runs as a service with a Docker volume. It complements the existing database dump and encrypted disaster-recovery package.
 
 The file includes settings, member profiles, catalog/commission history, shifts and boards, work records and payment snapshots, gift cards, lost customers, expenses, cash/payroll settlements, daily closing snapshots, deleted business records and audit history. Global accounts/passwords, credentials, sessions, AI conversations/previews, caches, external bindings and delivery jobs are excluded. Imported members must reclaim their accounts; the current target Owner keeps access. External delivery must be configured again.

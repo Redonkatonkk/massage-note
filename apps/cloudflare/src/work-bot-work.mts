@@ -74,6 +74,8 @@ export const workBotRouteQueries = { save: 11, patch: 10, confirmPayment: 8, vis
 /** Runs a work-record route as the bound member, with the same validation, permissions and receipts as the web forms. */
 async function workRecordCommand(session: BotSession, member: TrustedWorkBot, method: "POST" | "PATCH" | "DELETE", path: string, body: unknown, key: string) {
   const result = await invokeApiRoute(session.context, { method, path, body, idempotencyKey: key, actingWorkBot: member });
+  // The route has committed its own D1 batch: a later failure must not reopen the preview that led here.
+  session.routeCommitted = true;
   return result.body as Row;
 }
 
@@ -502,8 +504,11 @@ export async function planManage(session: BotSession, input: BotInput, intent: M
     const review = reviewOf(`补录记工｜${businessDate}｜${changes}`, true, [actor.scope, intent, employee, catalogItem]);
     const uid = boundMemberIdentity(actor);
     const create = intent.create;
+    // Creating has no record version to reject a second run, so a confirmed preview always uses the same route key and
+    // replays the first result instead of adding the record again.
+    const createKey = input.previewId ? workBotCommandKey({ botId: input.botId, groupId: input.groupId, messageId: `preview:${input.previewId}` }) : key;
     return { review, cost: workBotRouteQueries.create, execute: async () => {
-      const created = await workRecordCommand(session, uid, "POST", `/stores/${store.id}/work-records`, create, key);
+      const created = await workRecordCommand(session, uid, "POST", `/stores/${store.id}/work-records`, create, createKey);
       session.stores.add(store.id);
       return session.persist(input, intent, { outcome: "WORK_CREATED", recordId: created.id as string,
         businessDate: (created.businessDate as string).slice(0, 10), reply: `✅ 已新增记工，编号 ${created.id as string}` }, group);

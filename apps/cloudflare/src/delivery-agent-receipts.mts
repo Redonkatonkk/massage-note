@@ -7,6 +7,13 @@ import { writeEpoch } from "./identity-d1.mts";
 import { assertOneChanged } from "./store-command.mts";
 
 const windowMs = 30 * 24 * 60 * 60_000;
+// The agent asks every minute and records a check for each candidate. Offering only rows not checked recently keeps
+// a few undelivered messages from writing D1 every minute for 30 days: recent sends are checked each minute during
+// their first hour, older ones every 30 minutes.
+const recentSendMs = 60 * 60_000;
+const recentCheckMs = 60_000;
+const olderCheckMs = 30 * 60_000;
+const checkBackoff = "AND (delivery_checked_at IS NULL OR delivery_checked_at < CASE WHEN created_at >= ? THEN ? ELSE ? END)";
 const receiptCandidate = `store_id = ? AND status IN ('SENT', 'FAILED') AND attempt_count > 0 AND created_at >= ? AND delivery_status IS NOT 'DELIVERED'
   AND (status = 'SENT' OR (status = 'FAILED' AND last_error_code IN (${unconfirmedDeliveryCodes.map(() => "?").join(", ")})))`;
 
@@ -23,9 +30,11 @@ async function deliveryReceiptCandidates(context: ApiContext, table: DeliveryTab
   const { database } = context;
   const [result] = await agentRead(database, agent, [database.prepare(`
     SELECT id, attempt_count AS attemptCount, recipient_phone_e164 AS recipientPhoneE164, ${receiptColumns[table]}
-    FROM ${table} d WHERE ${receiptCandidate}
+    FROM ${table} d WHERE ${receiptCandidate} ${checkBackoff}
     ORDER BY delivery_checked_at ASC NULLS FIRST, id LIMIT 20`)
-    .bind(agent.storeId, new Date(Date.now() - windowMs).toISOString(), ...unconfirmedDeliveryCodes)]);
+    .bind(agent.storeId, new Date(Date.now() - windowMs).toISOString(), ...unconfirmedDeliveryCodes,
+      new Date(Date.now() - recentSendMs).toISOString(), new Date(Date.now() - recentCheckMs).toISOString(),
+      new Date(Date.now() - olderCheckMs).toISOString())]);
   return apiResponse(result!.results, 200);
 }
 

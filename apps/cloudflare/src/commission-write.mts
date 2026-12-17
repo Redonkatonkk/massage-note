@@ -1,4 +1,4 @@
-import { uuidSchema } from "../../../packages/contracts/src/common.ts";
+import { idempotencyKeySchema, uuidSchema } from "../../../packages/contracts/src/common.ts";
 import { setEmployeeDefaultCommissionSchema, setEmployeeItemCommissionSchema } from "../../../packages/contracts/src/commission-config.ts";
 import { businessDateFor } from "../../../packages/domain/src/business-day.ts";
 import { ApiHttpError, readForm, validate, type ApiContext } from "./api-http.mts";
@@ -26,11 +26,14 @@ export const setDefaultCommission = (context: ApiContext) => setCommission(conte
 export const setItemCommission = (context: ApiContext) => setCommission(context, "item");
 
 async function setCommission(context: ApiContext, kind: "default" | "item") {
+  // NAS parses the store ID, member ID, body and Idempotency-Key in its controller before the service checks capability.
   const body = await readForm(context.request);
+  validate(uuidSchema.safeParse(context.params.storeId));
+  const id = validate(uuidSchema.safeParse(context.params.membershipId));
   const defaults = kind === "default" ? validate(setEmployeeDefaultCommissionSchema.safeParse(body)) : null;
   const item = kind === "item" ? validate(setEmployeeItemCommissionSchema.safeParse(body)) : null;
   const input = item ?? defaults!;
-  const id = validate(uuidSchema.safeParse(context.params.membershipId));
+  validate(idempotencyKeySchema.safeParse(context.request.headers.get("Idempotency-Key") ?? undefined));
   const { database } = context;
   const historyTable = item ? "employee_item_commissions" : "employee_default_commissions";
   const itemWhere = item ? " AND item_type = ? AND item_id = ?" : "";

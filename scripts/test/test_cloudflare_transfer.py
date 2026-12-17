@@ -258,6 +258,40 @@ class TransferTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "append-only"):
                 transfer.d1_delta(io.StringIO(), history, before, after)
 
+    def test_d1_delta_orders_updates_that_free_partial_unique_slots(self):
+        shifts = table("shifts", [column("id", "uuid"), column("member", "text"), {**column("clock_out_at", transfer.TIMESTAMP), "required": False}])
+        shifts["indexes"] = [{"name": "one_open", "definition":
+            "CREATE UNIQUE INDEX one_open ON public.shifts USING btree (member) WHERE (clock_out_at IS NULL)"}]
+        members = table("members", [column("id", "uuid"), column("role", "text")])
+        members["indexes"] = [{"name": "one_owner", "definition":
+            "CREATE UNIQUE INDEX one_owner ON public.members USING btree (role) WHERE (role = 'OWNER'::\"MembershipRole\")"}]
+        inventory = {"version": 2, "tables": [members, shifts]}
+        old_shift, new_shift = "10000000-0000-4000-8000-000000000009", "10000000-0000-4000-8000-000000000001"
+        # The new owner's ID sorts first, so a primary-key order would promote before demoting.
+        new_owner, old_owner = "10000000-0000-4000-8000-0000000000a1", "10000000-0000-4000-8000-0000000000b2"
+        base_rows = {"shifts": [[old_shift, "m", None]], "members": [[new_owner, "MANAGER"], [old_owner, "OWNER"]]}
+        latest_rows = {"shifts": [[new_shift, "m", None], [old_shift, "m", "2026-12-16T20:00:00.000Z"]],
+                       "members": [[new_owner, "OWNER"], [old_owner, "MANAGER"]]}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base, latest = root / "base.ndjson", root / "latest.ndjson"
+            for path, rows in ((base, base_rows), (latest, latest_rows)):
+                with path.open("w", encoding="utf-8") as out:
+                    transfer.write_snapshot(out, inventory, lambda item, rows=rows: sorted(rows[item["table"]]))
+            seed, delta = io.StringIO(), io.StringIO()
+            transfer.d1_import(seed, inventory, base)
+            transfer.d1_delta(delta, inventory, base, latest)
+            database_file = root / "d1.sqlite"
+            with sqlite3.connect(database_file, isolation_level=None) as database:
+                database.executescript((transfer.ROOT / "apps/cloudflare/migrations/0001_command_transactions.sql").read_text())
+                database.executescript(transfer.schema_sql(inventory))
+                database.executescript(seed.getvalue())
+                database.executescript("BEGIN;\n" + delta.getvalue() + "COMMIT;\n")
+            result = io.StringIO()
+            transfer.sqlite_rows(database_file, None, inventory, result)
+            self.assertEqual(result.getvalue(), latest.read_text())
+        self.assertEqual(sorted(transfer.delete_protected_tables()), ["ai_query_logs", "audit_logs", "domain_outbox"])
+
     def test_d1_delta_moves_a_fenced_copy_to_the_latest_snapshot_once(self):
         first, second, third = (f"10000000-0000-4000-8000-00000000000{digit}" for digit in "123")
         later = [first, "1", "-1.0000000000", ROW[3], '{"a":1}', "changed"]

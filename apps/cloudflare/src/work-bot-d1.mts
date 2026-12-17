@@ -22,6 +22,8 @@ export interface BotInput extends WorkBotEventInput {
   batchChild?: boolean;
   servicePriceEvidence?: string | null;
   receipt?: WorkBotEventInput;
+  /** The confirmed preview being executed, so a route that has no version check replays instead of writing twice. */
+  previewId?: string;
 }
 
 export interface BotStore {
@@ -186,6 +188,8 @@ export class BotSession {
   conflict: (error: Error) => never | void = () => undefined;
   /** Queries kept free for the statements that must still run after the work steps, such as releasing a claim. */
   reserved = 1;
+  /** Set once a work-record route has committed its own D1 batch; after that the request can no longer be undone as a whole. */
+  routeCommitted = false;
 
   /** `context.database` must already be counted with `countedContext(…, budget)`. */
   constructor(readonly context: ApiContext, readonly secret: string, readonly epoch: number, readonly budget: BotQueryBudget) {

@@ -119,16 +119,22 @@ it("keeps the largest accepted batches within 50 D1 queries and refuses larger o
   expect(await pending()).toBe(10);
 
   vi.setSystemTime(new Date(startAt.getTime() + 60 * 60_000));
+  // Work-record routes commit one by one, so a batch may hold only one FINISH/ADJUST child (see planChange).
   const three = await send("wx-Ann", "finish-three", "Ann Bob Cid 下了 各收 100 5 现金", finishAll(["Ann", "Bob", "Cid"]));
-  expect(three.body).toMatchObject({ outcome: "BATCH_COMPLETED" });
-  expect(three.queries).toBeLessThanOrEqual(50);
-  expect(await pending()).toBe(7);
+  expect(three).toMatchObject({ status: 400, body: { code: "WORK_BOT_BATCH_SPLIT_REQUIRED" } });
+  expect(three.queries).toBeLessThan(50);
+  expect(await pending()).toBe(10);
+  expect(await db.prepare("SELECT COUNT(*) AS rows FROM work_bot_operations WHERE message_id = 'finish-three'").first("rows")).toBe(0);
 
-  const four = await send("wx-Ann", "finish-four", "Dee Eve Fay Gus 下了 各收 100 5 现金", finishAll(["Dee", "Eve", "Fay", "Gus"]));
-  expect(four).toMatchObject({ status: 400, body: { code: "WORK_BOT_BATCH_TOO_LARGE", messageZh: "这条多人操作一次处理不完，本条没有执行。请分成几条消息发送。" } });
-  expect(four.queries).toBeLessThan(50);
-  expect(await pending()).toBe(7);
-  expect(await db.prepare("SELECT COUNT(*) AS rows FROM work_bot_operations WHERE message_id = 'finish-four'").first("rows")).toBe(0);
+  // The largest accepted batch with a route child: one finish next to starts.
+  expect((await send("wx-Ann", "finish-ann", "Ann 下了 100 5 现金", { kind: "FINISH", memberName: "Ann", memberMention: "Ann",
+    serviceAmount: "100", tipAmount: "5", paymentMethod: "CASH" })).body).toMatchObject({ outcome: "WORK_FINISHED" });
+  const mixed = await send("wx-Ann", "finish-start", "Ann 上工 Deep，Bob 下了 100 5 现金", { kind: "BATCH", actions: [
+    { kind: "START", serviceAlias: "Deep", memberName: "Ann", memberMention: "Ann" },
+    { kind: "FINISH", memberName: "Bob", memberMention: "Bob", serviceAmount: "100", tipAmount: "5", paymentMethod: "CASH" }] });
+  expect(mixed.body).toMatchObject({ outcome: "BATCH_COMPLETED" });
+  expect(mixed.queries).toBeLessThanOrEqual(50);
+  expect(await pending()).toBe(9);
 });
 
 it("budgets each work-record route at no less than the queries it uses", async () => {

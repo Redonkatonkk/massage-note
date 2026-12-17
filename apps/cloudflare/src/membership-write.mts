@@ -32,9 +32,12 @@ async function readMembershipState(context: ApiContext, scope: StoreScope, id: s
   return { member, policy: policies!.results[0] as MembershipStorePolicy, phone: phone?.results[0]?.phone_e164 };
 }
 
+// Like NAS, read the body first, then parse the store ID, member ID and body before the service checks capability.
 export async function createEmployee(context: ApiContext) {
+  const body = await readForm(context.request);
+  validate(uuidSchema.safeParse(context.params.storeId));
+  const input = validate(createEmployeeSchema.safeParse(body));
   const scope = await requireStoreCapability(context, "MEMBERSHIP_MANAGE");
-  const input = validate(createEmployeeSchema.safeParse(await readForm(context.request)));
   const { database } = context;
   const id = crypto.randomUUID();
   const name = normalizeDisplayName(input.name);
@@ -70,10 +73,14 @@ export async function createEmployee(context: ApiContext) {
 
 type MembershipChange = { changes: Partial<MembershipRow>; reason?: string; guard?: D1PreparedStatement[] };
 
-async function changeMembership(context: ApiContext, action: string, version: number, status: number,
+function membershipParams(context: ApiContext) {
+  validate(uuidSchema.safeParse(context.params.storeId));
+  return validate(uuidSchema.safeParse(context.params.membershipId));
+}
+
+async function changeMembership(context: ApiContext, id: string, action: string, version: number, status: number,
   prepare: (state: Awaited<ReturnType<typeof readMembershipState>>, now: string, scope: StoreScope) => MembershipChange) {
   const scope = await requireStoreCapability(context, "MEMBERSHIP_MANAGE");
-  const id = validate(uuidSchema.safeParse(context.params.membershipId));
   const { database } = context;
   const now = new Date().toISOString();
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -103,8 +110,10 @@ async function changeMembership(context: ApiContext, action: string, version: nu
 }
 
 export async function updateMember(context: ApiContext) {
-  const input = validate(updateMembershipSchema.safeParse(await readForm(context.request)));
-  return changeMembership(context, "membership.updated", input.version, 200, ({ member, policy, phone }) => {
+  const body = await readForm(context.request);
+  const id = membershipParams(context);
+  const input = validate(updateMembershipSchema.safeParse(body));
+  return changeMembership(context, id, "membership.updated", input.version, 200, ({ member, policy, phone }) => {
     if (member.role === "OWNER" && input.role !== undefined) ownerTransferRequired();
     const closingDeliveryEnabled = input.closingDeliveryEnabled ?? Boolean(member.closing_delivery_enabled);
     const deliveryPhone = input.closingDeliveryPhoneE164 === undefined ? member.closing_delivery_phone_e164 : input.closingDeliveryPhoneE164;
@@ -135,8 +144,10 @@ export async function updateMember(context: ApiContext) {
 }
 
 export async function deactivateMember(context: ApiContext) {
-  const input = validate(deactivateMembershipSchema.safeParse(await readForm(context.request)));
-  return changeMembership(context, "membership.deactivated", input.version, 200, ({ member }, now, scope) => {
+  const body = await readForm(context.request);
+  const id = membershipParams(context);
+  const input = validate(deactivateMembershipSchema.safeParse(body));
+  return changeMembership(context, id, "membership.deactivated", input.version, 200, ({ member }, now, scope) => {
     if (member.role === "OWNER") ownerTransferRequired();
     if (!isActiveMember(member)) {
       throw new ApiHttpError(409, "MEMBERSHIP_NOT_ACTIVE", "该成员已经不在职", undefined, serializeMembership(member));
@@ -146,8 +157,10 @@ export async function deactivateMember(context: ApiContext) {
 }
 
 export async function restoreMember(context: ApiContext) {
-  const input = validate(restoreMembershipSchema.safeParse(await readForm(context.request)));
-  return changeMembership(context, "membership.restored", input.version, 201, ({ member, policy }, now) => {
+  const body = await readForm(context.request);
+  const id = membershipParams(context);
+  const input = validate(restoreMembershipSchema.safeParse(body));
+  return changeMembership(context, id, "membership.restored", input.version, 201, ({ member, policy }, now) => {
     if (member.role === "OWNER") ownerTransferRequired();
     if (isActiveMember(member)) {
       throw new ApiHttpError(409, "MEMBERSHIP_ALREADY_ACTIVE", "该成员已经在职", undefined, serializeMembership(member));

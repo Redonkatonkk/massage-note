@@ -132,6 +132,8 @@ CLARIFY is only handled by plugins and does not submit to the work record API. R
 
 ## Multiple personnel instructions
 
+On the Cloudflare Worker, a batch may contain any number of START items but at most one FINISH or ADJUST item; otherwise it is refused with `WORK_BOT_BATCH_SPLIT_REQUIRED` and nothing is written, and each employee's finish or adjustment is sent separately. Each FINISH or ADJUST commits through the work-record route, so this keeps a failed item from leaving earlier ones recorded.
+
 `Ling Jessie 上工 大力` It means that Ling and Jessie work separately, sharing clear projects and store default duration. The plug-in recognizes the complete employee name and does not spell multiple people into one name; each person can have different specific projects and durations. The common amount for multiple people off work must be clearly stated as the amount per person. If the total or allocation is unclear, please clarify first. Reason: Full name matching and clear payment allocation avoid missing employees or double-billing totals to each person.
 
 The parsing result uses `{ "kind": "BATCH", "actions": [...] }`, containing 2-10 START, FINISH or ADJUST. Each item must have memberName/memberMention. Employees must not be repeated, nested or with recordId. The original text is verified item by item, and permissions and directories are reviewed item by item; BATCH_COMPLETED will be returned only when all transactions are successful, and all writes will be rolled back if any failure occurs. Message-level idempotency saves the merged reply, and resending the original message will not be executed again. Reason: Message-level idempotency and same-transaction commit prevent multi-instructions from only partially completing or replaying writes.

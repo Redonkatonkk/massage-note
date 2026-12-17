@@ -147,9 +147,25 @@ it("uses migrated credentials, single leases, a stable text link, dispatch recov
   expect(await (await writeReceipt(2, { messageGuid: null, state: "PENDING", errorCode: 0, service: null })).json()).toEqual({ recorded: true });
   const prior = await database.prepare("SELECT status, delivery_status, delivery_message_guid FROM employee_closing_deliveries WHERE id = ?").bind(id).first();
   expect(prior).toEqual({ status: "SENT", delivery_status: "SENT", delivery_message_guid: "test-message-1" });
+  // Free-plan back-off: a message checked moments ago is offered again only after its interval.
+  const checkedAt = (created: number, checked: number) => database.prepare(
+    "UPDATE employee_closing_deliveries SET created_at = ?, delivery_checked_at = ? WHERE id = ?",
+  ).bind(new Date(Date.now() - created).toISOString(), new Date(Date.now() - checked).toISOString(), id).run();
+  const offered = async () => (await (await agent("/jobs/receipts", "GET")).json<unknown[]>()).length;
+  expect(await offered()).toBe(0);
+  await checkedAt(10 * 60_000, 2 * 60_000);
+  expect(await offered()).toBe(1);
+  await checkedAt(2 * 60 * 60_000, 5 * 60_000);
+  expect(await offered()).toBe(0);
+  await checkedAt(2 * 60 * 60_000, 31 * 60_000);
+  expect(await offered()).toBe(1);
   expect(await (await writeReceipt(2, { ...sent, state: "DELIVERED" })).json()).toEqual({ recorded: true });
   expect(await (await agent("/jobs/receipts", "GET")).json()).toEqual([]);
+  // An idle claim within a minute of the last one does not write D1.
+  const lastSeen = () => database.prepare("SELECT last_seen_at FROM closing_delivery_agents").first<string>("last_seen_at");
+  const seenBefore = await lastSeen();
   expect(await (await agent("/jobs/claim", "POST")).text()).toBe("");
+  expect(await lastSeen()).toBe(seenBefore);
 
   const next = await queue(phone, now);
   const nextClaim = await (await agent("/jobs/claim", "POST")).json<{ leaseToken: string }>();

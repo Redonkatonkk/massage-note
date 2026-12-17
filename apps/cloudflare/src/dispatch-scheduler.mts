@@ -124,7 +124,12 @@ function registeredOwner(store: DispatchStore): StoreScope | null {
     businessCutoffLocal: store.cutoff, actorId: store.ownerId, firebaseUid: store.ownerUid };
 }
 
-async function runDispatchSms(database: D1Database, job: DispatchJob, time: number, legacy: string | undefined, realtime?: DurableObjectNamespace) {
+// done: the delivery exists; retry: a concurrent change raced us; drop: writes are fenced or the store is not eligible right now,
+// so forget the job and let the next plan recreate it once the store is eligible and writes are open.
+type DispatchOutcome = "done" | "retry" | "drop";
+
+async function runDispatchSms(database: D1Database, job: DispatchJob, time: number, legacy: string | undefined,
+  realtime?: DurableObjectNamespace): Promise<DispatchOutcome> {
   const now = new Date(time);
   const timestamp = now.toISOString();
   const [configs, existing, boards, attendance, orders, revision] = await database.batch<Row>([
@@ -150,11 +155,11 @@ async function runDispatchSms(database: D1Database, job: DispatchJob, time: numb
       .bind(job.storeId, job.targetDate, job.storeId, job.targetDate),
     rankingVersion(database, job.storeId),
   ]);
-  if (existing?.results.length) return true;
+  if (existing?.results.length) return "done";
   const config = configs?.results[0] as DispatchStore | undefined;
-  if (!config || !activeRule(config, legacy) || config.timezone !== job.timezone) return true;
+  if (!config || !activeRule(config, legacy) || config.timezone !== job.timezone) return "drop";
   const clock = dispatchSmsClock(now, config.timezone);
-  if (clock.targetDate !== job.targetDate || clock.date < config.startOn || clock.time < config.sendTime) return true;
+  if (clock.targetDate !== job.targetDate || clock.date < config.startOn || clock.time < config.sendTime) return "drop";
   const scope = registeredOwner(config);
   const context: ApiContext = {
     request: new Request("https://dispatch-scheduler.internal/prepare"),
@@ -191,11 +196,11 @@ async function runDispatchSms(database: D1Database, job: DispatchJob, time: numb
       assertOneChanged(database),
     ]);
     if (plan?.statements.length && realtime) await notifyRealtime(realtime, job.storeId);
-    return true;
+    return "done";
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    if (message.includes("MASSAGE_NOTE_WRITE_FENCED")) return true;
-    if (/MASSAGE_NOTE_(VERSION|CLOSING|MEMBERSHIP)_CHANGED/.test(message)) return false;
+    if (message.includes("MASSAGE_NOTE_WRITE_FENCED")) return "drop";
+    if (/MASSAGE_NOTE_(VERSION|CLOSING|MEMBERSHIP)_CHANGED/.test(message)) return "retry";
     throw error;
   }
 }
@@ -272,30 +277,37 @@ export class DispatchScheduler {
     const time = this.now();
     const pending = await this.state.storage.list<DispatchJob>({ prefix });
     const due = [...pending].filter(([, job]) => job.retryAt !== null && job.retryAt <= time && job.expiresAt > time);
-    const results = new Map<string, DispatchJob>();
+    const results = new Map<string, { ran: DispatchJob; next: DispatchJob | null }>();
     for (let index = 0; index < due.length; index += 8) {
       await Promise.all(due.slice(index, index + 8).map(async ([key, job]) => {
-        let done = false;
+        let outcome: DispatchOutcome = "retry";
         try {
           const started = this.now();
-          done = started >= job.expiresAt || await runDispatchSms(this.env.DB, job, started, this.env.DISPATCH_ROTATION_STORE_ID, this.env.REALTIME);
+          outcome = started >= job.expiresAt ? "done"
+            : await runDispatchSms(this.env.DB, job, started, this.env.DISPATCH_ROTATION_STORE_ID, this.env.REALTIME);
         } catch (error) {
-          if (error instanceof ApiHttpError && error.code === "UPDATE_FENCED") done = true;
+          if (error instanceof ApiHttpError && error.code === "UPDATE_FENCED") outcome = "drop";
           else if (!(error instanceof ApiHttpError && error.code === "ACTIVE_MEMBERSHIP_REQUIRED")) {
             console.error(`Automatic dispatch SMS preparation failed for store ${job.storeId}`);
           }
         }
         const next = this.now() + retryDelay;
-        results.set(key, { ...job, retryAt: done || next >= job.expiresAt ? null : next });
+        results.set(key, { ran: job,
+          next: outcome === "drop" ? null : { ...job, retryAt: outcome === "done" || next >= job.expiresAt ? null : next } });
       }));
     }
     await this.state.storage.transaction(async storage => {
       const current = await storage.list<DispatchJob>({ prefix });
-      for (const [key, next] of results) {
+      for (const [key, { ran, next }] of results) {
         const job = current.get(key);
-        if (!job || job.timezone !== next.timezone || job.sendTime !== next.sendTime || job.startOn !== next.startOn || job.rule !== next.rule || job.epoch !== next.epoch) continue;
-        await storage.put(key, next);
-        current.set(key, next);
+        if (!job || job.timezone !== ran.timezone || job.sendTime !== ran.sendTime || job.startOn !== ran.startOn || job.rule !== ran.rule || job.epoch !== ran.epoch) continue;
+        if (next) {
+          await storage.put(key, next);
+          current.set(key, next);
+        } else {
+          await storage.delete(key);
+          current.delete(key);
+        }
       }
       await setNextAlarm(storage, current, this.now());
     });

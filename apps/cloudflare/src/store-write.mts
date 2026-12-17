@@ -117,7 +117,11 @@ function dispatchSmsChanges(context: ApiContext, scope: StoreScope, row: Dispatc
 }
 
 export async function updateStore(context: ApiContext) {
-  const input = validate(updateStoreSchema.safeParse(await readForm(context.request)));
+  // NAS parses the store ID, body and Idempotency-Key in its controller before the service checks capability.
+  const body = await readForm(context.request);
+  const requestedStoreId = validate(uuidSchema.safeParse(context.params.storeId));
+  const input = validate(updateStoreSchema.safeParse(body));
+  validate(idempotencyKeySchema.safeParse(context.request.headers.get("Idempotency-Key") ?? undefined));
   const { database } = context;
   for (let attempt = 0; attempt < 3; attempt++) {
     const scope = await requireStoreCapability(context, "STORE_SETTINGS_MANAGE");
@@ -133,7 +137,8 @@ export async function updateStore(context: ApiContext) {
         ]);
         if (!permission?.results.length) activeMembershipRequired();
         const row = stores?.results[0];
-        const current = ensureStoreVersion(row, input.version);
+        if (!row) storeNotFound();
+        const current = serializeStore(row);
         const previousRule = selectedDispatchRule(current, context.dispatchRotationStoreId);
         const previousActiveRule = current.automaticDispatchEnabled ? previousRule : null;
         const rule = input.dispatchRuleId === undefined ? previousRule : input.dispatchRuleId;
@@ -145,6 +150,8 @@ export async function updateStore(context: ApiContext) {
           throw new ApiHttpError(409, "DAILY_RANKING_EMPLOYMENT_TYPE_REQUIRED",
             `请先设置全职或兼职：${providers.results.map(member => member.display_name).join("、")}`);
         }
+        // NAS validates the dispatch rule and roster against the locked row before its version-guarded update.
+        if (current.version !== input.version) storeConflict(current);
         const timezone = input.timezone ?? current.timezone;
         const today = businessDateFor({ startAt: now, timezone });
         const history = payrollPayoutHistory(current.payrollPayoutRules);
@@ -182,12 +189,12 @@ export async function updateStore(context: ApiContext) {
         };
       }, () => { throw new StoreInputsChanged(); });
     } catch (error) {
+      // The next attempt rereads the store and repeats NAS's check order, including the version check.
       if (!(error instanceof StoreInputsChanged)) throw error;
-      await requireStoreCapability(context, "STORE_SETTINGS_MANAGE");
-      const latest = await database.prepare(storeById).bind(storeId).first<Record<string, unknown>>();
-      ensureStoreVersion(latest ?? undefined, input.version);
     }
   }
+  const latest = await database.prepare(storeById).bind(requestedStoreId).first<Record<string, unknown>>();
+  ensureStoreVersion(latest ?? undefined, input.version);
   throw new ApiHttpError(409, "STORE_VERSION_CONFLICT", "店铺设置已被其他人修改，请刷新后重试");
 }
 

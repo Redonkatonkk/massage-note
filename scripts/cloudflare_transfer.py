@@ -675,10 +675,9 @@ def d1_delta(out, inventory, baseline, latest):
                         raise ValueError(f"{name} is append-only in D1; take the latest snapshot with --prune-at so no row disappears")
                     deletes[name].append((unique_values(table, unique_sets[name], before), f"DELETE FROM {ident(name)} WHERE {where(table, key)};\n"))
                     continue
-                for values in unique_values(table, unique_sets[name], after):
-                    claimed.setdefault(name, set()).add(values)
-                if before is None:
-                    pass
+                new_slots = unique_values(table, unique_sets[name], after)
+                old_slots = unique_values(table, unique_sets[name], before) if before is not None else set()
+                claimed.setdefault(name, set()).update(new_slots - old_slots)
                 if before is None:
                     values, assignments = [], []
                     for column, value in zip(table["columns"], after):
@@ -693,10 +692,13 @@ def d1_delta(out, inventory, baseline, latest):
                         late.append(f"UPDATE {ident(name)} SET {', '.join(assignments)} WHERE {where(table, key)};\n")
                 else:
                     buffer = []
+                    changed = [column["column"] for column, value, prior in zip(table["columns"], after, before) if value != prior]
                     assignments = [f"{ident(column['column'])} = {encode(table, column, value, buffer)}"
                                    for column, value, prior in zip(table["columns"], after, before) if value != prior]
-                    updates.extend(buffer)
-                    updates.append(f"UPDATE {ident(name)} SET {', '.join(assignments)} WHERE {where(table, key)};\n")
+                    buffer.append(f"UPDATE {ident(name)} SET {', '.join(assignments)} WHERE {where(table, key)};\n")
+                    # An update that leaves a unique slot (closing an open shift, demoting an owner) must run before the
+                    # statements that take that slot; one that changes a foreign key waits for new parent rows.
+                    updates.append((name, old_slots - new_slots, bool(set(changed) & foreign_key_columns(table)), buffer))
         check_end(old)
         check_end(new)
 
@@ -717,17 +719,26 @@ def d1_delta(out, inventory, baseline, latest):
             (early if values & claimed.get(name, set()) else {}).setdefault(name, []).append(statement)
     for name in reversed(order):
         out.writelines(early[name])
+    releasing = [update for update in updates if update[1] & claimed.get(update[0], set())]
+    for name, _released, repoints, statements in releasing:
+        if not repoints:
+            out.writelines(statements)
     for name in order:
         out.writelines(inserts[name])
     out.writelines(late)
-    out.writelines(updates)
+    for name, _released, repoints, statements in releasing:
+        if repoints:
+            out.writelines(statements)
+    for update in updates:
+        if update not in releasing:
+            out.writelines(update[3])
     for name in reversed(order):
         out.writelines(statement for values, statement in deletes[name] if statement not in early[name])
     out.write("DROP TABLE transfer_text_segments;\n")
     summary = {name: {"inserted": sum(line.startswith(f"INSERT INTO {ident(name)} ") for line in inserts[name]), "deleted": len(deletes[name]),
                       "deletedFirst": len(early[name])}
                for name in order}
-    print(json.dumps({"updates": sum(line.startswith("UPDATE") for line in updates + late),
+    print(json.dumps({"updates": len(updates) + len(late), "releasingUpdates": len(releasing),
                       "tables": {name: counts for name, counts in summary.items() if counts["inserted"] or counts["deleted"]}}))
 
 
@@ -736,30 +747,73 @@ def delete_protected_tables():
     names = set()
     for migration in sorted((ROOT / "apps/cloudflare/migrations").glob("*.sql")):
         text = migration.read_text(encoding="utf-8")
-        for match in re.finditer(r"CREATE TRIGGER \w+ BEFORE DELETE ON \"?(\w+)\"?\s+(?:WHEN [^\n]*\n\s*)?BEGIN\s+SELECT RAISE\(ABORT", text):
+        for match in re.finditer(r"CREATE TRIGGER \w+ BEFORE DELETE ON \"?(\w+)\"?\s+BEGIN\s+SELECT RAISE\(ABORT", text):
             names.add(match[1])
     return names
 
 
+PREDICATE_TERM = re.compile(r"^\(*(NOT )?\"?(\w+)\"?(?: (IS NOT NULL|IS NULL)| = '([^']*)'(?:::\"?\w+\"?)?)?\)*$")
+
+
+def partial_predicate(condition):
+    """Parses the PostgreSQL partial-index conditions used here: col = 'X', col IS [NOT] NULL, NOT bool, joined by AND."""
+    if condition is None:
+        return []
+    terms = []
+    for part in re.split(r"\) AND \(|\s+AND\s+", condition.strip()):
+        match = PREDICATE_TERM.match(part.strip())
+        if not match:
+            raise ValueError(f"Unsupported partial index condition: {condition}")
+        negated, column, null_test, literal_value = match.groups()
+        if negated:
+            test = "not"
+        elif null_test:
+            test = null_test
+        elif literal_value is not None:
+            test = ("=", literal_value)
+        else:
+            test = "true"
+        terms.append((column, test))
+    return terms
+
+
 def unique_column_sets(table):
-    """Column lists of the table's unique constraints and unique indexes (partial-index conditions are ignored)."""
-    sets = [tuple(constraint["columns"]) for constraint in table["constraints"] if constraint["kind"] == "u"]
+    """Unique constraints and unique indexes with their partial-index conditions."""
+    sets = [(tuple(constraint["columns"]), []) for constraint in table["constraints"] if constraint["kind"] == "u"]
     for index in table["indexes"]:
-        match = re.match(r"CREATE UNIQUE INDEX \S+ ON \S+ USING btree \(([^)]*)\)", index["definition"])
+        match = re.match(r"CREATE UNIQUE INDEX \S+ ON \S+ USING btree \(([^)]*)\)(?: WHERE (.*))?$", index["definition"])
         if match:
-            sets.append(tuple(part.strip().strip('"') for part in match[1].split(",")))
+            sets.append((tuple(part.strip().strip('"') for part in match[1].split(",")), partial_predicate(match[2])))
     names = [column["column"] for column in table["columns"]]
-    return [columns for columns in sets if all(column in names for column in columns)]
+    return [(columns, predicate) for columns, predicate in sets
+            if all(column in names for column in columns) and all(term[0] in names for term in predicate)]
+
+
+def predicate_holds(predicate, value_of):
+    for column, test in predicate:
+        value = value_of(column)
+        if test == "IS NULL" and value is not None or test == "IS NOT NULL" and value is None:
+            return False
+        if test == "not" and value != "false" or test == "true" and value != "true":
+            return False
+        if isinstance(test, tuple) and value != test[1]:
+            return False
+    return True
 
 
 def unique_values(table, sets, row):
     names = [column["column"] for column in table["columns"]]
+    value_of = lambda column: row[names.index(column)]
     values = set()
-    for columns in sets:
-        current = tuple(row[names.index(column)] for column in columns)
-        if None not in current:
+    for columns, predicate in sets:
+        current = tuple(value_of(column) for column in columns)
+        if None not in current and predicate_holds(predicate, value_of):
             values.add((columns, current))
     return values
+
+
+def foreign_key_columns(table):
+    return {column for constraint in table["constraints"] if constraint["kind"] == "f" for column in constraint["columns"]}
 
 
 def insertion_order(tables):

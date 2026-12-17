@@ -1,6 +1,6 @@
 {
   "name": "massage-note",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "private": true,
   "packageManager": "pnpm@11.9.0",
   "scripts": {

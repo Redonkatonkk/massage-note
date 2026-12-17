@@ -135,8 +135,10 @@ export async function createGiftCardSale(context: ApiContext) {
           FROM stores WHERE id = ?`).bind(scope.storeId).first<{ counter: number; enabled: number; threshold: string; rate: number }>();
         if (!config) activeMembershipRequired();
         if (!serial) {
+          // D1 binds a JavaScript number as REAL, and CAST(1000.0 AS TEXT) is '1000.0', which never matches a stored serial.
+          // Casting the counter to INTEGER keeps the skip over taken serials, as NAS did.
           const found = await database.prepare(`WITH RECURSIVE serial(n) AS (
-            SELECT ? UNION ALL SELECT n + 1 FROM serial
+            SELECT CAST(? AS INTEGER) UNION ALL SELECT n + 1 FROM serial
             WHERE n < 9999 AND EXISTS (SELECT 1 FROM gift_card_sales
               WHERE store_id = ? AND serial_number_normalized = CAST(n AS TEXT) AND is_online = 0)
           ) SELECT MAX(n) AS n FROM serial`).bind(config.counter, scope.storeId).first<number>("n");

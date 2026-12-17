@@ -7,7 +7,7 @@ import { ApiHttpError, readForm, validate, type ApiContext } from "./api-http.mt
 import { auditMutation } from "./audit-d1.mts";
 import { boardImage, boardJson, boardRowJson, boardRowOrder, requireOpenDay, writeBoardPositions } from "./board-d1.mts";
 import { dispatchRanking, rankingVersion, requireRankingVersion } from "./dispatch-ranking.mts";
-import { assertOneChanged, executeStoreCommand } from "./store-command.mts";
+import { assertOneChanged, executeStoreCommand, retryWhenStoreMoved } from "./store-command.mts";
 import { activeMembershipRequired, confirmStoreScope, requireStoreCapability } from "./store-scope.mts";
 
 type Row = Record<string, unknown>;
@@ -27,7 +27,9 @@ export async function rankBoard(context: ApiContext) {
   const scope = await requireStoreCapability(context, "MEMBERSHIP_MANAGE");
   const { database } = context;
   const { storeId } = scope;
-  return executeStoreCommand(context, scope, "boards/:date/rank", { businessDate: date, input }, 200, async now => {
+  // The ranking revision moves for any board row in the store, such as another employee clocking in. NAS serialized ranking
+  // with a lock and succeeded, so retry; each attempt rechecks this board's version, which a real reorder changes.
+  return retryWhenStoreMoved(moved => executeStoreCommand(context, scope, "boards/:date/rank", { businessDate: date, input }, 200, async now => {
     const [permission, stores, closings, boards, attendance, revision] = await database.batch<Row>([
       confirmStoreScope(database, scope),
       database.prepare(`SELECT version, timezone, dispatch_rule_id, automatic_dispatch_enabled FROM stores WHERE id = ?`).bind(storeId),
@@ -107,8 +109,5 @@ export async function rankBoard(context: ApiContext) {
           .bind(storeId, boardId, date, input.version + 1, now),
       ],
     };
-  }, code => {
-    if (code === "CLOSING_CHANGED") closed();
-    boardChanged();
-  }, 201);
+  }, code => code === "CLOSING_CHANGED" ? closed() : moved(), 201), () => boardChanged());
 }

@@ -4,7 +4,7 @@ import { businessDateFor } from "../../../packages/domain/src/business-day.ts";
 import { ApiHttpError, readForm, validate, type ApiContext } from "./api-http.mts";
 import { readCashRows } from "./cash-settlement-read.mts";
 import { cashSettlementMoney, serializeCashSettlement } from "./cash-settlement-values.mts";
-import { executeStoreCommand } from "./store-command.mts";
+import { executeStoreCommand, retryWhenStoreMoved } from "./store-command.mts";
 import { requireStoreCapability, type StoreScope } from "./store-scope.mts";
 
 const cashTable = "daily_cash_settlements";
@@ -158,6 +158,14 @@ export async function settleCashRows(context: ApiContext) {
   const bulk = member ? null : validate(settleAllCashSchema.safeParse(body));
   const route = member ? "cash-settlements/:date/:membershipId/settle" : "cash-settlements/:date/settle-all";
   const payload = single ? { businessDate: date, membershipId: member, input: single } : { businessDate: date, input: bulk };
+  return retryWhenStoreMoved(moved => settleOnce(context, scope, date, member, single, bulk, route, payload, moved), changed);
+}
+
+type SettleCashInput = ReturnType<typeof settleCashSchema.parse>;
+type SettleAllCashInput = ReturnType<typeof settleAllCashSchema.parse>;
+
+function settleOnce(context: ApiContext, scope: StoreScope, date: string, member: string | null,
+  single: SettleCashInput | null, bulk: SettleAllCashInput | null, route: string, payload: unknown, moved: () => never) {
   const { database } = context;
   return executeStoreCommand(context, scope, route, payload, 200, async now => {
     const state = await readCashRows(context, scope, date, member);
@@ -178,5 +186,5 @@ export async function settleCashRows(context: ApiContext) {
       body: single ? settlements[0]!.body : { storeId: scope.storeId, businessDate: date, settlements: settlements.map(row => row.body) },
       statements: writeBatch(database, scope, batchId, state, settlements.flatMap(row => row.payload ? [row.payload] : [])),
     };
-  }, changed, 201);
+  }, moved, 201);
 }

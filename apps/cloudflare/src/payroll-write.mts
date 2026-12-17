@@ -12,7 +12,7 @@ import { ApiHttpError, readForm, validate, type ApiContext } from "./api-http.mt
 import { auditMutation, auditRowChange } from "./audit-d1.mts";
 import { calculateMemberPayroll, memberPayrollQueries } from "./board-payroll.mts";
 import { payrollDateFields, payrollJoin, payrollNotFound, payrollParts, payrollProjection } from "./payroll-read.mts";
-import { assertOneChanged, executeStoreCommand } from "./store-command.mts";
+import { assertOneChanged, executeStoreCommand, retryWhenStoreMoved } from "./store-command.mts";
 import { requireStoreCapability, type StoreScope } from "./store-scope.mts";
 
 type Row = Record<string, unknown>;
@@ -163,7 +163,8 @@ export async function createPayrollSettlement(context: ApiContext) {
   const input = validate(createPayrollSettlementSchema.safeParse(await readForm(context.request)));
   const { database } = context;
   const id = crypto.randomUUID();
-  return executeStoreCommand(context, scope, { storedRoute }, input, 201, async now => {
+  const exhausted = (): never => { throw new ApiHttpError(409, "SETTLEMENT_DATA_CHANGED", "工资结算数据已变化，请刷新后重试"); };
+  return retryWhenStoreMoved(moved => executeStoreCommand(context, scope, { storedRoute }, input, 201, async now => {
     const [storeRow, memberRow] = await database.batch<Row>([storePayroll(database, scope), targetMembership(database, scope, input.membershipId)]);
     const store = storeRow?.results[0] as StorePayroll | undefined;
     const membership = memberRow?.results[0];
@@ -186,7 +187,7 @@ export async function createPayrollSettlement(context: ApiContext) {
     assertTotal(row.total_paid_cents, reason);
     return { versionScope: `payroll:${id}`, body: { ...payrollDateFields(row), membership, confirmation: null },
       statements: [versionGuard(database, scope, store), insertPayrollRow(database, row), ...payrollAudit(context, scope, "created", null, row, reason)] };
-  }, () => { throw new ApiHttpError(409, "SETTLEMENT_DATA_CHANGED", "工资结算数据已变化，请刷新后重试"); });
+  }, moved), exhausted);
 }
 
 const mutations = {
@@ -231,7 +232,12 @@ async function changePayrollSettlement(context: ApiContext, action: keyof typeof
       { ...payrollDateFields(columns), membership, confirmation });
   };
   const { route, status } = mutations[action];
-  return executeStoreCommand(context, scope, { storedRoute: route }, { settlementId: id, input }, 200, async now => {
+  const latestConflict = async (): Promise<never> => {
+    const latest = await select().first<Row>();
+    if (!latest) payrollNotFound();
+    return conflict(latest);
+  };
+  return retryWhenStoreMoved(moved => executeStoreCommand(context, scope, { storedRoute: route }, { settlementId: id, input }, 200, async now => {
     const [storeRead, paymentRead] = await database.batch<Row>([storePayroll(database, scope), select()]);
     const row = paymentRead?.results[0];
     if (!row || Boolean(row.deleted_at) !== (action === "restored")) payrollNotFound();
@@ -278,11 +284,7 @@ async function changePayrollSettlement(context: ApiContext, action: keyof typeof
     return { versionScope: `payroll:${id}`, body: { ...payrollDateFields(after), membership, confirmation },
       statements: [...(store ? [versionGuard(database, scope, store)] : []), update, assertOneChanged(database),
         ...payrollAudit(context, scope, action, before, after, reason)] };
-  }, async () => {
-    const latest = await select().first<Row>();
-    if (!latest) payrollNotFound();
-    return conflict(latest);
-  }, status);
+  }, moved, status), latestConflict);
 }
 
 export const updatePayrollSettlement = (context: ApiContext) => changePayrollSettlement(context, "updated");

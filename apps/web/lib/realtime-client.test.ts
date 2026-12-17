@@ -90,6 +90,20 @@ it("uses a same-origin WebSocket, refreshes after reconnect and falls back to SS
   expect(state).toHaveBeenLastCalledWith("已同步");
 });
 
+it("tries the WebSocket again after returning to the foreground from an SSE fallback", async () => {
+  subscribe(undefined, true);
+  FakeSocket.instances[0]!.close();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(FakeSource.instances).toHaveLength(1);
+  doc.visibilityState = "hidden";
+  doc.dispatchEvent(new Event("visibilitychange"));
+  expect(FakeSource.instances[0]!.closed).toBe(true);
+  doc.visibilityState = "visible";
+  doc.dispatchEvent(new Event("visibilitychange"));
+  expect(FakeSocket.instances).toHaveLength(2);
+  expect(FakeSource.instances).toHaveLength(1);
+});
+
 it("suspends in background and offline, resumes with a full read", async () => {
   const { source, refresh, state } = subscribe();
   await vi.advanceTimersByTimeAsync(250);

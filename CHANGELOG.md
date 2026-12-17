@@ -4,6 +4,15 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.7 — 2026-12-16
+
+- Keep production within the Workers Free plan's 5 million daily D1 rows read. D1 had never collected index statistics, so SQLite chose wide indexes: on real data one board read scanned about 9,900 rows, and the first day used 4.37 million rows. Migration `0010` runs `ANALYZE`; the board's drawer handoff total keeps to its narrow index, and the 30-day revenue trend reads only those days. Today's board now reads about 1,700 rows, a 14-day-old board about 3,900, closing preview about 430, and an employee's balance about 670.
+- Save payroll settlements, employee settlement confirmations and shares, cash settlements and daily ranking again when only an unrelated save, such as another employee's work record or clock-in, moved the store's financial or ranking version. NAS serialized these writes and succeeded; the Worker returned "data changed, refresh". Each attempt rechecks the row versions, so a real change still conflicts.
+- Skip gift card serials that are already taken when allocating the next one automatically. D1 bound the counter as a REAL, so the check compared `'1000.0'` with stored serials and reported the serials as exhausted.
+- Reject a disabled account before asking it for a first password, as NAS did.
+- Log unexpected Worker exceptions with their request ID, without request bodies, so a 500 can be traced in Workers logs.
+- Try the realtime WebSocket again when a page that fell back to server-sent events returns to the foreground.
+
 ## 2.0.6 — 2026-12-16
 
 - Stop the NAS Oracle instance monitor, which Cloudflare hosting makes unnecessary, and the NAS public-info front door, whose `/backup-info/` pages the Worker now serves. Both keep their state and are documented for restart.

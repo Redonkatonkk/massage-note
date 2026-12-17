@@ -9,7 +9,7 @@ import { auditMutation, auditRowChange } from "./audit-d1.mts";
 import { readSettlementSelection, rejectSettlement, requireSettlementSelection } from "./employee-settlement-read.mts";
 import { payrollDateFields } from "./payroll-read.mts";
 import { insertPayrollRow, type PayrollRow } from "./payroll-write.mts";
-import { executeStoreCommand } from "./store-command.mts";
+import { executeStoreCommand, retryWhenStoreMoved } from "./store-command.mts";
 import { requireStoreCapability } from "./store-scope.mts";
 
 function staleSettlement(): never {
@@ -21,7 +21,7 @@ export async function confirmEmployeeSettlement(context: ApiContext) {
   const input = validate(confirmEmployeeSettlementSchema.safeParse(await readForm(context.request)));
   const { database } = context;
   const { storeId, actorId } = scope;
-  return executeStoreCommand(context, scope, "employee-settlements/confirm", input, 201, async now => {
+  return retryWhenStoreMoved(moved => executeStoreCommand(context, scope, "employee-settlements/confirm", input, 201, async now => {
     const selection = await readSettlementSelection(database, scope, input, "quote");
     const { member } = selection;
     if (member.role === "OWNER" || member.ownerMembershipId === member.id) {
@@ -69,14 +69,14 @@ export async function confirmEmployeeSettlement(context: ApiContext) {
         }),
       ],
     };
-  }, staleSettlement);
+  }, moved), staleSettlement);
 }
 
 export async function createEmployeeSettlementShare(context: ApiContext) {
   const scope = await requireStoreCapability(context, "PAYROLL_MANAGE");
   const input = validate(createEmployeeSettlementShareSchema.safeParse(await readForm(context.request)));
   const { database } = context;
-  return executeStoreCommand(context, scope, "employee-settlements/shares", input, 201, async now => {
+  return retryWhenStoreMoved(moved => executeStoreCommand(context, scope, "employee-settlements/shares", input, 201, async now => {
     const selection = await readSettlementSelection(database, scope, input, "statement");
     const { storeId: _, employee, ...statement } = selection.statement(now);
     const snapshot = { ...statement, employee: { displayName: employee.displayName } };
@@ -99,5 +99,5 @@ export async function createEmployeeSettlementShare(context: ApiContext) {
         ...audit.statements,
       ],
     };
-  }, staleSettlement);
+  }, moved), staleSettlement);
 }

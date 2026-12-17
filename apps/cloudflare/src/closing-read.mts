@@ -98,8 +98,9 @@ export async function readClosingSnapshot(
         FROM daily_cash_settlements c WHERE c.store_id = ? AND c.business_date = ? AND c.deleted_at IS NULL
           ${membershipId ? "AND c.membership_id = ?" : ""}`).bind(...memberKeys),
       handoffQuery(database, storeId, date, date, membershipId),
+      // The unary + keeps SQLite on the handoff-paid index; the (store_id, status) index would read every confirmed record of the store.
       membershipId ? noRows() : database.prepare(`SELECT ${centTotal("handoff_amount_cents", "paid")} FROM work_records
-        WHERE store_id = ? AND handoff_paid_business_date = ? AND handoff_from_drawer = 1 AND status = 'CONFIRMED' AND deleted_at IS NULL`).bind(...keys),
+        WHERE store_id = ? AND handoff_paid_business_date = ? AND handoff_from_drawer = 1 AND +status = 'CONFIRMED' AND deleted_at IS NULL`).bind(...keys),
       membershipId ? database.prepare(`SELECT id, display_name, role, daily_settlement_enabled FROM store_memberships
         WHERE store_id = ? AND id = ? AND status = 'ACTIVE' AND deleted_at IS NULL`).bind(storeId, membershipId) : noRows(),
       membershipId || prepareClose ? database.prepare(`SELECT p.membership_id, ${centTotal("p.total_paid_cents", "paid")} FROM payroll_settlements p

@@ -138,6 +138,8 @@ export async function synchronizeIdentity(context: ApiContext, identity: Firebas
   }
   const first = await matchingIdentities(context.database, uid, phoneE164);
   if (!first.byPhone) return register(context, uid, phoneE164, body.registration);
+  // NAS synchronized the identity, which rejects a disabled account, before asking for a first password.
+  if ((first.byUid ?? first.byPhone).status === "DISABLED") accountDisabled();
   const initialPassword = first.byPhone.passwordHash ? undefined : initialPasswordInput(body.passwordSetup);
   let pair = first;
   let newHash: string | undefined;

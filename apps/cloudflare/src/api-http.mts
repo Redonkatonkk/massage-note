@@ -146,6 +146,10 @@ export function apiError(error: unknown, requestId: string) {
     } catch {
       // An out-of-range resource must never leak rounded values in an error response.
     }
+  } else {
+    // NAS logged every unhandled exception with its request ID; without this line a 500 leaves no trace in Workers logs.
+    // Log only the error itself, never the request body, which can hold financial or recipient data.
+    console.error(`Unhandled exception, request ${requestId}`, error instanceof Error ? (error.stack ?? `${error.name}: ${error.message}`) : String(error));
   }
   return apiResponse({ code: "HTTP_500", messageZh: "系统暂时出现问题，请稍后再试", requestId }, 500);
 }

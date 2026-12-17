@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](AI_HANDOFF.zh-CN.md)**
 
-> Last verified: 2026-12-16 (America/New_York) · Current version: `2.0.6`
+> Last verified: 2026-12-16 (America/New_York) · Current version: `2.0.7`
 
 <a id="接手"></a>
 

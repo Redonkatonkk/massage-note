@@ -1076,6 +1076,10 @@ describe.sequential("D1 gift card and settlement sharing", () => {
     expect(restore.status).toBe(201);
     expect(await restore.json()).toMatchObject({ id: first!.id, amountCents: 8000, version: 4, deletedAt: null });
     expect(await db.prepare("SELECT COUNT(*) AS n FROM domain_outbox WHERE aggregate_id = ?").bind(first!.id).first("n")).toBe(4);
+    await db.prepare("UPDATE stores SET gift_card_next_serial_number = 1001 WHERE id = ?").bind(shop).run();
+    const skipped = await submit("gift-card-allocate-after-taken");
+    expect(skipped.status).toBe(201);
+    expect(await skipped.json()).toMatchObject({ serialNumber: "1003" });
     await db.prepare("UPDATE store_memberships SET role = 'EMPLOYEE' WHERE id = ?").bind(member).run();
     expect((await request(path, "GET")).status).toBe(403);
     expect((await request(`${path}/deleted`, "GET")).status).toBe(403);

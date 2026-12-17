@@ -28,8 +28,8 @@ The build also renders the recovery tool's Google OAuth information pages from [
 | 10 ms CPU per request (I/O excluded) | Batched D1 reads, SQL aggregation, cached column-name conversion. scrypt runs in `AuthProcessor`. | Busiest real day: board 2.4 ms, finance details 3.6 ms, full-history analytics 0.7 ms, other reads below 1.3 ms ([`cpu-budget.test.ts`](../../apps/cloudflare/tests/cpu-budget.test.ts)). Password checks complete on the deployed Worker. |
 | 50 D1 queries per request (a batch counts as one) | Reads and writes are a few batches each. AI tool loops are capped per request. | — |
 | 100,000 D1 rows written per UTC day (index entries count) | Steady use is a few thousand rows a day. Large imports are split across UTC days. | The initial business import wrote 47,819 rows. |
-| 5 million D1 rows read per day, 500 MB per database | Indexed reads. | About 10 MB after the import. |
-| 100,000 requests per day | One request per page view or action; static assets are served without invoking the Worker. | — |
+| 5 million D1 rows read per day, 500 MB per database | Indexed reads. Migration `0010` collects index statistics with `ANALYZE`; without them SQLite picks wide indexes. Check read paths with `d1 insights` after a change. | The first production day read 4.37 million rows before statistics. Real data after the fix: today's board about 1,700 rows, a 14-day-old board about 3,900, closing preview about 430, an employee's balance about 670. Finance analytics (about 21,600) and summaries (about 8,400) are the heaviest reads. About 10 MB after the import. |
+| 100,000 requests per day | One request per page view or action; static assets are served without invoking the Worker. | Idle production after the cutover: about 32 Worker requests a minute (about 46,000 a day), mostly the messages agent polling its three claim endpoints every 10 seconds. |
 
 Run the CPU check against a local copy of real data after changing a read path:
 

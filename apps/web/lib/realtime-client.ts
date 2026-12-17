@@ -146,6 +146,8 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
   function resume() {
     if (!enabled()) { close(); return; }
     if (!source) {
+      // A page that fell back to SSE after one failed WebSocket tries the socket again when it returns to the foreground.
+      tryWebSocket = preferWebSocket;
       connect();
       lastFallback = Date.now();
       schedule(fullResync());

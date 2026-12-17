@@ -79,7 +79,8 @@ export async function getWeeklyDispatch(context: ApiContext) {
   const requested = readQuery(context.request).businessDate;
   const initial = requested ? validate(boardDateSchema.safeParse(requested)) : dispatchToday(context, scope.timezone);
   const { database } = context;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // Any board row change in the store moves the ranking revision; three reads match the write paths' retries.
+  for (let attempt = 0; attempt < 3; attempt++) {
     let date = initial;
     let state = await readDispatchState(context, scope, date);
     const today = dispatchToday(context, state.store.timezone);

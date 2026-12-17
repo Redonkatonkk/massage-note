@@ -50,20 +50,22 @@ function serializeStore(row: Record<string, unknown>) {
 }
 
 function recentRevenueQuery(database: D1Database, storeId: string, date: string) {
+  // The work and gift ranges repeat the closing window so SQLite reads only those days, not the store's whole history.
   return database.prepare(`WITH dates AS (
       SELECT DISTINCT business_date FROM business_day_closings
-      WHERE store_id = ? AND status = 'CLOSED' AND business_date >= date(?, '-29 days') AND business_date < ?
+      WHERE store_id = ?1 AND status = 'CLOSED' AND business_date >= date(?2, '-29 days') AND business_date < ?2
     ), work AS (
       SELECT w.business_date, ${centTotal("w.discounted_fee_performance_cents", "fees")}, ${centTotal("w.gift_card_service_cents", "redemption")}
       FROM dates d JOIN work_records w ON w.business_date = d.business_date
-      WHERE w.store_id = ? AND w.deleted_at IS NULL AND w.status <> 'PLACEHOLDER' GROUP BY w.business_date
+      WHERE w.store_id = ?1 AND w.business_date >= date(?2, '-29 days') AND w.business_date < ?2
+        AND w.deleted_at IS NULL AND w.status <> 'PLACEHOLDER' GROUP BY w.business_date
     ), gift AS (
       SELECT g.business_date, ${centTotal("g.amount_cents", "sales")} FROM dates d JOIN gift_card_sales g ON g.business_date = d.business_date
-      WHERE g.store_id = ? AND g.deleted_at IS NULL GROUP BY g.business_date
+      WHERE g.store_id = ?1 AND g.business_date >= date(?2, '-29 days') AND g.business_date < ?2 AND g.deleted_at IS NULL GROUP BY g.business_date
     )
     SELECT work.feesHigh, work.feesLow, work.redemptionHigh, work.redemptionLow, gift.salesHigh, gift.salesLow
     FROM dates d LEFT JOIN work ON work.business_date = d.business_date LEFT JOIN gift ON gift.business_date = d.business_date`)
-    .bind(storeId, date, date, storeId, storeId);
+    .bind(storeId, date);
 }
 
 function valuesByMember<T>(rows: T[], memberId: (row: T) => string) {
@@ -136,8 +138,9 @@ async function readBoard(context: ApiContext, scope: StoreScope, date: string) {
         WHERE c.store_id = ? AND c.business_date = ? AND c.status = 'SETTLED' AND c.deleted_at IS NULL
         ${personal ? "AND c.membership_id = ?" : ""}`).bind(...key, ...personalKey),
       manager && config.closingId ? recentRevenueQuery(database, storeId, date) : database.prepare("SELECT 1 WHERE 0"),
+      // The unary + keeps SQLite on the handoff-paid index; the (store_id, status) index would read every confirmed record of the store.
       manager ? database.prepare(`SELECT ${centTotal("handoff_amount_cents", "paid")} FROM work_records
-        WHERE store_id = ? AND handoff_paid_business_date = ? AND handoff_from_drawer = 1 AND status = 'CONFIRMED' AND deleted_at IS NULL`).bind(...key)
+        WHERE store_id = ? AND handoff_paid_business_date = ? AND handoff_from_drawer = 1 AND +status = 'CONFIRMED' AND deleted_at IS NULL`).bind(...key)
         : database.prepare("SELECT 1 WHERE 0"),
       ...workQueries, ...payrollQueries, ...drawerQueries,
     ]);

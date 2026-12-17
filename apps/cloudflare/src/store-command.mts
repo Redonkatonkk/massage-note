@@ -57,6 +57,25 @@ export async function executeStoreCommand(
   }
 }
 
+class StoreVersionMoved extends Error {}
+
+/**
+ * Runs a command whose batch checks the store-wide financial version. That version also moves for unrelated saves, such as
+ * another employee's work record, where NAS serialized the writes with a lock and succeeded. Each attempt re-reads and
+ * rechecks the caller's own versions and revisions; only a conflict that survives three attempts reaches `exhausted`.
+ */
+export async function retryWhenStoreMoved<T>(run: (moved: () => never) => Promise<T>, exhausted: () => never | Promise<never>): Promise<T> {
+  const moved = (): never => { throw new StoreVersionMoved(); };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await run(moved);
+    } catch (error) {
+      if (!(error instanceof StoreVersionMoved)) throw error;
+    }
+  }
+  return exhausted();
+}
+
 export function assertOneChanged(database: D1Database) {
   return database.prepare("INSERT INTO command_preconditions (kind, ok) VALUES ('version', changes() = 1)");
 }

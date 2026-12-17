@@ -4,6 +4,11 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.2 — 2026-12-16
+
+- Cut production over to Cloudflare: the Workers route serves `massagenote.waltonjin.com`, D1 holds every NAS write up to the cutover, and writes are open. The cutover guide now takes an on-demand NAS backup after the route instead of waiting for midnight, and records the result.
+- Record the installed nightly NAS task for D1 backups and its first verified run.
+
 ## 2.0.1 — 2026-12-16
 
 - Back up the whole D1 database to the NAS every night through a token-protected, read-only Worker endpoint, and restore such archives with `restore-nas-backup`. The DSM task reads through the `workers.dev` hostname, so backups continue during a return to the NAS.

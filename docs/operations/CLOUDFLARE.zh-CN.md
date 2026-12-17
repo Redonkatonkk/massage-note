@@ -82,14 +82,15 @@ CI 仍会为回退环境构建 NAS 镜像。只有用户要求时才按 [NAS 部
 
 ## 备份
 
-NAS 每晚备份整个 D1 数据库。群晖任务计划在 03:15 以 root 身份运行 [`nas-d1-backup.sh`](../../scripts/nas-d1-backup.sh)。它通过 Worker 的只读接口 `/_mn-backup/` 读取每一张表；该接口只接受带 `BACKUP_EXPORT_TOKEN`（Worker 密钥）的 `Authorization: Bearer`，没有配置该密钥时接口不存在。每页 500 行，让每个请求都在免费 CPU 限制之内，整数保留全部位数。导出期间行数发生变化时会重试一次，保留 30 份归档。
+NAS 每晚备份整个 D1 数据库。群晖任务计划中的 `massage-note-d1-backup` 每天 03:15（NAS 时间，纽约）以 DSM 管理员账号运行 [`nas-d1-backup.sh`](../../scripts/nas-d1-backup.sh)。它通过 Worker 的只读接口 `/_mn-backup/` 读取每一张表；该接口只接受带 `BACKUP_EXPORT_TOKEN`（Worker 密钥）的 `Authorization: Bearer`，没有配置该密钥时接口不存在。每页 500 行，让每个请求都在免费 CPU 限制之内，整数保留全部位数。导出期间行数发生变化时会重试一次，保留 30 份归档。
 
 | 项目 | 位置 |
 | --- | --- |
 | 备份归档 | NAS 上的 `/volume1/docker/massage-note-d1-backups/d1-<UTC>.tar.gz` 及 `.sha256` |
 | 脚本、令牌和日志 | 同一目录下的 `nas-d1-backup.sh`、`.export-token`（权限 0600）和 `backup.log` |
 | Mac 上的令牌副本 | `.local-ai/d1-backup/export-token`（被 Git 忽略） |
-| 任务脚本 | `.local-ai/d1-backup/dsm-task-script.sh`（被 Git 忽略，内含令牌）。在 DSM 任务计划中作为用户定义的脚本粘贴，每天 03:15 运行。它通过 `*.workers.dev` 域名读取，不依赖生产路由。DSM 的自适应多重验证会拒绝新设备通过 API 创建任务，所以请在 DSM 网页中创建。 |
+| 任务脚本 | `.local-ai/d1-backup/dsm-task-script.sh`（被 Git 忽略，内含令牌）。在 DSM 任务计划中作为用户定义的脚本粘贴，每天 03:15 运行。它通过 `*.workers.dev` 域名读取，不依赖生产路由。DSM 的自适应多重验证会拒绝新设备通过 API 创建任务，所以任务是在 DSM 网页中创建的；API 仍可运行已有任务：`node .local-ai/dsm-run-task.mjs "massage-note-d1-backup"`，它会等待并打印任务历史。 |
+| 验证 | 首次运行 2026-12-16 22:18 EST：退出码 0，生成 `d1-20261217T031831Z.tar.gz`，3 MB |
 
 恢复时，从 NAS 复制一份归档，运行 `python3 scripts/cloudflare_transfer.py restore-nas-backup --inventory INVENTORY.json --backup d1-<UTC>.tar.gz --output restored.sqlite`，再用 `snapshot-d1 --sqlite restored.sqlite` 生成快照，然后用 `import-d1` 导入新的 D1 数据库，或用 `restore-postgres` 恢复到 NAS。一次完整导出约读取 3 万行，不到每日读取额度的 1%，且不写入任何数据。D1 Time Travel 另外可以恢复最近七天内的任意一分钟：`wrangler d1 time-travel restore massage-note --timestamp=...`。
 
@@ -115,10 +116,12 @@ NAS 每晚备份整个 D1 数据库。群晖任务计划在 03:15 以 root 身�
 
 生产域名经过 Cloudflare 代理，DNS 记录指向 NAS。Workers 路由接管该域名而不修改这条记录，所以 `node scripts/deploy-cloudflare.mjs --unroute massagenote.waltonjin.com` 可以立即把流量交还 NAS。
 
-1. 门店打烊后、NAS 在 America/New_York 00:00 执行夜间备份之前，带 `--route massagenote.waltonjin.com` 部署。Worker 接管全部流量，D1 写入仍关闭，因此 NAS 不再收到写入。Mac 短信代理和 LangBot 保持原有地址和凭据，它们的请求会等待写入闸门打开。
-2. 在 Mac 上恢复 00:00 的备份（`scripts/recovery/restore.py restore`），停止恢复出来的应用，生成精简快照。
+1. 所有门店打烊后，带 `--route massagenote.waltonjin.com` 部署。Worker 接管全部流量，D1 写入仍关闭，因此 NAS 不再收到写入。Mac 短信代理和 LangBot 保持原有地址和凭据，它们的请求会等待写入闸门打开。
+2. 取得一份在路由生效之后生成的 NAS 备份：用 `node .local-ai/dsm-run-task.mjs "Massage Note Cloud Backup"` 立即运行现有 DSM 任务，或等待 America/New_York 00:00 的夜间备份。在 Mac 上恢复它（`scripts/recovery/restore.py restore`），停止恢复出来的应用，生成精简快照。
 3. 导出 D1，与已导入的基线比较。生成 `d1-delta`，用 `wrangler d1 execute --remote --file` 应用，再次导出并与最新快照比较。
 4. 用 `--enable-writes` 打开写入，然后检查登录、营业台、记一笔工以及 Mac 代理队列。
+
+生产环境已于 2026-12-16（America/New_York）完成切换。路由在 22:20 生效，立即运行的 NAS 备份在 22:24 完成，增量写入 3,406 行，共 1,318 条语句。随后生产 D1 与该备份的 48 张表、28,273 行完全一致，写入在 22:25:55 打开，只读时间约六分钟。三个 Mac 交付代理都已从 Worker 领取任务。由于写入已打开，现在回退到 NAS 需按下文第二种方式操作。
 
 ## 回退到 NAS
 

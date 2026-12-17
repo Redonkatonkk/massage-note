@@ -82,14 +82,15 @@ The NAS image is still built by CI for the fallback. Update the NAS only when th
 
 ## Backups
 
-The NAS backs up the whole D1 database every night. The Synology Task Scheduler runs [`nas-d1-backup.sh`](../../scripts/nas-d1-backup.sh) as root at 03:15. It reads every table through the Worker's read-only `/_mn-backup/` endpoint, which accepts only `Authorization: Bearer` with the `BACKUP_EXPORT_TOKEN` Worker secret and does not exist without it, in pages of 500 rows so each request stays within the free CPU limit. Integers keep every digit. The job retries once if row counts change during the export, and keeps 30 archives.
+The NAS backs up the whole D1 database every night. The Synology Task Scheduler task `massage-note-d1-backup` runs [`nas-d1-backup.sh`](../../scripts/nas-d1-backup.sh) as the DSM administrator account every day at 03:15 (NAS time, New York). It reads every table through the Worker's read-only `/_mn-backup/` endpoint, which accepts only `Authorization: Bearer` with the `BACKUP_EXPORT_TOKEN` Worker secret and does not exist without it, in pages of 500 rows so each request stays within the free CPU limit. Integers keep every digit. The job retries once if row counts change during the export, and keeps 30 archives.
 
 | Item | Location |
 | --- | --- |
 | Archives | `/volume1/docker/massage-note-d1-backups/d1-<UTC>.tar.gz` and `.sha256` on the NAS |
 | Script, token and log | `nas-d1-backup.sh`, `.export-token` (mode 0600) and `backup.log` in the same directory |
 | Token copy on the Mac | `.local-ai/d1-backup/export-token` (Git-ignored) |
-| Task script | `.local-ai/d1-backup/dsm-task-script.sh` (Git-ignored; holds the token). Paste it as a user-defined script in DSM Task Scheduler, daily 03:15. It reads through the `*.workers.dev` hostname, so it does not depend on the production route. DSM Adaptive MFA refuses API-created tasks from new devices, so create the task in the DSM web UI. |
+| Task script | `.local-ai/d1-backup/dsm-task-script.sh` (Git-ignored; holds the token). Paste it as a user-defined script in DSM Task Scheduler, daily 03:15. It reads through the `*.workers.dev` hostname, so it does not depend on the production route. DSM Adaptive MFA refuses API-created tasks from new devices, so the task was created in the DSM web UI; the API can still run an existing task with `node .local-ai/dsm-run-task.mjs "massage-note-d1-backup"`, which waits and prints the task history. |
+| Verified | First run 2026-12-16 22:18 EST: exit 0, `d1-20261217T031831Z.tar.gz`, 3 MB |
 
 To restore, copy an archive from the NAS and run `python3 scripts/cloudflare_transfer.py restore-nas-backup --inventory INVENTORY.json --backup d1-<UTC>.tar.gz --output restored.sqlite`, then `snapshot-d1 --sqlite restored.sqlite` and `import-d1` for a new D1 database or `restore-postgres` for the NAS. A full export reads about 30,000 rows, under 1% of the daily read quota, and writes nothing. D1 Time Travel additionally restores any minute of the last seven days: `wrangler d1 time-travel restore massage-note --timestamp=...`.
 
@@ -115,10 +116,12 @@ The production snapshot of 2026-12-16 transferred 48 tables and 27,685 rows, mat
 
 The production hostname is proxied by Cloudflare and its DNS record points at the NAS. A Workers route takes over the hostname without changing that record, so `node scripts/deploy-cloudflare.mjs --unroute massagenote.waltonjin.com` returns traffic to the NAS immediately.
 
-1. After the store closes and before the NAS nightly backup at 00:00 America/New_York, deploy with `--route massagenote.waltonjin.com`. The Worker serves all traffic with D1 writes still fenced, so the NAS receives no further writes. The Mac Messages agent and LangBot keep their URLs and credentials; their requests wait for the fence to open.
-2. Restore the 00:00 backup on the Mac (`scripts/recovery/restore.py restore`), stop the restored app, and take a pruned snapshot.
+1. After every store has closed, deploy with `--route massagenote.waltonjin.com`. The Worker serves all traffic with D1 writes still fenced, so the NAS receives no further writes. The Mac Messages agent and LangBot keep their URLs and credentials; their requests wait for the fence to open.
+2. Take a NAS backup made after the route: run the existing DSM task on demand with `node .local-ai/dsm-run-task.mjs "Massage Note Cloud Backup"`, or wait for the nightly 00:00 America/New_York run. Restore it on the Mac (`scripts/recovery/restore.py restore`), stop the restored app, and take a pruned snapshot.
 3. Export D1 and compare it with the imported baseline. Generate `d1-delta`, apply it with `wrangler d1 execute --remote --file`, export again and compare with the latest snapshot.
 4. Open writes with `--enable-writes`, then check login, the board, a recorded work item and the Mac agent queue.
+
+Production was cut over on 2026-12-16 (America/New_York). The route went live at 22:20, the on-demand NAS backup finished at 22:24, and the delta wrote 3,406 rows in 1,318 queries. Production D1 then matched the backup in all 48 tables and 28,273 rows, and writes opened at 22:25:55, about six minutes of read-only service. The three Mac delivery agents claim jobs from the Worker. Since writes are open, a return to the NAS now follows the second path below.
 
 ## Rollback to NAS
 

@@ -72,6 +72,34 @@ describe("Cloudflare document routing", () => {
     expect(await ready.json()).toMatchObject({ status: "ready", service: "massage-note-api", database: "ok" });
     expect(ready.headers.get("Cache-Control")).toBe("no-cache");
   });
+
+  it("reports an exhausted free D1 quota with its reset time instead of a generic failure", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-17T05:00:00Z"), toFake: ["Date"] });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const quota = new Error("D1_ERROR: Your account has exceeded D1's free tier daily row read limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue.");
+      const database = { prepare: () => ({ first: async () => { throw quota; } }) } as unknown as Env["DB"];
+      const response = await run("/api/v1/health/ready", {}, database).response;
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Retry-After")).toBe(String(19 * 3600));
+      expect(await response.json()).toMatchObject({ code: "DATABASE_QUOTA_EXHAUSTED", resumesAt: "2026-12-18T00:00:00.000Z" });
+      const wrapped = new Error("batch failed", { cause: new Error("Your account has reached its daily D1 Free tier row write limit") });
+      const failing = { prepare: () => ({ bind: () => ({ first: async () => { throw wrapped; } }) }) } as unknown as Env["DB"];
+      const login = await run("/api/v1/auth/account-status", {
+        method: "POST", body: JSON.stringify({ phoneE164: "+15551234567" }),
+        headers: { "Content-Type": "application/json", Origin: "https://example.test" },
+      }, failing).response;
+      expect(login.status).toBe(503);
+      expect(await login.json()).toMatchObject({ code: "DATABASE_QUOTA_EXHAUSTED" });
+      expect(error).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("Cloudflare auth entry points", () => {

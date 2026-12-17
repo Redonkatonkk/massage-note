@@ -66,11 +66,14 @@ import { confirmEmployeeSettlement, createEmployeeSettlementShare } from "./empl
 import { getPersonalFinanceBalance } from "./finance-balance.mts";
 import { storeRealtime } from "./realtime-routes.mts";
 import { clearExpensePeriod, createExpense, recordExpensePeriod, removeExpense, restoreExpense, reviseExpense, stopExpense, updateExpense } from "./expense-write.mts";
+import { isD1DailyQuotaError } from "./d1-quota.mts";
 
 async function readiness({ database }: ApiContext) {
   try {
     await database.prepare("SELECT 1").first();
-  } catch {
+  } catch (error) {
+    // Report an exhausted daily quota as such, so monitoring tells it apart from an unavailable database.
+    if (isD1DailyQuotaError(error)) throw error;
     throw new ApiHttpError(503, "DATABASE_NOT_READY", "数据库尚未就绪，请稍后重试");
   }
   return apiResponse({ status: "ready", service: "massage-note-api", database: "ok", timestamp: new Date().toISOString() }, 200);

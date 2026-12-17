@@ -1,4 +1,5 @@
 import { jsonSafeInteger } from "../../api/src/common/json-money.ts";
+import { isD1DailyQuotaError, nextD1QuotaReset } from "./d1-quota.mts";
 
 const bodyLimit = 100 * 1024;
 
@@ -146,6 +147,14 @@ export function apiError(error: unknown, requestId: string) {
     } catch {
       // An out-of-range resource must never leak rounded values in an error response.
     }
+  } else if (isD1DailyQuotaError(error)) {
+    // Every D1 query fails until the reset; the client keeps one visible notice instead of a generic 500 per request.
+    const now = new Date();
+    const resumesAt = nextD1QuotaReset(now);
+    console.warn(`D1 daily free quota exhausted, request ${requestId}`);
+    return apiResponse({ code: "DATABASE_QUOTA_EXHAUSTED", messageZh: "云端数据库今日免费额度已用完，恢复前无法读取或保存，请稍后再试",
+      requestId, resumesAt: resumesAt.toISOString() }, 503,
+    { "Retry-After": String(Math.ceil((resumesAt.getTime() - now.getTime()) / 1000)) });
   } else {
     // NAS logged every unhandled exception with its request ID; without this line a 500 leaves no trace in Workers logs.
     // Log only the error itself, never the request body, which can hold financial or recipient data.

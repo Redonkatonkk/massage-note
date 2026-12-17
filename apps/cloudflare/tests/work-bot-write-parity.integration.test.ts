@@ -64,9 +64,16 @@ describe.skipIf(!enabled)("PostgreSQL and D1 work bot write parity", () => {
 
   it("starts, adjusts, finishes, batches and manages work with the same replies and ledger rows", async () => {
     process.env.LANGBOT_WORK_TOKEN = token;
-    const base = new Date(Math.floor((Date.now() - 30 * 60_000) / 60_000) * 60_000);
-    const created = new Date(base.getTime() - 3 * 86_400_000);
     const timezone = "America/New_York";
+    // Messages sent 30 minutes ago belong to yesterday's business day just after local midnight, where both systems reject
+    // employee writes. Keep the messages on today's date, at least two minutes in the past.
+    const localMinutes = () => {
+      const parts = new Intl.DateTimeFormat("en-US", { timeZone: timezone, hour: "numeric", minute: "numeric", hourCycle: "h23" }).formatToParts(new Date());
+      return Number(parts.find(part => part.type === "hour")!.value) * 60 + Number(parts.find(part => part.type === "minute")!.value);
+    };
+    if (localMinutes() < 3) await new Promise(resolve => setTimeout(resolve, 3 * 60_000));
+    const base = new Date(Math.floor((Date.now() - Math.min(30, localMinutes() - 2) * 60_000) / 60_000) * 60_000);
+    const created = new Date(base.getTime() - 3 * 86_400_000);
     const users = [amyUser, benUser, caraUser].map((id, index) => ({
       id, firebaseUid: `write-parity-${id}`, phoneE164: `+155${7 + index}${randomInt(1000000, 9999999)}`, createdAt: created, updatedAt: created,
     }));
@@ -304,5 +311,5 @@ describe.skipIf(!enabled)("PostgreSQL and D1 work bot write parity", () => {
     } finally {
       await platform.dispose();
     }
-  }, 120_000);
+  }, 360_000);
 });

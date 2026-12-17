@@ -5,6 +5,7 @@ import {
   translateText,
 } from "./i18n";
 import { isPortfolioDemo } from "./demo-mode";
+import { reportDatabaseQuotaExhausted, reportServiceAvailable } from "./service-pause";
 
 export const apiBase =
   isPortfolioDemo ? "/__demo_api_disabled__" : process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
@@ -16,7 +17,7 @@ export class ApiError extends Error {
 
   constructor(status: number, payload: unknown) {
     const body = payload as
-      | { messageZh?: string; message?: string; code?: string; latestResource?: unknown }
+      | { messageZh?: string; message?: string; code?: string; latestResource?: unknown; resumesAt?: unknown }
       | null;
     const code = body?.code ?? "REQUEST_FAILED";
     const message = body?.messageZh ?? body?.message ?? "请求失败，请稍后重试";
@@ -28,6 +29,7 @@ export class ApiError extends Error {
     this.status = status;
     this.code = code;
     this.latestResource = body?.latestResource;
+    if (code === "DATABASE_QUOTA_EXHAUSTED") reportDatabaseQuotaExhausted(body?.resumesAt);
   }
 }
 
@@ -75,6 +77,7 @@ export async function apiRequest<T>(
     ? null
     : await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, payload);
+  reportServiceAvailable();
   registerCatalogNamesFromPayload(payload, path);
   return payload as T;
 }

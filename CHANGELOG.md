@@ -12,6 +12,7 @@ For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page sav
 - Reject a disabled account before asking it for a first password, as NAS did.
 - Log unexpected Worker exceptions with their request ID, without request bodies, so a 500 can be traced in Workers logs.
 - Try the realtime WebSocket again when a page that fell back to server-sent events returns to the foreground.
+- Keep the work bot parity test's messages on the current business day when it runs just after midnight in New York.
 
 ## 2.0.6 — 2026-12-16
 

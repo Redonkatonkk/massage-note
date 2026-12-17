@@ -7,9 +7,6 @@ For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page sav
 ## 2.0.4 — 2026-12-16
 
 - Send AI assistant messages with Enter; Shift+Enter inserts a newline. Enter that commits an input-method candidate never sends, and mobile keyboards show a Send key.
-
-## 2.0.4 — 2026-12-16
-
 - Pause the NAS nightly Drive recovery backup after the Cloudflare cutover: the NAS database no longer changes, and D1 is backed up to the NAS every night. The task is disabled, not deleted, and the final NAS package stays in Drive.
 
 ## 2.0.3 — 2026-12-16

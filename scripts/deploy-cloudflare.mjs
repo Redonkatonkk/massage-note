@@ -7,7 +7,7 @@
 // --web-env FILE   dotenv file with the public NEXT_PUBLIC_FIREBASE_* values for the production Firebase project.
 // --origin URL     public Web origin used in daily-snapshot links (WEB_ORIGIN). Defaults to the custom domain or workers.dev.
 // --route HOST     route every request for HOST (a proxied hostname in a zone of this account) to the Worker. The DNS
-//                  record keeps pointing at the NAS. Deploying again without --route keeps an existing route.
+//                  record keeps pointing at the NAS. Later deployments keep the route and origin until --unroute.
 // --unroute HOST   remove the Workers route for HOST (and nothing else), returning its traffic to the DNS origin.
 // --secrets FILE   upload the known secret names found in a dotenv FILE (values never reach argv or logs).
 // --enable-writes  open the D1 write fence after the data transfer has been verified.
@@ -101,13 +101,25 @@ if (unroute) {
   const routes = await cloudflare(`/zones/${zone.id}/workers/routes`);
   const matching = routes.filter(route => route.pattern === `${unroute}/*` && route.script === workerName);
   for (const route of matching) await cloudflare(`/zones/${zone.id}/workers/routes/${route.id}`, { method: "DELETE" });
+  // Forget the route so later deployments do not attach it again.
+  try {
+    const saved = JSON.parse(readFileSync(productionConfig, "utf8"));
+    saved.routes = (saved.routes ?? []).filter(route => route.pattern !== `${unroute}/*`);
+    if (!saved.routes.length) delete saved.routes;
+    if (saved.vars?.WEB_ORIGIN === `https://${unroute}`) delete saved.vars.WEB_ORIGIN;
+    writeFileSync(productionConfig, `${JSON.stringify(saved, null, 2)}\n`);
+  } catch { /* no generated configuration yet */ }
   console.log(`Removed ${matching.length} route(s) for ${unroute}. Traffic now follows the DNS record.`);
   process.exit(0);
 }
 
 const base = JSON.parse(readFileSync(resolve(app, "wrangler.jsonc"), "utf8"));
 const id = databaseId();
-const origin = option("--origin") ?? (domain ? `https://${domain}` : undefined);
+// A routine redeploy keeps the previous origin and route, so daily-snapshot links never lose the production host.
+let previous = {};
+try { previous = JSON.parse(readFileSync(productionConfig, "utf8")); } catch { /* first deployment */ }
+const origin = option("--origin") ?? (domain ? `https://${domain}` : previous.vars?.WEB_ORIGIN);
+const routes = domain ? [{ pattern: `${domain}/*`, zone_name: domain.split(".").slice(-2).join(".") }] : previous.routes;
 const config = {
   ...base,
   $schema: "../../node_modules/wrangler/config-schema.json",
@@ -117,7 +129,7 @@ const config = {
   observability: { enabled: true },
   d1_databases: [{ binding: "DB", database_name: databaseName, database_id: id, migrations_dir: "migrations" }],
   vars: { ...(origin && { WEB_ORIGIN: origin }) },
-  ...(domain && { routes: [{ pattern: `${domain}/*`, zone_name: domain.split(".").slice(-2).join(".") }] }),
+  ...(routes && { routes }),
 };
 // A dry run never replaces the real configuration, which the nightly D1 backup also reads.
 const configPath = dryRun ? resolve(app, "wrangler.dry-run.jsonc") : productionConfig;

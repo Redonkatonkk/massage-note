@@ -29,7 +29,9 @@ export function auditMutation(context: ApiContext, scope: StoreScope, change: Au
         SELECT ?, store_id, ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?,
           json_object('id', id, 'displayName', display_name, 'role', role), ?
         FROM store_memberships WHERE id = ? AND store_id = ?
-      `).bind(id, scope.workBotBindingId ? null : scope.actorId, scope.workBotBindingId ? "langbot" : change.source ?? "api", action, entityType, entityId, businessDate,
+      `).bind(id, scope.workBotBindingId ? null : scope.actorId,
+        // NAS keeps "system" for automatic follow-ups (such as reopening a cash settlement) even when the bot acted.
+        scope.workBotBindingId && change.source !== "system" ? "langbot" : change.source ?? "api", action, entityType, entityId, businessDate,
         jsonValue(before), jsonValue(after), change.reason ?? null, context.requestId, now, scope.id, scope.storeId),
       ...indexAuditEvent(database, id, transactionId),
     ],

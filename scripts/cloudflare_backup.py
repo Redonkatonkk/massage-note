@@ -54,8 +54,9 @@ def publish(drive, sealed, keep):
     marker = sealed.with_name(name + ".sha256")
     marker.write_text(checksum + "\n")
     drive.command(["copyto", str(marker), drive.root + marker.name])
-    # Prune only this job's committed snapshots; never touch NAS recovery files.
-    committed = sorted(item["Name"] for item in drive.listing() if NAME.fullmatch(item["Name"]))
+    # Prune only this job's committed snapshots (those with a verified checksum marker); never touch NAS recovery files.
+    listing = {item["Name"] for item in drive.listing()}
+    committed = sorted(name for name in listing if NAME.fullmatch(name) and name + ".sha256" in listing)
     for old in committed[:-keep]:
         drive.command(["deletefile", drive.root + old, "--drive-use-trash=false"])
         drive.command(["deletefile", drive.root + old + ".sha256", "--drive-use-trash=false"])

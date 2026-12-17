@@ -92,10 +92,10 @@ CI 仍会为回退环境构建 NAS 镜像。只有用户要求时才按 [NAS 部
 
 [`scripts/cloudflare_transfer.py`](../../scripts/cloudflare_transfer.py) 可以双向迁移整个数据库，带表清单、SHA-256 校验和精确整数。先用 `apps/cloudflare/postgres-inventory.sql` 从源数据库生成清单。
 
-1. `snapshot-postgres --inventory inventory.json --container CONTAINER --database massage_note --exclude-table service_item_durations --prune-transient --output source.ndjson`。`--exclude-table` 只接受 D1 迁移中不存在的遗留表；生产库仍有早期迁移留下、已不再使用的 `service_item_durations`。`--prune-transient` 省略已过期的幂等回执和七天前的 outbox 通知，Worker 不会再读取它们。
+1. `snapshot-postgres --inventory inventory.json --container CONTAINER --database massage_note --exclude-table service_item_durations --prune-transient --output source.ndjson`。`--exclude-table` 只接受 D1 迁移中不存在的遗留表；生产库仍有早期迁移留下、已不再使用的 `service_item_durations`。`--prune-transient` 省略已过期的幂等回执和七天前的 outbox 通知，Worker 不会再读取它们；`--prune-at UTC` 改为以一个更早的固定时刻而不是快照时间来判断，让后来的快照保留先前快照保留的全部临时行。之后的命令读取去掉排除表的清单。
 2. `import-d1 --part core` 和 `import-d1 --part history` 生成两个 SQL 文件。history 包含审计记录、回执和 outbox，没有营业表引用它们。两部分合计写入行数超过免费日额度时，分在不同的 UTC 日执行。`--part history-early --split-at UTC` 只包含该时间之前创建的审计日志，`--part history --split-at UTC` 包含其余部分，让审计记录也能分两天导入；顺序错误或重复执行都会被拒绝。表按父表优先的顺序写入；`stores.owner_membership_id` 的循环引用在成员写入后再补上，因为远端导入可能把大文件分成多个事务提交。超过 D1 单条语句上限的值先分段暂存，再在同一条 `INSERT` 中拼接。
 3. `snapshot-d1 --d1-dump DUMP.sql`（来自 `wrangler d1 export --remote`）或 `--sqlite FILE`，然后 `compare --snapshot source.ndjson --against d1.ndjson --report reconciliation.json`。
-4. `d1-delta --snapshot BASE.ndjson --against LATEST.ndjson` 生成 SQL，把处于写入闸门关闭状态的 D1 从一个已验证快照推进到下一个。每一行变更都必须仍处于基线状态，更新只设置变化的列，重复执行会失败。
+4. `d1-delta --snapshot BASE.ndjson --against LATEST.ndjson` 生成 SQL，把处于写入闸门关闭状态的 D1 从一个已验证快照推进到下一个。每一行变更都必须仍保持基线值，更新只设置变化的列，重复执行会失败。被删除的行如果其唯一值被新行重新占用，会先删除；对只能追加的表生成删除时会直接报错。在远端应用前，先在基线的本地副本上演练。
 5. `restore-postgres` 把 D1 快照恢复到空的 PostgreSQL 数据库，用于回退。
 
 2026-12-16 的生产快照迁移了 48 张表、27,685 行，逐表一致。

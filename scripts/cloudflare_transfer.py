@@ -525,14 +525,19 @@ def without_tables(inventory, excluded):
 
 
 # Rows the Worker never reads again: expired replay receipts and old change notifications. Business data,
-# audit history and undo records always transfer in full. now() is the snapshot transaction's start time.
+# audit history and undo records always transfer in full. {at} is the prune horizon: the snapshot transaction's
+# start time, or a fixed earlier instant so a later snapshot keeps every transient row an earlier one kept and a
+# delta between them never deletes from these append-only tables.
 TRANSIENT_ROWS = {
-    "idempotency_requests": "expires_at > now()",
-    "domain_outbox": "created_at > now() - interval '7 days'",
+    "idempotency_requests": "expires_at > {at}",
+    "domain_outbox": "created_at > {at} - interval '7 days'",
 }
 
 
-def postgres_rows(command, inventory, out, excluded=(), prune=False):
+def postgres_rows(command, inventory, out, excluded=(), prune=False, prune_at=None):
+    if prune_at is not None and not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z", prune_at):
+        raise ValueError("--prune-at must be a UTC timestamp such as 2026-12-16T20:00:00Z")
+    horizon = f"TIMESTAMPTZ '{prune_at}'" if prune_at else "now()"
     # One psql connection and one MVCC snapshot for all tables. The sentinel is
     # a bare table name, which cannot be a json_build_array row.
     sql = ["BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;", "SET LOCAL TIME ZONE 'UTC';", "SET LOCAL DateStyle = 'ISO, YMD';",
@@ -542,7 +547,7 @@ def postgres_rows(command, inventory, out, excluded=(), prune=False):
         fields = [f'{ident(column["column"])}::text' for column in table["columns"]]
         order = [f'{ident(column)}::text COLLATE "C"' for column in primary_key(table)]
         # json_build_array has a limit of 100 arguments in PostgreSQL.
-        where = f" WHERE {TRANSIENT_ROWS[name]}" if prune and name in TRANSIENT_ROWS else ""
+        where = f" WHERE {TRANSIENT_ROWS[name].format(at=horizon)}" if (prune or prune_at) and name in TRANSIENT_ROWS else ""
         sql.append(f"SELECT json_build_array({', '.join(fields)}) FROM public.{ident(name)}{where} ORDER BY {', '.join(order)};")
         sql.append(f"\\echo EOF:{name}")
     sql.append("COMMIT;")
@@ -624,8 +629,11 @@ def d1_delta(out, inventory, baseline, latest):
     order, deferred = insertion_order(tables)
     inserts = {name: [] for name in order}
     deletes = {name: [] for name in order}
+    early = {name: [] for name in order}
     updates, late, guards = [], [], []
     staged = 0
+    protected = delete_protected_tables()
+    unique_sets = {table["table"]: unique_column_sets(table) for table in tables}
 
     def encode(table, column, value, buffer):
         nonlocal staged
@@ -642,6 +650,7 @@ def d1_delta(out, inventory, baseline, latest):
         return " AND ".join(f"{ident(name)} = {d1_value(columns[name]['type'], value)}" for name, value in zip(primary_key(table), key))
 
     manifests_old, manifests_new = {}, {}
+    claimed = {}
     with baseline.open(encoding="utf-8") as old, latest.open(encoding="utf-8") as new:
         read_header(old, snapshot_header(inventory))
         read_header(new, snapshot_header(inventory))
@@ -654,11 +663,23 @@ def d1_delta(out, inventory, baseline, latest):
                 if before == after:
                     continue
                 # Each changed row must still be in its baseline state, so a second or misdirected run fails.
+                condition = where(table, key)
+                if before is not None and after is not None:
+                    condition += "".join(f" AND {ident(column['column'])} IS {d1_value(column['type'], prior)}"
+                                         for column, value, prior in zip(table["columns"], after, before)
+                                         if value != prior and len(d1_value(column["type"], prior)) <= D1_VALUE_LIMIT)
                 present = "EXISTS" if before is not None else "NOT EXISTS"
-                guards.append(f"INSERT INTO transfer_delta_guard VALUES ({present} (SELECT 1 FROM {ident(name)} WHERE {where(table, key)}));\n")
+                guards.append(f"INSERT INTO transfer_delta_guard VALUES ({present} (SELECT 1 FROM {ident(name)} WHERE {condition}));\n")
                 if after is None:
-                    deletes[name].append(f"DELETE FROM {ident(name)} WHERE {where(table, key)};\n")
-                elif before is None:
+                    if name in protected:
+                        raise ValueError(f"{name} is append-only in D1; take the latest snapshot with --prune-at so no row disappears")
+                    deletes[name].append((unique_values(table, unique_sets[name], before), f"DELETE FROM {ident(name)} WHERE {where(table, key)};\n"))
+                    continue
+                for values in unique_values(table, unique_sets[name], after):
+                    claimed.setdefault(name, set()).add(values)
+                if before is None:
+                    pass
+                if before is None:
                     values, assignments = [], []
                     for column, value in zip(table["columns"], after):
                         encoded = encode(table, column, value, inserts[name])
@@ -689,17 +710,56 @@ def d1_delta(out, inventory, baseline, latest):
     out.write("DROP TABLE transfer_delta_guard;\n")
     out.write("CREATE TABLE transfer_text_segments (value_id INTEGER NOT NULL, part INTEGER NOT NULL, segment TEXT NOT NULL, "
               "PRIMARY KEY (value_id, part)) STRICT;\n")
+    # A deleted row whose unique values a new or changed row takes again must go first; other deletions run last,
+    # after re-pointing updates, so no cascade removes a surviving child.
+    for name in order:
+        for values, statement in deletes[name]:
+            (early if values & claimed.get(name, set()) else {}).setdefault(name, []).append(statement)
+    for name in reversed(order):
+        out.writelines(early[name])
     for name in order:
         out.writelines(inserts[name])
     out.writelines(late)
     out.writelines(updates)
     for name in reversed(order):
-        out.writelines(deletes[name])
+        out.writelines(statement for values, statement in deletes[name] if statement not in early[name])
     out.write("DROP TABLE transfer_text_segments;\n")
-    summary = {name: {"inserted": sum(line.startswith(f"INSERT INTO {ident(name)} ") for line in inserts[name]), "deleted": len(deletes[name])}
+    summary = {name: {"inserted": sum(line.startswith(f"INSERT INTO {ident(name)} ") for line in inserts[name]), "deleted": len(deletes[name]),
+                      "deletedFirst": len(early[name])}
                for name in order}
     print(json.dumps({"updates": sum(line.startswith("UPDATE") for line in updates + late),
                       "tables": {name: counts for name, counts in summary.items() if counts["inserted"] or counts["deleted"]}}))
+
+
+def delete_protected_tables():
+    """Tables whose D1 triggers abort every DELETE (append-only history)."""
+    names = set()
+    for migration in sorted((ROOT / "apps/cloudflare/migrations").glob("*.sql")):
+        text = migration.read_text(encoding="utf-8")
+        for match in re.finditer(r"CREATE TRIGGER \w+ BEFORE DELETE ON \"?(\w+)\"?\s+(?:WHEN [^\n]*\n\s*)?BEGIN\s+SELECT RAISE\(ABORT", text):
+            names.add(match[1])
+    return names
+
+
+def unique_column_sets(table):
+    """Column lists of the table's unique constraints and unique indexes (partial-index conditions are ignored)."""
+    sets = [tuple(constraint["columns"]) for constraint in table["constraints"] if constraint["kind"] == "u"]
+    for index in table["indexes"]:
+        match = re.match(r"CREATE UNIQUE INDEX \S+ ON \S+ USING btree \(([^)]*)\)", index["definition"])
+        if match:
+            sets.append(tuple(part.strip().strip('"') for part in match[1].split(",")))
+    names = [column["column"] for column in table["columns"]]
+    return [columns for columns in sets if all(column in names for column in columns)]
+
+
+def unique_values(table, sets, row):
+    names = [column["column"] for column in table["columns"]]
+    values = set()
+    for columns in sets:
+        current = tuple(row[names.index(column)] for column in columns)
+        if None not in current:
+            values.add((columns, current))
+    return values
 
 
 def insertion_order(tables):
@@ -914,6 +974,7 @@ def main():
         if name == "snapshot-postgres":
             sub.add_argument("--container", required=True)
             sub.add_argument("--database", required=True)
+            sub.add_argument("--prune-at", help="prune transient rows against this UTC instant instead of the snapshot time")
             sub.add_argument("--prune-transient", action="store_true",
                              help="omit expired idempotency receipts and outbox rows older than seven days")
             sub.add_argument("--exclude-table", action="append", default=[],
@@ -955,7 +1016,7 @@ def main():
             output.write(sql)
         elif args.command == "snapshot-postgres":
             postgres_rows(postgres_command(args.container, args.database), without_tables(inventory, args.exclude_table),
-                          output, args.exclude_table, args.prune_transient)
+                          output, args.exclude_table, args.prune_transient, args.prune_at)
         elif args.command == "snapshot-d1":
             sqlite_rows(args.sqlite, args.d1_dump, inventory, output)
         elif args.command == "import-d1":

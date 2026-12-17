@@ -218,6 +218,46 @@ class TransferTests(unittest.TestCase):
             transfer.sqlite_rows(database_file, None, inventory, result)
             self.assertEqual(result.getvalue(), snapshot.read_text())
 
+    def test_d1_delta_reuses_unique_values_and_refuses_append_only_deletes(self):
+        options = table("options", [column("id", "uuid"), column("label", "text")])
+        options["indexes"] = [{"name": "options_label_key", "definition": "CREATE UNIQUE INDEX options_label_key ON public.options USING btree (label)"}]
+        inventory = {"version": 2, "tables": [options]}
+        old_id, new_id = "10000000-0000-4000-8000-000000000001", "10000000-0000-4000-8000-000000000002"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base, latest = root / "base.ndjson", root / "latest.ndjson"
+            with base.open("w", encoding="utf-8") as out:
+                transfer.write_snapshot(out, inventory, lambda _table: [[old_id, "60 min"]])
+            # NAS replaces a price option: the old row is deleted and a new ID takes the same unique label.
+            with latest.open("w", encoding="utf-8") as out:
+                transfer.write_snapshot(out, inventory, lambda _table: [[new_id, "60 min"]])
+            seed, delta = io.StringIO(), io.StringIO()
+            transfer.d1_import(seed, inventory, base)
+            transfer.d1_delta(delta, inventory, base, latest)
+            database_file = root / "d1.sqlite"
+            with sqlite3.connect(database_file, isolation_level=None) as database:
+                database.executescript((transfer.ROOT / "apps/cloudflare/migrations/0001_command_transactions.sql").read_text())
+                database.executescript(transfer.schema_sql(inventory))
+                database.executescript(seed.getvalue())
+                database.executescript("BEGIN;\n" + delta.getvalue() + "COMMIT;\n")
+                self.assertEqual(database.execute("SELECT id FROM options").fetchall(), [(new_id,)])
+            # An update must still find the baseline value of every changed column.
+            changed = root / "changed.ndjson"
+            with changed.open("w", encoding="utf-8") as out:
+                transfer.write_snapshot(out, inventory, lambda _table: [[new_id, "90 min"]])
+            update = io.StringIO()
+            transfer.d1_delta(update, inventory, latest, changed)
+            self.assertIn("\"label\" IS '60 min'", update.getvalue())
+            outbox = table("domain_outbox", [column("id", "uuid")])
+            history = {"version": 2, "tables": [outbox]}
+            before, after = root / "outbox-before.ndjson", root / "outbox-after.ndjson"
+            with before.open("w", encoding="utf-8") as out:
+                transfer.write_snapshot(out, history, lambda _table: [[old_id]])
+            with after.open("w", encoding="utf-8") as out:
+                transfer.write_snapshot(out, history, lambda _table: [])
+            with self.assertRaisesRegex(ValueError, "append-only"):
+                transfer.d1_delta(io.StringIO(), history, before, after)
+
     def test_d1_delta_moves_a_fenced_copy_to_the_latest_snapshot_once(self):
         first, second, third = (f"10000000-0000-4000-8000-00000000000{digit}" for digit in "123")
         later = [first, "1", "-1.0000000000", ROW[3], '{"a":1}', "changed"]

@@ -127,4 +127,6 @@ Production was cut over on 2026-12-16 (America/New_York). The route went live at
 
 Before the write fence opens, run `--unroute`: the NAS still holds every write. After Cloudflare has accepted writes, fence D1, export it, `restore-postgres` into an empty database built from the current Prisma migrations, verify with `compare`, swap the NAS database, then run `--unroute`.
 
+The NAS `mn` containers (app, PostgreSQL, Redis) were stopped on 2026-12-16 after the cutover; their volumes, configuration and images are kept. Start them with `node .local-ai/dsm-mn-project.mjs start-containers` before restoring the database. The Container Manager project stop and start calls report success without acting through the API, so the helper controls each container.
+
 See the [NAS deployment guide](NAS_DEPLOYMENT.md) and the [disaster recovery guide](DISASTER_RECOVERY.md) for the NAS system.

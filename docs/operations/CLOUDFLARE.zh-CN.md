@@ -127,4 +127,6 @@ NAS 每晚备份整个 D1 数据库。群晖任务计划中的 `massage-note-d1-
 
 写入闸门打开之前，执行 `--unroute` 即可：所有写入仍在 NAS 上。Cloudflare 已接受写入之后，先关闭 D1 写入并导出，用 `restore-postgres` 恢复到按当前 Prisma 迁移建好的空数据库，用 `compare` 验证，替换 NAS 数据库，最后执行 `--unroute`。
 
+切换后，NAS 上的 `mn` 容器（应用、PostgreSQL、Redis）已于 2026-12-16 停止，数据卷、配置和镜像都保留。恢复数据库前先用 `node .local-ai/dsm-mn-project.mjs start-containers` 启动它们。通过 API 调用 Container Manager 的项目启停会返回成功却不执行，所以该脚本逐个控制容器。
+
 NAS 系统见 [NAS 部署指南](NAS_DEPLOYMENT.zh-CN.md) 和[灾难恢复指南](DISASTER_RECOVERY.zh-CN.md)。

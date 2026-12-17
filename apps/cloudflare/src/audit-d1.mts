@@ -42,6 +42,22 @@ export function indexAuditEvent(database: D1Database, auditId: string, transacti
   return indexAuditEvents(database, [auditId], transactionId);
 }
 
+// True when the audit's before and after images name two different business dates. Missing images or dates (creation,
+// deletion, events without a date) and malformed JSON are not moves. Stored dates may carry a time part.
+const movedDate = `CASE WHEN json_valid(before_json) AND json_valid(after_json) AND
+  substr(json_extract(before_json, '$.businessDate'), 1, 10) <> substr(json_extract(after_json, '$.businessDate'), 1, 10)`;
+
+// The outbox payload carries the transaction id so the realtime head (migration 0014) advances the store revision once
+// per command instead of once per event. A transaction id must therefore never be reused across two D1 commits: a
+// second commit with the same id would not advance the revision and open boards would miss it. Every caller commits
+// all statements of one transaction id in a single batch; retries of a rolled-back attempt may reuse it.
+//
+// An event that moves its entity to another business date (a work record whose start time moved to another day) is
+// published without the transaction id and without a business date; audit_logs keeps the real date. A dated frame
+// would name only the new date, and boards or closings still showing the original date would keep the moved record.
+// Alone, the event advances the revision once and its frame has no date, so every open board and closing re-reads.
+// With other events of the command (a payment, a handoff change), it advances the revision on its own, the command
+// moves the revision by two or more, and open pages resync as they did before 0014.
 export function indexAuditEvents(database: D1Database, auditIds: readonly string[], transactionId: string) {
   const ids = JSON.stringify(auditIds);
   return [
@@ -49,9 +65,9 @@ export function indexAuditEvents(database: D1Database, auditIds: readonly string
       .bind(transactionId, ids),
     database.prepare(`INSERT INTO domain_outbox (store_id, topic, aggregate_type, aggregate_id, payload_json, created_at)
       SELECT store_id, 'store.changed', entity_type, entity_id,
-        json_object('auditLogId', id, 'action', action, 'entityType', entity_type, 'entityId', entity_id, 'businessDate', business_date,
-          'actorMembershipId', actor_membership_id, 'createdAt', created_at), created_at
-      FROM audit_logs WHERE id IN (SELECT value FROM json_each(?))`).bind(ids),
+        json_object('auditLogId', id, 'action', action, 'entityType', entity_type, 'entityId', entity_id, 'businessDate', ${movedDate} THEN NULL ELSE business_date END,
+          'actorMembershipId', actor_membership_id, 'createdAt', created_at, 'transactionId', ${movedDate} THEN NULL ELSE ? END), created_at
+      FROM audit_logs WHERE id IN (SELECT value FROM json_each(?))`).bind(transactionId, ids),
   ];
 }
 

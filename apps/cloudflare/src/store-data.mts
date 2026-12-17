@@ -9,13 +9,13 @@ import {
 } from "../../../packages/contracts/src/store-data.ts";
 import { ApiHttpError, apiResponse, readQuery, validate, type ApiContext } from "./api-http.mts";
 import { auditMutation } from "./audit-d1.mts";
-import { currentUser, verifiedIdentity, writeEpoch } from "./identity-d1.mts";
+import { writeEpoch } from "./identity-d1.mts";
 import { writeAsStoreMember } from "./store-command.mts";
 import { parseImportBody, parseStoreBackup, readImportBody, storeTooLarge, workerStoreRowLimit } from "./store-data-body.mts";
 import {
   backupModel, backupSchema, captureStatements, captureStore, deleteStoreRows, insertRows, readCapture, storeDataMarkerSql, updateRow,
 } from "./store-data-d1.mts";
-import { currentStoreScope, type StoreScope } from "./store-scope.mts";
+import { loadStoreActor, type StoreActor, type StoreScope } from "./store-scope.mts";
 
 const appVersion = apiPackage.version;
 const previewTtl = 10 * 60 * 1000;
@@ -56,15 +56,16 @@ async function makeBackup(data: StoreBackup["data"], mode: StoreBackupMode) {
   return validateBackup(backup, true);
 }
 
-/** The NAS checks the session before the route parameters and the body, and store access after them. */
-async function authenticate(context: ApiContext) {
-  const identity = await verifiedIdentity(context);
-  await currentUser(context, identity);
-  return identity;
+/**
+ * The NAS checks the session before the route parameters and the body, and store access after them. The account and
+ * its membership are read together here; `ownerScope` judges the membership after the route's validations.
+ */
+function authenticate(context: ApiContext) {
+  return loadStoreActor(context);
 }
 
-async function ownerScope(context: ApiContext, identity: Awaited<ReturnType<typeof verifiedIdentity>>) {
-  const scope = await currentStoreScope(context, identity);
+function ownerScope(actor: StoreActor) {
+  const scope = actor.scope();
   if (scope.role !== "OWNER") throw new ApiHttpError(403, "STORE_DATA_OWNER_REQUIRED", "只有店长可以导入或导出店铺数据");
   return scope;
 }
@@ -87,12 +88,12 @@ function readPreview(database: D1Database, scope: StoreScope, previewId: string)
 const expired = (preview: PreviewRow) => Date.parse(preview.expires_at) <= Date.now();
 
 export async function exportStoreData(context: ApiContext): Promise<Response> {
-  const identity = await authenticate(context);
+  const actor = await authenticate(context);
   validate(uuidSchema.safeParse(context.params.storeId));
   const query = readQuery(context.request);
   const mode = validate(storeBackupModeSchema.safeParse(query.mode));
   const previewId = query.previewId === undefined ? undefined : validate(uuidSchema.safeParse(query.previewId));
-  const scope = await ownerScope(context, identity);
+  const scope = ownerScope(actor);
   const { database } = context;
   const rows = await database.prepare(`SELECT (SELECT count(*) FROM work_records WHERE store_id = ?1) + (SELECT count(*) FROM audit_logs WHERE store_id = ?1)
     + (SELECT count(*) FROM gift_card_sales WHERE store_id = ?1) + (SELECT count(*) FROM lost_customers WHERE store_id = ?1)
@@ -127,10 +128,10 @@ export async function exportStoreData(context: ApiContext): Promise<Response> {
 
 export async function previewStoreImport(context: ApiContext): Promise<Response> {
   const body = await readImportBody(context.request);
-  const identity = await authenticate(context);
+  const actor = await authenticate(context);
   validate(uuidSchema.safeParse(context.params.storeId));
   const input = validate(parseImportBody(storeImportPreviewSchema, body));
-  const scope = await ownerScope(context, identity);
+  const scope = ownerScope(actor);
   const backup = await validateBackup(input.backup);
   const { database } = context;
   const current = await captureStore(database, scope.storeId);
@@ -228,11 +229,11 @@ function replaceStatements(context: ApiContext, scope: StoreScope, now: string, 
 
 export async function confirmStoreImport(context: ApiContext): Promise<Response> {
   const body = await readImportBody(context.request);
-  const identity = await authenticate(context);
+  const actor = await authenticate(context);
   validate(uuidSchema.safeParse(context.params.storeId));
   const input = validate(parseImportBody(storeImportConfirmSchema, body));
   const key = validate(idempotencyKeySchema.safeParse(context.request.headers.get("Idempotency-Key") ?? undefined));
-  const scope = await ownerScope(context, identity);
+  const scope = ownerScope(actor);
   const backup = await validateBackup(input.backup);
   const { database } = context;
   const requestHash = await checksum({ checksum: backup.checksum, confirmName: input.confirmName });

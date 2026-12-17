@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { apiRequest } from "../lib/api";
@@ -109,4 +109,154 @@ it("sends with Enter, keeps Shift+Enter for a newline and ignores Enter that com
     host.remove();
     vi.unstubAllGlobals();
   }
+});
+
+async function mountChat(element: React.ReactElement) {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(element));
+  return {
+    host,
+    async rerender(next: React.ReactElement) { await act(async () => root.render(next)); },
+    async cleanup() { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); },
+  };
+}
+const chatPath = "/stores/store/ai/conversations";
+const saved = (id: string) => ({ id, assistantType: "STORE", lastMessageAt: "2026-12-02T05:00:00.000Z" });
+async function type(host: HTMLElement, text: string) {
+  const field = host.querySelector<HTMLTextAreaElement>("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, text);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+const submit = (host: HTMLElement) => act(async () => { host.querySelector<HTMLFormElement>("form.chat-composer")!.requestSubmit(); });
+
+it("reads the remembered conversation's history beside the list and reads again only when it is not the newest", async () => {
+  const calls = vi.mocked(apiRequest);
+  calls.mockReset();
+  window.localStorage.clear();
+  window.localStorage.setItem("massage_note_ai_conversation:store", "older");
+  let answerList!: (value: unknown) => void;
+  calls.mockImplementation(async url => {
+    if (url === chatPath) return new Promise(resolve => { answerList = resolve; });
+    if (url === `${chatPath}/older`) return { turns: [{ id: "old", text: "旧问题", outcome: "SUCCESS" }], nextBefore: null };
+    if (url === `${chatPath}/newer`) return { turns: [{ id: "new", text: "新问题", outcome: "SUCCESS" }], nextBefore: null };
+    throw new Error("Unexpected request");
+  });
+  const chat = await mountChat(<StoreAiChat storeId="store" timezone="America/New_York" />);
+  try {
+    expect(calls.mock.calls.map(([url]) => url)).toEqual([chatPath, `${chatPath}/older`]);
+    await act(async () => answerList([saved("newer"), saved("older")]));
+    expect(calls.mock.calls.map(([url]) => url)).toEqual([chatPath, `${chatPath}/older`, `${chatPath}/newer`]);
+    expect(chat.host.querySelector(".chat-message.user p")?.textContent).toBe("新问题");
+    expect(window.localStorage.getItem("massage_note_ai_conversation:store")).toBe("newer");
+  } finally { await chat.cleanup(); }
+});
+
+it("uses a first read the page already started and falls back to its own read when that failed", async () => {
+  const calls = vi.mocked(apiRequest);
+  calls.mockReset();
+  window.localStorage.clear();
+  calls.mockImplementation(async url => {
+    if (url === chatPath) return [saved("own")];
+    if (url === `${chatPath}/own`) return { turns: [{ id: "own", text: "自己读取", outcome: "SUCCESS" }], nextBefore: null };
+    throw new Error("Unexpected request");
+  });
+  const started = Promise.resolve({ chats: [saved("given")], latest: { id: "given", history: { turns: [{ id: "given", text: "页面预读", outcome: "SUCCESS" }], nextBefore: null } } });
+  const chat = await mountChat(<StoreAiChat key="given" storeId="store" timezone="America/New_York" start={started as never} />);
+  try {
+    expect(calls).not.toHaveBeenCalled();
+    expect(chat.host.querySelector(".chat-message.user p")?.textContent).toBe("页面预读");
+    expect(window.localStorage.getItem("massage_note_ai_conversation:store")).toBe("given");
+    window.localStorage.clear();
+    await chat.rerender(<StoreAiChat key="failed" storeId="store" timezone="America/New_York" start={Promise.reject(Object.assign(new Error("denied"), { status: 403 }))} />);
+    expect(calls.mock.calls.map(([url]) => url)).toEqual([chatPath, `${chatPath}/own`]);
+    expect(chat.host.querySelector(".chat-message.user p")?.textContent).toBe("自己读取");
+    expect(chat.host.querySelector('[role="alert"]')).toBeNull();
+  } finally { await chat.cleanup(); }
+});
+
+it("keeps the conversation list when the newest history read fails, without reading the list again", async () => {
+  const calls = vi.mocked(apiRequest);
+  calls.mockReset();
+  window.localStorage.clear();
+  calls.mockImplementation(async url => {
+    if (url === chatPath) return [saved("newer"), saved("older")];
+    if (url === `${chatPath}/newer`) throw new Error("暂时无法读取");
+    throw new Error("Unexpected request");
+  });
+  const chat = await mountChat(<StoreAiChat key="own" storeId="store" timezone="America/New_York" />);
+  try {
+    expect(calls.mock.calls.map(([url]) => url)).toEqual([chatPath, `${chatPath}/newer`]);
+    expect(chat.host.querySelector('[role="alert"]')?.textContent).toBe("暂时无法读取");
+    const picker = chat.host.querySelector<HTMLSelectElement>("select[aria-label='聊天记录']")!;
+    expect(picker.disabled).toBe(false);
+    expect([...picker.options].map(option => option.value)).toEqual(expect.arrayContaining(["newer", "older"]));
+
+    // A page-started read whose history failed is shown the same way; only a failed list read is repeated.
+    calls.mockClear();
+    const started = Promise.resolve({ chats: [saved("given")], latest: { id: "given", error: new Error("历史读取失败") } });
+    await chat.rerender(<StoreAiChat key="given" storeId="store" timezone="America/New_York" start={started as never} />);
+    expect(calls).not.toHaveBeenCalled();
+    expect(chat.host.querySelector('[role="alert"]')?.textContent).toBe("历史读取失败");
+    expect(chat.host.querySelector<HTMLSelectElement>("select[aria-label='聊天记录']")!.disabled).toBe(false);
+  } finally { await chat.cleanup(); }
+});
+
+it("sends the first message without waiting for the list refresh and does not hold the chat for the page reload", async () => {
+  const calls = vi.mocked(apiRequest);
+  calls.mockReset();
+  window.localStorage.clear();
+  let listReads = 0;
+  calls.mockImplementation(async (url, options) => {
+    if (url === chatPath && !options?.method) return listReads++ ? new Promise(() => undefined) : [];
+    if (url === chatPath && options?.method === "POST") return { id: "fresh" };
+    if (url === `${chatPath}/fresh/messages`) return { id: "turn", text: "删除记工", answer: "已删除", outcome: "SUCCESS", result: { operation: "work_remove" } };
+    throw new Error("Unexpected request");
+  });
+  let failReload!: (reason: unknown) => void;
+  const onChanged = vi.fn(() => new Promise<void>((_resolve, reject) => { failReload = reject; }));
+  const chat = await mountChat(<StoreAiChat storeId="store" timezone="America/New_York" onChanged={onChanged} />);
+  try {
+    await type(chat.host, "删除记工");
+    await submit(chat.host);
+    expect(calls.mock.calls.map(([url, options]) => `${options?.method ?? "GET"} ${url}`)).toEqual([
+      `GET ${chatPath}`, `POST ${chatPath}`, `GET ${chatPath}`, `POST ${chatPath}/fresh/messages`,
+    ]);
+    expect(onChanged).toHaveBeenCalledOnce();
+    // The reply is shown and the chat is usable while the page reload is still running.
+    expect(chat.host.querySelector(".store-ai-reply")?.textContent).toContain("已删除");
+    expect([...chat.host.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "新建聊天")?.disabled).toBe(false);
+    await act(async () => failReload(new Error("页面刷新失败")));
+    expect(chat.host.querySelector('[role="alert"]')?.textContent).toBe("页面刷新失败");
+  } finally { await chat.cleanup(); }
+});
+
+it("always reads the history again after a confirm, even when the page reload fails", async () => {
+  const calls = vi.mocked(apiRequest);
+  calls.mockReset();
+  window.localStorage.clear();
+  const preview = { previewId: "preview", operation: "work_remove", status: "PENDING", expiresAt: "2099-01-01T00:00:00.000Z", payload: { params: {}, data: {} } };
+  let historyReads = 0;
+  calls.mockImplementation(async (url, options) => {
+    if (url === chatPath) return [saved("shared")];
+    if (url === `${chatPath}/shared`) return historyReads++
+      ? { turns: [{ id: "turn", text: "删除", answer: "已执行", outcome: "SUCCESS", preview: { ...preview, status: "CONSUMED" } }], nextBefore: null }
+      : { turns: [{ id: "turn", text: "删除", answer: "请确认", outcome: "SUCCESS", preview }], nextBefore: null };
+    if (url === `${chatPath}/shared/previews/preview/confirm` && options?.method === "POST") return {};
+    throw new Error("Unexpected request");
+  });
+  const onChanged = vi.fn(async () => { throw new Error("页面刷新失败"); });
+  const chat = await mountChat(<StoreAiChat storeId="store" timezone="America/New_York" onChanged={onChanged} />);
+  try {
+    const confirm = [...chat.host.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "确认执行")!;
+    await act(async () => confirm.click());
+    expect(onChanged).toHaveBeenCalledOnce();
+    expect(historyReads).toBe(2);
+    expect(chat.host.querySelector(".ai-preview em")?.textContent).toBe("已执行");
+    expect(chat.host.querySelector('[role="alert"]')?.textContent).toBe("页面刷新失败");
+  } finally { await chat.cleanup(); }
 });

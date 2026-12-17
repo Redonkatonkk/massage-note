@@ -69,7 +69,7 @@ function priceChoice<T extends PriceOption>(options: readonly T[], selection: Pa
  * D1 queries each work-record route uses when the bot runs it (checked in tests/work-bot-budget.test.ts), plus headroom.
  * A step's cost adds the final read of the record.
  */
-export const workBotRouteQueries = { save: 11, patch: 10, confirmPayment: 8, visibility: 8, create: 12 } as const;
+export const workBotRouteQueries = { save: 7, patch: 7, confirmPayment: 6, visibility: 6, create: 7 } as const;
 
 /** Runs a work-record route as the bound member, with the same validation, permissions and receipts as the web forms. */
 async function workRecordCommand(session: BotSession, member: TrustedWorkBot, method: "POST" | "PATCH" | "DELETE", path: string, body: unknown, key: string) {

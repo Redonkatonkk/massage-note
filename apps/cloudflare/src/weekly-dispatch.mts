@@ -8,7 +8,7 @@ import { ApiHttpError, apiResponse, readForm, readQuery, validate, type ApiConte
 import { auditMutation } from "./audit-d1.mts";
 import { boardImage, requireOpenDay } from "./board-d1.mts";
 import { rankingVersion, requireRankingVersion, rotationHistory } from "./dispatch-ranking.mts";
-import { assertOneChanged, executeStoreCommand } from "./store-command.mts";
+import { assertOneChanged, commandVersionFrom, commandVersionStatement, executeStoreCommand } from "./store-command.mts";
 import { activeMembershipRequired, confirmStoreScope, requireStoreCapability, type StoreScope } from "./store-scope.mts";
 
 type Row = Record<string, unknown>;
@@ -47,19 +47,31 @@ export function savedWeeklySchedule(value: string | null) {
   return weeklyDispatchFromJson(value === null ? null : JSON.parse(value));
 }
 
-async function readDispatchState(context: ApiContext, scope: StoreScope, date: string | undefined) {
+/** The statements of `readDispatchState`, for a caller that runs them in a batch of its own; read with `dispatchStateFrom`. */
+function dispatchStateStatements(context: ApiContext, scope: StoreScope, date: string | undefined) {
   const { database } = context;
   const { storeId } = scope;
-  const [permission, stores, boards, closing, revision] = await database.batch<Row>([
+  return [
     confirmStoreScope(database, scope),
     database.prepare(dispatchStoreQuery).bind(storeId),
     database.prepare(dispatchBoardQuery).bind(storeId, date ?? null),
     database.prepare(dispatchClosingQuery).bind(storeId, date ?? null),
     rankingVersion(database, storeId),
-  ]);
+  ];
+}
+
+const dispatchStateLength = 5;
+
+function dispatchStateFrom([permission, stores, boards, closing, revision]: D1Result<Row>[]) {
   if (!permission?.results.length) activeMembershipRequired();
   return { store: stores!.results[0] as DispatchStore, board: boards?.results[0] as WeeklyBoard | undefined,
     closed: Boolean(closing?.results.length), revision: revision!.results[0]!.version as number };
+}
+
+/** The dispatch state after the membership check; `reads` run in the same batch and come back in `extra`. */
+async function readDispatchState(context: ApiContext, scope: StoreScope, date: string | undefined, reads: D1PreparedStatement[] = []) {
+  const results = await context.database.batch<Row>([...dispatchStateStatements(context, scope, date), ...reads]);
+  return { ...dispatchStateFrom(results), extra: results.slice(dispatchStateLength) };
 }
 
 function storeChanged(): never {
@@ -93,12 +105,15 @@ export async function getWeeklyDispatch(context: ApiContext) {
     const orderReadOnly = closed || date < today;
     const savedFullTimeOrder = rotationEnabled && !orderReadOnly && board?.full_time_order_override
       ? orderIds(JSON.parse(board.full_time_order_override)) : null;
-    const history = rotationEnabled ? await rotationHistory(database, scope.storeId, date) : null;
+    // The state is read again after the history to verify it did not move. It rides in the history's second batch (the
+    // same snapshot as the boards, rows and leaves); without full-time staff that batch is skipped and it is read alone.
+    const history = rotationEnabled
+      ? await rotationHistory(database, scope.storeId, date, { extraLast: dispatchStateStatements(context, scope, date) }) : null;
     const full = history && fullTimeOrderFromHistory(history.roster, history.boards, history.leaves, date);
     const automaticFullTimeOrder = history && savedFullTimeOrder
       ? fullTimeOrderFromHistory(history.roster, history.boards, history.leaves, date, true).order : null;
     if (history) {
-      const fresh = await readDispatchState(context, scope, date);
+      const fresh = history.last ? dispatchStateFrom(history.last) : await readDispatchState(context, scope, date);
       if (fresh.revision !== revision || fresh.store.version !== store.version || fresh.closed !== closed) continue;
     }
     return apiResponse({ businessDate: date, boardVersion: board?.version ?? 0, rotationEnabled, fullTimeOrder: full?.order ?? null,
@@ -114,16 +129,19 @@ export async function saveWeeklyDispatch(context: ApiContext) {
   const { database } = context;
   const { storeId } = scope;
   const date = input.businessDate;
+  const versionScope = `weekly-dispatch:${storeId}`;
   return executeStoreCommand(context, scope, "weekly-dispatch", input, 200, async now => {
-    const state = await readDispatchState(context, scope, date);
-    const { store, board, revision } = state;
-    if (store.version !== input.version) storeChanged();
+    // The referenced members, the full-time roster and the command version share the state's batch; the checks below keep
+    // their order: membership, store version, members, then the rest.
     const ids = [...new Set(Object.values(input.schedule).flat())];
-    const [members, fullTime] = await database.batch<Row>([
+    const state = await readDispatchState(context, scope, date, [
       database.prepare(`SELECT id, display_name, employment_type FROM store_memberships
         WHERE ${activeProviders} AND id IN (SELECT value FROM json_each(?)) ORDER BY joined_at, id`).bind(storeId, JSON.stringify(ids)),
       database.prepare(`SELECT id FROM store_memberships WHERE ${activeProviders} AND employment_type = 'FULL_TIME'`).bind(storeId),
+      commandVersionStatement(database, versionScope),
     ]);
+    const { store, board, revision, extra: [members, fullTime, version] } = state;
+    if (store.version !== input.version) storeChanged();
     if (members!.results.length !== ids.length) {
       throw new ApiHttpError(400, "WEEKLY_DISPATCH_MEMBER_INVALID", "排工表中包含已停用或不可参与记工的员工，请刷新后重试");
     }
@@ -180,7 +198,7 @@ export async function saveWeeklyDispatch(context: ApiContext) {
     });
     return {
       body: { effectiveFrom: today, schedule },
-      versionScope: `weekly-dispatch:${storeId}`,
+      versionScope, expectedVersion: commandVersionFrom(version!),
       statements: [
         // Only a full-time order save depends on rotation state; a plain template save must not conflict with board edits.
         ...(ordersBoard ? [requireRankingVersion(database, storeId, revision)] : []),

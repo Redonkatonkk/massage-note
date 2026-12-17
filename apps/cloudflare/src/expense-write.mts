@@ -56,7 +56,8 @@ export async function createExpense(context: ApiContext) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .bind(id, scope.storeId, input.name, input.note, input.kind, once?.occurredOn ?? null, once?.amountCents ?? null, scope.actorId, scope.actorId, now, now);
     return {
-      versionScope: `expense:${id}`,
+      // The scope embeds the UUID generated above for this request, so no other request can have committed under it.
+      versionScope: `expense:${id}`, expectedVersion: 0,
       responseQuery: { sql: responseItem, args: [scope.storeId, id] },
       statements: [
         insert, ...(input.kind === "RECURRING" ? [insertRule(database, id, input.rule, now)] : []),
@@ -99,7 +100,7 @@ async function changeExpense<T extends { version: number }>(
     const latest = await read();
     if (!latest) missing();
     conflict(latest.item);
-  });
+  }, undefined, { versionScope: `expense:${id}` });
 }
 
 export function updateExpense(context: ApiContext) {

@@ -58,7 +58,8 @@ export async function confirmEmployeeSettlement(context: ApiContext) {
         payoutChannel, dailyCashOnly, unsettledCents, deductionCents, totalPaidCents, revision: input.revision },
     });
     return {
-      versionScope: `payroll:${id}`, body: { ...payrollDateFields(row), confirmation },
+      // The scope embeds the UUID generated above for this attempt, so no other request can have committed under it.
+      versionScope: `payroll:${id}`, expectedVersion: 0, body: { ...payrollDateFields(row), confirmation },
       statements: [
         requireSettlementSelection(database, scope, member), insertPayrollRow(database, row), insertConfirmation,
         ...audit.statements,
@@ -89,7 +90,7 @@ export async function createEmployeeSettlementShare(context: ApiContext) {
       businessDate: null, now, before: null, after: { ...input, expiresAt },
     });
     return {
-      versionScope: `payroll-share:${id}`,
+      versionScope: `payroll-share:${id}`, expectedVersion: 0,
       body: { token, createdAt: now, expiresAt, employeeName: employee.displayName, dateFrom: snapshot.dateFrom,
         dateTo: snapshot.dateTo, totalIncomeCents: snapshot.summary.totalIncomeCents },
       statements: [

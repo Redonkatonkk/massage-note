@@ -168,7 +168,8 @@ function settleOnce(context: ApiContext, scope: StoreScope, date: string, member
   single: SettleCashInput | null, bulk: SettleAllCashInput | null, route: string, payload: unknown, moved: () => never) {
   const { database } = context;
   return executeStoreCommand(context, scope, route, payload, 200, async now => {
-    const state = await readCashRows(context, scope, date, member);
+    // A null means the store's payout rules changed while reading (or this isolate's hint was stale): read once more.
+    const state = await readCashRows(context, scope, date, member, true) ?? await readCashRows(context, scope, date, member, true);
     if (!state) changed();
     if (single && !state.rows.length) throw new ApiHttpError(404, "CASH_SETTLEMENT_ROW_NOT_FOUND", "没有找到该员工在这个营业日的现金结算");
     const requested = new Map(bulk?.settlements.map(item => [item.membershipId, item]));
@@ -176,8 +177,7 @@ function settleOnce(context: ApiContext, scope: StoreScope, date: string, member
       || state.rows.some(row => !requested.has(row.membershipId)))) {
       throw new ApiHttpError(400, "CASH_SETTLEMENT_ROWS_MISMATCH", "一键结清必须包含当前页面的全部员工及最新版本");
     }
-    const actor = await database.prepare("SELECT display_name FROM store_memberships WHERE store_id = ? AND id = ?")
-      .bind(scope.storeId, scope.id).first<string>("display_name");
+    const actor = state.actorName;
     const batchId = crypto.randomUUID();
     const settlements = state.rows.map(row => settleMember(context, scope, date, now, batchId,
       row, single ?? requested.get(row.membershipId)!, state, Boolean(bulk), actor ?? ""));

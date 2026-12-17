@@ -7,7 +7,7 @@ import { ApiHttpError, readForm, validate, type ApiContext } from "./api-http.mt
 import { auditMutation } from "./audit-d1.mts";
 import { boardImage, boardJson, boardRowJson, boardRowOrder, requireOpenDay, writeBoardPositions } from "./board-d1.mts";
 import { dispatchRanking, rankingVersion, requireRankingVersion } from "./dispatch-ranking.mts";
-import { assertOneChanged, executeStoreCommand, retryWhenStoreMoved } from "./store-command.mts";
+import { assertOneChanged, commandVersionFrom, commandVersionStatement, executeStoreCommand, retryWhenStoreMoved } from "./store-command.mts";
 import { activeMembershipRequired, confirmStoreScope, requireStoreCapability } from "./store-scope.mts";
 
 type Row = Record<string, unknown>;
@@ -30,7 +30,10 @@ export async function rankBoard(context: ApiContext) {
   // The ranking revision moves for any board row in the store, such as another employee clocking in. NAS serialized ranking
   // with a lock and succeeded, so retry; each attempt rechecks this board's version, which a real reorder changes.
   return retryWhenStoreMoved(moved => executeStoreCommand(context, scope, "boards/:date/rank", { businessDate: date, input }, 200, async now => {
-    const [permission, stores, closings, boards, attendance, revision] = await database.batch<Row>([
+    // The command version is read in this first batch, before dispatchRanking's reads, so the commit trigger rejects any
+    // reorder that commits after them.
+    const versionScope = `board-order:${storeId}:${date}`;
+    const [permission, stores, closings, boards, attendance, revision, version] = await database.batch<Row>([
       confirmStoreScope(database, scope),
       database.prepare(`SELECT version, timezone, dispatch_rule_id, automatic_dispatch_enabled FROM stores WHERE id = ?`).bind(storeId),
       database.prepare(`SELECT 1 FROM business_day_closings WHERE store_id = ? AND business_date = ? AND status = 'CLOSED'`).bind(storeId, date),
@@ -40,6 +43,7 @@ export async function rankBoard(context: ApiContext) {
         JOIN store_memberships m ON m.id = r.membership_id AND m.store_id = b.store_id
         WHERE b.store_id = ? AND b.business_date = ? ORDER BY ${boardRowOrder}`).bind(storeId, date),
       rankingVersion(database, storeId),
+      commandVersionStatement(database, versionScope),
     ]);
     if (!permission?.results.length) activeMembershipRequired();
     const store = stores!.results[0]!;
@@ -78,7 +82,7 @@ export async function rankBoard(context: ApiContext) {
       after: { membershipIds: completeOrder, visibleMembershipIds: visibleOrder, version: input.version + 1 },
     });
     return {
-      versionScope: `board-order:${storeId}:${date}`,
+      versionScope, expectedVersion: commandVersionFrom(version!),
       responseQuery: {
         sql: `SELECT json_set(${boardJson}, '$.rows', json((
           SELECT json_group_array(json(q.body)) FROM (

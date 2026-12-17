@@ -17,7 +17,8 @@ class FakeSource extends EventTarget {
   closed = false;
   constructor(_url: string) { super(); FakeSource.instances.push(this); }
   close() { this.closed = true; }
-  change() { this.dispatchEvent(new MessageEvent("store.changed", { data: JSON.stringify({ entityType: "work_record", businessDate: "2026-10-22" }) })); }
+  change(entityType = "work_record", businessDate = "2026-10-22") { this.dispatchEvent(new MessageEvent("store.changed", { data: JSON.stringify({ entityType, businessDate }) })); }
+  resync() { this.dispatchEvent(new MessageEvent("store.changed", { data: JSON.stringify({ reason: "resync" }) })); }
 }
 
 const request = vi.mocked(apiRequest);
@@ -34,6 +35,7 @@ beforeEach(() => {
   FakeSource.instances = [];
   request.mockReset(); request.mockImplementation(async path => demoRequest(String(path)));
   window.localStorage.clear();
+  window.sessionStorage.clear();
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
 afterEach(async () => {
@@ -194,4 +196,142 @@ it("ignores a late report detail error after moving to another tab", async () =>
   await act(async () => reject(new Error("Old report error")));
   expect(container.textContent).not.toContain("Old report error");
   expect(container.querySelector(".closing-status")).not.toBeNull();
+});
+
+const paths = () => request.mock.calls.map(([path]) => String(path));
+const count = (pattern: RegExp) => paths().filter(path => pattern.test(path)).length;
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+it("starts the monthly comparisons together with the main summary instead of after it", async () => {
+  window.history.replaceState(null, "", "/finance?tab=summary");
+  const main = deferred<unknown>();
+  let held = false;
+  request.mockImplementation(async path => {
+    const result = demoRequest(String(path));
+    if (!held && String(path).includes("/finance/summary?") && String(path).includes("dateFrom=2026-10-01")) {
+      held = true;
+      await main.promise;
+    }
+    return result;
+  });
+  await act(async () => root.render(<FinancePageClient />));
+  expect(held).toBe(true);
+  // The main summary is still pending while both comparison summaries and the averages are already requested.
+  expect(count(/\/finance\/summary\?/)).toBe(3);
+  expect(count(/\/finance\/analytics\?/)).toBe(1);
+  // The employee-subtotal SMS history is store-wide and does not wait for the summary either.
+  expect(count(/\/employee-settlements\/summary-deliveries$/)).toBe(1);
+  await act(async () => main.resolve(undefined));
+  expect(container.querySelector(".employee-subtotal-section")).not.toBeNull();
+  expect(count(/\/finance\/(summary|analytics)\?/)).toBe(4);
+  expect(count(/\/employee-settlements\/summary-deliveries$/)).toBe(1);  // Returning to the report reads it, its comparisons and the SMS history once more, not twice.
+  await click("日结");
+  request.mockClear();
+  await click("月度汇总");
+  expect(count(/\/finance\/summary\?/)).toBe(3);
+  expect(count(/\/finance\/analytics\?/)).toBe(1);
+  expect(count(/\/employee-settlements\/summary-deliveries$/)).toBe(1);
+});
+
+it("reads the business day and the manager's store data together after /me", async () => {
+  window.history.replaceState(null, "", "/finance?tab=summary");
+  const day = deferred<void>();
+  request.mockImplementation(async path => {
+    if (String(path).endsWith("/business-days/current")) await day.promise;
+    return demoRequest(String(path));
+  });
+  await act(async () => root.render(<FinancePageClient />));
+  expect(count(/\/business-days\/current$/)).toBe(1);
+  expect(count(/\/stores\/[^/]+\/members$/)).toBe(1);
+  expect(count(/\/stores\/[^/]+\/catalog$/)).toBe(1);
+  expect(count(/\/stores\/[^/?]+$/)).toBe(1);
+  expect(container.querySelector(".monthly-finance")).toBeNull();
+  await act(async () => day.resolve());
+  expect(container.querySelector(".monthly-finance")).not.toBeNull();
+  expect(count(/\/business-days\/current$/)).toBe(1);
+});
+
+it("starts the previous page's store reads alongside /me and uses them only when /me confirms the store and role", async () => {
+  window.history.replaceState(null, "", "/finance?tab=summary");
+  const profile = demoRequest("/me") as { memberships: { store: { id: string }; role: string }[] };
+  const selected = profile.memberships[0]!;
+  // First visit: no hint yet; the page remembers only the store id and role.
+  await act(async () => root.render(<FinancePageClient />));
+  expect(JSON.parse(window.sessionStorage.getItem("massage_note_store_boot_hint")!)).toEqual({ storeId: selected.store.id, role: selected.role });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  request.mockClear();
+  const me = deferred<void>();
+  request.mockImplementation(async path => {
+    if (path === "/me") await me.promise;
+    return demoRequest(String(path));
+  });
+  await act(async () => root.render(<FinancePageClient />));
+  expect(paths()).toEqual(expect.arrayContaining(["/me", `/stores/${selected.store.id}/business-days/current`, `/stores/${selected.store.id}/members`, `/stores/${selected.store.id}/catalog`, `/stores/${selected.store.id}`]));
+  expect(container.querySelector(".monthly-finance")).toBeNull();
+  await act(async () => me.resolve());
+  expect(container.querySelector(".monthly-finance")).not.toBeNull();
+  expect(count(/\/business-days\/current$/)).toBe(1);
+  expect(count(/\/stores\/[^/]+\/members$/)).toBe(1);
+});
+
+it("discards speculative reads for another store, including their errors", async () => {
+  window.history.replaceState(null, "", "/finance?tab=summary");
+  window.sessionStorage.setItem("massage_note_store_boot_hint", JSON.stringify({ storeId: "stale-store", role: "OWNER" }));
+  request.mockImplementation(async path => {
+    if (String(path).startsWith("/stores/stale-store")) throw Object.assign(new Error("Forbidden"), { status: 403 });
+    return demoRequest(String(path));
+  });
+  await act(async () => root.render(<FinancePageClient />));
+  expect(count(/^\/stores\/stale-store/)).toBe(4);
+  expect(container.querySelector(".monthly-finance")).not.toBeNull();
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.textContent).not.toContain("Forbidden");
+});
+
+it("reads closing data once on open and ignores events that no closing view reads", async () => {
+  window.history.replaceState(null, "", "/finance?tab=closing");
+  await act(async () => root.render(<FinancePageClient />));
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  // Subscribing does not queue a second copy of the page's own first reads.
+  expect(count(/\/closings\/2026-10-22\/preview$/)).toBe(1);
+  expect(count(/\/cash-settlements\/2026-10-22$/)).toBe(1);
+  expect(count(/\/closings\/2026-10-22\/deliveries$/)).toBe(1);
+  const source = FakeSource.instances[0]!;
+  for (const entityType of ["employee_closing_delivery", "employee_settlement_share", "lost_customer", "expense_item"]) {
+    request.mockClear();
+    await act(async () => { source.change(entityType); await vi.advanceTimersByTimeAsync(300); });
+    expect(count(/\/(preview|cash-settlements\/)/)).toBe(0);
+  }
+  // A cash settlement re-reads cash and the closing preview but not the delivery queue.
+  request.mockClear();
+  await act(async () => { source.change("daily_cash_settlement"); await vi.advanceTimersByTimeAsync(300); });
+  expect(count(/\/closings\/2026-10-22\/preview$/)).toBe(1);
+  expect(count(/\/cash-settlements\/2026-10-22$/)).toBe(1);
+  expect(count(/\/deliveries$/)).toBe(0);
+  // Closings, unknown entities and full resyncs still refresh the delivery queue too.
+  for (const send of [() => source.change("business_day_closing"), () => source.change("something_new"), () => source.resync()]) {
+    request.mockClear();
+    await act(async () => { send(); await vi.advanceTimersByTimeAsync(300); });
+    expect(count(/\/closings\/2026-10-22\/preview$/)).toBe(1);
+    expect(count(/\/closings\/2026-10-22\/deliveries$/)).toBe(1);
+  }
+});
+
+it("re-reads the gift-card ledger for a work-record change: a record payment can use a gift card", async () => {
+  window.history.replaceState(null, "", "/finance?tab=giftCards");
+  await act(async () => root.render(<FinancePageClient />));
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  const source = FakeSource.instances[0]!;
+  request.mockClear();
+  // An editor save with payment arrives as one coalesced work_record frame.
+  await act(async () => { source.change("work_record"); await vi.advanceTimersByTimeAsync(300); });
+  expect(count(/\/gift-card-sales$/)).toBe(1);
+  request.mockClear();
+  await act(async () => { source.change("lost_customer"); await vi.advanceTimersByTimeAsync(300); });
+  expect(count(/\/gift-card-sales$/)).toBe(0);
 });

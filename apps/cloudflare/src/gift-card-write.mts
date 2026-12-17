@@ -41,6 +41,13 @@ const currentSale = `SELECT ${giftCardProjection} ${giftCardJoin} WHERE g.store_
 const activeOperator = `SELECT display_name AS operatorName, role AS operatorRole, status AS operatorStatus
   FROM store_memberships WHERE store_id = ? AND id = ? AND status = 'ACTIVE' AND deleted_at IS NULL`;
 const numberedSale = "SELECT 1 FROM gift_card_sales WHERE store_id = ? AND serial_number_normalized = ? AND is_online = 0 LIMIT 1";
+// The sale with whether its business day is closed, and the operator an edit keeps or selects, read in one snapshot.
+const saleForChange = `SELECT ${giftCardProjection}, EXISTS (SELECT 1 FROM business_day_closings c
+    WHERE c.store_id = g.store_id AND c.business_date = g.business_date AND c.status = 'CLOSED') AS gift_sale_day_closed
+  ${giftCardJoin} WHERE g.store_id = ? AND g.id = ?`;
+const editedOperator = `SELECT display_name AS operatorName, role AS operatorRole, status AS operatorStatus
+  FROM store_memberships WHERE store_id = ? AND status = 'ACTIVE' AND deleted_at IS NULL
+    AND id = COALESCE(?, (SELECT operator_membership_id FROM gift_card_sales WHERE store_id = ? AND id = ?))`;
 
 function closed(): never {
   throw new ApiHttpError(409, "BUSINESS_DAY_CLOSED", "该营业日已经日结，请先取消日结再修改礼物卡记录");
@@ -54,22 +61,25 @@ function duplicate(): never {
   throw new ApiHttpError(409, "GIFT_CARD_SERIAL_DUPLICATE", "这张礼物卡序列号已经登记过，请核对后再试");
 }
 
-async function writable(context: ApiContext, scope: StoreScope, date: string) {
-  const { database } = context;
-  const closing = await database.prepare(`SELECT id FROM business_day_closings
-    WHERE store_id = ? AND business_date = ? AND status = 'CLOSED' LIMIT 1`).bind(scope.storeId, date).first();
-  if (closing) closed();
+function closingRead(database: D1Database, storeId: string, date: string) {
+  return database.prepare(`SELECT id FROM business_day_closings
+    WHERE store_id = ? AND business_date = ? AND status = 'CLOSED' LIMIT 1`).bind(storeId, date);
+}
+
+function writable(context: ApiContext, scope: StoreScope, date: string, dayClosed: boolean) {
+  if (dayClosed) closed();
   const today = businessDateFor({ startAt: context.deviceTime?.now ?? new Date(), timezone: context.deviceTime?.timezone ?? scope.timezone });
   if (!canWriteWorkRecord({ role: scope.role, isCurrentBusinessDay: today === date, isDayClosed: false })) {
     throw new ApiHttpError(409, "GIFT_CARD_SALE_WRITE_FORBIDDEN", "普通员工只能修改当前营业日的礼物卡记录");
   }
 }
 
-async function operator(context: ApiContext, scope: StoreScope, id: string) {
-  const row = await context.database.prepare(activeOperator).bind(scope.storeId, id).first<Operator>();
+function operator(row: Record<string, unknown> | undefined) {
   if (!row) throw new ApiHttpError(400, "GIFT_CARD_OPERATOR_INVALID", "请选择该店的在职员工作为操作人");
-  return row;
+  return row as Operator;
 }
+
+const noRows = (database: D1Database) => database.prepare("SELECT 1 WHERE 0");
 
 function guardOperator(database: D1Database, storeId: string, memberId: string, before: Operator) {
   return database.prepare(`INSERT INTO command_preconditions (kind, ok) VALUES ('version', EXISTS (
@@ -128,31 +138,43 @@ export async function createGiftCardSale(context: ApiContext) {
     let serial = input.serialNumber;
     try {
       return await mapUnique(executeStoreCommand(context, scope, "gift-card-sales", input, 201, async now => {
-        await writable(context, scope, date);
-        const member = await operator(context, scope, operatorMembershipId);
-        const config = await database.prepare(`SELECT gift_card_next_serial_number AS counter, gift_card_auto_discount_enabled AS enabled,
-          CAST(gift_card_auto_discount_threshold_cents AS TEXT) AS threshold, gift_card_auto_discount_bps AS rate
-          FROM stores WHERE id = ?`).bind(scope.storeId).first<{ counter: number; enabled: number; threshold: string; rate: number }>();
+        // Every pre-read is known up front, so they share one round trip and one snapshot. They stay advisory: the commit
+        // re-checks the open day, the operator, the settings and counter, and the serial. Their verdicts keep NAS's order.
+        const supplied = serial ? (isGiftCardUsername(serial) ? null : normalizeGiftCardSerial(serial)) : undefined;
+        const [closing, operatorRows, configRows, serialRows] = await database.batch<Record<string, unknown>>([
+          closingRead(database, scope.storeId, date),
+          database.prepare(activeOperator).bind(scope.storeId, operatorMembershipId),
+          database.prepare(`SELECT gift_card_next_serial_number AS counter, gift_card_auto_discount_enabled AS enabled,
+            CAST(gift_card_auto_discount_threshold_cents AS TEXT) AS threshold, gift_card_auto_discount_bps AS rate
+            FROM stores WHERE id = ?`).bind(scope.storeId),
+          supplied === undefined
+            // The counter is read in this snapshot; casting it to INTEGER keeps the skip over taken serials, as NAS did
+            // (CAST(1000.0 AS TEXT) is '1000.0', which never matches a stored serial).
+            ? database.prepare(`WITH RECURSIVE serial(n) AS (
+                SELECT CAST((SELECT gift_card_next_serial_number FROM stores WHERE id = ?) AS INTEGER) UNION ALL SELECT n + 1 FROM serial
+                WHERE n < 9999 AND EXISTS (SELECT 1 FROM gift_card_sales
+                  WHERE store_id = ? AND serial_number_normalized = CAST(n AS TEXT) AND is_online = 0)
+              ) SELECT found.n, EXISTS (SELECT 1 FROM gift_card_sales
+                  WHERE store_id = ? AND serial_number_normalized = CAST(found.n AS TEXT) AND is_online = 0) AS taken
+              FROM (SELECT MAX(n) AS n FROM serial) found`).bind(scope.storeId, scope.storeId, scope.storeId)
+            : supplied === null ? noRows(database) : database.prepare(numberedSale).bind(scope.storeId, supplied),
+        ]);
+        writable(context, scope, date, Boolean(closing!.results.length));
+        const member = operator(operatorRows!.results[0]);
+        const config = configRows!.results[0] as { counter: number; enabled: number; threshold: string; rate: number } | undefined;
         if (!config) activeMembershipRequired();
         if (!serial) {
-          // D1 binds a JavaScript number as REAL, and CAST(1000.0 AS TEXT) is '1000.0', which never matches a stored serial.
-          // Casting the counter to INTEGER keeps the skip over taken serials, as NAS did.
-          const found = await database.prepare(`WITH RECURSIVE serial(n) AS (
-            SELECT CAST(? AS INTEGER) UNION ALL SELECT n + 1 FROM serial
-            WHERE n < 9999 AND EXISTS (SELECT 1 FROM gift_card_sales
-              WHERE store_id = ? AND serial_number_normalized = CAST(n AS TEXT) AND is_online = 0)
-          ) SELECT MAX(n) AS n FROM serial`).bind(config.counter, scope.storeId).first<number>("n");
-          if (!found || found > 9999 || await database.prepare(numberedSale).bind(scope.storeId, String(found)).first()) {
+          const auto = serialRows!.results[0] as { n: number | null; taken: number } | undefined;
+          const found = auto?.n;
+          if (!found || found > 9999 || auto.taken) {
             throw new ApiHttpError(409, "GIFT_CARD_SERIAL_EXHAUSTED", "四位自动序列号已用完，请填写未使用的四位序列号或用户名");
           }
           serial = String(found);
         }
         const online = isGiftCardUsername(serial);
         const normalized = normalizeGiftCardSerial(serial);
-        if (!online && await database.prepare(numberedSale).bind(scope.storeId, normalized).first()) {
-          if (!input.serialNumber) throw new SerialChanged();
-          duplicate();
-        }
+        // The automatic serial was checked just above, in the same snapshot; a supplied one is checked here.
+        if (!online && supplied !== undefined && serialRows!.results.length) duplicate();
         const cash = BigInt(input.cashCents);
         const card = BigInt(input.cardCents);
         const configured = input.faceValueCents !== undefined && config.enabled;
@@ -167,7 +189,8 @@ export async function createGiftCardSale(context: ApiContext) {
         const audit = auditMutation(context, scope, { action: "gift_card.sale_created", entityType: "gift_card_sale", entityId: id,
           businessDate: date, now, before: null, after: saleSnapshot(sale) });
         const columns = Object.keys(sale);
-        return { versionScope: `gift-card-sale:${id}`, body: serializeGiftSale({ ...sale, ...member }), statements: [
+        // The scope embeds the UUID generated for this request; earlier SerialChanged attempts never committed under it.
+        return { versionScope: `gift-card-sale:${id}`, expectedVersion: 0, body: serializeGiftSale({ ...sale, ...member }), statements: [
           requireOpenDay(database, scope.storeId, date),
           guardOperator(database, scope.storeId, operatorMembershipId, member),
           database.prepare(`INSERT INTO command_preconditions (kind, ok) VALUES ('version', EXISTS (SELECT 1 FROM stores WHERE id = ?
@@ -214,18 +237,30 @@ async function changeGiftCardSale(context: ApiContext, action: SaleAction) {
   };
   let selectedSerial: string | null = null;
   return mapUnique(executeStoreCommand(context, scope, route, { saleId: id, input }, 200, async now => {
-    const raw = await database.prepare(currentSale).bind(scope.storeId, id).first<Record<string, unknown>>();
-    if (!raw || Boolean(raw.deleted_at) !== (action === "restore")) missing();
+    // One round trip for the pre-reads; the commit still guards the open day, the operator and the serial.
+    const editedSerial = edit?.serialNumber !== undefined && !isGiftCardUsername(edit.serialNumber) ? normalizeGiftCardSerial(edit.serialNumber) : null;
+    const [saleRows, operatorRows, serialRows] = await database.batch<Record<string, unknown>>([
+      database.prepare(saleForChange).bind(scope.storeId, id),
+      edit ? database.prepare(editedOperator).bind(scope.storeId, edit.operatorMembershipId ?? null, scope.storeId, id) : noRows(database),
+      editedSerial ? database.prepare(numberedSale).bind(scope.storeId, editedSerial) : noRows(database),
+    ]);
+    const found = saleRows!.results[0];
+    if (!found || Boolean(found.deleted_at) !== (action === "restore")) missing();
+    const { gift_sale_day_closed: dayClosed, ...raw } = found;
     const current = giftCardImage(raw) as Sale;
-    await writable(context, scope, current.business_date);
+    writable(context, scope, current.business_date, Boolean(dayClosed));
     const memberId = edit?.operatorMembershipId ?? current.operator_membership_id;
-    const member = edit ? await operator(context, scope, memberId)
+    const member = edit ? operator(operatorRows!.results[0])
       : { operatorName: raw.operatorName, operatorRole: raw.operatorRole, operatorStatus: raw.operatorStatus };
     const serial = edit?.serialNumber ?? current.serial_number;
     const online = edit ? isGiftCardUsername(serial) : current.is_online;
     const normalized = edit ? normalizeGiftCardSerial(serial) : current.serial_number_normalized;
     selectedSerial = edit && !online && (current.is_online || normalized !== normalizeGiftCardSerial(current.serial_number)) ? normalized : null;
-    if (selectedSerial && await database.prepare(numberedSale).bind(scope.storeId, selectedSerial).first()) duplicate();
+    if (selectedSerial) {
+      const taken = selectedSerial === editedSerial ? serialRows!.results.length > 0
+        : Boolean(await database.prepare(numberedSale).bind(scope.storeId, selectedSerial).first());
+      if (taken) duplicate();
+    }
     const patch = {
       ...(edit ? {
         ...salePricing(BigInt(edit.faceValueCents ?? current.face_value_cents), BigInt(edit.cashCents ?? current.cash_cents),
@@ -258,7 +293,7 @@ async function changeGiftCardSale(context: ApiContext, action: SaleAction) {
     if (code === "CLOSING_CHANGED") closed();
     if (selectedSerial && await database.prepare(numberedSale).bind(scope.storeId, selectedSerial).first()) duplicate();
     return reportConflict();
-  }, action === "restore" ? 201 : 200));
+  }, action === "restore" ? 201 : 200, { versionScope: `gift-card-sale:${id}` }));
 }
 
 export const updateGiftCardSale = (context: ApiContext) => changeGiftCardSale(context, "update");

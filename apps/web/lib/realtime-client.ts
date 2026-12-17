@@ -9,6 +9,16 @@ export type RealtimeState = "连接中" | "已同步" | "网络已断开";
 export interface StoreChange { entityType: string; businessDate?: string | null }
 export interface RealtimeChange { full: boolean; changes: StoreChange[] }
 export const fullResync = (): RealtimeChange => ({ full: true, changes: [] });
+export interface SubscribeOptions {
+  /**
+   * `false` for a listener whose caller already started its own first read when it subscribed. The listener then
+   * starts loaded with nothing queued, so the channel does not seed a duplicate client-side resync for it. Server
+   * resync frames, `store.synced` mismatches, connection loss, later resumes and the 30-second fallback still reach it.
+   */
+  initialRead?: boolean;
+}
+/** Reads start at most once per window per channel; the first change after a quiet window is read at once. */
+const coalescingWindowMs = 250;
 
 type Listener = {
   refresh: (change: RealtimeChange) => void | Promise<void>;
@@ -24,6 +34,7 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
   let socket: WebSocket | undefined;
   let tryWebSocket = preferWebSocket;
   let debounce: ReturnType<typeof setTimeout> | undefined;
+  let lastDrainStart = Number.NEGATIVE_INFINITY;
   let timer: ReturnType<typeof setInterval> | undefined;
   let lastMessage = 0;
   let lastPing = 0;
@@ -71,13 +82,22 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
     kick();
   }
 
-  // Starts the coalescing window for any queued refresh, including one whose window `close()` cancelled.
+  function drainAll() {
+    lastDrainStart = Date.now();
+    listeners.forEach(listener => { void drain(listener); });
+  }
+
+  // Drains a queued refresh at once after a quiet window, otherwise when the current window ends (including a window
+  // `close()` cancelled). A bounded window cannot be starved by continuous writes, and a read already running keeps
+  // collecting later changes into one trailing read per listener.
   function kick() {
-    // A bounded coalescing window cannot be starved by continuous writes.
-    if (!debounce && enabled() && [...listeners].some(listener => listener.pending)) debounce = setTimeout(() => {
+    if (debounce || !enabled() || ![...listeners].some(listener => listener.pending)) return;
+    const wait = lastDrainStart + coalescingWindowMs - Date.now();
+    if (wait <= 0) { drainAll(); return; }
+    debounce = setTimeout(() => {
       debounce = undefined;
-      listeners.forEach(listener => { void drain(listener); });
-    }, 250);
+      drainAll();
+    }, wait);
   }
 
   function close() {
@@ -196,17 +216,22 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
     publish();
   }
 
-  function resume() {
+  // `initial` is the call made by the first subscription. Its listener already queues the first read, and both
+  // servers open every connection without a known revision with a resync frame, so that frame (which follows the
+  // server's head read) starts the single initial read. Connection loss, the ten-second stall check and the
+  // 30-second fallback still read if no frame ever arrives.
+  function resume(initial = false) {
     if (!enabled()) { close(); return; }
     if (!source) {
       // A page that fell back to SSE after one failed WebSocket tries the socket again when it returns to the foreground.
       tryWebSocket = preferWebSocket;
       connect();
       lastFallback = Date.now();
-      if (revision === undefined) schedule(fullResync());
-      else kick();
+      if (revision !== undefined) kick();
+      else if (!initial) schedule(fullResync());
     }
   }
+  const resumeListener = () => resume();
   function pageShow(event: PageTransitionEvent) {
     if (event.persisted) { close(); resume(); }
   }
@@ -230,17 +255,19 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
   }
 
   return {
-    subscribe(refresh: Listener["refresh"], state: Listener["state"]) {
-      const listener: Listener = { refresh, state, running: false, loaded: false, pending: fullResync() };
+    subscribe(refresh: Listener["refresh"], state: Listener["state"], { initialRead = true }: SubscribeOptions = {}) {
+      const listener: Listener = {
+        refresh, state, running: false, loaded: !initialRead, pending: initialRead ? fullResync() : undefined,
+      };
       listeners.add(listener);
       if (listeners.size === 1) {
-        window.addEventListener("online", resume);
-        window.addEventListener("offline", resume);
+        window.addEventListener("online", resumeListener);
+        window.addEventListener("offline", resumeListener);
         window.addEventListener("pageshow", pageShow);
-        document.addEventListener("visibilitychange", resume);
+        document.addEventListener("visibilitychange", resumeListener);
         timer = setInterval(tick, 1_000);
-        resume();
-      } else {
+        resume(true);
+      } else if (initialRead) {
         // A remounted date panel needs its own initial read, not a page-wide resync.
         void drain(listener);
       }
@@ -250,10 +277,10 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
         if (!listeners.size) {
           close();
           clearInterval(timer);
-          window.removeEventListener("online", resume);
-          window.removeEventListener("offline", resume);
+          window.removeEventListener("online", resumeListener);
+          window.removeEventListener("offline", resumeListener);
           window.removeEventListener("pageshow", pageShow);
-          document.removeEventListener("visibilitychange", resume);
+          document.removeEventListener("visibilitychange", resumeListener);
         }
       };
     },

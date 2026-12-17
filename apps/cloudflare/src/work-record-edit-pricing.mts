@@ -32,7 +32,8 @@ export function guardProvider(database: D1Database, store: string, member: Membe
     .bind(member.id, store, member.version);
 }
 
-function catalogIds(record: WorkRecordBody, input: UpdateWorkRecordInput) {
+/** The catalog item IDs (service, add-on, discount) an edit prices against, as JSON arrays bound into `readEditPricing`. */
+export function catalogIds(record: WorkRecordBody, input: UpdateWorkRecordInput) {
   return [
     [input.serviceItemId, record.serviceSnapshot?.sourceServiceItemId],
     input.addons?.map(addon => addon.sourceItemId) ?? record.addonSnapshots.map(addon => addon.sourceAddonItemId),
@@ -40,13 +41,18 @@ function catalogIds(record: WorkRecordBody, input: UpdateWorkRecordInput) {
   ].map(ids => JSON.stringify([...new Set(ids.filter(Boolean))]));
 }
 
+/**
+ * Reads everything an edit prices against in one batch. `extra` statements (closing days, cash settlements) join the same
+ * round trip and transaction; their results come back, in order, as `extra`. `payoutRules` is the store's raw
+ * `payroll_payout_rules` value from the same read, for `guardPayoutHistory` and cash reopening.
+ */
 export async function readEditPricing(context: ApiContext, scope: StoreScope, record: WorkRecordBody,
-  input: UpdateWorkRecordInput, start: string, recipient: string | null) {
+  input: UpdateWorkRecordInput, start: string, recipient: string | null, extra: readonly D1PreparedStatement[] = []) {
   const { database } = context;
   const memberId = input.employeeMembershipId ?? record.employeeMembershipId;
   const requested = catalogIds(record, input);
   const effective = [scope.storeId, memberId, start, start];
-  const [permission, stores, members, recipients, defaults, overrides, options, ...items] = await database.batch<Row>([
+  const [permission, stores, members, recipients, defaults, overrides, options, ...rest] = await database.batch<Row>([
     confirmStoreScope(database, scope),
     database.prepare(`SELECT ${storeProjection} FROM stores s WHERE s.id = ?`).bind(scope.storeId),
     database.prepare(provider).bind(memberId, scope.storeId),
@@ -63,8 +69,11 @@ export async function readEditPricing(context: ApiContext, scope: StoreScope, re
     ...catalogTables.map((table, index) => database.prepare(`SELECT id, version, deleted_at, is_enabled,
       ${index === 0 ? "full_name, short_name, default_commission_bps" : index === 1 ? "name, short_name, duration_minutes, default_commission_bps" : "name"}
       FROM ${table} WHERE store_id = ? AND id IN (SELECT value FROM json_each(?))`).bind(scope.storeId, requested[index])),
+    ...extra,
   ]);
   if (!permission?.results.length) activeMembershipRequired();
+  const items = rest.slice(0, catalogTables.length);
+  const payoutRules = (stores!.results[0]!.payroll_payout_rules ?? null) as string | null;
   const store = serializeStore(stores!.results[0]!);
   const employee = requireProvider(members?.results[0] as MembershipRow | undefined);
   const employeeDefaultBps = defaults?.results[0]?.commission_bps as number | undefined ?? employee.default_commission_bps;
@@ -109,7 +118,8 @@ export async function readEditPricing(context: ApiContext, scope: StoreScope, re
         itemMaps[index]!.size, itemMaps[index]!.size),
     ]),
   ];
-  return { store, employee, recipient: recipients?.results[0] as MembershipRow | undefined, employeeDefaultBps, catalog, prices, guards };
+  return { store, employee, recipient: recipients?.results[0] as MembershipRow | undefined, employeeDefaultBps, catalog, prices, guards,
+    payoutRules, extra: rest.slice(catalogTables.length) };
 }
 
 export async function priceEditedRecord(scope: StoreScope, setup: Awaited<ReturnType<typeof readEditPricing>>, record: WorkRecordBody,

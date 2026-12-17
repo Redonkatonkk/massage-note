@@ -141,7 +141,8 @@ export async function createCatalogItem(context: ApiContext) {
     const item = newItem(scope.storeId, input, input.position ?? 0, now);
     const auditId = crypto.randomUUID();
     return {
-      versionScope: `catalog-item:${item.id}`,
+      // `item.id` was generated in this request, so no command can have committed under this scope: its version is 0.
+      versionScope: `catalog-item:${item.id}`, expectedVersion: 0,
       responseQuery: { sql: "SELECT after_json FROM audit_logs WHERE id = ?", args: [auditId] },
       statements: [
         ...insertItems(database, input.type, [item]),
@@ -209,6 +210,9 @@ export async function updateCatalogItem(context: ApiContext) {
   const scope = await requireStoreCapability(context, "CATALOG_MANAGE");
   const { database } = context;
   const { table, entity } = catalogs[input.type];
+  // Every commit under this scope also bumps the item's version, which prepare checks against the client's version, so
+  // the command version is read with the idempotency receipt and the write epoch, before prepare.
+  const versionScope = `catalog-item:${id}`;
   return executeStoreCommand(context, scope, "catalog/items/:itemId", { itemId: id, input }, 200, async now => {
     const [current] = await readItems(context, scope, input.type, { itemId: id, activeOnly: true });
     if (!current) notFound();
@@ -230,14 +234,14 @@ export async function updateCatalogItem(context: ApiContext) {
     }
     const after = { ...current, ...patch, version: current.version + 1, updatedAt: now, ...(prices && { priceOptions: prices.values }) };
     return {
-      versionScope: `catalog-item:${id}`, body: after,
+      versionScope, body: after,
       statements: [
         ...itemUpdate(database, table, scope, current, patch, now),
         ...(prices?.statements ?? []),
         ...itemWriteAudit(context, scope, entity, "catalog.item_updated", now, current, after),
       ],
     };
-  }, async () => itemConflict((await readItems(context, scope, input.type, { itemId: id }))[0]));
+  }, async () => itemConflict((await readItems(context, scope, input.type, { itemId: id }))[0]), 200, { versionScope });
 }
 
 export async function changeCatalogItemVisibility(context: ApiContext) {
@@ -250,6 +254,7 @@ export async function changeCatalogItemVisibility(context: ApiContext) {
   const { table, entity } = catalogs[input.type];
   const reason = "reason" in input && typeof input.reason === "string" ? input.reason : undefined;
   const route = deleting ? "catalog/items/:itemId:delete" : "catalog/items/:itemId/restore";
+  const versionScope = `catalog-item:${id}`;
   return executeStoreCommand(context, scope, route, { itemId: id, input }, 200, async now => {
     const [current] = await readItems(context, scope, input.type, { itemId: id });
     if (!current) notFound();
@@ -258,13 +263,13 @@ export async function changeCatalogItemVisibility(context: ApiContext) {
       deletedBy: deleting ? scope.actorId : null, deleteReason: reason ?? null };
     const after = { ...current, ...patch, version: current.version + 1, updatedAt: now };
     return {
-      versionScope: `catalog-item:${id}`, body: after,
+      versionScope, body: after,
       statements: [
         ...itemUpdate(database, table, scope, current, patch, now),
         ...itemWriteAudit(context, scope, entity, deleting ? "catalog.item_deleted" : "catalog.item_restored", now, current, after, reason),
       ],
     };
-  }, async () => itemConflict((await readItems(context, scope, input.type, { itemId: id }))[0]), deleting ? 200 : 201);
+  }, async () => itemConflict((await readItems(context, scope, input.type, { itemId: id }))[0]), deleting ? 200 : 201, { versionScope });
 }
 
 function orderConflict(items: { id: string; version: number }[]): never {

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { apiRequest, errorMessage } from "../../lib/api";
 import { browserStorage } from "../../lib/browser-storage";
 import { appHref } from "../../lib/demo-mode";
+import { saveStoreBootHint } from "../../lib/store-boot-hint";
 import type { MeResponse } from "../../lib/types";
 import { Workspace } from "../app-nav";
 import { useAutoDismissState } from "../use-auto-dismiss-state";
@@ -36,7 +37,10 @@ export function ProfilePageClient() {
       setMe(profile);
       setFirstName(profile.firstName ?? "");
       setLastName(profile.lastName ?? "");
-      setRememberedStoreId(browserStorage.getItem("massage_note_store_id"));
+      const remembered = browserStorage.getItem("massage_note_store_id");
+      setRememberedStoreId(remembered);
+      // The store the next page will most likely open, so it can start its reads beside /me.
+      saveStoreBootHint(profile.memberships.find(({ store }) => store.id === remembered) ?? profile.memberships[0]);
     }).catch(caught => {
       if (!active) return;
       if ((caught as { status?: number }).status === 401) window.location.replace(appHref("/login"));

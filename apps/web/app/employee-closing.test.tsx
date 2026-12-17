@@ -6,10 +6,14 @@ import { EmployeeClosingModal, EmployeeClosingSummary } from "./employee-closing
 import { generateEmployeeClosingImage, type GeneratedClosingImage } from "../lib/employee-closing-image";
 import { apiRequest } from "../lib/api";
 import type { EmployeeClosingPreview } from "../lib/types";
+import type { RealtimeChange } from "../lib/realtime-client";
 
 vi.mock("../lib/employee-closing-image", () => ({ generateEmployeeClosingImage: vi.fn() }));
 vi.mock("../lib/api", () => ({ apiRequest: vi.fn(), errorMessage: (error: Error) => error.message }));
-vi.mock("../lib/realtime", () => ({ useStoreRealtime: () => {} }));
+const realtime = vi.hoisted(() => ({ handler: undefined as ((change: RealtimeChange) => unknown) | undefined, options: undefined as unknown }));
+vi.mock("../lib/realtime", () => ({ useStoreRealtime: (_storeId: string, handler: (change: RealtimeChange) => unknown, options: unknown) => {
+  realtime.handler = handler; realtime.options = options;
+} }));
 vi.mock("./language-provider", () => ({ useLanguage: () => ({ locale: "zh-CN", t: (value: string) => value }) }));
 const preview: EmployeeClosingPreview = {
   storeId: "store", storeName: "门店", storeTimezone: "America/New_York", businessDate: "2026-10-12", isClosed: false, activeClosing: null,
@@ -112,5 +116,24 @@ it("个人日结切换营业日后隔离旧预览，加载失败后可以重试"
   await click("重新加载");
   expect(container.querySelector('[role="alert"]')).toBeNull();
   expect(container.querySelector(".closing-template")).not.toBeNull();
-  expect(apiRequest).toHaveBeenLastCalledWith("/stores/store/closings/2026-10-13/members/employee/preview");
+  expect(apiRequest).toHaveBeenLastCalledWith("/stores/store/closings/2026-10-13/members/employee/preview", { timeoutMs: 15_000 });
+});
+
+it("个人日结弹窗只在首次读取一次，短信回执等无关实时变化不重新读取预览", async () => {
+  vi.mocked(apiRequest).mockResolvedValue(preview);
+  await act(async () => root.render(<EmployeeClosingModal storeId={preview.storeId} businessDate={preview.businessDate}
+    membershipId="employee" displayName="小美" onClose={() => {}} />));
+  expect(apiRequest).toHaveBeenCalledOnce();
+  expect(realtime.options).toEqual({ initialRead: false });
+  const emit = async (change: RealtimeChange) => { await act(async () => { await realtime.handler!(change); }); };
+  for (const entityType of ["employee_closing_delivery", "employee_settlement_share", "lost_customer", "expense_item", "work_bot_alias"]) {
+    await emit({ full: false, changes: [{ entityType, businessDate: preview.businessDate }] });
+  }
+  expect(apiRequest).toHaveBeenCalledOnce();
+  await emit({ full: false, changes: [{ entityType: "work_record", businessDate: preview.businessDate }] });
+  expect(apiRequest).toHaveBeenCalledTimes(2);
+  await emit({ full: false, changes: [{ entityType: "employee_closing_delivery" }, { entityType: "daily_cash_settlement" }] });
+  expect(apiRequest).toHaveBeenCalledTimes(3);
+  await emit({ full: true, changes: [] });
+  expect(apiRequest).toHaveBeenCalledTimes(4);
 });

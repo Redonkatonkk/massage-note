@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { FinanceAnalyticsResponse } from "@massage-note/contracts";
 import { isPortfolioDemo } from "../../lib/demo-mode";
 import { apiBase, apiRequest, errorMessage } from "../../lib/api";
@@ -14,28 +14,42 @@ import { monthlyAverageDays, monthlyChange, monthlyComparisonPeriods, monthlyQue
 type Totals = FinanceSummaryResponse["totals"];
 type Metric = { key: keyof Totals; label: string };
 
-function useMonthlyRequest<T>(path: string | null, revision: FinanceSummaryResponse | null) {
+/**
+ * Comparison reads depend only on the month, filter and store, so they start together with the main summary instead
+ * of after it. `generation` is bumped by the page each time it (re)loads the main summary (first load, month or filter
+ * change, retry, repeated query); 0 means no load has started. A path change alone waits for that bump, so each load
+ * issues one request per path. Results stay keyed by path.
+ */
+function useMonthlyRequest<T>(path: string | null, generation: number) {
   const [result, setResult] = useState<{ path: string; data: T | null; error: string; loading: boolean } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const fired = useRef<{ generation: number; attempt: number } | null>(null);
+  // The latest request wins. No per-run cancel flag: a re-run that skips firing (StrictMode's mount re-run, or a path
+  // change waiting for the next generation) must still receive the request already in flight.
+  const latest = useRef(0);
   useEffect(() => {
-    if (!path || !revision) return;
-    let active = true;
+    if (!path || generation <= 0) return;
+    if (fired.current?.generation === generation && fired.current.attempt === attempt) return;
+    fired.current = { generation, attempt };
+    const id = ++latest.current;
     setResult({ path, data: null, error: "", loading: true });
     void apiRequest<T>(path)
-      .then(data => { if (active) setResult({ path, data, error: "", loading: false }); })
-      .catch(error => { if (active) setResult({ path, data: null, error: errorMessage(error), loading: false }); });
-    return () => { active = false; };
-  }, [path, revision, attempt]);
-  const scoped = revision && result?.path === path ? result : null;
-  return { data: scoped?.data ?? null, error: scoped?.error ?? "", loading: Boolean(path && revision && (!scoped || scoped.loading)), retry: () => setAttempt(value => value + 1) };
+      .then(data => { if (latest.current === id) setResult({ path, data, error: "", loading: false }); })
+      .catch(error => { if (latest.current === id) setResult({ path, data: null, error: errorMessage(error), loading: false }); });
+  }, [path, generation, attempt]);
+  const started = generation > 0;
+  const scoped = started && result?.path === path ? result : null;
+  return { data: scoped?.data ?? null, error: scoped?.error ?? "", loading: Boolean(path && started && (!scoped || scoped.loading)), retry: () => setAttempt(value => value + 1) };
 }
 
-export function MonthlySummaryDashboard({ storeId, today, month, highlightFilter, summary, loading, failed, busy, canViewStoreTrend, onMonthChange, onRetry, onQuery, onViewDetails, children }: {
+export function MonthlySummaryDashboard({ storeId, today, month, highlightFilter, summary, requestGeneration, loading, failed, busy, canViewStoreTrend, onMonthChange, onRetry, onQuery, onViewDetails, children }: {
   storeId: string;
   today: string;
   month: string;
   highlightFilter: MonthlyHighlightFilter;
   summary: FinanceSummaryResponse | null;
+  /** Incremented by the page whenever it starts loading `summary`; comparisons reload with it. */
+  requestGeneration: number;
   loading: boolean;
   failed: boolean;
   busy: boolean;
@@ -59,9 +73,9 @@ export function MonthlySummaryDashboard({ storeId, today, month, highlightFilter
   const current = summary?.filters.dateFrom === ranges.dateFrom && summary.filters.dateTo === ranges.dateTo && summary.filters.highlightFilter === highlightFilter ? summary : null;
   const periods = monthlyComparisonPeriods(month, today);
   const previousPeriod = periods[1]!, earlierPeriod = periods[2]!;
-  const previousResult = useMonthlyRequest<FinanceSummaryResponse>(`/stores/${storeId}/finance/summary?${monthlyQuery(previousPeriod.dateFrom, previousPeriod.dateTo, highlightFilter)}`, current);
-  const earlierResult = useMonthlyRequest<FinanceSummaryResponse>(`/stores/${storeId}/finance/summary?${monthlyQuery(earlierPeriod.dateFrom, earlierPeriod.dateTo, highlightFilter)}`, current);
-  const averageResult = useMonthlyRequest<FinanceAnalyticsResponse>(canViewStoreTrend ? `/stores/${storeId}/finance/analytics?${new URLSearchParams({ dateFrom: ranges.previousFrom, dateTo: ranges.dateTo, highlightFilter })}` : null, current);
+  const previousResult = useMonthlyRequest<FinanceSummaryResponse>(`/stores/${storeId}/finance/summary?${monthlyQuery(previousPeriod.dateFrom, previousPeriod.dateTo, highlightFilter)}`, requestGeneration);
+  const earlierResult = useMonthlyRequest<FinanceSummaryResponse>(`/stores/${storeId}/finance/summary?${monthlyQuery(earlierPeriod.dateFrom, earlierPeriod.dateTo, highlightFilter)}`, requestGeneration);
+  const averageResult = useMonthlyRequest<FinanceAnalyticsResponse>(canViewStoreTrend ? `/stores/${storeId}/finance/analytics?${new URLSearchParams({ dateFrom: ranges.previousFrom, dateTo: ranges.dateTo, highlightFilter })}` : null, requestGeneration);
   const previous = previousResult.data;
   const metrics: Metric[] = [
     { key: "totalTurnoverCents", label: t("月度总流水", "Monthly turnover") },

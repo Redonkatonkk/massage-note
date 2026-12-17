@@ -4,8 +4,7 @@ import { businessDateFor } from "../../../packages/domain/src/business-day.ts";
 import { shiftAnalyticsDate } from "../../../packages/domain/src/finance-analytics.ts";
 import { hasStoreCapability } from "../../../packages/domain/src/permission.ts";
 import { ApiHttpError, readQuery, validate, type ApiContext } from "./api-http.mts";
-import { currentUser, verifiedIdentity } from "./identity-d1.mts";
-import { activeMembershipRequired, confirmStoreScope, currentStoreScope, type StoreScope } from "./store-scope.mts";
+import { activeMembershipRequired, confirmStoreScope, loadStoreActor, type StoreScope } from "./store-scope.mts";
 
 type Row = Record<string, unknown>;
 type Parse<T> = (input: Record<string, unknown>) => T;
@@ -15,11 +14,11 @@ type Parse<T> = (input: Record<string, unknown>) => T;
  * and only then checks the membership. Keep that error precedence for every finance read.
  */
 export async function financeReadScope<T>(context: ApiContext, parse: Parse<T>) {
-  const identity = await verifiedIdentity(context);
-  await currentUser(context, identity);
+  // One D1 read: the account errors are raised here, the membership verdict only after the validations below.
+  const actor = await loadStoreActor(context);
   validate(uuidSchema.safeParse(context.params.storeId));
   const query = parse(readQuery(context.request));
-  const scope = await currentStoreScope(context, identity);
+  const scope = actor.scope();
   return { scope, query };
 }
 

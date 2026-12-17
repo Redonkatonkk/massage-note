@@ -1788,3 +1788,60 @@ describe("新老客标记", () => {
     expect(container.querySelector(".customer-type-metric svg circle")).not.toBeNull();
   });
 });
+
+describe("refresh scope", () => {
+  const deliveryReads = () => request.mock.calls.filter(([path, options]) => String(path).endsWith("/closings/2026-10-06/deliveries") && !options?.method).length;
+
+  it("routes row actions to the board-only reload and keeps closing on the full reload", async () => {
+    const boardReload = vi.fn(async () => {});
+    props.onBoardChanged = boardReload;
+    props.board.rows.push({ ...props.board.rows[0]!, id: "second-row", membershipId: "second-employee", membership: { ...employee, id: "second-employee", displayName: "Sara" } });
+    await render();
+    await click("下移", container.querySelector(".row-actions")!);
+    request.mockResolvedValueOnce({ removed: false });
+    await click("隐藏", container.querySelector(".row-actions")!);
+    expect(boardReload).toHaveBeenCalledTimes(2);
+    expect(reload).not.toHaveBeenCalled();
+    request.mockResolvedValueOnce({ isClosed: false, warnings: [] });
+    await click("日结");
+    expect(reload).toHaveBeenCalledOnce();
+    expect(boardReload).toHaveBeenCalledTimes(2);
+  });
+
+  it("registers the record merge with the save view", async () => {
+    const merge = vi.fn(() => true);
+    const saveReload = vi.fn(async () => {});
+    props.onRecordSaved = merge; props.onSaveReload = saveReload;
+    const saved = { ...ordinary, id: "merged", startAt: "2026-10-06T16:00:00.000Z" };
+    request.mockImplementation(async (_path, options) => options?.method === "POST" ? saved : { deliveries: [], batchAllowed: true, batchBlockedReason: null, agent: null });
+    await render();
+    await click("新增记工");
+    await act(async () => { [...document.querySelectorAll<HTMLButtonElement>(".duration-picker button")][0]!.click(); });
+    for (let i = 0; i < 10; i++) await act(async () => undefined);
+    expect(merge).toHaveBeenCalledWith(saved);
+    expect(saveReload).toHaveBeenCalledOnce();
+  });
+
+  it("re-reads the closing deliveries on full reads and closing changes, not on every board refresh", async () => {
+    await render();
+    expect(deliveryReads()).toBe(1);
+    props.board = { ...props.board, rows: props.board.rows.map(row => ({ ...row, version: row.version + 1 })) };
+    await render();
+    expect(deliveryReads()).toBe(1);
+    props.fullReadRevision = 1;
+    await render();
+    expect(deliveryReads()).toBe(2);
+    props.board = { ...props.board, isClosed: true };
+    await render();
+    expect(deliveryReads()).toBe(3);
+  });
+
+  it("marks statistics as syncing while a merged record waits for its read", async () => {
+    props.statisticsSyncing = true;
+    await render();
+    expect(container.querySelector(".board-overview")!.getAttribute("aria-busy")).toBe("true");
+    props.statisticsSyncing = false;
+    await render();
+    expect(container.querySelector(".board-overview")!.hasAttribute("aria-busy")).toBe(false);
+  });
+});

@@ -100,17 +100,19 @@ export function rotationHistoryQueries(database: D1Database, store: string, date
 /**
  * Reads the rotation history `fullTimeOrderFromHistory` needs for `date`: the start day first, then only the boards and
  * leaves from it. `targets` are the rows that will replace the stored ones on `date`. `extra` statements share the first
- * batch, and their results come back in `extra`. The two batches are not one snapshot, as the ranking revision read and
- * the history read never were: every caller checks the revision it read first before it writes or answers.
+ * batch, and their results come back in `extra`. `extraLast` statements share the second batch (the boards, rows and
+ * leaves snapshot) and come back in `last`; that batch is skipped without full-time staff, and `last` is then null. The two
+ * batches are not one snapshot, as the ranking revision read and the history read never were: every caller checks the
+ * revision it read first before it writes or answers.
  */
 export async function rotationHistory(database: D1Database, store: string, date: string,
-  { targets = [], extra = [] }: { targets?: string[] | undefined; extra?: D1PreparedStatement[] } = {}) {
+  { targets = [], extra = [], extraLast = [] }: { targets?: string[] | undefined; extra?: D1PreparedStatement[]; extraLast?: D1PreparedStatement[] } = {}) {
   const [roster, start, ...rest] = await database.batch<Row>([rosterQuery(database, store), rotationHistoryStart(database, store, date, targets), ...extra]);
   // Without full-time staff the order is empty whatever the history says.
-  const [boards, rows, leaves] = roster!.results.length
-    ? await database.batch<Row>(rotationHistoryQueries(database, store, date, start!.results[0]!.start as string))
+  const [boards, rows, leaves, ...last] = roster!.results.length
+    ? await database.batch<Row>([...rotationHistoryQueries(database, store, date, start!.results[0]!.start as string), ...extraLast])
     : [{ results: [] }, { results: [] }, { results: [] }] as unknown as D1Result<Row>[];
-  return { ...historyFromResults([roster!, boards!, rows!, leaves!]), extra: rest };
+  return { ...historyFromResults([roster!, boards!, rows!, leaves!]), extra: rest, last: roster!.results.length ? last : null };
 }
 
 /**

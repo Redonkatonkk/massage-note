@@ -18,7 +18,7 @@ interface Command {
   statements: readonly D1PreparedStatement[];
 }
 
-interface Receipt {
+export interface Receipt {
   request_hash: string;
   status: string;
   response_code: number | null;
@@ -35,12 +35,20 @@ export class CommandConflict extends Error {
 
 const hours24 = 24 * 60 * 60 * 1000;
 
-export async function findCommandReceipt(db: D1Database, identity: CommandIdentity, requestHash: string, now: Date) {
+/** The idempotency receipt read of `findCommandReceipt` as a statement, so it can share a `db.batch` with other reads. */
+export function receiptStatement(db: D1Database, identity: CommandIdentity) {
   const { storeId, actorId, route, key } = identity;
-  const existing = await db.prepare(`
+  return db.prepare(`
     SELECT request_hash, status, response_code, response_json, expires_at FROM idempotency_requests
     WHERE store_id = ? AND user_id = ? AND route = ? AND key = ?
-  `).bind(storeId, actorId, route, key).first<Receipt>();
+  `).bind(storeId, actorId, route, key);
+}
+
+/**
+ * Judges a receipt row read by `receiptStatement`: null when there is none, the stored response when the same request
+ * completed, and otherwise the same `CommandConflict` (KEY_REUSED, KEY_EXPIRED, REQUEST_IN_PROGRESS, in that order).
+ */
+export function evaluateReceipt(existing: Receipt | null | undefined, requestHash: string, now: Date) {
   if (!existing) return null;
   if (existing.request_hash !== requestHash) throw new CommandConflict("IDEMPOTENCY_KEY_REUSED");
   if (existing.expires_at <= now.toISOString()) throw new CommandConflict("IDEMPOTENCY_KEY_EXPIRED");
@@ -48,6 +56,10 @@ export async function findCommandReceipt(db: D1Database, identity: CommandIdenti
     throw new CommandConflict("IDEMPOTENCY_REQUEST_IN_PROGRESS");
   }
   return { status: existing.response_code, responseJson: existing.response_json };
+}
+
+export async function findCommandReceipt(db: D1Database, identity: CommandIdentity, requestHash: string, now: Date) {
+  return evaluateReceipt(await receiptStatement(db, identity).first<Receipt>(), requestHash, now);
 }
 
 /** The caller supplies only trusted SQL and includes all business and outbox writes in the batch. */

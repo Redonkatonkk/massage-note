@@ -4,10 +4,14 @@ import { createRoot, type Root } from "react-dom/client";
 import type { LostCustomer } from "@massage-note/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, apiRequest } from "../lib/api";
+import type { RealtimeChange } from "../lib/realtime-client";
 import { LostCustomers } from "./lost-customers";
 
+const realtime = vi.hoisted(() => ({ handler: undefined as ((change: RealtimeChange) => unknown) | undefined, options: undefined as unknown }));
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), apiRequest: vi.fn() }));
-vi.mock("../lib/realtime", () => ({ useStoreRealtime: () => {} }));
+vi.mock("../lib/realtime", () => ({ useStoreRealtime: (_storeId: string, handler: (change: RealtimeChange) => unknown, options: unknown) => {
+  realtime.handler = handler; realtime.options = options;
+} }));
 vi.mock("../lib/time", async (original) => ({ ...await original<typeof import("../lib/time")>(), currentStoreTime: () => "10:00" }));
 
 const request = vi.mocked(apiRequest);
@@ -93,5 +97,26 @@ describe("跑客 Walk-in", () => {
     expect(container.querySelector("form")).toBeNull();
     expect(container.querySelector("[role='alert']")!.textContent).toContain("重新核对");
     expect(container.querySelector(".lost-customers__walk-in-icon")).not.toBeNull();
+  });
+
+  it("首次只读一次，实时变化只在本日跑客、导入数据或全量同步时重新读取", async () => {
+    records = [{ ...record }]; await render();
+    const reads = () => request.mock.calls.filter(([, options]) => !options?.method);
+    expect(reads()).toHaveLength(1);
+    expect(reads()[0]![0]).toBe("/stores/store/lost-customers?businessDate=2026-10-06");
+    expect(reads()[0]![1]).toMatchObject({ timeoutMs: 15_000 });
+    expect(realtime.options).toEqual({ initialRead: false });
+    const emit = async (change: RealtimeChange) => { await act(async () => { await realtime.handler!(change); }); };
+    for (const entityType of ["work_record", "daily_board", "gift_card_sale", "employee_closing_delivery", "store_membership"]) {
+      await emit({ full: false, changes: [{ entityType, businessDate: "2026-10-06" }] });
+    }
+    await emit({ full: false, changes: [{ entityType: "lost_customer", businessDate: "2026-10-05" }] });
+    expect(reads()).toHaveLength(1);
+    await emit({ full: false, changes: [{ entityType: "lost_customer", businessDate: "2026-10-06" }] });
+    expect(reads()).toHaveLength(2);
+    await emit({ full: false, changes: [{ entityType: "store", businessDate: null }] });
+    expect(reads()).toHaveLength(3);
+    await emit({ full: true, changes: [] });
+    expect(reads()).toHaveLength(4);
   });
 });

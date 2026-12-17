@@ -15,6 +15,7 @@ import { useSelectionIndicator, withButtonMotion } from "../ui/interaction-motio
 import { AnalyticsPanel } from "./analytics-panel";
 
 import { browserStorage } from "../../lib/browser-storage";
+import { bootHintMatches, readStoreBootHint, saveStoreBootHint } from "../../lib/store-boot-hint";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { LatestRequest } from "../../lib/latest-request";
@@ -38,10 +39,12 @@ import type {
   PayrollSettlement,
   StoreMember,
   StoreDetails,
+  StoreRole,
   WorkRecord,
 } from "../../lib/types";
 import { useStoreRealtime } from "../../lib/realtime";
-import { isWorkRecordChange } from "../../lib/realtime-scope";
+import { isBoardIndependentChange, isWorkRecordChange } from "../../lib/realtime-scope";
+import type { RealtimeChange } from "../../lib/realtime";
 import { Workspace } from "../app-nav";
 import { useClosingDeliveries } from "../use-closing-deliveries";
 import { ClosingDeliveryQueue } from "../closing-delivery-queue";
@@ -54,7 +57,7 @@ import { BusinessDatePicker } from "../business-date-picker";
 import { EmployeeSettlementPanel } from "./employee-settlement-panel";
 import { CashSettlementDetails, CashSettlementStatus, ClosingEmployeeTable } from "./closing-employee-table";
 import { PayrollEntryForm } from "./payroll-entry-form";
-import { EmployeeSubtotalSection } from "./employee-subtotal-section";
+import { EmployeeSubtotalSection, useEmployeeSummaryDeliveries } from "./employee-subtotal-section";
 import { dateOnly } from "./date-utils";
 import { MonthlySummaryDashboard } from "./monthly-summary-dashboard";
 import { monthlyQuery, monthlyRanges, type MonthlyHighlightFilter } from "./monthly-summary";
@@ -63,6 +66,39 @@ import { useNavigationTab } from "../use-navigation-tab";
 function money(cents: number | null | undefined): string {
   if (cents === null || cents === undefined) return "—";
   return formatUsdPrecise(cents);
+}
+
+/**
+ * Entities that no closing delivery list reads (it reads delivery rows, the agent, the closed closing and member
+ * names). Cash, work-record and payroll events re-read the closing preview but not the delivery queue; full resyncs,
+ * closings, memberships and unknown entities still refresh it.
+ */
+const closingDeliveryIndependentEntities = new Set([
+  "work_record", "daily_cash_settlement", "payroll_settlement", "gift_card_sale", "expense_item", "shift",
+  "daily_employee_row", "daily_board",
+]);
+function closingDeliveriesUnaffected(change: RealtimeChange): boolean {
+  return !change.full && change.changes.length > 0
+    && change.changes.every(item => closingDeliveryIndependentEntities.has(item.entityType));
+}
+
+/**
+ * The store reads the finance page needs once a store and role are known. Started either from the previous page's
+ * boot hint (in parallel with `/me`) or after `/me`. A read that is discarded, or not awaited because an earlier one
+ * failed, must not surface as an unhandled rejection; awaiting the original promise still throws.
+ */
+function startFinanceBootReads(storeId: string, role: StoreRole) {
+  const current = apiRequest<CurrentBusinessDay>(`/stores/${storeId}/business-days/current`);
+  const manager = role !== "EMPLOYEE"
+    ? Promise.all([
+      apiRequest<StoreMember[]>(`/stores/${storeId}/members`),
+      apiRequest<CatalogResponse>(`/stores/${storeId}/catalog`),
+      apiRequest<StoreDetails>(`/stores/${storeId}`),
+    ])
+    : null;
+  void current.catch(() => undefined);
+  void manager?.catch(() => undefined);
+  return { current, manager };
 }
 
 export function FinancePageClient() {
@@ -85,6 +121,8 @@ export function FinancePageClient() {
   const [summaryHighlightFilter, setSummaryHighlightFilter] = useState<MonthlyHighlightFilter>("ALL");
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryFailed, setSummaryFailed] = useState(false);
+  // Bumped whenever the main summary (re)loads so the monthly comparisons load alongside it, not after it.
+  const [summaryGeneration, setSummaryGeneration] = useState(0);
   const [cashDate, setCashDate] = useState("");
   const { t } = useLanguage();
   const [busy, setBusy] = useState(false);
@@ -136,6 +174,7 @@ export function FinancePageClient() {
   const loadSummary = useCallback(async () => {
     if (!membership || !day || !summaryMonth || summaryScope.current !== financeScope) return;
     const isCurrent = summaryRequests.begin();
+    setSummaryGeneration(value => value + 1);
     setSummaryLoading(true);
     setSummaryFailed(false);
     try {
@@ -169,6 +208,12 @@ export function FinancePageClient() {
     }
   }, [membership, financeParams, financeScope]);
 
+  async function loadClosingPreview() {
+    if (canManage) await manager.refresh();
+    else await personal.refresh();
+  }
+
+  // Closing actions and explicit re-checks also re-read the delivery queue; cash and record edits do not change it.
   async function loadClosing() {
     if (canManage) await Promise.all([manager.refresh(), refreshDeliveries()]);
     else await personal.refresh();
@@ -195,24 +240,36 @@ export function FinancePageClient() {
 
   // Reports stay stable while reading; operational tabs still synchronize live.
   const isReport = tab === "summary" || tab === "analytics";
+  // Every tab's reads above start themselves, so subscribing does not queue a duplicate client-side resync.
   const realtimeState = useStoreRealtime(isReport ? undefined : membership?.store.id, async change => {
-    if (!change.full && change.changes.length > 0 && change.changes.every(item => item.entityType === "expense_item")) return;
+    // Deliveries, share links, join requests, work-bot bindings, lost customers and expenses feed none of these views;
+    // the delivery queue has its own listener.
+    if (isBoardIndependentChange(change)) return;
     const workOnly = isWorkRecordChange(change);
     const cashAffected = !workOnly || change.changes.some(item => !item.businessDate || item.businessDate.slice(0, 10) === cashDate);
     await Promise.all([
-      ...(tab === "closing" && cashAffected ? [loadCash(), loadClosing()] : []),
+      ...(tab === "closing" && cashAffected
+        ? [loadCash(), closingDeliveriesUnaffected(change) ? loadClosingPreview() : loadClosing()]
+        : []),
       // Historical record edits also affect payroll's history-changed indicator.
       ...(tab === "payroll" ? [loadPayroll()] : []),
-      ...(tab === "giftCards" && !workOnly ? [loadGiftCards()] : []),
+      // The gift-card ledger lists usage from confirmed work records, so a record payment (often a single coalesced
+      // work_record frame) changes it too.
+      ...(tab === "giftCards" ? [loadGiftCards()] : []),
     ]);
-  });
+  }, { initialRead: false });
+  const summaryDeliveries = useEmployeeSummaryDeliveries(membership?.store.id, tab === "summary" && canManage);
 
   useEffect(() => {
     let active = true;
     void (async () => {
       try {
-        const profile = await apiRequest<MeResponse>("/me");
         const requestedStore = new URL(window.location.href).searchParams.get("store");
+        // Page switches are full loads: start the previous page's store reads together with /me. They are used only
+        // when /me selects the same store and role; otherwise they are discarded (errors included) and read again.
+        const hint = readStoreBootHint(requestedStore || browserStorage.getItem("massage_note_store_id"));
+        const speculative = hint ? startFinanceBootReads(hint.storeId, hint.role) : null;
+        const profile = await apiRequest<MeResponse>("/me");
         const selected =
           profile.memberships.find((item) => item.store.id === requestedStore) ??
           profile.memberships.find(
@@ -220,15 +277,18 @@ export function FinancePageClient() {
           ) ??
           profile.memberships[0];
         if (!active) return;
+        saveStoreBootHint(selected);
         if (!selected) {
           window.location.replace(appHref("/"));
           return;
         }
         setMe(profile);
         setMembership(selected);
-        const current = await apiRequest<CurrentBusinessDay>(
-          `/stores/${selected.store.id}/business-days/current`,
-        );
+        // The business day and the manager's members/catalog/store are independent: read them together.
+        const reads = speculative && bootHintMatches(hint, selected)
+          ? speculative
+          : startFinanceBootReads(selected.store.id, selected.role);
+        const current = await reads.current;
         if (!active) return;
         setDay(current);
         setSummaryMonth(current.businessDate.slice(0, 7));
@@ -240,12 +300,8 @@ export function FinancePageClient() {
             ? requestedDate
             : current.businessDate,
         );
-        if (selected.role !== "EMPLOYEE") {
-          const [nextMembers, nextCatalog, nextStoreDetails] = await Promise.all([
-            apiRequest<StoreMember[]>(`/stores/${selected.store.id}/members`),
-            apiRequest<CatalogResponse>(`/stores/${selected.store.id}/catalog`),
-            apiRequest<StoreDetails>(`/stores/${selected.store.id}`),
-          ]);
+        if (reads.manager) {
+          const [nextMembers, nextCatalog, nextStoreDetails] = await reads.manager;
           if (!active) return;
           setMembers(nextMembers);
           setCatalog(nextCatalog);
@@ -286,6 +342,7 @@ export function FinancePageClient() {
     if (tab !== "summary") {
       setSummary(null);
       setDetails(null);
+      setSummaryGeneration(0);
       return;
     }
     if (!membership || !summaryMonth) return;
@@ -327,11 +384,11 @@ export function FinancePageClient() {
       await action();
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
-        await Promise.allSettled([loadCash(), loadClosing()]);
+        await Promise.allSettled([loadCash(), loadClosingPreview()]);
       }
       throw caught;
     }
-    await Promise.all([loadCash(), loadClosing()]);
+    await Promise.all([loadCash(), loadClosingPreview()]);
   }
 
   async function closeBusinessDay(mode: "normal" | "cash" | "force") {
@@ -428,6 +485,7 @@ export function FinancePageClient() {
           month={summaryMonth}
           highlightFilter={summaryHighlightFilter}
           summary={summary}
+          requestGeneration={summaryGeneration}
           loading={summaryLoading}
           failed={summaryFailed}
           busy={busy}
@@ -443,6 +501,8 @@ export function FinancePageClient() {
           {summary && <EmployeeSubtotalSection
             storeId={membership.store.id}
             summary={summary}
+            deliveries={summaryDeliveries.deliveries}
+            loadDeliveries={summaryDeliveries.loadDeliveries}
             ownerPhone={ownerPhone}
             canSend={canManage}
             busy={busy}
@@ -556,7 +616,7 @@ export function FinancePageClient() {
           onSaved={() => setNotice("记工修改已保存")}
           onDeleted={() => setNotice("记工已删除")}
           onChanged={async () => {
-            await Promise.all([loadCash(), loadClosing()]);
+            await Promise.all([loadCash(), loadClosingPreview()]);
           }}
         />
       )}

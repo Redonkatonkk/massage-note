@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { apiRequest } from "../../lib/api";
@@ -37,8 +37,9 @@ function summary(month = "2026-10", end = "22", turnover = 12501): FinanceSummar
   };
 }
 const onMonthChange = vi.fn(), onViewDetails = vi.fn(), onRetry = vi.fn(), onQuery = vi.fn();
-async function render(data: FinanceSummaryResponse | null = summary(), month = "2026-10", failed = false, canViewStoreTrend = true, highlightFilter: FinanceSummaryResponse["filters"]["highlightFilter"] = "ALL") {
-  await act(async () => root.render(<MonthlySummaryDashboard storeId="store" today="2026-10-22" month={month} highlightFilter={highlightFilter} summary={data} loading={!data && !failed} failed={failed} busy={false} canViewStoreTrend={canViewStoreTrend} onMonthChange={onMonthChange} onViewDetails={onViewDetails} onRetry={onRetry} onQuery={onQuery}><section data-subtotal>Employee subtotal</section></MonthlySummaryDashboard>));
+// The page bumps the generation each time it starts loading the main summary.
+async function render(data: FinanceSummaryResponse | null = summary(), month = "2026-10", failed = false, canViewStoreTrend = true, highlightFilter: FinanceSummaryResponse["filters"]["highlightFilter"] = "ALL", generation = 1) {
+  await act(async () => root.render(<MonthlySummaryDashboard storeId="store" today="2026-10-22" month={month} highlightFilter={highlightFilter} summary={data} requestGeneration={generation} loading={!data && !failed} failed={failed} busy={false} canViewStoreTrend={canViewStoreTrend} onMonthChange={onMonthChange} onViewDetails={onViewDetails} onRetry={onRetry} onQuery={onQuery}><section data-subtotal>Employee subtotal</section></MonthlySummaryDashboard>));
 }
 const click = async (element: Element) => act(async () => { element.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
 
@@ -192,7 +193,7 @@ it("ignores an earlier comparison that resolves after a different month is selec
   request.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve as typeof resolveOld; }));
   await render();
   request.mockResolvedValueOnce(summary("2026-07", "31", 20000));
-  await render(summary("2026-08", "31", 40000), "2026-08");
+  await render(summary("2026-08", "31", 40000), "2026-08", false, true, "ALL", 2);
   await act(async () => resolveOld(summary("2026-09", "22", 100)));
   expect(container.querySelector(".monthly-finance__metrics")!.textContent).toContain("+100.0%");
   expect(container.querySelector(".monthly-finance__metrics")!.textContent).not.toContain("+39,900");
@@ -255,4 +256,47 @@ it("keeps average failures separate from financial totals and retries only avera
   await click([...container.querySelectorAll("button")].find(button => button.textContent === "Retry averages")!);
   expect(request).toHaveBeenCalledTimes(count + 1);
   expect(container.querySelectorAll(".analytics-hit")[1]!.getAttribute("aria-label")).toContain("$34.56");
+});
+
+it("starts the comparisons with the main summary instead of waiting for it, once per load generation", async () => {
+  await render(null, "2026-10", false, true, "ALL", 0);
+  expect(request).not.toHaveBeenCalled();
+  await render(null, "2026-10", false, true, "ALL", 1);
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(request.mock.calls.map(([path]) => new URL(String(path), "http://local").searchParams.get("dateFrom"))).toEqual(["2026-09-01", "2026-08-01", "2026-09-01"]);
+  expect(container.querySelector(".monthly-finance__metrics")!.textContent).not.toContain("$125.01");
+  // The main summary arriving for the same load does not repeat them.
+  await render(summary(), "2026-10", false, true, "ALL", 1);
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(container.querySelector(".monthly-finance__metrics")!.textContent).toContain("+25.0%");
+  // A month change waits for the page to start the matching load, then reads each comparison once.
+  request.mockClear();
+  await render(null, "2026-09", false, true, "ALL", 1);
+  expect(request).not.toHaveBeenCalled();
+  await render(null, "2026-09", false, true, "ALL", 2);
+  expect(request).toHaveBeenCalledTimes(3);
+  // A repeated query or retry of the same month reloads them too.
+  request.mockClear();
+  await render(null, "2026-09", false, true, "ALL", 3);
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("applies comparisons and averages when StrictMode re-runs the mount effect with a started generation", async () => {
+  const element = (data: FinanceSummaryResponse | null) => <StrictMode><MonthlySummaryDashboard storeId="store" today="2026-10-22" month="2026-10" highlightFilter="ALL" summary={data} requestGeneration={1} loading={!data} failed={false} busy={false} canViewStoreTrend onMonthChange={onMonthChange} onViewDetails={onViewDetails} onRetry={onRetry} onQuery={onQuery} /></StrictMode>;
+  await act(async () => root.render(element(null)));
+  // One request per path, even though StrictMode mounts, cleans up and re-runs the effect.
+  expect(request).toHaveBeenCalledTimes(3);
+  await act(async () => root.render(element(summary())));
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(container.textContent).not.toContain("Loading comparison…");
+  expect(container.textContent).not.toContain("Loading 30-day average revenue…");
+  expect(container.querySelector(".monthly-finance__metrics")!.textContent).toContain("+25.0%");
+});
+
+it("shows a comparison failure under StrictMode instead of loading forever", async () => {
+  request.mockImplementation(async path => { throw new Error(String(path).includes("/analytics") ? "Averages offline" : "Offline"); });
+  await act(async () => root.render(<StrictMode><MonthlySummaryDashboard storeId="store" today="2026-10-22" month="2026-10" highlightFilter="ALL" summary={summary()} requestGeneration={1} loading={false} failed={false} busy={false} canViewStoreTrend onMonthChange={onMonthChange} onViewDetails={onViewDetails} onRetry={onRetry} onQuery={onQuery} /></StrictMode>));
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(container.textContent).toContain("Monthly comparison is unavailable: Offline");
+  expect(container.textContent).toContain("Average revenue is unavailable: Averages offline");
 });

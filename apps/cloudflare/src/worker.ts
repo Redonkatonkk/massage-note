@@ -1,7 +1,9 @@
 import { DEFAULT_LOCALE, isAppLocale, LOCALE_COOKIE, type AppLocale } from "../../web/lib/locale.ts";
 import { shareSecurityHeaders, webSecurityHeaders } from "../../web/lib/security-headers.ts";
 import { findApiRoute } from "./api-routes.mts";
-import { ApiHttpError, apiError, readDeviceTime } from "./api-http.mts";
+import { apiRateLimitRule } from "../../../packages/contracts/src/rate-limit.ts";
+import { ApiHttpError, apiError, readDeviceTime, unchangedResponseHeader } from "./api-http.mts";
+import { prefetchSessionVerification } from "./identity-d1.mts";
 import { isRateLimited } from "./rate-limit.ts";
 import { scheduleClosings } from "./closing-scheduler.mts";
 import { scheduleDispatchSms } from "./dispatch-scheduler.mts";
@@ -68,6 +70,22 @@ async function serveDocument(request: Request, pathname: string, assets: Fetcher
   return new Response(content.body, { status: missing ? 404 : content.status, headers });
 }
 
+/**
+ * Whether the Worker may start the session verification while the rate limiter answers. Only rate-limited requests have
+ * a limiter round trip to overlap, and only store and account routes always verify the browser's session cookie: never
+ * the auth routes (login, logout and revocation use other AuthProcessor paths), public shares, health, or the bearer-only
+ * agent and LangBot routes. A cross-site request is rejected by its handler before authentication, so it is left out too.
+ * Realtime connects (`events`) are long-lived, so overlapping saves nothing that matters, while a limited client retries
+ * them every second: a prefetch would spend an AuthProcessor request on each of those 429s.
+ */
+function prefetchesSession(request: Request, url: URL, path: string, agentRequest: boolean) {
+  const rule = apiRateLimitRule(request.method, path);
+  if (agentRequest || !rule || rule.name === "events") return false;
+  if (!path.startsWith("/api/v1/stores/") && !path.startsWith("/api/v1/me/")) return false;
+  const origin = request.headers.get("Origin");
+  return (!origin || origin === url.origin) && request.headers.get("Sec-Fetch-Site") !== "cross-site";
+}
+
 async function handleApi(request: Request, url: URL, env: Env, execution?: ExecutionContext) {
   const supplied = request.headers.get("X-Request-Id");
   const requestId = supplied && /^[A-Za-z0-9._:-]{8,128}$/.test(supplied) ? supplied : crypto.randomUUID();
@@ -87,19 +105,25 @@ async function handleApi(request: Request, url: URL, env: Env, execution?: Execu
     if (route && write && !agentRequest && request.headers.get("Origin") !== url.origin) {
       throw new ApiHttpError(403, "CSRF_ORIGIN_REJECTED", "请求来源不受信任，请刷新页面后重试");
     }
+    const sessionCookieName = env.SESSION_COOKIE_NAME ?? "massage_note_session";
+    // Starts no D1 read: the limiter still answers before any handler runs, and a 429 or 503 wins over the auth result.
+    const sessionVerification = route && prefetchesSession(request, url, path, agentRequest === true)
+      ? prefetchSessionVerification(request, sessionCookieName, env.AUTH_PROCESSOR) : undefined;
     const limited = await isRateLimited(request, path, env.RATE_LIMIT).catch(() => {
       throw new ApiHttpError(503, "RATE_LIMIT_UNAVAILABLE", "服务暂时不可用，请稍后再试");
     });
     if (limited) throw new ApiHttpError(429, "RATE_LIMITED", "操作过于频繁，请稍后再试");
     if (!route) throw new ApiHttpError(404, "HTTP_404", "没有找到请求的内容");
     response = await route.handler({ request, requestId, params: route.params, database: env.DB,
-      sessionCookieName: env.SESSION_COOKIE_NAME ?? "massage_note_session", webOrigin: env.WEB_ORIGIN, authProcessor: env.AUTH_PROCESSOR, dispatchRotationStoreId: env.DISPATCH_ROTATION_STORE_ID,
+      sessionCookieName, sessionVerification, webOrigin: env.WEB_ORIGIN, authProcessor: env.AUTH_PROCESSOR, dispatchRotationStoreId: env.DISPATCH_ROTATION_STORE_ID,
       realtime: env.REALTIME, notifyStore, deviceTime: readDeviceTime(request), env: env as unknown as Readonly<Record<string, unknown>> });
-    if (response.ok && write && route.params.storeId) notifyStore(route.params.storeId);
+    // A route that committed nothing marks its response; every other successful store write wakes the realtime room.
+    if (response.ok && write && route.params.storeId && !response.headers.has(unchangedResponseHeader)) notifyStore(route.params.storeId);
   } catch (error) {
     response = apiError(error, requestId);
   }
   const headers = new Headers(response.headers);
+  headers.delete(unchangedResponseHeader);
   headers.set("X-Request-Id", requestId);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");

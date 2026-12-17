@@ -234,7 +234,8 @@ it("rolls the job back when the agent goes offline before the job is committed",
   });
   expect(await errorCode(await queue(input, randomUUID(), "summary-owner", racing))).toMatchObject({ status: 409, code: "SETTLEMENT_DELIVERY_AGENT_OFFLINE" });
   expect(revoked).toBe(true);
-  expect(seen).toEqual([6, 9, 6]);
+  // The first pass reads the write epoch in its state batch (6 + 1); the retry reuses it.
+  expect(seen).toEqual([7, 9, 6]);
   expect(await counts()).toEqual({ deliveries: 4, audits: 4, outbox: 4 });
   expect((await heartbeat(true)).status).toBe(201);
 });

@@ -56,14 +56,24 @@ it("shares a connection, coalesces writes, and requires REST success plus live e
   source.onopen?.();
   await vi.advanceTimersByTimeAsync(250);
   expect(state).not.toHaveBeenLastCalledWith("已同步");
+  source.emit("store.changed", { reason: "resync" });
   source.emit("heartbeat");
+  await vi.advanceTimersByTimeAsync(0);
   expect(state).toHaveBeenLastCalledWith("已同步");
-  refresh.mockClear(); other.mockClear();
-  for (let i = 0; i < 10; i++) source.emit("store.changed", { entityType: "work_record", businessDate: "2026-09-17" });
   await vi.advanceTimersByTimeAsync(250);
+  refresh.mockClear(); other.mockClear();
+  // The first change after a quiet window is read at once; the rest of the burst joins one trailing read.
+  for (let i = 0; i < 10; i++) source.emit("store.changed", { entityType: "work_record", businessDate: "2026-09-17" });
   expect(refresh).toHaveBeenCalledOnce();
   expect(other).toHaveBeenCalledOnce();
-  expect(refresh.mock.calls[0]![0].full).toBe(false);
+  expect(refresh.mock.calls[0]![0]).toEqual({ full: false, changes: [{ entityType: "work_record", businessDate: "2026-09-17" }] });
+  await vi.advanceTimersByTimeAsync(250);
+  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(other).toHaveBeenCalledTimes(2);
+  expect(refresh.mock.calls[1]![0].full).toBe(false);
+  expect(refresh.mock.calls[1]![0].changes).toHaveLength(9);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(refresh).toHaveBeenCalledTimes(2);
 });
 
 it("uses a same-origin WebSocket, refreshes after reconnect and falls back to SSE if the upgrade fails", async () => {
@@ -131,7 +141,7 @@ it("suspends in background and offline, resumes with a full read", async () => {
 
 it("date-panel subscriptions and remounts only initialize the new listener", async () => {
   const { channel, source, refresh, state } = subscribe();
-  source.emit("heartbeat");
+  source.emit("store.changed", { reason: "resync" });
   await vi.advanceTimersByTimeAsync(250);
   refresh.mockClear();
   const panel = vi.fn().mockResolvedValue(undefined);
@@ -154,7 +164,7 @@ it("date-panel subscriptions and remounts only initialize the new listener", asy
 
 it("replaces a silently stalled connection after ten seconds with bounded fallback reads", async () => {
   const { source, refresh, state } = subscribe();
-  source.emit("heartbeat");
+  source.emit("store.changed", { reason: "resync" });
   await vi.advanceTimersByTimeAsync(250);
   expect(state).toHaveBeenLastCalledWith("已同步");
   refresh.mockClear();
@@ -175,6 +185,7 @@ it("serializes slow reads and keeps a trailing refresh after an intervening writ
   let release!: () => void;
   const refresh = vi.fn().mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; })).mockResolvedValue(undefined);
   const { source, state } = subscribe(refresh);
+  source.emit("store.changed", { reason: "resync" });
   await vi.advanceTimersByTimeAsync(250);
   source.emit("store.changed", { entityType: "work_record" });
   await vi.advanceTimersByTimeAsync(250);
@@ -189,7 +200,7 @@ it("serializes slow reads and keeps a trailing refresh after an intervening writ
 it("failed REST reads never report synced and retry while heartbeats are healthy", async () => {
   const refresh = vi.fn().mockRejectedValueOnce(new Error("unavailable")).mockResolvedValue(undefined);
   const { source, state } = subscribe(refresh);
-  source.emit("heartbeat");
+  source.emit("store.changed", { reason: "resync" });
   await vi.advanceTimersByTimeAsync(250);
   expect(state).toHaveBeenLastCalledWith("连接中");
   for (let i = 0; i < 15; i++) { await vi.advanceTimersByTimeAsync(2000); source.emit("heartbeat"); }
@@ -273,9 +284,10 @@ it("reloads after a reconnect to a server that sends no revision confirmation", 
 it("runs a change queued just before the page was hidden once a reconnect confirms the revision", async () => {
   const { refresh, state } = subscribe(undefined, true);
   FakeSocket.instances[0]!.emit({ type: "store.changed", data: { reason: "resync", revision: 7 } });
-  await vi.advanceTimersByTimeAsync(250);
+  await vi.advanceTimersByTimeAsync(100);
   refresh.mockClear();
   const first = FakeSocket.instances[0]!;
+  // Inside the window that the resync read opened, so this change waits for the window's end.
   first.emit({ type: "store.changed", data: { entityType: "work_record", businessDate: "2026-09-17", revision: 8 } });
   // Hidden inside the 250 ms coalescing window, before the change was read.
   doc.visibilityState = "hidden";
@@ -309,4 +321,93 @@ it("reconnects a dropped SSE stream with the latest revision instead of the URL 
   next.emit("store.synced", { revision: 4 });
   await vi.advanceTimersByTimeAsync(250);
   expect(refresh).not.toHaveBeenCalled();
+});
+
+it("waits for the server's first frame before the initial read and reads exactly once after it", async () => {
+  const { source, refresh, state } = subscribe();
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(refresh).not.toHaveBeenCalled();
+  expect(state).toHaveBeenLastCalledWith("连接中");
+  source.emit("store.changed", { reason: "resync", revision: 2 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(refresh).toHaveBeenLastCalledWith({ full: true, changes: [] });
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(refresh).toHaveBeenCalledOnce();
+  expect(state).toHaveBeenLastCalledWith("已同步");
+});
+
+it("still reads when the first connection never answers or fails", async () => {
+  const silent = subscribe();
+  await vi.advanceTimersByTimeAsync(9_000);
+  expect(silent.refresh).not.toHaveBeenCalled();
+  // The ten-second stall check replaces the silent connection and reads.
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(silent.source.closed).toBe(true);
+  expect(silent.refresh).toHaveBeenCalledOnce();
+  cleanups.splice(0).forEach(fn => fn());
+
+  const failing = subscribe();
+  failing.source.onerror?.();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(failing.refresh).toHaveBeenCalledOnce();
+  expect(failing.refresh).toHaveBeenLastCalledWith({ full: true, changes: [] });
+});
+
+it("does not seed a client resync for a listener that made its own first read", async () => {
+  const selfLoaded = vi.fn().mockResolvedValue(undefined);
+  const selfState = vi.fn();
+  const channel = createStoreChannel("/events");
+  cleanups.push(channel.subscribe(selfLoaded, selfState, { initialRead: false }));
+  const source = FakeSource.instances.at(-1)!;
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(selfLoaded).not.toHaveBeenCalled();
+  // The server's opening resync still reaches it: the page's own read may predate the head the server read.
+  source.emit("store.changed", { reason: "resync", revision: 1 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(selfLoaded).toHaveBeenCalledOnce();
+  expect(selfState).toHaveBeenLastCalledWith("已同步");
+  await vi.advanceTimersByTimeAsync(250);
+
+  // A later opted-out subscriber is not drained at subscription but receives every later change.
+  const panel = vi.fn().mockResolvedValue(undefined);
+  const panelState = vi.fn();
+  cleanups.push(channel.subscribe(panel, panelState, { initialRead: false }));
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(panel).not.toHaveBeenCalled();
+  expect(panelState).toHaveBeenLastCalledWith("已同步");
+  source.emit("store.changed", { entityType: "lost_customer", businessDate: "2026-09-17", revision: 2 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(panel).toHaveBeenCalledWith({ full: false, changes: [{ entityType: "lost_customer", businessDate: "2026-09-17" }] });
+
+  // Connection loss, the reconnect's verdict and the fallback still apply to it.
+  panel.mockClear();
+  source.onerror?.();
+  await vi.advanceTimersByTimeAsync(1_000);
+  const next = FakeSource.instances.at(-1)!;
+  expect(next.url).toBe("https://fixture.test/events?revision=2");
+  next.emit("store.changed", { reason: "resync", revision: 5 });
+  await vi.advanceTimersByTimeAsync(250);
+  expect(panel).toHaveBeenCalledWith({ full: true, changes: [] });
+});
+
+it("reads the first change after a quiet window at once and starts at most one read per window", async () => {
+  const { source, refresh } = subscribe();
+  source.emit("store.changed", { reason: "resync", revision: 1 });
+  await vi.advanceTimersByTimeAsync(1_000);
+  refresh.mockClear();
+  source.emit("store.changed", { entityType: "shift", businessDate: "2026-09-17", revision: 2 });
+  expect(refresh).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(100);
+  source.emit("store.changed", { entityType: "shift", businessDate: "2026-09-17", revision: 3 });
+  await vi.advanceTimersByTimeAsync(100);
+  expect(refresh).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(50);
+  expect(refresh).toHaveBeenCalledTimes(2);
+  // The trailing read opened a new window.
+  source.emit("store.changed", { entityType: "shift", businessDate: "2026-09-17", revision: 4 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(refresh).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(250);
+  expect(refresh).toHaveBeenCalledTimes(3);
 });

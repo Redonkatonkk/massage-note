@@ -470,3 +470,57 @@ it("容器变窄时重新分配横轴，在手机宽度保留首末日期和固�
   await changeHighlight("ONLY_HIGHLIGHTED");
   expect(disconnect).toHaveBeenCalledTimes(5);
 });
+
+it("明确日期段时每日小计与分析同时请求，且每次刷新各只读一次；全部日期仍等待分析结果", async () => {
+  let releaseAnalytics: (() => void) | null = null;
+  request.mockImplementation(async path => {
+    const url = new URL(String(path), "http://localhost");
+    if (url.pathname.endsWith("/summary")) return { days: [] };
+    if (releaseAnalytics === null && url.searchParams.has("dateFrom")) await new Promise<void>(done => { releaseAnalytics = done; });
+    // The server echoes explicit dates.
+    return { ...stats(), dateFrom: url.searchParams.get("dateFrom") ?? "2026-10-07", dateTo: url.searchParams.get("dateTo") ?? "2026-10-07" };
+  });
+  await render();
+  expect(request).toHaveBeenCalledTimes(2);
+  request.mockClear();
+  await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === "最近7天")!.click());
+  // The analytics response is still pending; the summary for the same dates has already been requested.
+  const summaries = () => request.mock.calls.filter(([path]) => String(path).includes("/summary?"));
+  expect(summaries()).toHaveLength(1);
+  expect(Object.fromEntries(new URL(String(summaries()[0]![0]), "http://localhost").searchParams)).toEqual({ dateFrom: "2026-10-01", dateTo: "2026-10-07", highlightFilter: "ALL", paymentMethod: "ALL", amountType: "ALL" });
+  await act(async () => releaseAnalytics!());
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toContain("当前筛选没有每日小计");
+  request.mockClear();
+  await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === "刷新")!.click());
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(summaries()).toHaveLength(1);
+});
+
+it("分析刷新失败时丢弃同时预取的每日小计，之后点每日小计的重试会重新请求", async () => {
+  let mode: "summary-down" | "offline" | "ok" = "summary-down";
+  request.mockImplementation(async path => {
+    const url = new URL(String(path), "http://localhost");
+    if (mode === "offline") throw new Error("网络中断");
+    if (url.pathname.endsWith("/summary")) {
+      if (mode === "summary-down") throw new Error("小计离线");
+      return { days: [] };
+    }
+    return { ...stats(), dateFrom: url.searchParams.get("dateFrom") ?? "2026-10-07", dateTo: url.searchParams.get("dateTo") ?? "2026-10-07" };
+  });
+  await render();
+  await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === "最近7天")!.click());
+  const reportRetry = () => [...container.querySelectorAll("p")].find(paragraph => (paragraph.textContent ?? "").includes("小计离线") && paragraph.querySelector("button")?.textContent === "重试")?.querySelector("button");
+  expect(reportRetry()?.parentElement?.textContent).toContain("小计离线");
+  // A refresh during an outage: both the prefetched summary and the analytics read fail, so `data` stays as it was.
+  mode = "offline";
+  await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === "刷新")!.click());
+  mode = "ok";
+  request.mockClear();
+  await act(async () => reportRetry()!.click());
+  const summaries = request.mock.calls.filter(([path]) => String(path).includes("/summary?"));
+  expect(summaries).toHaveLength(1);
+  expect(Object.fromEntries(new URL(String(summaries[0]![0]), "http://localhost").searchParams)).toEqual({ dateFrom: "2026-10-01", dateTo: "2026-10-07", highlightFilter: "ALL", paymentMethod: "ALL", amountType: "ALL" });
+  expect(container.textContent).toContain("当前筛选没有每日小计");
+  expect(container.textContent).not.toContain("小计离线");
+});

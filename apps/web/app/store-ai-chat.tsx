@@ -33,6 +33,34 @@ type Preview = StorePreview | (AiPreview & { status: string });
 type Turn = { id: string; clientMessageId?: string | null; text: string; answer?: string; outcome: string; preview?: Preview | null; workflow?: "store_import"; error?: string; result?: { operation?: string } };
 type Chat = { id: string; assistantType: string; lastMessageAt: string };
 type History = { turns: Turn[]; nextBefore: string | null };
+/**
+ * The conversation list and the newest conversation's history, which the chat shows first. A failed history read
+ * keeps the list (the picker can still open another conversation) and carries its error instead.
+ */
+export type StoreAiChatStart = { chats: Chat[]; latest: { id: string; history: History } | { id: string; error: unknown } | null };
+
+// Only the id of the conversation this browser last showed per store is kept (no message content).
+const rememberedChatKey = (storeId: string) => `massage_note_ai_conversation:${storeId}`;
+
+/**
+ * Reads the conversation list and, in parallel, the history of the conversation this browser showed last. The list's
+ * newest conversation is shown; its history is read again only when it is not the remembered one.
+ */
+export async function startStoreAiChat(storeId: string, signal: AbortSignal | null = null): Promise<StoreAiChatStart> {
+  const path = `/stores/${storeId}/ai/conversations`;
+  const remembered = browserStorage.getItem(rememberedChatKey(storeId));
+  const list = apiRequest<Chat[]>(path, { signal });
+  const rememberedHistory = remembered ? apiRequest<History>(`${path}/${remembered}`, { signal }).catch(() => null) : null;
+  const chats = await list;
+  const latest = chats[0];
+  if (!latest) return { chats, latest: null };
+  try {
+    const history = (latest.id === remembered ? await rememberedHistory : null) ?? await apiRequest<History>(`${path}/${latest.id}`, { signal });
+    return { chats, latest: { id: latest.id, history } };
+  } catch (error) {
+    return { chats, latest: { id: latest.id, error } };
+  }
+}
 
 const replyComponents: Components = {
   table: function ReplyTable({ children }) {
@@ -109,8 +137,10 @@ function StoreChangeCard({ preview, busy, english, resolve }: {
   </section>;
 }
 
-export function StoreAiChat({ storeId, timezone, floating = false, entry = "work", onChanged }: {
+export function StoreAiChat({ storeId, timezone, floating = false, entry = "work", onChanged, start }: {
   storeId: string; timezone: string; floating?: boolean; entry?: "work" | "finance"; onChanged?: (() => void | Promise<void>) | undefined;
+  /** A first read already started for this store (see `startStoreAiChat`); if its list read failed, the chat reads again itself. */
+  start?: Promise<StoreAiChatStart> | undefined;
 }) {
   const { locale } = useLanguage();
   const en = locale === "en-US";
@@ -130,6 +160,8 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
   const voiceDuringComposition = useRef<string[]>([]);
   const voiceSelection = useRef<{ start: number; end: number; direction: "forward" | "backward" | "none"; scroll: number } | null>(null);
   const retry = useRef<{ conversationId: string; text: string; clientMessageId: string } | null>(null);
+  const chatsSequence = useRef(0);
+  const started = useRef(start);
   const voice = useAiVoiceInput({ storeId, conversationId: id, locale, onText: appendTranscript, onError: setError });
   const processing = turns.some(turn => turn.outcome === "PROCESSING");
   const disabled = isPortfolioDemo || busy || loading || processing;
@@ -170,18 +202,22 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
   useEffect(() => {
     if (isPortfolioDemo) return;
     const controller = new AbortController();
-    void apiRequest<Chat[]>(path, { signal: controller.signal }).then(async saved => {
+    const sequence = ++chatsSequence.current;
+    const given = started.current?.catch(() => null);
+    started.current = undefined;
+    void Promise.resolve(given).then(value => value ?? startStoreAiChat(storeId, controller.signal)).then(({ chats: saved, latest }) => {
       if (controller.signal.aborted) return;
-      setChats(saved);
-      const latest = saved[0];
-      if (latest) {
-        const history = await apiRequest<History>(`${path}/${latest.id}`, { signal: controller.signal });
-        if (!controller.signal.aborted) { setId(latest.id); updateHistory(history); }
-      }
+      if (sequence === chatsSequence.current) setChats(saved);
+      if (latest && "error" in latest) throw latest.error;
+      if (latest) { setId(latest.id); updateHistory(latest.history); }
     }).catch(caught => { if (!controller.signal.aborted) setError(errorMessage(caught)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [path]);
+  }, [storeId]);
+
+  useEffect(() => {
+    if (id && !isPortfolioDemo) browserStorage.setItem(rememberedChatKey(storeId), id);
+  }, [storeId, id]);
 
   useEffect(() => {
     if (!processing || busy || !id) return;
@@ -201,10 +237,21 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
     finally { setBusy(false); }
   }
 
+  // The list only feeds the history picker: it is refreshed in the background, and an older answer never replaces a newer one.
+  function refreshChats() {
+    const sequence = ++chatsSequence.current;
+    void apiRequest<Chat[]>(path).then(value => { if (sequence === chatsSequence.current) setChats(value); }).catch(() => undefined);
+  }
+
+  // Data the assistant changed is reloaded without holding the chat; a failed reload is still shown.
+  function notifyChanged() {
+    void Promise.resolve().then(() => onChanged?.()).catch(caught => setError(errorMessage(caught)));
+  }
+
   async function open(startNew: boolean) {
     const selected = await apiRequest<{ id: string }>(path, { method: "POST", body: { startNew } });
     setId(selected.id);
-    setChats(await apiRequest<Chat[]>(path));
+    refreshChats();
     return selected.id;
   }
 
@@ -232,7 +279,7 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
       }
       setTurns(current => [...current.filter(turn => turn.id !== finished.id), finished]);
       requestAnimationFrame(() => scrollConversationToEnd(listRef.current));
-      if (finished.result?.operation) await onChanged?.();
+      if (finished.result?.operation) notifyChanged();
     });
     setPending("");
   }
@@ -241,6 +288,8 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
     await action(async () => {
       const preview = turns.find(turn => turn.preview?.previewId === previewId)?.preview;
       const route = `${path}/${id}/previews/${previewId}`;
+      let failure: { reason: unknown } | null = null;
+      let changed: Promise<unknown> = Promise.resolve();
       try {
         if (confirm) {
           await apiRequest(`${route}/confirm`, { method: "POST", body: { confirm: true, locale, confirmName } });
@@ -249,13 +298,21 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
             window.location.replace(appHref("/"));
             return;
           }
-          await onChanged?.();
+          changed = Promise.resolve().then(() => onChanged?.());
         } else {
           await apiRequest(`${route}?locale=${locale}`, { method: "DELETE" });
         }
-      } finally {
-        if (preview?.operation !== "store_delete" || !confirm) updateHistory(await apiRequest<History>(`${path}/${id}`));
+      } catch (caught) {
+        failure = { reason: caught };
+        // A failed store deletion is not followed by a history read, as before.
+        if (preview?.operation === "store_delete" && confirm) throw caught;
       }
+      // The history is always read again after a confirm or cancel, beside the page reload.
+      const [change, history] = await Promise.allSettled([changed, apiRequest<History>(`${path}/${id}`)]);
+      if (history.status === "fulfilled") updateHistory(history.value);
+      if (failure) throw failure.reason;
+      if (change.status === "rejected") throw change.reason;
+      if (history.status === "rejected") throw history.reason;
     });
   }
 

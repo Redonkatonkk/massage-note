@@ -82,3 +82,23 @@ it("最多保留十二个月，页面长期使用时缓存有界", async () => {
   expect(cache.peek("store", "2026-01")).toBeUndefined();
   expect(cache.peek("store", "2027-01")).toEqual(marks);
 });
+
+it("保存后本地标记营业日：已有数据才标记，在途或已日结不标记，后续读取不再请求", async () => {
+  const cache = createBusinessDateCalendarCache();
+  const fetchDates = vi.fn().mockResolvedValue(marks);
+  expect(cache.markOpen("store", "2026-10-05")).toBe(true);
+  expect(cache.peek("store", "2026-10")).toBeUndefined();
+  await cache.load("store", "2026-10", fetchDates);
+  expect(cache.markOpen("store", "2026-10-05")).toBe(true);
+  expect(cache.markOpen("store", "2026-10-02")).toBe(true);
+  expect(cache.peek("store", "2026-10")!.dates).toEqual(["2026-10-01", "2026-10-05"]);
+  expect(await cache.load("store", "2026-10", fetchDates)).toEqual({ ...marks, dates: ["2026-10-01", "2026-10-05"] });
+  expect(fetchDates).toHaveBeenCalledOnce();
+
+  let resolve!: (data: OpenWorkDatesResponse) => void;
+  const loading = cache.load("store", "2026-11", () => new Promise(done => { resolve = done; }));
+  await Promise.resolve();
+  expect(cache.markOpen("store", "2026-11-03")).toBe(false);
+  resolve({ dates: [], closedDates: [] });
+  await loading;
+});

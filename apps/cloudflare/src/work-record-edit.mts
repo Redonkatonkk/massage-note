@@ -11,10 +11,10 @@ import { auditMutation, auditRowChange } from "./audit-d1.mts";
 import { ensureBoardMembership, requireOpenDay } from "./board-d1.mts";
 import { cashSettlementMoney } from "./cash-settlement-values.mts";
 import { camelize, moneyProjection } from "./d1-values.mts";
-import { assertOneChanged, executeStoreCommand } from "./store-command.mts";
+import { assertOneChanged, commandVersionFrom, commandVersionStatement, executeStoreCommand } from "./store-command.mts";
 import { activeMembershipRequired, confirmStoreScope, currentStoreScope, type StoreScope } from "./store-scope.mts";
 import { closedWorkDay, insertWorkRow, prepareWorkRecordCreate } from "./work-record-create.mts";
-import { guardProvider, priceEditedRecord, readEditPricing, requireProvider } from "./work-record-edit-pricing.mts";
+import { catalogIds, guardProvider, priceEditedRecord, readEditPricing, requireProvider } from "./work-record-edit-pricing.mts";
 import {
   assertHandoffBalance, editedFinance, editDates, endForEdit, handoffAudits, handoffChange, pendingWorkPayment,
   workEditAuditSnapshot, type WorkRecordBody,
@@ -31,6 +31,8 @@ interface EditCommand {
   handoffSplit?: HandoffSplitInput | null | undefined;
 }
 type CashTarget = { date: string; member: string; before: CashSettlementAmounts | null; after: CashSettlementAmounts | null };
+type EditPricing = Awaited<ReturnType<typeof readEditPricing>>;
+type Settled<T> = { value: T } | { error: unknown };
 const relationTables = ["work_record_service_snapshots", "work_record_addon_snapshots", "work_record_discount_snapshots", "payment_breakdowns"] as const;
 
 function toColumns(row: Row) {
@@ -65,6 +67,84 @@ function cashTargets(previous: Row | null, next: Row, before: WorkRecordBody, af
   add(previous, before, "before");
   add(next, after, "after");
   return [...targets.values()];
+}
+
+const closedDaysSql = `SELECT business_date FROM business_day_closings
+  WHERE store_id = ? AND status = 'CLOSED' AND business_date IN (SELECT value FROM json_each(?))`;
+const settledCashSql = `SELECT c.*, ${moneyProjection("c", cashSettlementMoney)} FROM daily_cash_settlements c
+  WHERE c.store_id = ? AND c.business_date = ? AND c.membership_id = ? AND c.status = 'SETTLED' AND c.deleted_at IS NULL`;
+const cashKey = (date: string, member: string) => `${date}:${member}`;
+
+function zeroPayment(payment: ConfirmedPayment) {
+  return [payment.cashServiceCents, payment.cardServiceCents, payment.giftCardServiceCents,
+    payment.cashTipCents, payment.cardTipCents, payment.giftCardTipCents].every(value => value === 0);
+}
+
+/**
+ * Everything the edit reads after the record itself, known as soon as the record is: the dates, the pricing inputs, the
+ * closing days to check (the work dates plus the only possible handoff posting date) and the cash settlements the final
+ * record can touch. These reads join the pricing batch, so pricing, closings and cash take one round trip. `key` names
+ * the inputs of that batch, so a batch read ahead of time is used only when the real record asks for exactly the same.
+ */
+function editReadPlan(context: ApiContext, scope: StoreScope, record: WorkRecordBody, original: Row, created: boolean, command: EditCommand, now: string) {
+  const { details, payment, handoffSplit } = command;
+  const dates = editDates(context, record, details);
+  const start = dates.start.toISOString();
+  const workDates = [...new Set([dates.originalDate, dates.workDate])];
+  const today = businessDateFor({ startAt: context.deviceTime?.now ?? now, timezone: dates.timezone });
+  const priorPaid = original.handoff_paid_business_date as string | null;
+  // The handoff posting date the payment branch can check: see the zero branch and handoffChange.
+  const posting = !payment ? null : zeroPayment(payment) || handoffSplit === null ? priorPaid
+    : handoffSplit === undefined ? null : priorPaid ?? today;
+  const closingDates = [...new Set([...workDates, ...(posting ? [posting] : [])])];
+  const memberId = details.employeeMembershipId ?? record.employeeMembershipId;
+  const recipient = handoffSplit?.recipientMembershipId ?? null;
+  // The same targets cashTargets() derives: the original when it was confirmed, the final record when it will be.
+  const finalStatus = payment ? (zeroPayment(payment) ? "PENDING_PAYMENT" : "CONFIRMED") : original.status;
+  const cash = new Map<string, { date: string; member: string }>();
+  if (!created && original.status === "CONFIRMED") {
+    const target = { date: original.business_date as string, member: original.employee_membership_id as string };
+    cash.set(cashKey(target.date, target.member), target);
+  }
+  if (finalStatus === "CONFIRMED") cash.set(cashKey(dates.workDate, memberId), { date: dates.workDate, member: memberId });
+  const cashTargets = [...cash.values()];
+  return {
+    dates, start, workDates, today, closingDates, cashTargets,
+    key: JSON.stringify([memberId, catalogIds(record, details), start, recipient, closingDates, [...cash.keys()]]),
+    read: () => readEditPricing(context, scope, record, details, start, recipient, [
+      context.database.prepare(closedDaysSql).bind(scope.storeId, JSON.stringify(closingDates)),
+      ...cashTargets.map(target => context.database.prepare(settledCashSql).bind(scope.storeId, target.date, target.member)),
+    ]),
+  };
+}
+
+/**
+ * The created record as editDates and readEditPricing see it, derived from the create input alone (see prepareWorkRecordCreate).
+ * Null when nothing should be read ahead, including a create that prepareWorkRecordCreate will refuse from local facts alone
+ * (an employee writing another business day), so that refused request does not spend a pricing read.
+ */
+function createdRecordAhead(context: ApiContext, scope: StoreScope, create: CreateWorkRecordInput, now: string) {
+  if (create.isPlaceholder) return null;
+  const timezone = context.deviceTime?.timezone ?? scope.timezone;
+  const startAt = new Date(create.startAt);
+  const date = businessDateFor({ timezone, startAt });
+  const today = businessDateFor({ timezone, startAt: context.deviceTime?.now ?? new Date(now) });
+  if (!canWriteWorkRecord({ role: scope.role, isCurrentBusinessDay: today === date, isDayClosed: false })) return null;
+  const service = create.durationMinutes === undefined && create.serviceItemId ? { sourceServiceItemId: create.serviceItemId } : null;
+  const record = { employeeMembershipId: create.employeeMembershipId, businessDate: `${date}T00:00:00.000Z`, startAt: startAt.toISOString(),
+    storeTimezoneSnapshot: timezone, serviceSnapshot: service, addonSnapshots: [], discountSnapshots: [] } as unknown as WorkRecordBody;
+  const original: Row = { status: "PENDING_PAYMENT", business_date: date, employee_membership_id: create.employeeMembershipId,
+    handoff_paid_business_date: null };
+  return { record, original };
+}
+
+function settle<T>(promise: Promise<T>): Promise<Settled<T>> {
+  return promise.then(value => ({ value }), (error: unknown) => ({ error }));
+}
+
+function settledValue<T>(result: Settled<T>): T {
+  if ("error" in result) throw result.error;
+  return result.value;
 }
 
 function syncSnapshots(context: ApiContext, scope: StoreScope, table: string, id: string, transactionId: string,
@@ -111,36 +191,54 @@ async function editWorkRecord(context: ApiContext, id: string, command: EditComm
   const route = kind === "detailed" ? "work-records/detailed" : kind === "save" ? "work-records/:recordId/save" : "work-records/:recordId";
   const selection = { sql: "SELECT * FROM work_records WHERE store_id = ? AND id = ?", args: [scope.storeId, id], order: "r.id" };
   const transactionId = crypto.randomUUID();
+  const versionScope = `work-record:${id}`;
   let workDates: string[] = [];
   let postingDate: string | null = null;
 
   return executeStoreCommand(context, scope, route, kind === "detailed" ? payload : { recordId: id, input: payload },
     kind === "detailed" ? 201 : 200, async now => {
+      // A detailed create's pricing reads depend only on its input, so they run alongside the create's own reads. They are
+      // used only when the created record asks for exactly the same reads, and their errors surface where they always did.
+      let ahead: { key: string; result: Promise<Settled<EditPricing>> } | null = null;
+      const aheadRecord = command.create && createdRecordAhead(context, scope, command.create, now);
+      if (aheadRecord) {
+        try {
+          const plan = editReadPlan(context, scope, aheadRecord.record, aheadRecord.original, true, command, now);
+          ahead = { key: plan.key, result: settle(plan.read()) };
+        } catch {
+          ahead = null;
+        }
+      }
       const created = command.create ? await prepareWorkRecordCreate(context, scope, command.create, id, now, transactionId) : null;
-      const results = created ? null : await database.batch<Row>([confirmStoreScope(database, scope), ...workRecordQueries(database, selection)]);
+      // The command version is read with the record: every commit under work-record:<id> also moves the record version
+      // that the UPDATE below guards. A detailed create's scope holds the UUID generated for this request, so it is 0.
+      const results = created ? null : await database.batch<Row>([
+        confirmStoreScope(database, scope), ...workRecordQueries(database, selection), commandVersionStatement(database, versionScope),
+      ]);
       if (results && !results[0]?.results.length) activeMembershipRequired();
+      const expectedVersion = results ? commandVersionFrom(results[6]!) : 0;
       const flat = created?.record ?? results?.[1]?.results[0];
-      const record = (created?.body ?? (results && workRecordsFromResults(results.slice(1))[0])) as WorkRecordBody | undefined;
+      const record = (created?.body ?? (results && workRecordsFromResults(results.slice(1, 6))[0])) as WorkRecordBody | undefined;
       if (!flat || !record || flat.deleted_at !== null) workRecordNotFound();
       const original = workRecordImage(flat);
       if (original.status === "PLACEHOLDER") throw new ApiHttpError(400, "PLACEHOLDER_READ_ONLY", "占位不包含记工或付款信息，只能删除或恢复");
       if (!record.serviceSnapshot && original.status !== "PENDING_PAYMENT") {
         throw new ApiHttpError(409, "SERVICE_SNAPSHOT_MISSING", "记工缺少主要项目快照，无法修改");
       }
-      const dates = editDates(context, record, details);
-      const start = dates.start.toISOString();
-      workDates = [...new Set([dates.originalDate, dates.workDate])];
-      const today = businessDateFor({ startAt: context.deviceTime?.now ?? now, timezone: dates.timezone });
-      const readClosedDays = (days: string[]) => database.prepare(`SELECT business_date FROM business_day_closings
-        WHERE store_id = ? AND status = 'CLOSED' AND business_date IN (SELECT value FROM json_each(?))`)
+      const plan = editReadPlan(context, scope, record, original, created !== null, command, now);
+      const { dates, start, today } = plan;
+      workDates = plan.workDates;
+      const readClosedDays = (days: string[]) => database.prepare(closedDaysSql)
         .bind(scope.storeId, JSON.stringify(days)).all<{ business_date: string }>();
-      const inputs = await readEditPricing(context, scope, record, details, start, command.handoffSplit?.recipientMembershipId ?? null);
+      const inputs = ahead?.key === plan.key ? settledValue(await ahead.result) : await plan.read();
       const { employee, store } = inputs;
       const payerChanged = employee.id !== record.employeeMembershipId;
       if (payerChanged && original.handoff_amount_cents != null && command.handoffSplit === undefined) {
         throw new ApiHttpError(409, "HANDOFF_PAYER_CHANGED", "修改所属人员时，请同时更正或清除接手分成");
       }
-      const closed = new Set((await readClosedDays(workDates)).results.map(row => row.business_date));
+      const closed = new Set(inputs.extra[0]!.results.map(row => row.business_date as string));
+      const postingClosed = async (date: string) => plan.closingDates.includes(date) ? closed.has(date)
+        : (await readClosedDays([date])).results.length > 0;
       for (const date of workDates) {
         if (closed.has(date)) closedWorkDay(date);
         if (!canWriteWorkRecord({ role: scope.role, isCurrentBusinessDay: today === date, isDayClosed: false })) {
@@ -185,13 +283,12 @@ async function editWorkRecord(context: ApiContext, id: string, command: EditComm
       let paymentAudit: D1PreparedStatement[] = [];
       let confirm = false;
       if (payment) {
-        const zero = [payment.cashServiceCents, payment.cardServiceCents, payment.giftCardServiceCents,
-          payment.cashTipCents, payment.cardTipCents, payment.giftCardTipCents].every(value => value === 0);
+        const zero = zeroPayment(payment);
         const priorPaidDate = original.handoff_paid_business_date as string | null;
         if (zero) {
           if (command.handoffSplit) paymentRequired();
           postingDate = priorPaidDate;
-          if (postingDate && (await readClosedDays([postingDate])).results.length) paidDayClosed(postingDate);
+          if (postingDate && await postingClosed(postingDate)) paidDayClosed(postingDate);
           final = { ...edited, ...pendingWorkPayment(), version: details.version + 2 };
           nextPayment = null;
           paymentAudit = auditMutation(context, scope, { action: "work_record.payment_pending", entityType: "work_record",
@@ -203,7 +300,7 @@ async function editWorkRecord(context: ApiContext, id: string, command: EditComm
             giftCardIsOnline: isGiftCardUsername(payment.giftCardSerialNumber) };
           const handoff = handoffChange(original, edited, command.handoffSplit, today, employee.role);
           postingDate = handoff.guardDate;
-          if (postingDate && (await readClosedDays([postingDate])).results.length) paidDayClosed(postingDate);
+          if (postingDate && await postingClosed(postingDate)) paidDayClosed(postingDate);
           if (handoff.validateRecipient) extraGuards.push(guardProvider(database, scope.storeId, requireProvider(inputs.recipient)));
           const withHandoff = { ...edited, ...handoff.fields };
           const finance = computeWorkPayment(responseFor(withHandoff, previousPayment), normalized);
@@ -228,15 +325,13 @@ async function editWorkRecord(context: ApiContext, id: string, command: EditComm
       if (postingDate && !workDates.includes(postingDate)) extraGuards.push(requireOpenDay(database, scope.storeId, postingDate));
       const body = responseFor(final, nextPayment);
       const targets = cashTargets(created ? null : original, final, record, body);
-      const cashResults = targets.length ? await database.batch<Row>([
-        database.prepare("SELECT payroll_payout_rules FROM stores WHERE id = ?").bind(scope.storeId),
-        ...targets.map(target => database.prepare(`SELECT c.*, ${moneyProjection("c", cashSettlementMoney)} FROM daily_cash_settlements c
-          WHERE c.store_id = ? AND c.business_date = ? AND c.membership_id = ? AND c.status = 'SETTLED' AND c.deleted_at IS NULL`)
-          .bind(scope.storeId, target.date, target.member)),
-      ]) : [];
-      const rules = (cashResults[0]?.results[0]?.payroll_payout_rules ?? null) as string | null;
+      const targetKeys = targets.map(target => cashKey(target.date, target.member));
+      const prefetched = JSON.stringify(targetKeys) === JSON.stringify(plan.cashTargets.map(target => cashKey(target.date, target.member)));
+      const cashResults = prefetched ? inputs.extra.slice(1) : targets.length
+        ? await database.batch<Row>(targets.map(target => database.prepare(settledCashSql).bind(scope.storeId, target.date, target.member))) : [];
+      const rules = inputs.payoutRules;
       const cashStatements = targets.flatMap((target, index) => {
-        const settled = cashResults[index + 1]?.results[0] ?? null;
+        const settled = cashResults[index]?.results[0] ?? null;
         return [guardCashSettlement(context, scope, target.date, target.member, settled),
           ...(settled ? reopenCashSettlement(context, scope, settled, target.before, target.after, rules, now, transactionId) : [])];
       });
@@ -249,7 +344,7 @@ async function editWorkRecord(context: ApiContext, id: string, command: EditComm
       ];
       const nextRelations = [serviceRow ? [serviceRow] : [], addonsRows, discountsRows, nextPayment ? [nextPayment] : []];
       return {
-        versionScope: `work-record:${id}`, body,
+        versionScope, expectedVersion, body,
         statements: [
           ...(created?.guards ?? []), ...workDates.map(date => requireOpenDay(database, scope.storeId, date)),
           ...inputs.guards, ...extraGuards, ...(targets.length ? [guardPayoutHistory(database, scope.storeId, rules)] : []),

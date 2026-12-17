@@ -17,8 +17,7 @@ import {
   readHistoricalRecord, readWorkContext, workContextStatements, type WorkContextView,
 } from "./ai-work-data.mts";
 import { readVoiceRecording, transcribeRecording, voiceLocale } from "./ai-work-speech.mts";
-import { currentUser } from "./identity-d1.mts";
-import { currentStoreScope, type StoreScope } from "./store-scope.mts";
+import { currentStoreScope, loadStoreActor, type StoreScope } from "./store-scope.mts";
 
 // Port of the legacy work and finance assistant in apps/api/src/ai/ai.service.ts. Previews are stored here and
 // executed by ai-work-preview.mts through the ordinary work-record routes.
@@ -217,14 +216,15 @@ function mediaType(context: ApiContext) {
 }
 
 // The NAS session guard (session and account) answers 401 before the controller checks the content type; the
-// membership check that follows still runs before the (up to 8 MiB) body is read.
+// membership check that follows (store ID, then membership, judged from the row read with the account) still runs
+// before the (up to 8 MiB) body is read.
 export async function aiTranscribe(context: ApiContext): Promise<Response> {
-  const identity = { uid: (await currentUser(context)).firebaseUid };
+  const actor = await loadStoreActor(context);
   const type = mediaType(context);
   if (!type || !["audio/mp4", "video/mp4", "audio/m4a", "audio/x-m4a"].includes(type)) {
     throw new ApiHttpError(400, speechErrors.typeUnsupported.code, speechErrors.typeUnsupported.messageZh);
   }
-  await currentStoreScope(context, identity);
+  actor.scope();
   const audio = await readVoiceRecording(context.request, voiceRecordingMaxBytes, speechErrors.tooLarge);
   const result = await transcribeRecording(context, audio, voiceLocale(context.request.headers.get("Accept-Language")), undefined);
   if (result.durationSeconds > 60.5) throw new ApiHttpError(400, speechErrors.tooLarge.code, speechErrors.tooLarge.messageZh);
@@ -232,11 +232,11 @@ export async function aiTranscribe(context: ApiContext): Promise<Response> {
 }
 
 export async function aiTranscribeSegment(context: ApiContext): Promise<Response> {
-  const identity = { uid: (await currentUser(context)).firebaseUid };
+  const actor = await loadStoreActor(context);
   if (mediaType(context) !== "audio/wav") {
     throw new ApiHttpError(400, speechErrors.segmentUnsupported.code, speechErrors.segmentUnsupported.messageZh);
   }
-  await currentStoreScope(context, identity);
+  actor.scope();
   const audio = await readVoiceRecording(context.request, voiceSegmentMaxBytes, speechErrors.segmentTooLarge);
   const result = await transcribeRecording(context, audio, voiceLocale(context.request.headers.get("Accept-Language")), { signal: context.request.signal });
   return apiResponse(result, 201);

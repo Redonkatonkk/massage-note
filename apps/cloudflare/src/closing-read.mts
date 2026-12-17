@@ -7,7 +7,7 @@ import { businessDateFor } from "../../../packages/domain/src/business-day.ts";
 import { canReadEmployeeFinance, type StoreRole } from "../../../packages/domain/src/permission.ts";
 import { ApiHttpError, apiResponse, validate, type ApiContext } from "./api-http.mts";
 import { boardPayrollQueries, calculateBoardPayroll } from "./board-payroll.mts";
-import { serializeClosing } from "./closing-value.mts";
+import { rememberPayoutRules, seenPayoutRules, serializeClosing } from "./closing-value.mts";
 import { camelize, centTotal, moneyProjection, readCentTotal, restoreMoneyColumns } from "./d1-values.mts";
 import { priorSnapshotQueries, priorSnapshotTotals } from "./snapshot-month.mts";
 import { activeMembershipRequired, confirmStoreScope, currentStoreScope, requireStoreCapability, type StoreScope } from "./store-scope.mts";
@@ -72,7 +72,9 @@ export async function readClosingSnapshot(
   const keys = [storeId, date];
   const memberKeys = membershipId ? [...keys, membershipId] : keys;
   const storeQuery = database.prepare("SELECT name, timezone, payroll_payout_rules FROM stores WHERE id = ?").bind(storeId);
-  const initial = await storeQuery.first<string>("payroll_payout_rules");
+  // The rules decide whether the payroll queries join the batch. A value this isolate already saw saves a round trip;
+  // the batch re-reads the column, and any mismatch discards this snapshot so the caller retries with the new value.
+  const initial = (seenPayoutRules(storeId) ?? { value: await storeQuery.first<string>("payroll_payout_rules") }).value;
   const history = payrollPayoutHistory(initial && JSON.parse(initial));
   const rules = payrollPayoutRulesOn(history, date);
   const noRows = () => database.prepare("SELECT 1 WHERE 0");
@@ -115,6 +117,7 @@ export async function readClosingSnapshot(
       ...payroll,
       ...(shared ? priorSnapshotQueries(database, storeId, date, [scope.membershipId]) : []),
     ]);
+  rememberPayoutRules(storeId, stores!.results[0]);
   if (!permission?.results.length) {
     if (shared) return null;
     activeMembershipRequired();

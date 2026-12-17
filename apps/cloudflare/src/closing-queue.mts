@@ -99,9 +99,15 @@ const managedRecipients = `SELECT json_group_array(json_object('id', ${memberFie
   FROM store_memberships m JOIN stores s ON s.id = m.store_id LEFT JOIN users u ON u.id = m.user_id
   WHERE m.store_id = ? AND m.status = 'ACTIVE' AND m.deleted_at IS NULL AND m.id IN (SELECT value FROM json_each(?))`;
 
-export async function readManagedRecipients(database: D1Database, storeId: string, ids: string[]) {
+/** The managed-recipients read as a statement, to place in a route's own `db.batch`; read it with `managedRecipientsFrom`. */
+export function managedRecipientsStatement(database: D1Database, storeId: string, ids: string[]) {
+  return database.prepare(managedRecipients).bind(storeId, JSON.stringify(ids));
+}
+
+/** The recipients from a `managedRecipientsStatement` result, with a commit guard built from the same SQL and arguments. */
+export function managedRecipientsFrom(database: D1Database, storeId: string, ids: string[], result: D1Result) {
   const args = [storeId, JSON.stringify(ids)];
-  const current = await database.prepare(managedRecipients).bind(...args).first<string>("recipients") ?? "[]";
+  const current = ((result.results[0] as { recipients?: string | null } | undefined)?.recipients) ?? "[]";
   return {
     recipients: JSON.parse(current) as (ClosingRecipient & { enabled: boolean })[],
     guard: database.prepare(`INSERT INTO command_preconditions (kind, ok) VALUES ('version', (${managedRecipients}) = ?)`).bind(...args, current),

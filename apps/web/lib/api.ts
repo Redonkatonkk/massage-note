@@ -36,6 +36,40 @@ export class ApiError extends Error {
 interface ApiRequestOptions extends Omit<RequestInit, "body"> {
   body?: unknown;
   idempotent?: boolean;
+  /**
+   * Abort the request after this many milliseconds, including reading the response body, and reject with a
+   * `RequestTimeoutError`. Opt-in for background reads that a serialized refresh queue waits on; writes leave it
+   * unset so an uncertain write is never reported as failed by the client.
+   */
+  timeoutMs?: number;
+}
+
+/** Default limit for background refresh reads, so one stalled fetch cannot freeze a serialized refresh queue. */
+export const refreshReadTimeoutMs = 15_000;
+
+export class RequestTimeoutError extends Error {
+  constructor() {
+    const locale = typeof document !== "undefined" && isAppLocale(document.documentElement.lang)
+      ? document.documentElement.lang
+      : "zh-CN";
+    super(translateText("网络连接失败，请检查网络后重试", locale));
+    this.name = "RequestTimeoutError";
+  }
+}
+
+function timeoutSignal(timeoutMs: number | undefined, callerSignal: AbortSignal | null | undefined) {
+  if (timeoutMs === undefined || !(timeoutMs > 0)) return undefined;
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  const forward = () => controller.abort(callerSignal?.reason);
+  if (callerSignal?.aborted) forward();
+  else callerSignal?.addEventListener("abort", forward, { once: true });
+  return {
+    signal: controller.signal,
+    timedOut: () => timedOut,
+    dispose() { clearTimeout(timer); callerSignal?.removeEventListener("abort", forward); },
+  };
 }
 
 export async function apiRequest<T>(
@@ -56,7 +90,7 @@ export async function apiRequest<T>(
       throw error;
     }
   }
-  const { body, idempotent, ...requestOptions } = options;
+  const { body, idempotent, timeoutMs, ...requestOptions } = options;
   const headers = new Headers(requestOptions.headers);
   if (body !== undefined) headers.set("Content-Type", "application/json");
   if (typeof document !== "undefined" && isAppLocale(document.documentElement.lang)) {
@@ -67,15 +101,28 @@ export async function apiRequest<T>(
     headers.set("X-Device-Time", new Date().toISOString());
   }
   if (idempotent && !headers.has("Idempotency-Key")) headers.set("Idempotency-Key", crypto.randomUUID());
-  const response = await fetch(`${apiBase}${path}`, {
-    ...requestOptions,
-    headers,
-    credentials: "include",
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const payload = response.status === 204
-    ? null
-    : await response.json().catch(() => null);
+  const timeout = timeoutSignal(timeoutMs, requestOptions.signal);
+  let response: Response;
+  let payload: unknown;
+  try {
+    response = await fetch(`${apiBase}${path}`, {
+      ...requestOptions,
+      ...(timeout ? { signal: timeout.signal } : {}),
+      headers,
+      credentials: "include",
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    payload = response.status === 204
+      ? null
+      : await response.json().catch(() => null);
+  } catch (error) {
+    if (timeout?.timedOut()) throw new RequestTimeoutError();
+    throw error;
+  } finally {
+    timeout?.dispose();
+  }
+  // An abort while reading the body leaves no payload; it must not resolve as an empty success.
+  if (timeout?.signal.aborted) throw timeout.timedOut() ? new RequestTimeoutError() : new DOMException("Aborted", "AbortError");
   if (!response.ok) throw new ApiError(response.status, payload);
   reportServiceAvailable();
   registerCatalogNamesFromPayload(payload, path);

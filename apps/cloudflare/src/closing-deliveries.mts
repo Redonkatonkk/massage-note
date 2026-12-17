@@ -2,11 +2,13 @@ import { isE164Phone } from "../../api/src/finance/delivery-recipient.ts";
 import { businessDateSchema, idempotencyKeySchema, uuidSchema } from "../../../packages/contracts/src/common.ts";
 import { ApiHttpError, apiResponse, validate, type ApiContext } from "./api-http.mts";
 import { auditMutation } from "./audit-d1.mts";
-import { insertClosingDeliveries, readManagedRecipients, type ClosingRecipient, type DeliveryDraft } from "./closing-queue.mts";
+import {
+  insertClosingDeliveries, managedRecipientsFrom, managedRecipientsStatement, type ClosingRecipient, type DeliveryDraft,
+} from "./closing-queue.mts";
 import { readClosingSnapshot } from "./closing-read.mts";
 import { camelize, prismaDate } from "./d1-values.mts";
 import { agentStatusFields, serializeAgentStatus } from "./delivery-agent-settings.mts";
-import { writeEpoch } from "./identity-d1.mts";
+import { epochFrom, epochStatement, writeEpoch } from "./identity-d1.mts";
 import { readPriorSnapshotEarnings } from "./snapshot-month.mts";
 import { assertOneChanged, writeAsStoreMember } from "./store-command.mts";
 import { activeMembershipRequired, confirmStoreScope, requireStoreCapability, type StoreScope } from "./store-scope.mts";
@@ -128,21 +130,29 @@ export async function queueClosingBatch(context: ApiContext) {
     if (!snapshot?.close) continue;
     const closing = snapshot.preview.activeClosing;
     if (!closing) throw new ApiHttpError(409, "CLOSING_REQUIRED_FOR_DELIVERY", "请先完成全店日结，再发送员工小结");
-    if (await previousCycleQuery(database, storeId, date, closing.id).first()) {
-      throw new ApiHttpError(409, "CLOSING_BATCH_ALREADY_SENT_BEFORE_RECLOSE", "这个营业日已有员工小结发出；重新日结后请在个人日结中逐人补发");
-    }
     const totals = closing.totalsSnapshotJson as { employees?: { membershipId: string; recordCount: number; handoffEarnings?: unknown[] }[] };
     const ids = (totals.employees ?? []).filter(item => item.recordCount > 0 || item.handoffEarnings?.length).map(item => item.membershipId);
-    const selection = await readManagedRecipients(database, storeId, ids);
+    const matching = `FROM employee_closing_deliveries WHERE store_id = ? AND closing_id = ? AND kind = 'INITIAL' AND request_key = 'initial'
+      AND membership_id IN (SELECT value FROM json_each(?))`;
+    // One round trip: these reads depend only on the snapshot. The saved rows are read for every participant and narrowed
+    // to the eligible recipients below; the checks still run in their original order.
+    const [previous, recipientRows, savedRows] = await database.batch<Record<string, unknown>>([
+      previousCycleQuery(database, storeId, date, closing.id),
+      managedRecipientsStatement(database, storeId, ids),
+      database.prepare(`SELECT * ${matching}`).bind(storeId, closing.id, JSON.stringify(ids)),
+    ]);
+    if (previous!.results.length) {
+      throw new ApiHttpError(409, "CLOSING_BATCH_ALREADY_SENT_BEFORE_RECLOSE", "这个营业日已有员工小结发出；重新日结后请在个人日结中逐人补发");
+    }
+    const selection = managedRecipientsFrom(database, storeId, ids, recipientRows!);
     const skipped = selection.recipients.flatMap(item => {
       const reason = !item.enabled ? "未开启接收个人日结" : !isE164Phone(item.phone) ? "没有有效接收号码" : null;
       return reason ? [{ membershipId: item.id, displayName: item.displayName, reason }] : [];
     });
     const eligible = selection.recipients.filter((item): item is typeof item & Recipient => item.enabled && isE164Phone(item.phone));
-    const matching = `FROM employee_closing_deliveries WHERE store_id = ? AND closing_id = ? AND kind = 'INITIAL' AND request_key = 'initial'
-      AND membership_id IN (SELECT value FROM json_each(?))`;
-    const saved = await database.prepare(`SELECT * ${matching}`).bind(storeId, closing.id, JSON.stringify(eligible.map(item => item.id))).all<DeliveryRow>();
-    const existing = new Map(saved.results.map(row => [row.membership_id, row]));
+    const eligibleIds = new Set(eligible.map(item => item.id));
+    const saved = (savedRows!.results as DeliveryRow[]).filter(row => eligibleIds.has(row.membership_id));
+    const existing = new Map(saved.map(row => [row.membership_id, row]));
     const needed = eligible.filter(item => !existing.has(item.id));
     const tasks = await buildDrafts(database, scope, date, snapshot, needed);
     const recipientDeliveries = new Map([...existing.values(), ...tasks.map(task => ({ membership_id: task.membershipId, id: task.id }))]
@@ -176,17 +186,25 @@ export async function queueClosingMember(context: ApiContext) {
   const requestKey = validate(idempotencyKeySchema.safeParse(context.request.headers.get("Idempotency-Key") ?? undefined));
   const { database } = context;
   const { storeId } = scope;
-  const epoch = await writeEpoch(database);
   const existingSql = `FROM employee_closing_deliveries WHERE store_id = ? AND business_date = ?
     AND membership_id = ? AND kind = 'RESEND' AND request_key = ?`;
   const keys = [storeId, date, id, requestKey];
+  let epoch: number | undefined;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const selection = await readManagedRecipients(database, storeId, [id]);
+    // One round trip per attempt; the first also reads the write epoch, before (in the same transaction as) these reads.
+    const reads = await database.batch<Record<string, unknown>>([
+      ...(epoch === undefined ? [epochStatement(database)] : []),
+      managedRecipientsStatement(database, storeId, [id]),
+      database.prepare(`SELECT * ${existingSql} ORDER BY created_at, id LIMIT 1`).bind(...keys),
+    ]);
+    if (epoch === undefined) epoch = epochFrom(reads.shift()!);
+    const [recipientRows, existingRows] = reads;
+    const selection = managedRecipientsFrom(database, storeId, [id], recipientRows!);
     const recipient = selection.recipients[0];
     if (!recipient) throw new ApiHttpError(404, "CLOSING_MEMBERSHIP_NOT_FOUND", "没有找到这位在职员工");
     if (!recipient.enabled) throw new ApiHttpError(409, "CLOSING_DELIVERY_DISABLED", "这位员工尚未开启接收个人日结");
     if (!isE164Phone(recipient.phone)) throw new ApiHttpError(409, "CLOSING_DELIVERY_PHONE_MISSING", "这位员工没有有效接收号码");
-    const existing = await database.prepare(`SELECT * ${existingSql} ORDER BY created_at, id LIMIT 1`).bind(...keys).first<DeliveryRow>();
+    const existing = existingRows!.results[0] as DeliveryRow | undefined;
     const now = new Date().toISOString();
     if (existing) {
       const result = await writeAsStoreMember<DeliveryRow>(database, scope, epoch, [
@@ -219,9 +237,13 @@ export async function cancelClosingDelivery(context: ApiContext) {
   const id = validate(uuidSchema.safeParse(context.params.deliveryId));
   const { database } = context;
   const { storeId } = scope;
-  const epoch = await writeEpoch(database);
-  const row = await database.prepare("SELECT membership_id, status FROM employee_closing_deliveries WHERE store_id = ? AND business_date = ? AND id = ?")
-    .bind(storeId, date, id).first<{ membership_id: string; status: string }>();
+  const [epochRows, rows] = await database.batch([
+    epochStatement(database),
+    database.prepare("SELECT membership_id, status FROM employee_closing_deliveries WHERE store_id = ? AND business_date = ? AND id = ?")
+      .bind(storeId, date, id),
+  ]);
+  const epoch = epochFrom(epochRows!);
+  const row = rows!.results[0] as { membership_id: string; status: string } | undefined;
   if (!row) throw new ApiHttpError(404, "CLOSING_DELIVERY_NOT_FOUND", "没有找到这条员工日结短信任务");
   if (row.status !== "QUEUED") {
     throw new ApiHttpError(409, "CLOSING_DELIVERY_NOT_CANCELLABLE", "只有仍在排队、尚未交给信息 App 的任务可以取消");

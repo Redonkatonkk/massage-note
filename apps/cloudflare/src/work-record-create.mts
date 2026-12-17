@@ -117,7 +117,8 @@ export async function createWorkRecord(context: ApiContext) {
   const date = businessDateFor({ startAt: input.startAt, timezone: context.deviceTime?.timezone ?? scope.timezone });
   return executeStoreCommand(context, scope, "work-records", input, 201, async now => {
     const plan = await prepareWorkRecordCreate(context, scope, input, recordId, now);
-    return { versionScope: `work-record:${recordId}`, statements: [
+    // The scope holds the UUID generated for this request above, so no other request can have committed under it.
+    return { versionScope: `work-record:${recordId}`, expectedVersion: 0, statements: [
       ...plan.guards,
       insertWorkRow(context.database, "work_records", plan.record),
       auditRowChange(context.database, scope.storeId, plan.audit.transactionId, "work_records", recordId, null, plan.record),

@@ -10,7 +10,7 @@ import { auditMutation, auditRowChange } from "./audit-d1.mts";
 import { affectedCashQueries, clearBotBindings, guardCashSettlement, guardPayoutHistory, reopenCashSettlement, type CashSettlementAmounts } from "./work-record-effects.mts";
 import { requireOpenDay } from "./board-d1.mts";
 import { camelize } from "./d1-values.mts";
-import { assertOneChanged, executeStoreCommand } from "./store-command.mts";
+import { assertOneChanged, commandVersionFrom, commandVersionStatement, executeStoreCommand } from "./store-command.mts";
 import { activeMembershipRequired, confirmStoreScope, currentStoreScope } from "./store-scope.mts";
 import { serializeMoneyFields, workRecordImage, workRecordMoney, workRecordNotFound, workRecordQueries, workRecordsFromResults } from "./work-record-read.mts";
 
@@ -80,6 +80,7 @@ export async function confirmWorkPayment(context: ApiContext) {
     giftCardIsOnline: isGiftCardUsername(parsed.giftCardSerialNumber) };
   const { database } = context;
   const selection = { sql: "SELECT * FROM work_records WHERE store_id = ? AND id = ?", args: [scope.storeId, id], order: "r.id" };
+  const versionScope = `work-record:${id}`;
   let attemptedDate = "";
 
   return executeStoreCommand(context, scope, "work-records/:recordId/confirm-payment", { recordId: id, input }, 200, async now => {
@@ -89,8 +90,11 @@ export async function confirmWorkPayment(context: ApiContext) {
       database.prepare(`SELECT c.id FROM business_day_closings c JOIN work_records r ON r.store_id = c.store_id AND r.business_date = c.business_date
         WHERE r.store_id = ? AND r.id = ? AND c.status = 'CLOSED' LIMIT 1`).bind(scope.storeId, id),
       ...affectedCashQueries(database, scope.storeId, id),
+      // Read with the record: every commit under work-record:<id> also moves the record version the UPDATE below guards.
+      commandVersionStatement(database, versionScope),
     ]);
     if (!permission?.results.length) activeMembershipRequired();
+    const expectedVersion = commandVersionFrom(results[8]!);
     const record = workRecordsFromResults(results)[0];
     const raw = results[0]?.results[0];
     if (!record || !raw || raw.deleted_at !== null) workRecordNotFound();
@@ -147,7 +151,7 @@ export async function confirmWorkPayment(context: ApiContext) {
         finance, rules, now, paymentAudit.transactionId) : []),
       ...paymentAudit.statements,
     ];
-    return { versionScope: `work-record:${id}`, statements, body: { ...record, ...camelize(update), payment: camelize(nextPayment) } };
+    return { versionScope, expectedVersion, statements, body: { ...record, ...camelize(update), payment: camelize(nextPayment) } };
   }, async code => {
     if (code === "CLOSING_CHANGED") closedDay(attemptedDate);
     const [permission, ...results] = await database.batch<Record<string, unknown>>([

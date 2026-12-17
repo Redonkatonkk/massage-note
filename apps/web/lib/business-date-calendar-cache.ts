@@ -31,6 +31,23 @@ export function createBusinessDateCalendarCache() {
       if (entries.size > 12) entries.delete(entries.keys().next().value!);
       return entry.request;
     },
+    /**
+     * Record that `date` now has an open (unclosed) non-placeholder record the viewer can see, without refetching the
+     * month. Returns false when the month is cached but still loading: that response may predate the write, so the
+     * caller should invalidate instead. A month that is not cached needs nothing; its next read is fresh.
+     */
+    markOpen(storeId: string, date: string): boolean {
+      const key = keyFor(storeId, date.slice(0, 7));
+      const entry = entries.get(key);
+      if (!entry) return true;
+      if (!entry.data) return false;
+      const { data } = entry;
+      if (data.dates.includes(date) || data.closedDates.some(closed => closed.date === date)) return true;
+      const next = { ...data, dates: [...data.dates, date].sort() };
+      entry.data = next;
+      entry.request = Promise.resolve(next);
+      return true;
+    },
     invalidate() { entries.clear(); },
   };
 }

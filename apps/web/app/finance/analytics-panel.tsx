@@ -9,9 +9,10 @@ import { Chart } from "./analytics-chart";
 import { AnalyticsIncomeBars } from "./analytics-income-bars";
 import { AnalyticsWeekdayRevenue } from "./analytics-weekday-revenue";
 import { visibleAnalyticsHours } from "./analytics-hours";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FinanceAnalyticsQuery, FinanceAnalyticsResponse } from "@massage-note/contracts";
 import { apiRequest, errorMessage } from "../../lib/api";
+import type { FinanceSummaryResponse } from "../../lib/types";
 import { LatestRequest } from "../../lib/latest-request";
 import { createRefreshQueue } from "../../lib/refresh-queue";
 import { useLanguage } from "../language-provider";
@@ -38,22 +39,46 @@ export function AnalyticsPanel({ storeId, today }: { storeId: string; today: str
   const rangeIndicator = useSelectionIndicator<HTMLDivElement>(scope);
   requests.setScope(scope);
   const queue = useRef<ReturnType<typeof createRefreshQueue> | null>(null);
+  // With explicit dates the daily-report summary's range is known before the analytics response (the server echoes
+  // the requested dates), so it starts alongside it; the report uses it only for the same scope, at most once.
+  const summaryPrefetch = useRef<{ scope: string; promise: Promise<FinanceSummaryResponse> } | null>(null);
+  const takeSummaryPrefetch = useCallback((reportScope: string) => {
+    const prefetched = summaryPrefetch.current;
+    if (!prefetched || prefetched.scope !== reportScope) return null;
+    summaryPrefetch.current = null;
+    return prefetched.promise;
+  }, []);
   useEffect(() => {
     const refresh = createRefreshQueue(async () => {
       const current = requests.begin();
       setLoading(true); setError(""); setLoadFailed(false);
+      let prefetch: { scope: string; promise: Promise<FinanceSummaryResponse> } | null = null;
+      if (range.from && range.to) {
+        const params = new URLSearchParams({ dateFrom: range.from, dateTo: range.to, highlightFilter, paymentMethod: "ALL", amountType: "ALL" });
+        const promise = apiRequest<FinanceSummaryResponse>(`/stores/${storeId}/finance/summary?${params}`);
+        // The report reports its own failure; an unused prefetch must not be an unhandled rejection.
+        void promise.catch(() => undefined);
+        prefetch = { scope: `${storeId}:${range.from}:${range.to}:${highlightFilter}`, promise };
+        summaryPrefetch.current = prefetch;
+      }
+      let applied = false;
       try {
         const params = new URLSearchParams({ highlightFilter });
         if (range.from) params.set("dateFrom", range.from);
         if (range.to) params.set("dateTo", range.to);
         const data = await apiRequest<FinanceAnalyticsResponse>(`/stores/${storeId}/finance/analytics?${params}`);
-        if (current()) setResult({ scope, data });
+        if (current()) { setResult({ scope, data }); applied = true; }
       } catch (caught) { if (current()) { setLoadFailed(true); setError(errorMessage(caught)); } }
-      finally { if (current()) setLoading(false); }
+      finally {
+        if (current()) setLoading(false);
+        // Only the analytics response this prefetch started alongside hands it to the report. A failed or discarded
+        // response leaves no new `data`, so drop it rather than let a later report retry reuse an old result.
+        if (!applied && prefetch && summaryPrefetch.current === prefetch) summaryPrefetch.current = null;
+      }
     });
     queue.current = refresh; setCell(null);
     void refresh.request();
-    return () => { refresh.dispose(); requests.begin(); };
+    return () => { refresh.dispose(); requests.begin(); summaryPrefetch.current = null; };
   }, [storeId, range.from, range.to, highlightFilter, scope, requests]);
   const data = result?.scope === scope ? result.data : null;
   const heatMotion = useContentMotion<HTMLTableSectionElement>(data?.weekdays.map(day => day.hours.join(",")).join(";"));
@@ -90,7 +115,7 @@ export function AnalyticsPanel({ storeId, today }: { storeId: string; today: str
       {!data.hasData && <p className="empty-state">{t("当前范围没有经营数据。", "No business data in this range.")}</p>}
     </>}
     <AnalyticsOverview trends={data?.trends ?? null} loading={loading} failed={loadFailed} />
-    {data && <AnalyticsDailyReport key={scope} storeId={storeId} data={data} highlightFilter={highlightFilter}>
+    {data && <AnalyticsDailyReport key={scope} storeId={storeId} data={data} highlightFilter={highlightFilter} takePrefetchedSummary={takeSummaryPrefetch}>
       {income => <>
         {(data.hasData || data.weekdayComparison.hasData) && <AnalyticsWeekdayRevenue data={data.weekdayComparison} />}
         {data.hasData && <>

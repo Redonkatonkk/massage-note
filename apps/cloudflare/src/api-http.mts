@@ -1,6 +1,7 @@
 import { jsonSafeInteger } from "../../api/src/common/json-money.ts";
 import { isD1DailyQuotaError, nextD1QuotaReset } from "./d1-quota.mts";
 import { trustedDeviceInstant } from "../../api/src/common/device-clock.ts";
+import type { FirebaseIdentity } from "./auth-processor.ts";
 
 const bodyLimit = 100 * 1024;
 
@@ -40,7 +41,18 @@ export interface ApiContext {
   trustedWorkBot?: TrustedWorkBot | undefined;
   /** Secrets and configuration for the AI gateway, the LangBot integration and similar optional services. */
   env?: Readonly<Record<string, unknown>> | undefined;
+  /**
+   * Set only by the Worker: the `verify-session` call it started for this session cookie while the rate limiter ran.
+   * `verifiedIdentity` reuses it only for the same cookie. Never read from a request.
+   */
+  sessionVerification?: { cookie: string; identity: Promise<FirebaseIdentity> } | undefined;
 }
+
+/**
+ * Internal response header a store write sets when it is certain it committed nothing (for example applying an empty
+ * weekly dispatch). The Worker then skips the realtime wake-up and always removes the header before the response leaves.
+ */
+export const unchangedResponseHeader = "X-Massage-Note-Unchanged";
 
 export interface TrustedWorkBot {
   bindingId: string;

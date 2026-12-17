@@ -1,14 +1,42 @@
 import { idempotencyRequestHash } from "../../api/src/common/idempotency-hash.ts";
 import { idempotencyKeySchema } from "../../../packages/contracts/src/common.ts";
 import { ApiHttpError, apiJsonResponse, serializeApiJson, validate, type ApiContext } from "./api-http.mts";
-import { CommandConflict, commitCommand, findCommandReceipt } from "./command-transaction.ts";
-import { epochPrecondition, writeEpoch } from "./identity-d1.mts";
+import { CommandConflict, commitCommand, evaluateReceipt, findCommandReceipt, receiptStatement, type Receipt } from "./command-transaction.ts";
+import { epochFrom, epochPrecondition, epochStatement } from "./identity-d1.mts";
 import { activeMembershipRequired, assertStoreScope, type StoreScope } from "./store-scope.mts";
 
-type PreparedCommand = {
+export type PreparedCommand = {
   versionScope: string;
+  /**
+   * The `command_versions` version of `versionScope` the commit expects, when `prepare` already knows it: read with
+   * `commandVersionStatement` in prepare's own first read batch (no later than the domain reads the commit relies on),
+   * or 0 when `versionScope` embeds a UUID generated in this request (and never a client-supplied or existing ID), which
+   * no other request can have committed under. When given, `executeStoreCommand` skips its separate version read.
+   */
+  expectedVersion?: number;
   statements: D1PreparedStatement[];
 } & ({ body: object; responseQuery?: never } | { body?: never; responseQuery: { sql: string; args: readonly unknown[] } });
+
+export interface StoreCommandOptions {
+  /**
+   * The version scope, when it is known before `prepare` runs. Its `command_versions` read then joins the idempotency
+   * receipt and write epoch batch, before prepare's domain reads. Use it only for entity scopes whose every commit also
+   * bumps a row version that prepare guards. If prepare returns a different `versionScope`, the version is read again.
+   */
+  versionScope?: string;
+}
+
+const commandVersionSql = "SELECT version FROM command_versions WHERE scope = ?";
+
+/** The optimistic version read for a command scope, to place in a route's own `db.batch`; read it with `commandVersionFrom`. */
+export function commandVersionStatement(database: D1Database, versionScope: string) {
+  return database.prepare(commandVersionSql).bind(versionScope);
+}
+
+/** The version from a `commandVersionStatement` result; 0 when the scope has never committed. */
+export function commandVersionFrom(result: D1Result): number {
+  return (result.results[0] as { version?: number | null } | undefined)?.version ?? 0;
+}
 
 const idempotencyMessages = {
   IDEMPOTENCY_KEY_REUSED: "同一个幂等编号不能用于不同的请求内容",
@@ -19,7 +47,7 @@ const idempotencyMessages = {
 export async function executeStoreCommand(
   context: ApiContext, scope: StoreScope, route: string | { storedRoute: string }, payload: unknown, status: number,
   prepare: (now: string) => Promise<PreparedCommand>, onConflict: (code: "VERSION_CHANGED" | "CLOSING_CHANGED") => never | Promise<never>,
-  httpStatus = status,
+  httpStatus = status, options: StoreCommandOptions = {},
 ) {
   const { database, request } = context;
   const key = validate(idempotencyKeySchema.safeParse(request.headers.get("Idempotency-Key") ?? undefined));
@@ -28,9 +56,15 @@ export async function executeStoreCommand(
   const now = new Date();
   const requestHash = idempotencyRequestHash(payload);
   try {
-    const previous = await findCommandReceipt(database, identity, requestHash, now);
+    // One round trip and one transaction. The receipt is judged first, so a completed request replays even while writes
+    // are fenced, and its conflicts win over UPDATE_FENCED; the epoch is still read before prepare's domain reads.
+    const hoisted = options.versionScope;
+    const [receiptRows, epochRows, versionRows] = await database.batch([
+      receiptStatement(database, identity), epochStatement(database), ...(hoisted ? [commandVersionStatement(database, hoisted)] : []),
+    ]);
+    const previous = evaluateReceipt(receiptRows!.results[0] as Receipt | undefined, requestHash, now);
     if (previous) return apiJsonResponse(previous.responseJson, httpStatus);
-    const epoch = await writeEpoch(database);
+    const epoch = epochFrom(epochRows!);
     let command: PreparedCommand;
     try {
       command = await prepare(now.toISOString());
@@ -40,9 +74,11 @@ export async function executeStoreCommand(
       if (completed) return apiJsonResponse(completed.responseJson, httpStatus);
       throw error;
     }
-    const version = await database.prepare("SELECT version FROM command_versions WHERE scope = ?").bind(command.versionScope).first<number>("version");
+    const expectedVersion = command.expectedVersion
+      ?? (versionRows && command.versionScope === hoisted ? commandVersionFrom(versionRows)
+        : await database.prepare(commandVersionSql).bind(command.versionScope).first<number>("version") ?? 0);
     const result = await commitCommand(database, {
-      identity, requestHash, status, scope: command.versionScope, expectedVersion: version ?? 0, writeEpoch: epoch,
+      identity, requestHash, status, scope: command.versionScope, expectedVersion, writeEpoch: epoch,
       now, responseJson: command.body ? serializeApiJson(command.body) : "{}",
       ...(command.responseQuery && { responseQuery: command.responseQuery }),
       statements: [assertStoreScope(database, scope), ...command.statements],

@@ -189,13 +189,15 @@ it("saves a plain weekly template while a board changes concurrently, but keeps 
         if (armed && sql.includes("employment_type = 'FULL_TIME'")) { armed = false; bump = true; }
         return target.prepare(sql);
       };
+      // The race lands right after the read batch that holds the full-time roster query, before the next batch.
       if (property === "batch") return async (statements: Parameters<Env["DB"]["batch"]>[0]) => {
+        const results = await target.batch(statements);
         if (bump) {
           bump = false;
           await target.prepare(`INSERT INTO store_ranking_versions (store_id, version) VALUES (?, 1)
             ON CONFLICT (store_id) DO UPDATE SET version = version + 1`).bind(store).run();
         }
-        return target.batch(statements);
+        return results;
       };
       const value = Reflect.get(target, property);
       return typeof value === "function" ? value.bind(target) : value;

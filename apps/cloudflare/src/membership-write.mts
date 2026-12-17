@@ -4,7 +4,7 @@ import { createEmployeeSchema, deactivateMembershipSchema, restoreMembershipSche
 import { ApiHttpError, apiResponse, readForm, validate, type ApiContext } from "./api-http.mts";
 import { auditMutation } from "./audit-d1.mts";
 import { serializeMembership } from "./d1-values.mts";
-import { writeEpoch } from "./identity-d1.mts";
+import { epochFrom, epochStatement } from "./identity-d1.mts";
 import {
   guardMembershipStorePolicy, isActiveMember, memberById, memberStorePolicy, membershipNotFound, membershipSnapshot,
   ownerTransferRequired, requireEmploymentType, rethrowDisplayNameConflict, updateMembershipFields,
@@ -17,19 +17,28 @@ function membershipConflict(member: MembershipRow): never {
   throw new ApiHttpError(409, "MEMBERSHIP_VERSION_CONFLICT", "成员资料已被其他人修改，请刷新后重试", undefined, serializeMembership(member));
 }
 
-async function readMembershipState(context: ApiContext, scope: StoreScope, id: string) {
+/**
+ * The member, the store policy and the member's phone in one batch. With `withEpoch` the write epoch is read in the same
+ * batch (one transaction, no later than the domain reads it protects); `epoch()` raises 503 UPDATE_FENCED only when the
+ * caller asks for it, at the point the separate `writeEpoch` read used to throw.
+ */
+async function readMembershipState(context: ApiContext, scope: StoreScope, id: string, withEpoch = false) {
   const { database } = context;
-  const [permission, members, policies, phone] = await database.batch<Record<string, unknown>>([
+  const [permission, members, policies, phone, epochRows] = await database.batch<Record<string, unknown>>([
     confirmStoreScope(database, scope),
     database.prepare(memberById).bind(scope.storeId, id),
     database.prepare(memberStorePolicy).bind(scope.storeId),
     database.prepare(`SELECT u.phone_e164 FROM store_memberships m JOIN users u ON u.id = m.user_id
       WHERE m.store_id = ? AND m.id = ?`).bind(scope.storeId, id),
+    ...(withEpoch ? [epochStatement(database)] : []),
   ]);
   if (!permission?.results.length) activeMembershipRequired();
   const member = members?.results[0] as MembershipRow | undefined;
   if (!member) membershipNotFound();
-  return { member, policy: policies!.results[0] as MembershipStorePolicy, phone: phone?.results[0]?.phone_e164 };
+  return {
+    member, policy: policies!.results[0] as MembershipStorePolicy, phone: phone?.results[0]?.phone_e164,
+    epoch: () => epochFrom(epochRows!),
+  };
 }
 
 // Like NAS, read the body first, then parse the store ID, member ID and body before the service checks capability.
@@ -42,7 +51,6 @@ export async function createEmployee(context: ApiContext) {
   const id = crypto.randomUUID();
   const name = normalizeDisplayName(input.name);
   const now = new Date().toISOString();
-  const epoch = await writeEpoch(database);
   const candidate = {
     id, user_id: null, role: "EMPLOYEE", display_name: input.name, is_service_provider: 1, status: "ACTIVE", version: 1,
     employment_type: input.employmentType ?? null, default_commission_bps: null, daily_settlement_enabled: Number(input.dailySettlementEnabled ?? false),
@@ -50,8 +58,18 @@ export async function createEmployee(context: ApiContext) {
   };
   const audit = auditMutation(context, scope, { action: "membership.created_unclaimed", entityType: "store_membership",
     entityId: id, businessDate: null, now, before: null, after: membershipSnapshot(candidate) });
+  // The write epoch is read once, together with the first store policy read; the retry re-reads only the policy.
+  let epoch: number | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const store = await database.prepare(memberStorePolicy).bind(scope.storeId).first<MembershipStorePolicy>();
+    const policyRead = database.prepare(memberStorePolicy).bind(scope.storeId);
+    let store: MembershipStorePolicy | undefined;
+    if (epoch === undefined) {
+      const [epochRows, policies] = await database.batch<Record<string, unknown>>([epochStatement(database), policyRead]);
+      epoch = epochFrom(epochRows!);
+      store = policies!.results[0] as MembershipStorePolicy | undefined;
+    } else {
+      store = await policyRead.first<MembershipStorePolicy>() ?? undefined;
+    }
     if (!store) activeMembershipRequired();
     requireEmploymentType(context, store, { active: true, provider: true, employmentType: candidate.employment_type });
     try {
@@ -84,11 +102,11 @@ async function changeMembership(context: ApiContext, id: string, action: string,
   const { database } = context;
   const now = new Date().toISOString();
   for (let attempt = 0; attempt < 2; attempt++) {
-    const state = await readMembershipState(context, scope, id);
+    const state = await readMembershipState(context, scope, id, true);
     const { member } = state;
     const { changes, reason, guard = [] } = prepare(state, now, scope);
     if (member.version !== version) membershipConflict(member);
-    const epoch = await writeEpoch(database);
+    const epoch = state.epoch();
     const after = { ...member, ...changes, version: version + 1 };
     const audit = auditMutation(context, scope, {
       action, entityType: "store_membership", entityId: id, businessDate: null, now,

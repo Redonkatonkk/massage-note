@@ -7,7 +7,7 @@ import { businessDateFor } from "../../../packages/domain/src/business-day.ts";
 import { ApiHttpError, readForm, validate, type ApiContext } from "./api-http.mts";
 import { auditMutation } from "./audit-d1.mts";
 import { boardImage, boardJson, boardRowImage, boardRowJson, boardRowOrder, requireOpenDay, writeBoardPositions } from "./board-d1.mts";
-import { assertOneChanged, executeStoreCommand } from "./store-command.mts";
+import { assertOneChanged, commandVersionFrom, commandVersionStatement, executeStoreCommand } from "./store-command.mts";
 import { activeMembershipRequired, confirmStoreScope, requireStoreCapability } from "./store-scope.mts";
 
 const scopedRow = `FROM daily_employee_rows r JOIN daily_boards b ON b.id = r.board_id AND b.store_id = r.store_id
@@ -78,11 +78,14 @@ async function changeRow(context: ApiContext, explicitRemoval: boolean) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       return await executeStoreCommand(context, scope, route, { businessDate: date, rowId, input }, 200, async now => {
-        const [permission, settings, closed, values, ordering] = await database.batch<Record<string, unknown>>([
+        const versionScope = `board-row:${rowId}`;
+        const [permission, settings, closed, version, values, ordering] = await database.batch<Record<string, unknown>>([
           confirmStoreScope(database, scope),
           database.prepare(`SELECT version, timezone, automatic_dispatch_enabled, dispatch_rule_id, weekly_dispatch_effective_from, weekly_dispatch_json
             FROM stores WHERE id = ?`).bind(storeId),
           database.prepare(`SELECT id FROM business_day_closings WHERE store_id = ? AND business_date = ? AND status = 'CLOSED'`).bind(storeId, date),
+          // The command version is read with the domain reads it protects, so the commit trigger rejects any later commit.
+          commandVersionStatement(database, versionScope),
           database.prepare(`SELECT ${boardRowJson} AS data, ${boardJson} AS board,
             (SELECT version FROM store_memberships WHERE id = r.membership_id AND store_id = r.store_id) AS memberVersion,
             EXISTS (SELECT 1 FROM store_memberships WHERE id = r.membership_id AND store_id = r.store_id AND status = 'ACTIVE'
@@ -135,7 +138,7 @@ async function changeRow(context: ApiContext, explicitRemoval: boolean) {
         const rowImage = boardRowImage("r.position", "r.version", "r.updated_at");
         return {
           body: explicitRemoval ? updatedBoard : { row: updatedRow, board: updatedBoard, removed: remove },
-          versionScope: `board-row:${rowId}`,
+          versionScope, expectedVersion: commandVersionFrom(version!),
           statements: [
             ...(requireOpen ? [requireOpenDay(database, storeId, date)] : []),
             guard("EXISTS (SELECT 1 FROM stores WHERE id = ? AND version = ?)", storeId, store.version),

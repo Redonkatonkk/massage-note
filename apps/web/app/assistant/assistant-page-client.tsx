@@ -1,29 +1,43 @@
 "use client";
 
-import { appHref } from "../../lib/demo-mode";
+import { appHref, isPortfolioDemo } from "../../lib/demo-mode";
 
 import { browserStorage } from "../../lib/browser-storage";
 import { useEffect, useState } from "react";
 import { apiRequest, errorMessage } from "../../lib/api";
 import { useStoreRealtime } from "../../lib/realtime";
+import { bootHintMatches, saveStoreBootHint } from "../../lib/store-boot-hint";
 import type { MeResponse, MembershipSummary } from "../../lib/types";
 import { useLanguage } from "../language-provider";
-import { StoreAiChat } from "../store-ai-chat";
+import { currentStoreBootHint } from "../manage/manage-loader";
+import { StoreAiChat, startStoreAiChat, type StoreAiChatStart } from "../store-ai-chat";
 
 export function AssistantPageClient() {
   const { locale, t } = useLanguage();
   const [membership, setMembership] = useState<MembershipSummary | null>(null);
+  const [chatStart, setChatStart] = useState<Promise<StoreAiChatStart> | undefined>(undefined);
   const [startupError, setStartupError] = useState<string | null>(null);
   const [startupAttempt, setStartupAttempt] = useState(0);
   const realtimeState = useStoreRealtime(membership?.store.id, () => undefined);
 
   useEffect(() => {
     const controller = new AbortController();
-    void apiRequest<MeResponse>("/me", { signal: controller.signal }).then((profile) => {
+    const profileRequest = apiRequest<MeResponse>("/me", { signal: controller.signal });
+    // With the previous page's store and role, the conversation reads start beside /me. They are handed to the chat
+    // only when /me selects that same membership; otherwise (or on any error, including 401/403) the chat reads itself.
+    const hint = isPortfolioDemo ? null : currentStoreBootHint();
+    const speculative = hint ? startStoreAiChat(hint.storeId, controller.signal) : undefined;
+    speculative?.catch(() => undefined);
+    void profileRequest.then((profile) => {
       if (controller.signal.aborted) return;
       const requestedStore = new URL(window.location.href).searchParams.get("store");
       const selected = profile.memberships.find((item) => item.store.id === requestedStore) ?? profile.memberships.find((item) => item.store.id === browserStorage.getItem("massage_note_store_id")) ?? profile.memberships[0];
-      if (!selected) window.location.replace(appHref("/")); else setMembership(selected);
+      saveStoreBootHint(selected);
+      if (!selected) window.location.replace(appHref("/"));
+      else {
+        setChatStart(bootHintMatches(hint, selected) ? speculative : undefined);
+        setMembership(selected);
+      }
     }).catch((caught) => {
       if (controller.signal.aborted) return;
       if ((caught as { status?: number }).status === 401) window.location.replace(appHref("/login"));
@@ -46,6 +60,6 @@ export function AssistantPageClient() {
       <h1>{english ? "AI Assistant" : "AI 助手"}</h1>
       <span className={`sync-status ${realtimeState === "网络已断开" ? "offline" : ""}`}>{realtimeState}</span>
     </div><a className="store-switcher header-link" href={appHref("/")}>{english ? "Back to today's records" : "返回今日记工"}</a></header>
-    <StoreAiChat key={membership.store.id} storeId={membership.store.id} timezone={membership.store.timezone} />
+    <StoreAiChat key={membership.store.id} storeId={membership.store.id} timezone={membership.store.timezone} start={chatStart} />
   </main>;
 }

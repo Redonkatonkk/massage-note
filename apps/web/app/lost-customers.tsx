@@ -9,6 +9,7 @@ import type { LostCustomer } from "@massage-note/contracts";
 import { ApiError, apiRequest, errorMessage } from "../lib/api";
 import { createRefreshQueue } from "../lib/refresh-queue";
 import { useStoreRealtime } from "../lib/realtime";
+import { lostCustomersNeedRefresh } from "../lib/realtime-scope";
 import { currentStoreTime, formatWorkTime } from "../lib/time";
 import { useLanguage } from "./language-provider";
 import { WorkTimeInput } from "./work-time-input";
@@ -46,7 +47,7 @@ export function LostCustomers({ storeId, businessDate, canEdit }: {
     alive.current = true;
     const refresh = createRefreshQueue(async () => {
       try {
-        const result = await apiRequest<LostCustomer[]>(`${path}?businessDate=${businessDate}`);
+        const result = await apiRequest<LostCustomer[]>(`${path}?businessDate=${businessDate}`, { timeoutMs: 15_000 /* refreshReadTimeoutMs */ });
         if (active) { setRecords(result); setLoadError(""); setLoadNotice(""); }
       } catch (caught) { if (active) { const message = errorMessage(caught); setLoadError(message); setLoadNotice(message); } }
       finally { if (active) setLoading(false); }
@@ -55,7 +56,10 @@ export function LostCustomers({ storeId, businessDate, canEdit }: {
     void refresh.request();
     return () => { active = false; alive.current = false; refresh.dispose(); };
   }, [path, businessDate]);
-  useStoreRealtime(storeId, () => queue.current?.request());
+  // The mount read above is the first read; realtime only re-reads for changes this date's list can show.
+  useStoreRealtime(storeId, change => {
+    if (lostCustomersNeedRefresh(change, businessDate)) return queue.current?.request();
+  }, { initialRead: false });
 
   function open(record: LostCustomer | null) {
     setEditing(record);

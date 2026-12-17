@@ -4,7 +4,7 @@ import { fullTimePartTimeDispatchRule } from "../../../packages/contracts/src/st
 import { ApiHttpError, readForm, validate, type ApiContext } from "./api-http.mts";
 import { auditMutation, indexAuditEvent } from "./audit-d1.mts";
 import { boardImage, boardJson, boardRowJson, ensureBoardMembership, requireOpenDay, writeBoardPositions } from "./board-d1.mts";
-import { assertOneChanged, executeStoreCommand } from "./store-command.mts";
+import { assertOneChanged, commandVersionFrom, commandVersionStatement, executeStoreCommand } from "./store-command.mts";
 import { activeMembershipRequired, confirmStoreScope, requireStoreCapability, type StoreScope } from "./store-scope.mts";
 
 const selectBoard = "SELECT id, version FROM daily_boards WHERE store_id = ? AND business_date = ?";
@@ -15,15 +15,24 @@ function closedDay(): never {
   throw new ApiHttpError(409, "BUSINESS_DAY_CLOSED", "该营业日已经日结，请先取消日结再修改表格");
 }
 
-async function checkDay(context: ApiContext, scope: StoreScope, date: string) {
+/**
+ * Checks the membership and the open day, then returns the results of `reads`, all from one batch (one round trip and one
+ * transaction). The caller checks those results after this returns, so the errors keep their order: membership, closed
+ * day, then the caller's own. The command version of `versionScope` is read in the same batch, before the commit.
+ */
+async function readOpenDay<T = Record<string, unknown>>(context: ApiContext, scope: StoreScope, date: string, versionScope: string,
+  reads: D1PreparedStatement[]) {
   const { database } = context;
-  const [permission, closing] = await database.batch([
+  const [permission, closing, version, ...results] = await database.batch<T>([
     confirmStoreScope(database, scope),
     database.prepare("SELECT id FROM business_day_closings WHERE store_id = ? AND business_date = ? AND status = 'CLOSED' LIMIT 1")
       .bind(scope.storeId, date),
+    commandVersionStatement(database, versionScope),
+    ...reads,
   ]);
   if (!permission?.results.length) activeMembershipRequired();
   if (closing?.results.length) closedDay();
+  return { expectedVersion: commandVersionFrom(version!), results };
 }
 
 async function reportBoardConflict(context: ApiContext, scope: StoreScope, date: string): Promise<never> {
@@ -45,8 +54,8 @@ export async function addBoardRow(context: ApiContext) {
   const { membershipId } = input;
   const args = [scope.storeId, date, membershipId];
   return executeStoreCommand(context, scope, "boards/:date/rows", { businessDate: date, input }, 201, async now => {
-    await checkDay(context, scope, date);
-    const [members, stores] = await database.batch<Record<string, unknown>>([
+    const versionScope = `board-member:${scope.storeId}:${date}:${membershipId}`;
+    const { expectedVersion, results: [members, stores] } = await readOpenDay(context, scope, date, versionScope, [
       database.prepare(`SELECT id, display_name, employment_type, version FROM store_memberships
         WHERE store_id = ? AND id = ? AND status = 'ACTIVE' AND deleted_at IS NULL AND is_service_provider = 1`).bind(scope.storeId, membershipId),
       database.prepare("SELECT version, automatic_dispatch_enabled, dispatch_rule_id FROM stores WHERE id = ?").bind(scope.storeId),
@@ -61,7 +70,7 @@ export async function addBoardRow(context: ApiContext) {
     }
     const auditId = crypto.randomUUID();
     return {
-      versionScope: `board-member:${scope.storeId}:${date}:${membershipId}`,
+      versionScope, expectedVersion,
       responseQuery: { sql: `SELECT json_object('board', ${boardJson}, 'row', ${boardRowJson}) ${memberRow} ${memberKey}`, args },
       statements: [
         requireOpenDay(database, scope.storeId, date),
@@ -92,8 +101,8 @@ export async function reorderBoard(context: ApiContext) {
   const scope = await requireStoreCapability(context, "MEMBERSHIP_MANAGE");
   const { database } = context;
   return executeStoreCommand(context, scope, "boards/:date/reorder", { businessDate: date, input }, 200, async now => {
-    await checkDay(context, scope, date);
-    const [boards, existingRows] = await database.batch<{ id: string; version?: number }>([
+    const versionScope = `board-order:${scope.storeId}:${date}`;
+    const { expectedVersion, results: [boards, existingRows] } = await readOpenDay<{ id: string; version?: number }>(context, scope, date, versionScope, [
       database.prepare(selectBoard).bind(scope.storeId, date),
       database.prepare(`SELECT r.id ${memberRow} WHERE b.store_id = ? AND b.business_date = ? ORDER BY r.position, r.id`).bind(scope.storeId, date),
     ]);
@@ -109,7 +118,7 @@ export async function reorderBoard(context: ApiContext) {
       entityId: board.id, businessDate: date, now, before: { rowIds: ids, version: input.version },
       after: { rowIds: input.rowIds, version: input.version + 1 } });
     return {
-      versionScope: `board-order:${scope.storeId}:${date}`,
+      versionScope, expectedVersion,
       responseQuery: {
         sql: `SELECT json_set(${boardJson}, '$.rows', json((
           SELECT json_group_array(json(q.body)) FROM (

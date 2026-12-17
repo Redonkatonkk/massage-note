@@ -6,7 +6,8 @@ import { createStoreSchema, defaultPayrollPayoutRules, dispatchRuleIdSchema, pay
 import { businessDateFor } from "../../../packages/domain/src/business-day.ts";
 import { hasStoreCapability, type StoreRole } from "../../../packages/domain/src/permission.ts";
 import { ApiHttpError, apiResponse, readForm, validate, type ApiContext } from "./api-http.mts";
-import { currentUser, assertWriteEpoch, writeEpoch, writeFence } from "./identity-d1.mts";
+import { assertWriteEpoch, verifiedIdentity, writeFence } from "./identity-d1.mts";
+import { accountFrom, accountStatement, currentUserForWrite } from "./user-routes.mts";
 import { camelize, moneyProjection, prismaDate, restoreMoneyColumns, serializeMembership } from "./d1-values.mts";
 import { activeMembership, activeMembershipRequired } from "./store-scope.mts";
 
@@ -35,15 +36,24 @@ interface ListedStore {
   globalCommissionBps: number; status: string; version: number;
 }
 
+// The account and the memberships are read in one batch (one round trip). `users.firebase_uid` is unique, so joining by
+// it matches exactly the rows `u.id = actor.id AND u.firebase_uid = actor.firebaseUid` matched; the account checks still
+// run first and the memberships are returned only after they pass.
 export async function listStores(context: ApiContext) {
-  const actor = await currentUser(context);
-  const { results } = await context.database.prepare(`
-    SELECT m.id AS membershipId, m.role, m.display_name AS displayName, m.is_service_provider AS isServiceProvider,
-      s.id, s.store_code AS storeCode, s.name, s.timezone, s.business_cutoff_local AS businessCutoffLocal,
-      s.global_commission_bps AS globalCommissionBps, s.status, s.version
-    FROM store_memberships m JOIN users u ON u.id = m.user_id JOIN stores s ON s.id = m.store_id
-    WHERE u.id = ? AND u.firebase_uid = ? AND ${activeMembership} ORDER BY m.joined_at, m.id
-  `).bind(actor.id, actor.firebaseUid).all<ListedStore>();
+  const identity = await verifiedIdentity(context);
+  const { database } = context;
+  const [account, memberships] = await database.batch<Record<string, unknown>>([
+    accountStatement(database, identity.uid),
+    database.prepare(`
+      SELECT m.id AS membershipId, m.role, m.display_name AS displayName, m.is_service_provider AS isServiceProvider,
+        s.id, s.store_code AS storeCode, s.name, s.timezone, s.business_cutoff_local AS businessCutoffLocal,
+        s.global_commission_bps AS globalCommissionBps, s.status, s.version
+      FROM store_memberships m JOIN users u ON u.id = m.user_id JOIN stores s ON s.id = m.store_id
+      WHERE u.firebase_uid = ? AND ${activeMembership} ORDER BY m.joined_at, m.id
+    `).bind(identity.uid),
+  ]);
+  accountFrom(account);
+  const results = memberships!.results as unknown as ListedStore[];
   return apiResponse(results.map(({ membershipId, role, displayName, isServiceProvider, ...store }) => ({
     id: membershipId, role, displayName, isServiceProvider: Boolean(isServiceProvider), store,
   })), 200);
@@ -69,17 +79,25 @@ interface StoreDetailRow extends Record<string, unknown> {
   smsPhoneE164: string | null;
 }
 
+// One batch as in listStores. With an invalid store ID only the account is read, so 401/403 still win over the 400.
 export async function getStore(context: ApiContext) {
-  const actor = await currentUser(context);
-  const storeId = validate(uuidSchema.safeParse(context.params.storeId));
-  const row = await context.database.prepare(`
-    SELECT ${storeProjection}, m.role AS memberRole, owner.id AS ownerId, owner.display_name AS ownerDisplayName, owner.user_id AS ownerUserId,
-      sms.store_id AS smsStoreId, sms.enabled AS smsEnabled, sms.send_time_local AS smsSendTimeLocal, sms.phone_e164 AS smsPhoneE164
-    FROM stores s JOIN store_memberships m ON m.store_id = s.id JOIN users u ON u.id = m.user_id
-    LEFT JOIN store_memberships owner ON owner.id = s.owner_membership_id
-    LEFT JOIN dispatch_sms_settings sms ON sms.store_id = s.id AND m.role IN ('OWNER', 'MANAGER')
-    WHERE s.id = ? AND u.id = ? AND u.firebase_uid = ? AND ${activeMembership}
-  `).bind(storeId, actor.id, actor.firebaseUid).first<StoreDetailRow>();
+  const identity = await verifiedIdentity(context);
+  const { database } = context;
+  const requested = uuidSchema.safeParse(context.params.storeId);
+  const [account, details] = await database.batch<Record<string, unknown>>([
+    accountStatement(database, identity.uid),
+    ...(requested.success ? [database.prepare(`
+      SELECT ${storeProjection}, m.role AS memberRole, owner.id AS ownerId, owner.display_name AS ownerDisplayName, owner.user_id AS ownerUserId,
+        sms.store_id AS smsStoreId, sms.enabled AS smsEnabled, sms.send_time_local AS smsSendTimeLocal, sms.phone_e164 AS smsPhoneE164
+      FROM stores s JOIN store_memberships m ON m.store_id = s.id JOIN users u ON u.id = m.user_id
+      LEFT JOIN store_memberships owner ON owner.id = s.owner_membership_id
+      LEFT JOIN dispatch_sms_settings sms ON sms.store_id = s.id AND m.role IN ('OWNER', 'MANAGER')
+      WHERE s.id = ? AND u.firebase_uid = ? AND ${activeMembership}
+    `).bind(requested.data, identity.uid)] : []),
+  ]);
+  accountFrom(account);
+  validate(requested);
+  const row = details?.results[0] as StoreDetailRow | undefined;
   if (!row) activeMembershipRequired();
   const { memberRole, ownerId, ownerDisplayName, ownerUserId, smsStoreId, smsEnabled, smsSendTimeLocal, smsPhoneE164, ...columns } = row;
   const { payrollPayoutRules, ...store } = serializeStore(columns);
@@ -95,12 +113,12 @@ export async function getStore(context: ApiContext) {
 }
 
 export async function createStore(context: ApiContext) {
-  const actor = await currentUser(context);
+  const { user: actor, epoch: readEpoch } = await currentUserForWrite(context);
   const input = validate(createStoreSchema.safeParse(await readForm(context.request)));
   const displayName = profileDisplayName(actor);
   if (!displayName) throw new ApiHttpError(400, "PROFILE_REQUIRED", "请先填写姓名，再创建店铺");
   const { database } = context;
-  const epoch = await writeEpoch(database);
+  const epoch = readEpoch();
   const storeId = crypto.randomUUID();
   const membershipId = crypto.randomUUID();
   const auditId = crypto.randomUUID();

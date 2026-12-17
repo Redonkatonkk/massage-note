@@ -8,7 +8,7 @@ import { ApiHttpError, apiResponse, readForm, validate, type ApiContext } from "
 import { auditMutation } from "./audit-d1.mts";
 import { camelize, prismaDate } from "./d1-values.mts";
 import { serializeAgentStatus } from "./delivery-agent-settings.mts";
-import { writeEpoch } from "./identity-d1.mts";
+import { epochFrom, epochStatement } from "./identity-d1.mts";
 import { readSummaryEmployee, summaryEmployeeQuery, summaryMembershipCount } from "./settlement-summary-totals.mts";
 import { assertOneChanged, writeAsStoreMember } from "./store-command.mts";
 import { activeMembershipRequired, confirmStoreScope, requireStoreCapability, type StoreScope } from "./store-scope.mts";
@@ -62,11 +62,16 @@ async function replay(database: D1Database, storeId: string, existing: DeliveryR
   return apiResponse(serializeDelivery(existing), 201);
 }
 
-async function readQueueState(context: ApiContext, scope: StoreScope, input: CreateEmployeeSummaryDeliveryInput, requestKey: string, now: string) {
+async function readQueueState(
+  context: ApiContext, scope: StoreScope, input: CreateEmployeeSummaryDeliveryInput, requestKey: string, now: string, epoch: number | undefined,
+) {
   const { database } = context;
   const { storeId } = scope;
   const membershipIds = [...new Set(input.membershipIds)];
-  const [permission, existing, agent, store, valid, employees] = await database.batch<Row>([
+  // Without a known epoch, the write epoch is read in the same batch (one transaction) as the state it protects, and its
+  // 503 is raised first, exactly where the separate epoch read used to raise it.
+  const reads = await database.batch<Row>([
+    ...(epoch === undefined ? [epochStatement(database)] : []),
     confirmStoreScope(database, scope),
     existingQuery(database, storeId, requestKey),
     database.prepare(`SELECT last_seen_at AS lastSeenAt, last_status_json AS lastStatusJson, revoked_at AS revokedAt
@@ -76,8 +81,11 @@ async function readQueueState(context: ApiContext, scope: StoreScope, input: Cre
     summaryMembershipCount(database, storeId, membershipIds),
     summaryEmployeeQuery(database, storeId, membershipIds, input, now),
   ]);
+  const writeEpoch = epoch ?? epochFrom(reads.shift()!);
+  const [permission, existing, agent, store, valid, employees] = reads;
   if (!permission?.results.length) activeMembershipRequired();
   return {
+    epoch: writeEpoch,
     existing: existing!.results[0] as DeliveryRow | undefined,
     agent: agent!.results[0] as Agent | undefined,
     store: store!.results[0] as Store | undefined,
@@ -92,11 +100,12 @@ export async function queueSettlementSummary(context: ApiContext): Promise<Respo
   const requestKey = validate(idempotencyKeySchema.safeParse(context.request.headers.get("Idempotency-Key") ?? undefined));
   const { database } = context;
   const { storeId } = scope;
-  const epoch = await writeEpoch(database);
+  let epoch: number | undefined;
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const clock = new Date();
     const now = clock.toISOString();
-    const state = await readQueueState(context, scope, input, requestKey, now);
+    const state = await readQueueState(context, scope, input, requestKey, now, epoch);
+    epoch = state.epoch;
     if (state.existing) return replay(database, storeId, state.existing, input);
     if (!isE164Phone(input.recipientPhoneE164)) {
       throw new ApiHttpError(400, "SUMMARY_DELIVERY_PHONE_INVALID", "接收号码必须使用国际格式，例如 +16465551234");

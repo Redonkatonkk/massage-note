@@ -27,8 +27,6 @@ import type {
   AuditLogPage,
   CatalogResponse,
   DiscountItem,
-  DeletedGiftCardSale,
-  DeletedWorkRecord,
   JoinRequest,
   MeResponse,
   MembershipSummary,
@@ -38,12 +36,12 @@ import type {
   WorkBotSettings,
 } from "../../lib/types";
 import { useStoreRealtime } from "../../lib/realtime";
-import { isWorkRecordChange } from "../../lib/realtime-scope";
+import { createManageLoader } from "./manage-loader";
 import { showWorkBot } from "../../lib/work-bot-visibility";
 import { Workspace } from "../app-nav";
 import { useLanguage } from "../language-provider";
 import { WorkBotPanel } from "./work-bot-panel";
-import { RecoveryPanel } from "./recovery-panel";
+import { RecoveryTab } from "./recovery-panel";
 import { DataOperationsPanel } from "./data-operations-panel";
 import { AuditDetails } from "./audit-details";
 import { useSelectionIndicator } from "../ui/interaction-motion";
@@ -194,8 +192,6 @@ export function ManagePageClient({ timezones }: { timezones: readonly string[] }
   const [members, setMembers] = useState<StoreMember[]>([]);
   const [requests, setRequests] = useState<JoinRequest[]>([]);
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
-  const [deletedRecords, setDeletedRecords] = useState<DeletedWorkRecord[]>([]);
-  const [deletedGiftCardSales, setDeletedGiftCardSales] = useState<DeletedGiftCardSale[]>([]);
   const [workBot, setWorkBot] = useState<WorkBotSettings | null>(null);
   const [tab, setTab] = useState<ManageTab>("store");
   const tabIndicator = useSelectionIndicator<HTMLElement>(tab);
@@ -206,59 +202,29 @@ export function ManagePageClient({ timezones }: { timezones: readonly string[] }
 
   const canManage = membership?.role !== "EMPLOYEE";
 
-  const loadAll = useCallback(async () => {
-    const profile = await apiRequest<MeResponse>("/me");
-    const requestedStore = new URL(window.location.href).searchParams.get("store");
-    const selected = profile.memberships.find((item) => item.store.id === requestedStore)
-      ?? profile.memberships.find((item) => item.store.id === browserStorage.getItem("massage_note_store_id"))
-      ?? profile.memberships[0];
-    if (!selected) {
-      window.location.replace(appHref("/"));
-      return;
-    }
-    setMe(profile);
-    setMembership(selected);
-    const [storeResult, catalogResult] = await Promise.all([
-      apiRequest<StoreDetails>(`/stores/${selected.store.id}`),
-      apiRequest<CatalogResponse>(`/stores/${selected.store.id}/catalog${selected.role === "EMPLOYEE" ? "" : "?includeDeleted=true"}`),
-    ]);
-    setStore(storeResult);
-    setCatalog(catalogResult);
-    if (selected.role !== "EMPLOYEE") {
-      const [memberResult, requestResult, deletedResult, deletedGiftCardResult, workBotResult] = await Promise.all([
-        apiRequest<StoreMember[]>(`/stores/${selected.store.id}/members`),
-        apiRequest<JoinRequest[]>(`/stores/${selected.store.id}/join-requests`),
-        apiRequest<DeletedWorkRecord[]>(`/stores/${selected.store.id}/work-records/deleted`),
-        apiRequest<DeletedGiftCardSale[]>(`/stores/${selected.store.id}/gift-card-sales/deleted`),
-        showWorkBot ? apiRequest<WorkBotSettings>(`/stores/${selected.store.id}/work-bot`) : null,
-      ]);
-      setMembers(memberResult);
-      setRequests(requestResult);
-      setDeletedRecords(deletedResult);
-      setDeletedGiftCardSales(deletedGiftCardResult);
-      setWorkBot(workBotResult);
-    }
-  }, []);
+  const [loader] = useState(() => createManageLoader({ setMe, setMembership, setStore, setCatalog, setMembers, setRequests, setWorkBot }));
 
   useEffect(() => {
-    void loadAll().catch((caught) => {
+    void loader.loadAll().catch((caught) => {
       if ((caught as { status?: number }).status === 401) window.location.replace(appHref("/login"));
       else setError(errorMessage(caught));
     }).finally(() => setLoading(false));
-  }, [loadAll]);
-  const realtimeState = useStoreRealtime(membership?.store.id, async change => {
-    if (isWorkRecordChange(change) && membership) {
-      if (canManage) setDeletedRecords(await apiRequest<DeletedWorkRecord[]>(`/stores/${membership.store.id}/work-records/deleted`));
-      return;
-    }
-    await loadAll();
-  });
+  }, [loader]);
+  // The page reads everything above; the server's opening resync frame is the single catch-up read.
+  const realtimeState = useStoreRealtime(membership?.store.id, change => loader.refreshChange(change), { initialRead: false });
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError("");
     try { await action(); } catch (caught) { setError(errorMessage(caught)); } finally { setBusy(false); }
   }
+  // After a save only what it can change is read again; the realtime echo still brings in every other change.
+  // Store settings change the store, and the dispatch rule also changes what the member list requires.
+  const reloadStore = (dispatchChanged?: boolean) => loader.refresh(dispatchChanged ? ["store", "members"] : ["store"]);
+  // Member edits can rename the owner shown with the store, approve requests and change the viewer's own role.
+  const reloadMembers = () => loader.refresh(["me", "store", "members", "joinRequests"]);
+  const reloadCatalog = () => loader.refresh(["catalog"]);
+  const reloadWorkBot = () => loader.refresh(["workBot"]);
 
   if (loading || !me || !membership || !store || !catalog) {
     if (!loading) return <main className="center-page"><section className="error-card"><h1>暂时无法读取管理设置</h1>{error && <p role="alert">{error}</p>}<button className="primary-action" type="button" onClick={() => window.location.reload()}>重新加载</button></section></main>;
@@ -280,18 +246,18 @@ export function ManagePageClient({ timezones }: { timezones: readonly string[] }
       </header>
       <nav ref={tabIndicator} className="section-tabs" aria-label="管理页面">{tabs.map(([value, label]) => <button type="button" key={value} className={tab === value ? "active" : ""} aria-pressed={tab === value} onClick={() => changeTab(value)}>{label}</button>)}</nav>
       {error && <p className="form-error" role="alert">{error}</p>}
-      {tab === "store" && <StorePanel key={store.id} store={store} timezones={timezones} membership={membership} members={members} busy={busy} run={run} reload={loadAll} />}
-      {tab === "members" && canManage && <MembersPanel key={store.id} storeId={store.id} dailyRankingEnabled={store.automaticDispatchEnabled && store.dispatchRuleId === fullTimePartTimeDispatchRule} members={members} requests={requests} catalog={catalog} busy={busy} run={run} reload={loadAll} onDirtyChange={setMemberDirty} />}
-      {tab === "catalog" && <CatalogPanel key={store.id} storeId={store.id} canManage={canManage} catalog={catalog} busy={busy} run={run} reload={loadAll} />}
-      {showWorkBot && tab === "work-bot" && canManage && workBot && <WorkBotPanel key={store.id} storeId={store.id} catalog={catalog} settings={workBot} busy={busy} run={run} reload={loadAll} />}
-      {tab === "recovery" && canManage && <RecoveryPanel storeId={store.id} records={deletedRecords} giftCardSales={deletedGiftCardSales} busy={busy} run={run} reload={loadAll} />}
+      {tab === "store" && <StorePanel key={store.id} store={store} timezones={timezones} membership={membership} members={members} busy={busy} run={run} reload={reloadStore} reloadAll={loader.loadAll} />}
+      {tab === "members" && canManage && <MembersPanel key={store.id} storeId={store.id} dailyRankingEnabled={store.automaticDispatchEnabled && store.dispatchRuleId === fullTimePartTimeDispatchRule} members={members} requests={requests} catalog={catalog} busy={busy} run={run} reload={reloadMembers} onDirtyChange={setMemberDirty} />}
+      {tab === "catalog" && <CatalogPanel key={store.id} storeId={store.id} canManage={canManage} catalog={catalog} busy={busy} run={run} reload={reloadCatalog} />}
+      {showWorkBot && tab === "work-bot" && canManage && workBot && <WorkBotPanel key={store.id} storeId={store.id} catalog={catalog} settings={workBot} busy={busy} run={run} reload={reloadWorkBot} />}
+      {tab === "recovery" && canManage && <RecoveryTab key={store.id} storeId={store.id} busy={busy} run={run} />}
       {tab === "audit" && canManage && <div className="manage-section" data-motion-content>{membership.role === "OWNER" && <DataOperationsPanel key={store.id} storeId={store.id} memberIds={members.map(member => member.id)} onImported={() => window.location.reload()} />}<AuditPanel key={store.id} storeId={store.id} members={members} /></div>}
     </Workspace>
   );
 }
 
 
-export function StorePanel({ store, timezones, membership, members, busy, run, reload }: { store: StoreDetails; timezones: readonly string[]; membership: MembershipSummary; members: StoreMember[]; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; reload: () => Promise<void> }) {
+export function StorePanel({ store, timezones, membership, members, busy, run, reload, reloadAll = reload }: { store: StoreDetails; timezones: readonly string[]; membership: MembershipSummary; members: StoreMember[]; busy: boolean; run: (action: () => Promise<void>) => Promise<void>; reload: (dispatchChanged?: boolean) => Promise<void>; reloadAll?: () => Promise<void> }) {
   const decision = useDecision();
   const [name, setName] = useState(store.name);
   const [timezone, setTimezone] = useState(store.timezone);
@@ -329,7 +295,8 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
       await apiRequest(`/stores/${store.id}/owner-transfer`, {
         method: "POST", idempotent: true, body: { version: store.version, newOwnerMembershipId: nextOwner },
       });
-      await reload();
+      // The transfer changes this viewer's role, which decides what the page may read.
+      await reloadAll();
     });
   }
 
@@ -370,7 +337,7 @@ export function StorePanel({ store, timezones, membership, members, busy, run, r
         ...(canUseDispatch ? { dispatchRuleId: dispatchRuleId || null } : {}),
         ...(smsDraft ? { dispatchSms: dispatchSmsPayload({ ...smsDraft, enabled: automaticDispatchEnabled && smsDraft.enabled }, savedSms) } : {}),
       } });
-      await reload();
+      await reload(automaticDispatchEnabled !== store.automaticDispatchEnabled || (canUseDispatch && (dispatchRuleId || null) !== (store.dispatchRuleId ?? null)));
       setSmsDraft(null);
       setSaved(true);
     }); }}>

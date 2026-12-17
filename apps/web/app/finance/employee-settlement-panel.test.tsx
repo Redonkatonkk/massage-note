@@ -7,7 +7,8 @@ import { JSDOM } from "jsdom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiRequest } from "../../lib/api";
-import type { EmployeeSettlementPreview, StoreMember } from "../../lib/types";
+import type { EmployeeSettlementPreview, PayrollSettlement, StoreMember } from "../../lib/types";
+import { useState } from "react";
 import { PayrollEntryForm } from "./payroll-entry-form";
 import { EmployeeSettlementPanel } from "./employee-settlement-panel";
 
@@ -202,6 +203,60 @@ describe("工资结算复选框", () => {
     await click("登记付款");
     expect(container.querySelector(".payroll-payment-status")?.textContent).toBe("已确认结清");
     expect(button("已确认结清")?.disabled).toBe(true);
+  });
+
+  it("登记付款后同时刷新结算单与账本，每项只读一次", async () => {
+    let setLedger!: (value: PayrollSettlement[]) => void;
+    const reloaded = vi.fn(async () => { setLedger([]); });
+    function Harness() {
+      const [settlements, set] = useState<PayrollSettlement[]>([]);
+      setLedger = set;
+      return <EmployeeSettlementPanel storeId="store" businessDate="2026-10-25" members={[member]} settlements={settlements} busy={false} run={async action => action()} onSettled={reloaded} />;
+    }
+    await act(async () => root.render(<Harness />));
+    await click("生成结算单");
+    await enterPayment("23");
+    const fallback = request.getMockImplementation()!;
+    let releasePreview!: () => void;
+    request.mockImplementation(async (path, options) => {
+      if (path.includes("/preview?")) await new Promise<void>(done => { releasePreview = done; });
+      return fallback(path, options);
+    });
+    request.mockClear();
+    await click("登记付款");
+    // The ledger reload does not wait for the regenerated preview.
+    expect(reloaded).toHaveBeenCalledOnce();
+    await act(async () => releasePreview());
+    const after = request.mock.calls.map(([path]) => path);
+    expect(after.filter(path => path.endsWith("/confirm"))).toHaveLength(1);
+    expect(after.filter(path => path.includes("/preview?"))).toHaveLength(1);
+    expect(after.filter(path => path.includes("/calendar?"))).toHaveLength(1);
+    expect(container.querySelector<HTMLInputElement>('.settlement-payment-amounts input')?.value).toBe("");
+    // Later ledger changes (another edit, a realtime update) still regenerate the preview.
+    request.mockImplementation(fallback);
+    request.mockClear();
+    await act(async () => setLedger([]));
+    expect(request.mock.calls.filter(([path]) => path.includes("/preview?"))).toHaveLength(1);
+    expect(request.mock.calls.filter(([path]) => path.includes("/calendar?"))).toHaveLength(1);
+  });
+
+  it("账本刷新失败（列表未变）时仍刷新日历，且不吞掉之后的账本变化", async () => {
+    let setLedger!: (value: PayrollSettlement[]) => void;
+    function Harness() {
+      const [settlements, set] = useState<PayrollSettlement[]>([]);
+      setLedger = set;
+      return <EmployeeSettlementPanel storeId="store" businessDate="2026-10-25" members={[member]} settlements={settlements} busy={false} run={async action => action()} onSettled={async () => {}} />;
+    }
+    await act(async () => root.render(<Harness />));
+    await click("生成结算单");
+    await enterPayment("23");
+    request.mockClear();
+    await click("登记付款");
+    expect(request.mock.calls.filter(([path]) => path.includes("/preview?"))).toHaveLength(1);
+    expect(request.mock.calls.filter(([path]) => path.includes("/calendar?"))).toHaveLength(1);
+    request.mockClear();
+    await act(async () => setLedger([]));
+    expect(request.mock.calls.filter(([path]) => path.includes("/preview?"))).toHaveLength(1);
   });
 
   it("剪贴板被拒绝后保留可手动复制的链接", async () => {

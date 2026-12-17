@@ -67,6 +67,14 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
   return payload as T;
 }
 
+type CsrfToken = { csrfToken: string };
+
+async function fetchCsrf(): Promise<CsrfToken> {
+  const response = await fetch(`${apiBase}/auth/csrf`, { credentials: "include" });
+  if (!response.ok) throw new Error("无法建立安全登录，请稍后再试");
+  return (await response.json()) as CsrfToken;
+}
+
 export function LoginForm() {
   const developmentLoginEnabled = process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_DEV_AUTH_ENABLED === "true";
   const [phoneDigits, setPhoneDigits] = useState("");
@@ -98,10 +106,20 @@ export function LoginForm() {
     return false;
   }
 
-  async function bootstrapSession(idToken: string, extra: Record<string, unknown> = {}) {
-    const csrfResponse = await fetch(`${apiBase}/auth/csrf`, { credentials: "include" });
-    if (!csrfResponse.ok) throw new Error("无法建立安全登录，请稍后再试");
-    const csrf = (await csrfResponse.json()) as { csrfToken: string };
+  /**
+   * Starts the CSRF read while the password check or Firebase sign-in runs, so the session request does not wait for
+   * it. The token and its cookie come from one response. A prefetched token belongs to the one sign-in attempt that
+   * started it: it is never kept for a later attempt, because another login tab can replace the shared cookie meanwhile.
+   */
+  function prefetchCsrf(): Promise<CsrfToken> {
+    const request = fetchCsrf();
+    request.catch(() => undefined);
+    return request;
+  }
+
+  async function bootstrapSession(idToken: string, extra: Record<string, unknown> = {}, prefetched?: Promise<CsrfToken>) {
+    // A failed prefetch is fetched again here.
+    const csrf = prefetched ? await prefetched.catch(() => fetchCsrf()) : await fetchCsrf();
     await postJson("/auth/session", { idToken, csrfToken: csrf.csrfToken, ...extra });
     window.location.assign(appHref("/"));
   }
@@ -110,10 +128,11 @@ export function LoginForm() {
     const auth = firebaseAuth();
     await auth.authStateReady();
     if (auth.currentUser?.phoneNumber !== `+1${phoneDigits}`) return false;
+    const csrf = prefetchCsrf();
     let idToken = "";
     try {
       idToken = await auth.currentUser.getIdToken();
-      await bootstrapSession(idToken);
+      await bootstrapSession(idToken, {}, csrf);
     } catch (caught) {
       if (isExpiredLoginCredential(caught)) return false;
       if (caught instanceof LoginApiError && caught.code === "PASSWORD_SETUP_REQUIRED") {
@@ -184,13 +203,14 @@ export function LoginForm() {
     }
     setBusy(true);
     setError("");
+    const csrf = prefetchCsrf();
     try {
       const result = await postJson<{ customToken: string }>("/auth/password", {
         phoneE164: `+1${phoneDigits}`,
         password,
       });
       const credential = await signInWithCustomToken(firebaseAuth(), result.customToken);
-      await bootstrapSession(await credential.user.getIdToken());
+      await bootstrapSession(await credential.user.getIdToken(), {}, csrf);
     } catch (caught) {
       console.error("[password-login]", caught);
       setError(loginError(caught, "密码登录失败，请重试"));
@@ -211,6 +231,8 @@ export function LoginForm() {
     }
     setBusy(true);
     setError("");
+    // Existing accounts with a password go straight to the session; new and password-less ones stop at a form first.
+    const csrf = account?.exists && account.hasPassword ? prefetchCsrf() : undefined;
     let idToken: string;
     try {
       const credential = await confirmationRef.current.confirm(code);
@@ -230,7 +252,7 @@ export function LoginForm() {
         setVerifiedIdToken(idToken);
         setStep("setup-password");
       } else {
-        await bootstrapSession(idToken);
+        await bootstrapSession(idToken, {}, csrf);
       }
     } catch (caught) {
       console.error("[session-bootstrap]", caught);

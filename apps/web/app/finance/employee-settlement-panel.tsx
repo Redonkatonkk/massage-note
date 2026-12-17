@@ -58,6 +58,14 @@ export function EmployeeSettlementPanel({ storeId, businessDate, members, settle
   const selectionKey = JSON.stringify({ storeId, membershipId, dateFrom, dateTo, paymentScope, amountType });
   const selectionRef = useRef(selectionKey);
   selectionRef.current = selectionKey;
+  const settlementsRef = useRef(settlements);
+  settlementsRef.current = settlements;
+  // After a payment is registered the panel regenerates its own preview while the ledger reloads; the first ledger
+  // change after that must not regenerate the same selection again.
+  const settledRegenerate = useRef<{ selection: string; settlements: PayrollSettlement[] } | null>(null);
+  // The ledger array a confirm started from. Once the reload has rendered, a new array has already refreshed the
+  // calendar; the same array (the reload failed and kept the old list) refreshes it explicitly.
+  const [calendarCheck, setCalendarCheck] = useState<PayrollSettlement[] | null>(null);
   useEffect(() => {
     if (!payable.some((member) => member.id === membershipId)) {
       setMembershipId(payable[0]?.id ?? "");
@@ -110,11 +118,23 @@ export function EmployeeSettlementPanel({ storeId, businessDate, members, settle
   }, [storeId, membershipId, dateFrom, dateTo, paymentScope, amountType]);
   // Ledger edits/deletion/restoration refresh both payment totals and calendar marks.
   useEffect(() => {
+    const skip = settledRegenerate.current;
+    if (skip && skip.settlements !== settlements) {
+      settledRegenerate.current = null;
+      if (skip.selection === selectionRef.current) return;
+    }
     if (previewRef.current) {
       const selected = selectionRef.current;
       void generate().catch(() => { if (selectionRef.current === selected) setPreview(null); });
     }
   }, [settlements, generate]);
+  useEffect(() => {
+    if (!calendarCheck) return;
+    setCalendarCheck(null);
+    // The skip is for the reload of this confirm only; a failed reload must not swallow a later ledger change.
+    settledRegenerate.current = null;
+    if (settlements === calendarCheck) setCalendarEpoch((value) => value + 1);
+  }, [calendarCheck, settlements]);
   const alreadyRegistered = preview?.payment?.fullyConfirmed ?? false;
   const isOwnerPreview = members.find((member) => member.id === preview?.employee.membershipId)?.role === "OWNER";
   let amounts: { deductionCents: number; paidCents: number } | null = null;
@@ -142,20 +162,22 @@ export function EmployeeSettlementPanel({ storeId, businessDate, members, settle
         await apiRequest(`/stores/${storeId}/employee-settlements/confirm`, {
           method: "POST", body, headers: { "Idempotency-Key": payrollRequest.current.key },
         });
-        setCalendarEpoch((value) => value + 1);
-        if (selectionRef.current === selected) {
-          setPaid("");
-          setDeduction("");
-          try {
-            await generate();
-          } catch (error) {
-            if (selectionRef.current === selected) clearPreview();
-            throw error;
-          } finally {
+        const before = settlementsRef.current;
+        try {
+          if (selectionRef.current === selected) {
+            setPaid("");
+            setDeduction("");
+            // Both reads start after the commit; the preview and the ledger reload no longer wait for each other.
+            settledRegenerate.current = { selection: selected, settlements: before };
+            const [generated, reloaded] = await Promise.allSettled([generate(), onSettled()]);
+            if (generated.status === "rejected" && selectionRef.current === selected) clearPreview();
+            if (reloaded.status === "rejected") throw reloaded.reason;
+            if (generated.status === "rejected") throw generated.reason;
+          } else {
             await onSettled();
           }
-        } else {
-          await onSettled();
+        } finally {
+          setCalendarCheck(before);
         }
       } catch (error) {
         if (error instanceof ApiError && error.status === 409 && selectionRef.current === selected) {

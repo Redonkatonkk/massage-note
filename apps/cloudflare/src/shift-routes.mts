@@ -7,7 +7,7 @@ import { ApiHttpError, readForm, validate, type ApiContext } from "./api-http.mt
 import { auditMutation, auditRowChange } from "./audit-d1.mts";
 import { boardJson, boardRowJson, ensureBoardMembership, requireOpenDay } from "./board-d1.mts";
 import { camelize, prismaDate } from "./d1-values.mts";
-import { assertOneChanged, executeStoreCommand } from "./store-command.mts";
+import { assertOneChanged, commandVersionFrom, commandVersionStatement, executeStoreCommand } from "./store-command.mts";
 import { activeMembershipRequired, confirmStoreScope, currentStoreScope, type StoreScope } from "./store-scope.mts";
 
 interface ShiftRow extends Record<string, unknown> {
@@ -50,14 +50,20 @@ const openShiftSql = "SELECT * FROM shifts WHERE store_id = ? AND membership_id 
 const shiftSql = "SELECT * FROM shifts WHERE store_id = ? AND membership_id = ? AND id = ?";
 const isClosedSql = "SELECT id FROM business_day_closings WHERE store_id = ? AND business_date = ? AND status = 'CLOSED' LIMIT 1";
 
-async function latestShift(context: ApiContext, scope: StoreScope, id?: string) {
+/** The caller's shift (or open shift) after the membership check; `reads` run in the same batch and come back in order. */
+async function readShift(context: ApiContext, scope: StoreScope, id?: string, reads: D1PreparedStatement[] = []) {
   const { database } = context;
-  const [permission, rows] = await database.batch<ShiftRow>([
+  const [permission, rows, ...results] = await database.batch<Record<string, unknown>>([
     confirmStoreScope(database, scope),
     id ? database.prepare(shiftSql).bind(scope.storeId, scope.id, id) : database.prepare(openShiftSql).bind(scope.storeId, scope.id),
+    ...reads,
   ]);
   if (!permission?.results.length) activeMembershipRequired();
-  return rows?.results[0];
+  return { row: rows?.results[0] as ShiftRow | undefined, results };
+}
+
+async function latestShift(context: ApiContext, scope: StoreScope, id?: string) {
+  return (await readShift(context, scope, id)).row;
 }
 
 function closeShift(context: ApiContext, scope: StoreScope, row: ShiftRow, now: string, reason?: string, transactionId?: string) {
@@ -84,19 +90,22 @@ export async function clockIn(context: ApiContext) {
   validate(clockInSchema.safeParse(await readForm(context.request)));
   const scope = await currentStoreScope(context);
   const { database } = context;
-  const provider = await database.prepare("SELECT is_service_provider FROM store_memberships WHERE id = ? AND store_id = ?")
+  // The scope already read this membership row; the prepare batch and the commit precondition check it again.
+  const provider = scope.isServiceProvider ?? await database.prepare("SELECT is_service_provider FROM store_memberships WHERE id = ? AND store_id = ?")
     .bind(scope.id, scope.storeId).first<number>("is_service_provider");
   if (!provider) throw new ApiHttpError(409, "SERVICE_PROVIDER_DISABLED", "你当前未参与记工，不能上班打卡");
   const id = crypto.randomUUID();
   let businessDate = "";
+  const versionScope = `shift-membership:${scope.id}`;
   return executeStoreCommand(context, scope, "shifts/clock-in", {}, 201, async now => {
     businessDate = businessDateFor({ startAt: now, timezone: context.deviceTime?.timezone ?? scope.timezone });
-    const [permission, closing, members, stores, openShifts] = await database.batch<Record<string, unknown>>([
+    const [permission, closing, members, stores, openShifts, version] = await database.batch<Record<string, unknown>>([
       confirmStoreScope(database, scope), database.prepare(isClosedSql).bind(scope.storeId, businessDate),
       database.prepare("SELECT version, employment_type, is_service_provider FROM store_memberships WHERE id = ? AND store_id = ?")
         .bind(scope.id, scope.storeId),
       database.prepare("SELECT version, automatic_dispatch_enabled, dispatch_rule_id FROM stores WHERE id = ?").bind(scope.storeId),
       database.prepare(openShiftSql).bind(scope.storeId, scope.id),
+      commandVersionStatement(database, versionScope),
     ]);
     if (!permission?.results.length) activeMembershipRequired();
     if (closing?.results.length) dayClosed();
@@ -118,7 +127,7 @@ export async function clockIn(context: ApiContext) {
     const row = { id, store_id: scope.storeId, membership_id: scope.id, business_date: businessDate, clock_in_at: now, clock_out_at: null,
       created_by: scope.actorId, updated_by: scope.actorId, version: 1, created_at: now, updated_at: now };
     return {
-      versionScope: `shift-membership:${scope.id}`,
+      versionScope, expectedVersion: commandVersionFrom(version!),
       responseQuery: {
         sql: `SELECT json_object('shift', ${shiftJson}, 'board', ${boardJson}, 'row', ${boardRowJson})
           FROM shifts s JOIN daily_boards b ON b.store_id = s.store_id AND b.business_date = s.business_date
@@ -152,14 +161,19 @@ export async function clockOut(context: ApiContext) {
   const id = validate(uuidSchema.safeParse(context.params.shiftId));
   const input = validate(clockOutSchema.safeParse(await readForm(context.request)));
   const { database } = context;
+  const versionScope = `shift-membership:${scope.id}`;
   return executeStoreCommand(context, scope, "shifts/:shiftId/clock-out", { shiftId: id, input }, 200, async now => {
-    const current = await latestShift(context, scope, id);
+    // The shift, its day's closing and the command version in one batch; the shift row itself keeps exactly its columns.
+    const { row: current, results: [closings, version] } = await readShift(context, scope, id, [
+      database.prepare(`SELECT 1 FROM shifts s JOIN business_day_closings c ON c.store_id = s.store_id AND c.business_date = s.business_date
+        AND c.status = 'CLOSED' WHERE s.store_id = ? AND s.membership_id = ? AND s.id = ? LIMIT 1`).bind(scope.storeId, scope.id, id),
+      commandVersionStatement(database, versionScope),
+    ]);
     if (!current) shiftNotFound();
-    const closed = await database.prepare(isClosedSql).bind(scope.storeId, current.business_date).first();
-    if (closed) dayClosed();
+    if (closings?.results.length) dayClosed();
     if (current.clock_out_at !== null || current.version !== input.version) shiftChanged(current);
     const result = closeShift(context, scope, current, now);
-    return { versionScope: `shift-membership:${scope.id}`, body: result.body,
+    return { versionScope, expectedVersion: commandVersionFrom(version!), body: result.body,
       statements: [requireOpenDay(database, scope.storeId, current.business_date), ...result.statements] };
   }, async code => {
     if (code === "CLOSING_CHANGED") dayClosed();

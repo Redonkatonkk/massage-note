@@ -12,6 +12,7 @@ import { dailyCashDueCents, isDailyCashSettled } from "../lib/payroll-settlement
 import type { EmployeeClosingPreview } from "../lib/types";
 import { createRefreshQueue } from "../lib/refresh-queue";
 import { useStoreRealtime } from "../lib/realtime";
+import { isBoardIndependentChange } from "../lib/realtime-scope";
 import { useLanguage } from "./language-provider";
 
 interface EmployeeClosingSummaryProps {
@@ -228,6 +229,7 @@ function ScopedClosingModal({
       try {
         const latest = await apiRequest<EmployeeClosingPreview>(
           `/stores/${storeId}/closings/${businessDate}/members/${membershipId}/preview`,
+          { timeoutMs: 15_000 /* refreshReadTimeoutMs */ },
         );
         if (active) { setPreview(latest); setError(""); }
       } catch (caught) {
@@ -246,7 +248,9 @@ function ScopedClosingModal({
       document.documentElement.style.overflow = previousHtmlOverflow;
     };
   }, [businessDate, membershipId, storeId]);
-  useStoreRealtime(storeId, refreshPreview);
+  // The effect above makes the first read. Delivery receipts, share links and other entities the preview does not read
+  // (about twenty receipts follow each closing) do not re-read it.
+  useStoreRealtime(storeId, change => isBoardIndependentChange(change) ? undefined : refreshPreview(), { initialRead: false });
 
   return (
     <div className="modal-backdrop employee-closing-backdrop" role="presentation">

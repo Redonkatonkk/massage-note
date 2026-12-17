@@ -122,9 +122,33 @@ function EmployeeSubtotalCard({ row, onViewDetails }: { row: EmployeeSubtotal; o
   );
 }
 
+/**
+ * The store's employee-subtotal SMS history. It is not scoped to the summary's month, so the finance page reads it as
+ * soon as the summary tab opens instead of after the summary arrives. Polls only while a task is in flight.
+ */
+export function useEmployeeSummaryDeliveries(storeId: string | undefined, enabled: boolean) {
+  const [result, setResult] = useState<{ storeId: string; list: EmployeeSettlementDeliveryList } | null>(null);
+  const loadDeliveries = useCallback(async () => {
+    if (!storeId) return;
+    const list = await apiRequest<EmployeeSettlementDeliveryList>(`/stores/${storeId}/employee-settlements/summary-deliveries`);
+    setResult({ storeId, list });
+  }, [storeId]);
+  const deliveries = enabled && result && result.storeId === storeId ? result.list : null;
+  useEffect(() => { if (enabled) void loadDeliveries().catch(() => undefined); }, [enabled, loadDeliveries]);
+  useEffect(() => {
+    const interval = deliveries ? messagesPollInterval(deliveries.deliveries, 10_000) : null;
+    if (interval === null) return;
+    const timer = setVisibleInterval(() => void loadDeliveries().catch(() => undefined), interval);
+    return () => window.clearInterval(timer);
+  }, [deliveries, loadDeliveries]);
+  return { deliveries, loadDeliveries };
+}
+
 export function EmployeeSubtotalSection({
   storeId,
   summary,
+  deliveries,
+  loadDeliveries,
   ownerPhone,
   canSend,
   busy,
@@ -133,6 +157,8 @@ export function EmployeeSubtotalSection({
 }: {
   storeId: string;
   summary: FinanceSummaryResponse;
+  deliveries: EmployeeSettlementDeliveryList | null;
+  loadDeliveries: () => Promise<void>;
   ownerPhone: string;
   canSend: boolean;
   busy: boolean;
@@ -141,20 +167,11 @@ export function EmployeeSubtotalSection({
 }) {
   const decision = useDecision();
   const [recipientPhone, setRecipientPhone] = useState(displayUsPhone(ownerPhone));
-  const [deliveries, setDeliveries] = useState<EmployeeSettlementDeliveryList | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [sendMessage, setSendMessage] = useAutoDismissState("");
   const [sending, setSending] = useState(false);
-  const loadDeliveries = useCallback(async () => setDeliveries(await apiRequest<EmployeeSettlementDeliveryList>(`/stores/${storeId}/employee-settlements/summary-deliveries`)), [storeId]);
 
   useEffect(() => { setRecipientPhone((current) => current || displayUsPhone(ownerPhone)); }, [ownerPhone]);
-  useEffect(() => { if (canSend) void loadDeliveries().catch(() => undefined); }, [canSend, loadDeliveries]);
-  useEffect(() => {
-    const interval = deliveries ? messagesPollInterval(deliveries.deliveries, 10_000) : null;
-    if (interval === null) return;
-    const timer = setVisibleInterval(() => void loadDeliveries().catch(() => undefined), interval);
-    return () => window.clearInterval(timer);
-  }, [deliveries, loadDeliveries]);
   useEffect(() => {
     if (!historyOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape" && !document.querySelector(".decision-dialog[open]")) setHistoryOpen(false); };

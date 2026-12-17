@@ -185,7 +185,8 @@ export async function createPayrollSettlement(context: ApiContext) {
     };
     assertLegacy(store, row);
     assertTotal(row.total_paid_cents, reason);
-    return { versionScope: `payroll:${id}`, body: { ...payrollDateFields(row), membership, confirmation: null },
+    // The scope embeds the UUID generated for this request; earlier attempts of the retry loop never committed under it.
+    return { versionScope: `payroll:${id}`, expectedVersion: 0, body: { ...payrollDateFields(row), membership, confirmation: null },
       statements: [versionGuard(database, scope, store), insertPayrollRow(database, row), ...payrollAudit(context, scope, "created", null, row, reason)] };
   }, moved), exhausted);
 }
@@ -284,7 +285,7 @@ async function changePayrollSettlement(context: ApiContext, action: keyof typeof
     return { versionScope: `payroll:${id}`, body: { ...payrollDateFields(after), membership, confirmation },
       statements: [...(store ? [versionGuard(database, scope, store)] : []), update, assertOneChanged(database),
         ...payrollAudit(context, scope, action, before, after, reason)] };
-  }, moved, status), latestConflict);
+  }, moved, status, { versionScope: `payroll:${id}` }), latestConflict);
 }
 
 export const updatePayrollSettlement = (context: ApiContext) => changePayrollSettlement(context, "updated");

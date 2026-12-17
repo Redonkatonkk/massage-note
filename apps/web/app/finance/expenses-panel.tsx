@@ -40,7 +40,7 @@ export function ExpensesPanel({ storeId, today }: { storeId: string; today: stri
     const refresh = createRefreshQueue(async () => {
       const current = requests.begin(); setLoading(true);
       try {
-        const data = await apiRequest<ExpenseMonthResponse>(`/stores/${storeId}/expenses?month=${month}`);
+        const data = await apiRequest<ExpenseMonthResponse>(`/stores/${storeId}/expenses?month=${month}`, { timeoutMs: 15_000 /* refreshReadTimeoutMs */ });
         if (current()) { setResult({ scope, data }); setError(""); }
       } catch (caught) { if (current()) { setResult(null); setError(errorMessage(caught)); } }
       finally { if (current()) setLoading(false); }
@@ -50,7 +50,7 @@ export function ExpensesPanel({ storeId, today }: { storeId: string; today: stri
   }, [storeId, month, scope, requests]);
   useStoreRealtime(storeId, change => {
     if (change.full || change.changes.some(c => c.entityType === "expense_item")) return queue.current?.request();
-  });
+  }, { initialRead: false });
   const data = result?.scope === scope ? result.data : null;
   async function save(path: string, method: "POST" | "PATCH" | "DELETE", body: unknown) {
     if (saving.current) return;

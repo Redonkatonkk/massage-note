@@ -1,6 +1,8 @@
 import { updatePasswordSchema, updateProfileSchema } from "../../../packages/contracts/src/user.ts";
 import { ApiHttpError, apiResponse, readForm, validate, type ApiContext } from "./api-http.mts";
-import { accountDisabled, assertWriteEpoch, comparePassword, currentUser, hashPassword, verifiedIdentity, writeEpoch, writeFence, type D1User } from "./identity-d1.mts";
+import {
+  accountDisabled, assertWriteEpoch, comparePassword, epochFrom, epochStatement, hashPassword, verifiedIdentity, writeFence, type D1User,
+} from "./identity-d1.mts";
 
 interface Profile {
   id: string;
@@ -24,6 +26,32 @@ interface MembershipRow {
 }
 
 const profileFields = "id, phone_e164 AS phoneE164, first_name AS firstName, last_name AS lastName, status";
+const accountFields = `id, firebase_uid AS firebaseUid, phone_e164 AS phoneE164, password_hash AS passwordHash,
+  first_name AS firstName, last_name AS lastName, status`;
+
+/** The signed-in account's row (the same columns `currentUser` reads), to run in a caller's own `db.batch`. */
+export function accountStatement(database: D1Database, firebaseUid: string) {
+  return database.prepare(`SELECT ${accountFields} FROM users WHERE firebase_uid = ?`).bind(firebaseUid);
+}
+
+/** The account from an `accountStatement` result, with `currentUser`'s 401 ACCOUNT_NOT_INITIALIZED and 403 ACCOUNT_DISABLED. */
+export function accountFrom(result: D1Result | undefined): D1User {
+  const user = result?.results[0] as D1User | undefined;
+  if (!user) throw new ApiHttpError(401, "ACCOUNT_NOT_INITIALIZED", "账号资料尚未建立，请重新登录");
+  if (user.status === "DISABLED") accountDisabled();
+  return user;
+}
+
+/**
+ * `currentUser` with the write epoch read in the same batch (one D1 round trip). The account errors are raised at once;
+ * `epoch()` raises 503 UPDATE_FENCED only when the caller reaches the point where it used to call `writeEpoch`.
+ */
+export async function currentUserForWrite(context: ApiContext) {
+  const identity = await verifiedIdentity(context);
+  const { database } = context;
+  const [account, epochRows] = await database.batch([accountStatement(database, identity.uid), epochStatement(database)]);
+  return { user: accountFrom(account), epoch: () => epochFrom(epochRows!) };
+}
 
 export async function me(context: ApiContext) {
   const identity = await verifiedIdentity(context);
@@ -53,9 +81,9 @@ export async function me(context: ApiContext) {
 }
 
 export async function updateProfile(context: ApiContext) {
-  const user = await currentUser(context);
+  const { user, epoch: readEpoch } = await currentUserForWrite(context);
   const input = validate(updateProfileSchema.safeParse(await readForm(context.request)));
-  const epoch = await writeEpoch(context.database);
+  const epoch = readEpoch();
   const profile = await context.database.prepare(`
     UPDATE users SET first_name = ?, last_name = ?, updated_at = ?
     WHERE id = ? AND firebase_uid = ? AND status = 'ACTIVE' AND ${writeFence}
@@ -69,12 +97,12 @@ export async function updateProfile(context: ApiContext) {
 }
 
 export async function updatePassword(context: ApiContext) {
-  const user = await currentUser(context);
+  const { user, epoch: readEpoch } = await currentUserForWrite(context);
   const input = validate(updatePasswordSchema.safeParse(await readForm(context.request)));
   if (user.passwordHash && (!input.currentPassword || !(await comparePassword(context, input.currentPassword, user.passwordHash)))) {
     throw new ApiHttpError(401, "INVALID_CURRENT_PASSWORD", "当前密码不正确");
   }
-  const epoch = await writeEpoch(context.database);
+  const epoch = readEpoch();
   const digest = await hashPassword(context, input.newPassword);
   const result = await context.database.prepare(`
     UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ? AND firebase_uid = ? AND status = 'ACTIVE'

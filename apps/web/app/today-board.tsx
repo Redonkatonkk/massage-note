@@ -87,8 +87,20 @@ interface TodayBoardProps {
   members: StoreMember[];
   initialRecordId?: string | undefined;
   onInitialRecordOpened?: () => void;
+  /** Full reload: board, catalog, store details, members and the month calendar. */
   onReload: () => Promise<void>;
   onSaveReload?: (() => Promise<void>) | undefined;
+  /** Board-only reload for row, ranking, shift and placeholder actions. Defaults to onReload. */
+  onBoardChanged?: (() => Promise<void>) | undefined;
+  /** Board reload that also refreshes the month calendar, for record deletes, restores and gift card sales. */
+  onRecordsChanged?: (() => Promise<void>) | undefined;
+  onWeeklyDispatchSaved?: (() => Promise<void>) | undefined;
+  /** Shows a committed record from its write response; false when the board cannot place it yet. */
+  onRecordSaved?: ((record: WorkRecord) => boolean) | undefined;
+  /** Changes with each applied full read, so lists outside the board resynchronize with it. */
+  fullReadRevision?: number | undefined;
+  /** A merged record is shown but its statistics are still being read. */
+  statisticsSyncing?: boolean | undefined;
 }
 
 function money(cents: number | null): string {
@@ -176,7 +188,8 @@ function TodayBoardContent({
   members,
   initialRecordId,
   onInitialRecordOpened,
-  onReload, onSaveReload,
+  onReload, onSaveReload, onBoardChanged = onReload, onRecordsChanged = onReload, onWeeklyDispatchSaved = onReload,
+  onRecordSaved, fullReadRevision = 0, statisticsSyncing = false,
 }: TodayBoardProps) {
   const { t, locale } = useLanguage();
   const saves = useWorkRecordSaveManager()!;
@@ -184,7 +197,7 @@ function TodayBoardContent({
   const scope = { storeId: membership.store.id, businessDate: currentDay.businessDate };
   const pendingDayWrites = saveTasks.some(task => task.storeId === scope.storeId && task.businessDate === scope.businessDate && unresolvedWrite(task));
   const recordLocked = (id: string) => saveTasks.some(task => task.storeId === scope.storeId && task.recordId === id && recordSaveLocked(task));
-  useEffect(() => saves.registerView({ storeId: membership.store.id, businessDate: currentDay.businessDate, refresh: onSaveReload ?? onReload }), [saves, membership.store.id, currentDay.businessDate, onSaveReload, onReload]);
+  useEffect(() => saves.registerView({ storeId: membership.store.id, businessDate: currentDay.businessDate, refresh: onSaveReload ?? onReload, merge: onRecordSaved }), [saves, membership.store.id, currentDay.businessDate, onSaveReload, onReload, onRecordSaved]);
   const canManage = membership.role !== "EMPLOYEE";
   const { list: deliveryList, failed: deliveriesFailed, refresh: refreshDeliveries } = useClosingDeliveries(
     canManage ? membership.store.id : undefined, currentDay.businessDate, true,
@@ -226,9 +239,11 @@ function TodayBoardContent({
     return Number.isFinite(serverTime) ? serverTime : Date.now();
   });
 
-  // Each board reload, including one a realtime change triggers, also reloads the queue, so a send started on another
-  // device appears without polling.
-  useEffect(() => { void refreshDeliveries(); }, [board, refreshDeliveries]);
+  // Delivery events re-read the queue themselves (useClosingDeliveries); full resyncs and closing changes re-read it
+  // here. Ordinary board refreshes (saves, row actions) cannot change the queue, so they no longer re-read it.
+  // The board read carries the active closing (managers only), though the shared type leaves it out.
+  const closingId = (board as { closing?: { id?: string } | null }).closing?.id;
+  useEffect(() => { void refreshDeliveries(); }, [board.isClosed, closingId, fullReadRevision, refreshDeliveries]);
 
   useEffect(() => {
     if (!initialRecordId) return;
@@ -461,7 +476,7 @@ function TodayBoardContent({
     const result = await apiRequest<{ removed: boolean }>(path, { method: "PATCH", idempotent: true, body: { version: row.version, isHidden } });
     if (isHidden || target?.closest(".hidden-rows-panel")) animateOverlayExit(target, { backdrop: false, y: -4 });
     setNotice(result.removed ? `已移除 ${row.membership.displayName} 的当天上班记录` : isHidden ? `已隐藏 ${row.membership.displayName}` : `已恢复 ${row.membership.displayName}`);
-    await onReload();
+    await onBoardChanged();
   }
 
   function openDetailedRecord() {
@@ -546,7 +561,7 @@ function TodayBoardContent({
       throw caught;
     }
     setNotice(isCurrentBusinessDay ? "已生成今日顺序" : "已生成所选日期顺序");
-    await onReload();
+    await onBoardChanged();
   }
 
   async function copyRanking() {
@@ -576,7 +591,7 @@ function TodayBoardContent({
         body: { version: board.version, rowIds },
       },
     );
-    await onReload();
+    await onBoardChanged();
   }
 
   const secondaryActions = <>
@@ -592,7 +607,7 @@ function TodayBoardContent({
       {showEmployeeClockIn && <button className="primary-action" type="button" disabled={busy} onClick={() => run(async () => {
         await apiRequest(`/stores/${membership.store.id}/shifts/clock-in`, { method: "POST", idempotent: true, body: {} });
         setNotice("已上班，并加入今日表格");
-        await onReload();
+        await onBoardChanged();
       })}>{busy ? "正在上班…" : "上班"}</button>}
       {canManage && (board.isClosed
         ? <a className="primary-action board-closing-action" href={financeClosingHref(membership.store.id, currentDay.businessDate)}>现金结算</a>
@@ -609,7 +624,7 @@ function TodayBoardContent({
   </section>;
   const employeeRosterActions = <>
       {canManage && board.isClosed && <section className="board-panel add-employee-panel">
-        {isCurrentBusinessDay && <BoardWeeklyDispatch storeId={membership.store.id} businessDate={currentDay.businessDate} members={members} disabled={busy} onSaved={onReload} />}
+        {isCurrentBusinessDay && <BoardWeeklyDispatch storeId={membership.store.id} businessDate={currentDay.businessDate} members={members} disabled={busy} onSaved={onWeeklyDispatchSaved} />}
         <div className="ranking-action-group"><span>排序依据</span><RankingExplanationButton board={board} readOnly /></div>
       </section>}
       {canManage && !board.isClosed && <BoardEmployeePicker
@@ -628,7 +643,8 @@ function TodayBoardContent({
         onAdd={async (membershipId) => {
           await apiRequest(`/stores/${membership.store.id}/boards/${currentDay.businessDate}/rows`, { method: "POST", idempotent: true, body: { membershipId } });
         }}
-        onReload={onReload}
+        onReload={onBoardChanged}
+        onWeeklyDispatchSaved={onWeeklyDispatchSaved}
       />}
   </>;
   return (
@@ -643,7 +659,7 @@ function TodayBoardContent({
       </header>
       {!wideLayout && <div className="business-day-toolbar business-day-toolbar--compact">{dateControls}{dailyActions}</div>}
 
-      {canManage && <section className="board-overview" aria-label="今日全店汇总">
+      {canManage && <section className="board-overview" aria-label="今日全店汇总" aria-busy={statisticsSyncing || undefined}>
         <header className="overview-heading"><h2>经营概览</h2><span>当前查看的营业日</span></header>
         <div className="summary-strip board-desktop-metrics">
           <OverviewMetric title="折后服务金额＋礼物卡销售实际收款" label="营业额（折扣后）" value={money(board.statistics.revenueCents)} />
@@ -755,7 +771,7 @@ function TodayBoardContent({
                       if (record.status === "PLACEHOLDER") return (
                         <PlaceholderCard key={record.id} storeId={membership.store.id} record={record} timezone={currentDay.timezone}
                           canDelete={isCurrentBusinessDay || canManage} isClosed={board.isClosed} locked={recordLocked(record.id)}
-                          onChanged={onReload} onError={setError} {...recordCardHover} />
+                          onChanged={onBoardChanged} onError={setError} {...recordCardHover} />
                       );
                       const isRightGroup = record.isDispatchExcluded;
                       const hasNote = Boolean(record.note.trim());
@@ -839,7 +855,7 @@ function TodayBoardContent({
                       );
                     })}
                   </RecordTrack>
-                  {showTotals && <dl className="employee-totals">
+                  {showTotals && <dl className="employee-totals" aria-busy={statisticsSyncing || undefined}>
                     <div><dt>大费</dt><dd>{money(row.statistics.grossFeeBaseCents)}</dd></div>
                     <div><dt>小费</dt><dd>{money(row.statistics.totalTipCents)}</dd></div>
                     <div><dt>总收入</dt><dd>{money(row.statistics.employeeIncomeCents)}</dd></div>
@@ -860,7 +876,7 @@ function TodayBoardContent({
         members={members}
         defaultOperatorMembershipId={membership.id}
         canEdit={!board.isClosed && (isCurrentBusinessDay || canManage)}
-        onReload={onReload}
+        onReload={onRecordsChanged}
       /><LostCustomers
         key={`${membership.store.id}:${currentDay.businessDate}`}
         storeId={membership.store.id}
@@ -919,7 +935,7 @@ function TodayBoardContent({
       {deletingPlaceholder && <PlaceholderDeleteDialog storeId={membership.store.id} record={deletingPlaceholder}
         employeeName={members.find((member) => member.id === deletingPlaceholder.employeeMembershipId)?.displayName ?? "员工"}
         timezone={currentDay.timezone} canDelete={isCurrentBusinessDay || canManage} isClosed={board.isClosed}
-        onClose={() => setDeletingPlaceholder(null)} onChanged={onReload} />}
+        onClose={() => setDeletingPlaceholder(null)} onChanged={onBoardChanged} />}
 
       {(creatingRecord || editingRecord) && (
         <RecordEditor
@@ -948,7 +964,8 @@ function TodayBoardContent({
             editingRecord?.trigger?.focus({ preventScroll: true });
           }}
           onSaved={() => undefined}
-          onChanged={onReload}
+          onChanged={onRecordsChanged}
+          onDayReopened={onReload}
         />
       )}
 

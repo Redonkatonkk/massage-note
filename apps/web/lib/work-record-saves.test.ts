@@ -167,3 +167,31 @@ it("graphics visibility or cleanup exceptions cannot prevent a write or change a
   expect(write).toHaveBeenCalledOnce(); expect(refresh).toHaveBeenCalledOnce();
   expect(manager.getSnapshot().tasks[0]!.status).toBe("saved");
 });
+
+it("shows a merged record as saved at once and refreshes the view in the background", async () => {
+  const manager = createWorkRecordSaveManager(vi.fn(async () => record)); managers.push(manager);
+  const refresh = deferred<void>();
+  const view = { ...scope, refresh: vi.fn(() => refresh.promise), merge: vi.fn(() => true) };
+  manager.registerView(view);
+  const save = input("a");
+  manager.submit(save); await settle();
+  expect(view.merge).toHaveBeenCalledWith(record);
+  expect(save.motion!.prepareTarget).toHaveBeenCalledWith(record.id);
+  expect(view.refresh).toHaveBeenCalledOnce();
+  expect(manager.getSnapshot().tasks[0]!.status).toBe("saved");
+  expect(save.motion!.complete).toHaveBeenCalledWith(record.id);
+  refresh.reject(new Error("offline")); await settle();
+  expect(manager.getSnapshot().tasks[0]!.status).toBe("saved");
+});
+
+it("keeps syncing until the refresh lands when the view cannot place the record", async () => {
+  const manager = createWorkRecordSaveManager(vi.fn(async () => record)); managers.push(manager);
+  const refresh = deferred<void>();
+  const view = { ...scope, refresh: vi.fn(() => refresh.promise), merge: vi.fn(() => false) };
+  manager.registerView(view);
+  manager.submit(input("a")); await settle();
+  expect(view.merge).toHaveBeenCalledOnce();
+  expect(manager.getSnapshot().tasks[0]!.status).toBe("syncing");
+  refresh.reject(new Error("offline")); await settle();
+  expect(manager.getSnapshot().tasks[0]!.status).toBe("syncFailed");
+});

@@ -10,7 +10,7 @@
 | --- | --- |
 | `apps/cloudflare/src/worker.ts` | 从 Workers 静态资源提供 `/_mn-pages/<locale>` 页面和 `/_mn-assets`，设置安全响应头、CSRF 来源检查和限流，并按 [`api-routes.mts`](../../apps/cloudflare/src/api-routes.mts) 分发全部 `/api/v1` 路由。 |
 | D1 `massage-note` | Prisma 结构中的全部 48 张营业表，加上 `apps/cloudflare/migrations` 里的命令表。每次写入是一个 `db.batch()`，D1 作为单个事务提交：营业数据、审计、outbox、幂等回执和版本检查一起提交或一起回滚。 |
-| `AuthProcessor` | 与 NAS 兼容的 scrypt 密码摘要、Firebase ID 令牌校验、会话 Cookie 和吊销。 |
+| `AuthProcessor` | 与 NAS 兼容的 scrypt 密码摘要、Firebase ID 令牌校验、会话 Cookie 和吊销。同一会话 Cookie 总是落到八个实例中的同一个，校验结果最多复用 60 秒，退出登录时清除。 |
 | `ApiRateLimit` | 与 NAS 共用 `packages/contracts` 中规则的固定窗口限流。 |
 | `StoreRealtime` | `/api/v1/stores/:storeId/events` 上的休眠 WebSocket，并桥接 SSE。每帧都带店铺在 D1 中的修订号；重连时带上 `?revision=` 且店铺没有变化，会收到 `store.synced` 而不是 resync；30 秒看门狗读取修订号，发现漏掉的唤醒。 |
 | `ClosingScheduler`、`DispatchScheduler` | 每五分钟的 Cron Trigger 把每家店 23:30 的日结和派单短信计划持久化为 alarm。 |
@@ -18,6 +18,8 @@
 AI 店铺操作和微信记工机器人通过 [`invokeApiRoute`](../../apps/cloudflare/src/internal-invoke.mts) 调用其他路由，与该路由共用校验、权限、幂等和事务，不直接写 D1。机器人以服务器已认证的绑定成员 Firebase UID 身份执行。
 
 构建时还会从 [`BACKUP_PUBLIC_PAGE.zh-CN.md`](BACKUP_PUBLIC_PAGE.zh-CN.md) 生成灾备工具的 Google OAuth 说明页面，发布在向 Google 登记的 `/backup-info/`，以前由 NAS 代理提供。
+
+生产 Worker 启用了 [Smart Placement](https://developers.cloudflare.com/workers/configuration/placement/)（`placement.mode = "smart"`，由 [`scripts/cloudflare-worker-config.mjs`](../../scripts/cloudflare-worker-config.mjs) 写入每次生成的 `wrangler.production.jsonc`）。D1 只有一个位于北美东部的主库；2.0.13 之前 Worker 在离访客最近的节点运行（门店对应堪萨斯城），在那里每次串行 D1 查询约 50 ms，而查询本身执行不到 1 ms。一次店铺读取在会话校验之后还有四到五次串行 D1 调用，把 Worker 放到数据库附近可以省掉大部分等待。部署后要等 Cloudflare 测量流量，几分钟后才生效；静态资源仍从最近的节点提供。
 
 只要有 NAS 控制器路由没有出现在 Worker 中，或仍指向占位实现，`pnpm cloudflare:routes --require-parity` 就会失败。
 
@@ -70,6 +72,8 @@ node scripts/check-cloudflare-quota.mjs --account ACCOUNT_ID --install-launch-ag
 迁移 [`0012`](../../apps/cloudflare/migrations/0012_bounded_history_reads.sql) 限制了随营业天数增长的读取。0011 的回执索引按上次检查时间排序，从不确认送达的消息（大多数短信）一直留在索引里并排在最前，每分钟的轮询都要先走完它们，30 天的窗口才起作用；现在回执索引按发送时间排序，只扫描窗口内的范围。部分索引还覆盖了记工机器人查找待付款记工（原来每条消息要把该员工的全部历史扫三遍）、礼物卡台账（原来读取全部已确认记工），以及机器人“确认 <码>”的查找，后者现在只读未过十分钟有效期的预览。Web 对营业台不显示的事件（消息发送与回执、分享链接、加入申请、机器人绑定、跑客）不再重读营业台，增量刷新不再重复应用每周派单，页面在后台时暂停状态轮询，排队超过一小时的任务改为每五分钟检查一次。自动日结遇到需要人工处理的警告时不再重试，与 NAS 一致。
 
 2.0.12 限制了派单排位读取的全职轮转历史（见[架构说明](../engineering/ARCHITECTURE.zh-CN.md)）。在生产数据副本上，每周排工页从 2,349 行降到 424 行，最新日期的一次轮转排位从约 2,340 行降到 470 行。迁移 [`0013`](../../apps/cloudflare/migrations/0013_bounded_rotation_history.sql) 新增按员工索引可见营业台行的部分索引，写入约 700 行外加统计信息。门店保存第一个人工基准之前，排位仍要往回走到第一个缺失日期，因为报告它需要每一天的营业台。
+
+2.0.13 减少的是串行往返而不是读取行数（见[架构说明](../engineering/ARCHITECTURE.zh-CN.md#cloudflare-worker)）。在 2026-12-16 的生产数据副本上，读取报告中每个页面与 2.0.12 相差不超过两行，CPU 检查仍然通过。保存一条记工从 2 次 Durable Object 调用加 7 次串行 D1 调用，变为并行的 DO 调用加约 4 次 D1 调用；财务读取从 4 次 D1 调用降到 2 次，管理页列表从 3 次降到 1 次。迁移 [`0014`](../../apps/cloudflare/migrations/0014_realtime_transaction_coalescing.sql) 给 `realtime_store_heads` 增加可空的 `transaction_id` 列（不重写任何行），并重建触发器，使同一命令的事件只让店铺修订号前进一次。2.0.12 的 Worker 代码在该迁移上仍能运行：它的事件不带事务编号，每个事件照旧前进一次。
 
 [`read-budget.test.ts`](../../apps/cloudflare/tests/read-budget.test.ts) 在真实数据副本上报告每个页面读取的行数及其最重的查询：
 
@@ -169,6 +173,6 @@ NAS 每晚备份整个 D1 数据库。群晖任务计划中的 `massage-note-d1-
 
 写入闸门打开之前，执行 `--unroute` 即可：所有写入仍在 NAS 上。Cloudflare 已接受写入之后，先关闭 D1 写入并导出，用 `restore-postgres` 恢复到按当前 Prisma 迁移建好的空数据库，用 `compare` 验证，替换 NAS 数据库，最后执行 `--unroute`。
 
-切换后，NAS 上的 `mn` 容器（应用、PostgreSQL、Redis）已于 2026-12-16 停止，数据卷、配置和镜像都保留。恢复数据库前先用 `node .local-ai/dsm-mn-project.mjs start-containers` 启动它们。通过 API 调用 Container Manager 的项目启停会返回成功却不执行，所以该脚本逐个控制容器。
+切换后，NAS 上的 `mn` 容器（应用、PostgreSQL、Redis）已于 2026-12-16 停止，数据卷、配置和镜像都保留。恢复数据库前先用 `node .local-ai/dsm-mn-project.mjs start-containers` 启动它们。通过 API 调用 Container Manager 的项目启停会返回成功却不执行，所以该脚本逐个控制容器。2026-12-17 已用 `node .local-ai/dsm-nas-compose-pin.mjs 2.0.12` 把 NAS 的 `compose.yaml` 固定到 2.0.12 镜像（原文件备份放在同一目录），但已停止的容器是用 1.82.1 创建的：启用时在 Container Manager 中按 `compose.yaml` 重新构建项目，不要直接启动旧容器，这样应用和迁移才会使用当前版本。
 
 NAS 系统见 [NAS 部署指南](NAS_DEPLOYMENT.zh-CN.md) 和[灾难恢复指南](DISASTER_RECOVERY.zh-CN.md)。

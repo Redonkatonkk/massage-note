@@ -4,6 +4,7 @@ import { payrollPayoutHistory, payrollPayoutRulesOn } from "../../api/src/financ
 import { cashSettlementSettingsFromAudit, type CashSettlementSettings } from "../../api/src/stores/cash-settlement-settings.ts";
 import { selectedDispatchRule } from "../../api/src/stores/dispatch-rules.ts";
 import { boardDateSchema, rankingExplanationSchema } from "../../../packages/contracts/src/board.ts";
+import { uuidSchema } from "../../../packages/contracts/src/common.ts";
 import { businessDateFor } from "../../../packages/domain/src/business-day.ts";
 import { cashResetDate } from "../../../packages/domain/src/cash-balance.ts";
 import { calculateAverageRevenue, calculateRevenue } from "../../../packages/domain/src/finance.ts";
@@ -79,12 +80,15 @@ function valuesByMember<T>(rows: T[], memberId: (row: T) => string) {
   return groups;
 }
 
-async function readBoard(context: ApiContext, scope: StoreScope, date: string) {
+async function readBoard(context: ApiContext, scope: StoreScope, date: string, prefetched?: Promise<Record<string, unknown> | null | undefined>) {
   const { database } = context;
   const { storeId } = scope;
   const manager = hasStoreCapability(scope.role, "FINANCE_READ_STORE");
   const manageRows = hasStoreCapability(scope.role, "MEMBERSHIP_MANAGE");
-  const store = await storeQuery(database, storeId, date).first<Record<string, unknown>>();
+  // A row prefetched in parallel with the scope only plans the read: the main batch below re-reads it with the scope and
+  // returns null on any version, closing or settings change. A failed prefetch falls back to reading it here.
+  const early = prefetched && await prefetched;
+  const store = early !== undefined ? early : await storeQuery(database, storeId, date).first<Record<string, unknown>>();
   if (!store) activeMembershipRequired();
   const config = serializeStore(store);
   const serverDate = businessDateFor({ startAt: new Date(), timezone: config.timezone });
@@ -209,8 +213,14 @@ async function readBoard(context: ApiContext, scope: StoreScope, date: string) {
 
 export async function getBoard(context: ApiContext) {
   const date = validate(boardDateSchema.safeParse(context.params.businessDate));
+  // The store row needs only the store ID and the date, so it is read while the session and membership are checked. An
+  // invalid store ID reads nothing, so the scope still raises its errors first; no store data is used before it passes.
+  const storeId = context.params.storeId;
+  const prefetched = storeId && uuidSchema.safeParse(storeId).success
+    ? storeQuery(context.database, storeId, date).first<Record<string, unknown>>().catch(() => undefined) : undefined;
   const scope = await currentStoreScope(context);
-  const response = await readBoard(context, scope, date) ?? await readBoard(context, scope, date);
+  const response = await readBoard(context, scope, date, scope.storeId === storeId ? prefetched : undefined)
+    ?? await readBoard(context, scope, date);
   if (!response) throw new ApiHttpError(409, "BOARD_REFRESH_REQUIRED", "营业台正在更新，请刷新后重试");
   return apiResponse(response, 200);
 }

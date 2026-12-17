@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { hashDeliveryAgentToken } from "../../api/src/finance/delivery-agent-token.ts";
 import { ApiHttpError, apiResponse, type ApiContext } from "./api-http.mts";
 import { indexAuditEvent } from "./audit-d1.mts";
-import { writeEpoch } from "./identity-d1.mts";
+import { epochFrom, epochStatement, writeEpoch } from "./identity-d1.mts";
 import { assertOneChanged, writeAsStoreMember } from "./store-command.mts";
 import { activeMembershipRequired, confirmStoreScope, requireStoreCapability, type StoreScope } from "./store-scope.mts";
 
@@ -62,8 +62,11 @@ export async function rotateDeliveryAgentCredential(context: ApiContext) {
 export async function revokeDeliveryAgentCredential(context: ApiContext) {
   const scope = await requireStoreCapability(context, "STORE_SETTINGS_MANAGE");
   const { database } = context;
-  const epoch = await writeEpoch(database);
-  const current = await database.prepare("SELECT id FROM closing_delivery_agents WHERE store_id = ?").bind(scope.storeId).first<string>("id");
+  const [epochRows, currentRows] = await database.batch([
+    epochStatement(database), database.prepare("SELECT id FROM closing_delivery_agents WHERE store_id = ?").bind(scope.storeId),
+  ]);
+  const epoch = epochFrom(epochRows!);
+  const current = (currentRows!.results[0] as { id?: string } | undefined)?.id;
   if (!current) return apiResponse({ revoked: false }, 200);
   const now = new Date().toISOString();
   await changeCredential(context, scope, database.prepare("UPDATE closing_delivery_agents SET revoked_at = ?, updated_at = ? WHERE store_id = ? AND id = ?")

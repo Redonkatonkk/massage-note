@@ -16,6 +16,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { productionWorkerConfig } from "./cloudflare-worker-config.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const app = resolve(root, "apps/cloudflare");
@@ -124,17 +125,7 @@ let previous = {};
 try { previous = JSON.parse(readFileSync(productionConfig, "utf8")); } catch { /* first deployment */ }
 const origin = option("--origin") ?? (domain ? `https://${domain}` : previous.vars?.WEB_ORIGIN);
 const routes = domain ? [{ pattern: `${domain}/*`, zone_name: domain.split(".").slice(-2).join(".") }] : previous.routes;
-const config = {
-  ...base,
-  $schema: "../../node_modules/wrangler/config-schema.json",
-  name: workerName,
-  workers_dev: true,
-  preview_urls: false,
-  observability: { enabled: true },
-  d1_databases: [{ binding: "DB", database_name: databaseName, database_id: id, migrations_dir: "migrations" }],
-  vars: { ...(origin && { WEB_ORIGIN: origin }) },
-  ...(routes && { routes }),
-};
+const config = productionWorkerConfig(base, { workerName, databaseName, databaseId: id, origin, routes });
 // A dry run never replaces the real configuration, which the nightly D1 backup also reads.
 const configPath = dryRun ? resolve(app, "wrangler.dry-run.jsonc") : productionConfig;
 writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);

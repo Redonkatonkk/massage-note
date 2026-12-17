@@ -6,7 +6,7 @@ import { ApiHttpError, readForm, validate, type ApiContext } from "./api-http.mt
 import { auditMutation, auditRowChange } from "./audit-d1.mts";
 import { ensureBoardMembership, requireOpenDay } from "./board-d1.mts";
 import { camelize } from "./d1-values.mts";
-import { assertOneChanged, executeStoreCommand } from "./store-command.mts";
+import { assertOneChanged, commandVersionFrom, commandVersionStatement, executeStoreCommand } from "./store-command.mts";
 import { activeMembershipRequired, confirmStoreScope, currentStoreScope } from "./store-scope.mts";
 import { affectedCashQueries, clearBotBindings, guardCashSettlement, guardPayoutHistory, reopenCashSettlement, type CashSettlementAmounts } from "./work-record-effects.mts";
 import { workRecordImage, workRecordNotFound, workRecordQueries, workRecordsFromResults } from "./work-record-read.mts";
@@ -51,6 +51,7 @@ export async function changeWorkRecordVisibility(context: ApiContext) {
     JOIN work_records r ON r.store_id = c.store_id
     WHERE r.store_id = ? AND r.id = ? AND c.status = 'CLOSED' AND c.business_date IN (r.business_date, r.handoff_paid_business_date)`)
     .bind(scope.storeId, id);
+  const versionScope = `work-record:${id}`;
   let workDate = "";
   let paidDate: string | null = null;
 
@@ -58,8 +59,11 @@ export async function changeWorkRecordVisibility(context: ApiContext) {
     const [permission, ...results] = await database.batch<Record<string, unknown>>([
       confirmStoreScope(database, scope), ...workRecordQueries(database, selection), dateQueries(),
       ...affectedCashQueries(database, scope.storeId, id),
+      // Read with the record: every commit under work-record:<id> also moves the record version the UPDATE below guards.
+      commandVersionStatement(database, versionScope),
     ]);
     if (!permission?.results.length) activeMembershipRequired();
+    const expectedVersion = commandVersionFrom(results[8]!);
     const row = results[0]?.results[0];
     const record = workRecordsFromResults(results)[0];
     const deletionDate = typeof row?.deleted_at === "string" ? row.deleted_at : null;
@@ -102,7 +106,7 @@ export async function changeWorkRecordVisibility(context: ApiContext) {
         transactionId: audit.transactionId, now, before: deleting ? handoff : null, after: deleting ? null : handoff }).statements) : [];
     return {
       body: { ...record, ...camelize(change) },
-      versionScope: `work-record:${id}`,
+      versionScope, expectedVersion,
       statements: [
         requireOpenDay(database, scope.storeId, workDate),
         ...(paidDate && paidDate !== workDate ? [requireOpenDay(database, scope.storeId, paidDate)] : []),

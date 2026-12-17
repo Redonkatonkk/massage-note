@@ -5,7 +5,7 @@ import { auditMutation } from "./audit-d1.mts";
 import { camelize, prismaDate } from "./d1-values.mts";
 import { deliveryPatch } from "./delivery-agent.mts";
 import { serializeAgentStatus } from "./delivery-agent-settings.mts";
-import { writeEpoch } from "./identity-d1.mts";
+import { epochFrom, epochStatement, writeEpoch } from "./identity-d1.mts";
 import { assertOneChanged, writeAsStoreMember } from "./store-command.mts";
 import { activeMembershipRequired, confirmStoreScope, requireStoreCapability, type StoreScope } from "./store-scope.mts";
 
@@ -67,16 +67,18 @@ async function changeDelivery(context: ApiContext, action: keyof typeof actions)
   const scope = await requireStoreCapability(context, "PAYROLL_MANAGE");
   const id = validate(uuidSchema.safeParse(context.params.deliveryId));
   const { database } = context;
-  const epoch = await writeEpoch(database);
-  const clock = new Date();
-  const now = clock.toISOString();
   const config = actions[action];
   const retrying = action !== "cancelled";
+  // A retry also checks the agent: read it in the same batch (one round trip and transaction) as the write epoch.
+  const [epochRows, agentRows] = retrying ? await database.batch([epochStatement(database), agentQuery(database, scope)]) : [];
+  const epoch = epochRows ? epochFrom(epochRows) : await writeEpoch(database);
+  const clock = new Date();
+  const now = clock.toISOString();
   const activeAgent = ` AND EXISTS (SELECT 1 FROM closing_delivery_agents a
     WHERE a.store_id = employee_settlement_deliveries.store_id AND a.revoked_at IS NULL AND a.last_seen_at >= ?
       AND json_extract(a.last_status_json, '$.messagesAvailable') = 1)`;
   const cutoff = new Date(clock.getTime() - 120_000).toISOString();
-  if (retrying) assertAgentReady(await agentQuery(database, scope).first<Agent>(), clock.getTime());
+  if (retrying) assertAgentReady((agentRows!.results[0] ?? null) as Agent | null, clock.getTime());
   const patch = deliveryPatch(retrying ? {
     ...clearDeliveryReceipt, status: "QUEUED", updatedAt: clock, nextAttemptAt: clock, lastError: null, lastErrorCode: null,
     detailSentAt: null, sentAt: null, dispatchStartedAt: null, leaseToken: null, leaseExpiresAt: null,

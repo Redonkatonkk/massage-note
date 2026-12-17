@@ -27,14 +27,36 @@ export function accountDisabled(): never {
   throw new ApiHttpError(403, "ACCOUNT_DISABLED", "此账号已停用，请联系系统管理员");
 }
 
+const epochSql = "SELECT epoch FROM application_write_control WHERE id = 1 AND enabled = 1";
+
+function updateFenced(): never {
+  throw new ApiHttpError(503, "UPDATE_FENCED", "系统正在暂停写入，请稍后重试");
+}
+
 export async function writeEpoch(database: D1Database): Promise<number> {
-  const epoch = await database.prepare("SELECT epoch FROM application_write_control WHERE id = 1 AND enabled = 1").first<number>("epoch");
-  if (epoch === null) throw new ApiHttpError(503, "UPDATE_FENCED", "系统正在暂停写入，请稍后重试");
+  const epoch = await database.prepare(epochSql).first<number>("epoch");
+  if (epoch === null) updateFenced();
+  return epoch;
+}
+
+/**
+ * The `writeEpoch` read as a statement, so a caller can place it in the same `db.batch` (one round trip and one
+ * transaction) as its first domain read. Read the result with `epochFrom` at the point where `writeEpoch` used to throw.
+ * Never fold the value into an in-batch subquery that feeds `epochPrecondition`; that would make the fence vacuous.
+ */
+export function epochStatement(database: D1Database): D1PreparedStatement {
+  return database.prepare(epochSql);
+}
+
+/** The epoch from an `epochStatement` result; throws the same 503 UPDATE_FENCED as `writeEpoch` while writes are fenced. */
+export function epochFrom(result: D1Result): number {
+  const epoch = (result.results[0] as { epoch?: number | null } | undefined)?.epoch;
+  if (epoch === undefined || epoch === null) updateFenced();
   return epoch;
 }
 
 export async function assertWriteEpoch(database: D1Database, expected: number): Promise<void> {
-  if (await writeEpoch(database) !== expected) throw new ApiHttpError(503, "UPDATE_FENCED", "系统正在暂停写入，请稍后重试");
+  if (await writeEpoch(database) !== expected) updateFenced();
 }
 
 export function epochPrecondition(database: D1Database, epoch: number) {
@@ -81,7 +103,25 @@ export async function verifiedIdentity(context: ApiContext): Promise<FirebaseIde
   if (context.trustedIdentity) return { uid: context.trustedIdentity.uid };
   const cookie = sessionCookie(context);
   if (!cookie) throw new ApiHttpError(401, "SESSION_REQUIRED", "请先登录后再继续");
+  // The Worker may have started this exact verification while the rate limiter answered; it rejects with the same error.
+  const prefetched = context.sessionVerification;
+  if (prefetched && prefetched.cookie === cookie) return prefetched.identity;
   return processAuth(context.authProcessor, "verify-session", cookie);
+}
+
+/**
+ * Starts `verify-session` for the request's session cookie so it overlaps the rate-limiter round trip. The Worker calls
+ * this only for routes that always verify that cookie; nothing here touches D1. The returned promise rejects with the
+ * original `ApiHttpError` when awaited; a side branch swallows the rejection so an unused prefetch (a 429, a 503 from
+ * the limiter, a validation error before authentication) is never an unhandled rejection.
+ */
+export function prefetchSessionVerification(request: Request, sessionCookieName: string, authProcessor: DurableObjectNamespace | undefined) {
+  if (!authProcessor) return undefined;
+  const cookie = parseCookieHeader(request.headers.get("Cookie") ?? undefined).get(sessionCookieName);
+  if (!cookie) return undefined;
+  const identity = processAuth<FirebaseIdentity>(authProcessor, "verify-session", cookie);
+  identity.catch(() => undefined);
+  return { cookie, identity };
 }
 
 export async function currentUser(context: ApiContext, verified?: FirebaseIdentity): Promise<D1User> {

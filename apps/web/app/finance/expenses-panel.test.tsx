@@ -6,10 +6,14 @@ import { DecisionProvider } from "../decision-dialog";
 import { mockNativeDialogs, respondToDecision } from "../test-helpers/dialogs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ApiError, apiRequest } from "../../lib/api";
+import type { RealtimeChange } from "../../lib/realtime-client";
 import { ExpensesPanel } from "./expenses-panel";
 
 vi.mock("../../lib/api", async original => ({ ...await original<typeof import("../../lib/api")>(), apiRequest: vi.fn() }));
-vi.mock("../../lib/realtime", () => ({ useStoreRealtime: () => {} }));
+const realtime = vi.hoisted(() => ({ handler: undefined as ((change: RealtimeChange) => unknown) | undefined, options: undefined as unknown }));
+vi.mock("../../lib/realtime", () => ({ useStoreRealtime: (_storeId: string, handler: (change: RealtimeChange) => unknown, options: unknown) => {
+  realtime.handler = handler; realtime.options = options;
+} }));
 const language = vi.hoisted(() => ({ locale: "zh-CN", t: (text: string) => text }));
 vi.mock("../language-provider", () => ({ useLanguage: () => language }));
 const request = vi.mocked(apiRequest);
@@ -145,13 +149,13 @@ it("切月和切店隔离延迟响应、清除旧详情；失败可刷新恢复"
   request.mockImplementationOnce(() => new Promise(resolve => { resolveMonth = resolve; }));
   await input(container.querySelector<HTMLInputElement>('input[type=month]')!, "2026-09");
   expect(container.querySelector(".expenses-summary")).toBeNull();
-  expect(request).toHaveBeenLastCalledWith("/stores/store/expenses?month=2026-09");
+  expect(request).toHaveBeenLastCalledWith("/stores/store/expenses?month=2026-09", { timeoutMs: 15_000 });
   request.mockRejectedValueOnce(new Error("读取失败")); await render("other");
   await act(async () => resolveMonth(fixture()));
   expect(container.textContent).toContain("读取失败"); expect(container.querySelector(".expenses-summary")).toBeNull();
   const next = { ...fixture(), month: "2026-09", totalCents: "12345" };
   request.mockResolvedValue(next); await click("刷新");
-  expect(request).toHaveBeenLastCalledWith("/stores/other/expenses?month=2026-09");
+  expect(request).toHaveBeenLastCalledWith("/stores/other/expenses?month=2026-09", { timeoutMs: 15_000 });
   expect(container.querySelector(".expenses-summary strong")!.textContent).toBe("$123.45");
 });
 
@@ -164,7 +168,7 @@ it("切店期间的保存结果不影响新店，等待时阻止重复提交", a
   await render("other"); expect(dialog()).toBeNull();
   const count = request.mock.calls.length;
   await act(async () => finishSave()); expect(request).toHaveBeenCalledTimes(count);
-  expect(request).toHaveBeenLastCalledWith("/stores/other/expenses?month=2026-10");
+  expect(request).toHaveBeenLastCalledWith("/stores/other/expenses?month=2026-10", { timeoutMs: 15_000 });
 });
 
 it("英文、全未录入和零值保持含义；空月保留两个区域", async () => {
@@ -177,4 +181,17 @@ it("英文、全未录入和零值保持含义；空月保留两个区域", asyn
   const empty = { ...response, month: "2026-09", items: [], lines: [], itemSummaries: [], missingPeriodCount: 0 };
   request.mockResolvedValue(empty); await input(container.querySelector<HTMLInputElement>('input[type=month]')!, "2026-09");
   expect(container.textContent).toContain("No one-time expenses this month."); expect(container.textContent).toContain("No recurring costs this month.");
+});
+
+it("首次只读取一次本月支出，实时变化只在支出或全量同步时重新读取", async () => {
+  await render();
+  expect(request).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenLastCalledWith("/stores/store/expenses?month=2026-10", { timeoutMs: 15_000 });
+  expect(realtime.options).toEqual({ initialRead: false });
+  await act(async () => { await realtime.handler!({ full: false, changes: [{ entityType: "work_record", businessDate: "2026-10-17" }] }); });
+  expect(request).toHaveBeenCalledOnce();
+  await act(async () => { await realtime.handler!({ full: false, changes: [{ entityType: "expense_item", businessDate: null }] }); });
+  expect(request).toHaveBeenCalledTimes(2);
+  await act(async () => { await realtime.handler!({ full: true, changes: [] }); });
+  expect(request).toHaveBeenCalledTimes(3);
 });

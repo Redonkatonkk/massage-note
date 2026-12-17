@@ -45,7 +45,15 @@ export interface WorkRecordSaveTask extends Omit<WorkRecordSaveInput, "motion"> 
   savedRecord?: WorkRecord;
 }
 interface Entry { task: WorkRecordSaveTask; motion?: SaveMotion | undefined; finishing: boolean }
-export interface SaveView extends SaveScope { refresh: () => Promise<void> }
+export interface SaveView extends SaveScope {
+  refresh: () => Promise<void>;
+  /**
+   * Show the committed record from the write response at once. Returns true when the view now shows it; the
+   * statistics then follow from a background refresh whose failure the view reports itself. False (or no hook) keeps
+   * the task syncing until the refresh lands.
+   */
+  merge?: ((record: WorkRecord) => boolean) | undefined;
+}
 const sameScope = (a: SaveScope, b: SaveScope) => a.storeId === b.storeId && a.businessDate === b.businessDate;
 export const unresolvedWrite = (task: WorkRecordSaveTask) => task.status === "saving" || task.status === "uncertain";
 export const recordSaveLocked = (task: WorkRecordSaveTask) => unresolvedWrite(task) || task.status === "syncing" || task.status === "syncFailed";
@@ -93,7 +101,12 @@ export function createWorkRecordSaveManager(write: (path: string, options: {
         if (task.savedRecord && (task.draft.kind === "quick" || task.draft.isNew)) {
           try { entry.motion?.prepareTarget?.(task.savedRecord.id); } catch { cancelMotion(entry); }
         }
-        await selectedView.refresh();
+        let merged = false;
+        if (task.savedRecord && selectedView.merge) {
+          try { merged = selectedView.merge(task.savedRecord); } catch { merged = false; }
+        }
+        if (merged) void selectedView.refresh().catch(() => undefined);
+        else await selectedView.refresh();
       }
     } catch (error) {
       if (disposed) return;

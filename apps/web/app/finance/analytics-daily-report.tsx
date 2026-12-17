@@ -27,10 +27,12 @@ const amountColumns = [
   ["totalIncomeCents", "总收入", "Total income"],
 ] as const;
 
-export function AnalyticsDailyReport({ storeId, data, highlightFilter, children }: {
+export function AnalyticsDailyReport({ storeId, data, highlightFilter, takePrefetchedSummary, children }: {
   storeId: string;
   data: FinanceAnalyticsResponse;
   highlightFilter: NonNullable<FinanceAnalyticsQuery["highlightFilter"]>;
+  /** A summary request the panel already started for `storeId:dateFrom:dateTo:highlightFilter`, handed out once. */
+  takePrefetchedSummary?: (scope: string) => Promise<FinanceSummaryResponse> | null;
   children?: (income: AnalyticsIncomeData) => ReactNode;
 }) {
   const { locale } = useLanguage();
@@ -59,12 +61,17 @@ export function AnalyticsDailyReport({ storeId, data, highlightFilter, children 
   // A new analytics response follows an explicit refresh or filter change.
   // Refresh its subtotals and open details without subscribing the report to SSE.
   useEffect(() => {
+    // Only the read started for this new `data` may use the panel's prefetch; the report's own Retry always refetches.
+    let firstRead = true;
     const refresh = createRefreshQueue(async () => {
       const current = requests.begin();
       setLoading(true); setFailed(false); setError("");
+      const prefetched = firstRead ? takePrefetchedSummary?.(scope) ?? null : null;
+      firstRead = false;
       try {
         const params = new URLSearchParams({ dateFrom, dateTo, highlightFilter, paymentMethod: "ALL", amountType: "ALL" });
-        const summary = await apiRequest<FinanceSummaryResponse>(`/stores/${storeId}/finance/summary?${params}`);
+        const summary = await (prefetched
+          ?? apiRequest<FinanceSummaryResponse>(`/stores/${storeId}/finance/summary?${params}`));
         if (current()) setResult({ scope, days: summary.days });
       } catch (caught) { if (current()) { setFailed(true); setError(errorMessage(caught)); } }
       finally { if (current()) setLoading(false); }
@@ -72,7 +79,7 @@ export function AnalyticsDailyReport({ storeId, data, highlightFilter, children 
     queue.current = refresh;
     void refresh.request();
     return () => { refresh.dispose(); requests.begin(); };
-  }, [storeId, dateFrom, dateTo, highlightFilter, scope, requests, data]);
+  }, [storeId, dateFrom, dateTo, highlightFilter, scope, requests, data, takePrefetchedSummary]);
 
   useEffect(() => {
     setDetails(null); setDetailError(""); setDetailFailed(false); setDetailLoading(false);

@@ -22,10 +22,13 @@ interface BoardEmployeePickerProps {
   empty: boolean;
   disabled: boolean;
   onAdd: (membershipId: string) => Promise<void>;
+  /** Re-reads the board after employees are added. */
   onReload: () => Promise<void>;
+  /** Full reload after a weekly dispatch save, which must re-apply the roster. Defaults to onReload. */
+  onWeeklyDispatchSaved?: (() => Promise<void>) | undefined;
 }
 
-export function BoardEmployeePicker({ storeId, businessDate, members, allMembers, weeklyDispatchEnabled, rankingAction, onCopyRanking, rankingHelp, rankingSetupRequest, empty, disabled, onAdd, onReload }: BoardEmployeePickerProps) {
+export function BoardEmployeePicker({ storeId, businessDate, members, allMembers, weeklyDispatchEnabled, rankingAction, onCopyRanking, rankingHelp, rankingSetupRequest, empty, disabled, onAdd, onReload, onWeeklyDispatchSaved = onReload }: BoardEmployeePickerProps) {
   const [dialog, dialogRef, closeDialog] = useNativeDialog();
   const submitting = useRef(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -65,7 +68,7 @@ export function BoardEmployeePicker({ storeId, businessDate, members, allMembers
 
   return <>
     {(members.length > 0 || rankingAction || rankingHelp || weeklyDispatchEnabled) && <section className="board-panel add-employee-panel" aria-label="员工与排工操作">
-      {weeklyDispatchEnabled && <BoardWeeklyDispatch setupRequest={rankingSetupRequest ?? 0} storeId={storeId} businessDate={businessDate} members={allMembers} disabled={disabled} onSaved={onReload} />}
+      {weeklyDispatchEnabled && <BoardWeeklyDispatch setupRequest={rankingSetupRequest ?? 0} storeId={storeId} businessDate={businessDate} members={allMembers} disabled={disabled} onSaved={onWeeklyDispatchSaved} />}
       <label className="field-label">手动添加员工到今日表格
         {empty
           ? <button className="employee-picker-trigger" type="button" aria-haspopup="dialog" disabled={busy || disabled} onClick={openPicker}><span>请选择员工</span><span aria-hidden="true">⌄</span></button>

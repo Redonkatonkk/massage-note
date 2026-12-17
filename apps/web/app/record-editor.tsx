@@ -76,6 +76,8 @@ interface RecordEditorProps {
   onSaved: () => void;
   onDeleted?: () => void;
   onChanged: () => Promise<void>;
+  /** Reload after reopening a closed business day, which changes more than the board. Defaults to onChanged. */
+  onDayReopened?: (() => Promise<void>) | undefined;
   onSubmitSave?: ((submission: PreparedRecordSave) => boolean) | undefined;
   initialDraft?: Record<string, unknown> | undefined;
   initialSaveError?: string | undefined;
@@ -101,7 +103,7 @@ export function RecordEditor({
   onClose,
   onSaved,
   onDeleted,
-  onChanged, onSubmitSave, initialDraft, initialSaveError, initialClosedBusinessDate, sessionId,
+  onChanged, onDayReopened, onSubmitSave, initialDraft, initialSaveError, initialClosedBusinessDate, sessionId,
 }: RecordEditorProps) {
   const { showSaved, showDeleted } = useWorkRecordFeedback();
   const actionInFlight = useRef(false);
@@ -717,7 +719,7 @@ export function RecordEditor({
   async function reopenDay() {
     await reopenRecordBusinessDay(storeId, closedBusinessDate ?? record.businessDate.slice(0, 10));
     setBlockedBusinessDate(null);
-    await onChanged();
+    await (onDayReopened ?? onChanged)();
   }
 
   async function saveRecord() {

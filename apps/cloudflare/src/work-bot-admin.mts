@@ -7,7 +7,7 @@ import { WORK_BOT_DELEGATED_SENDER_PREFIX } from "../../api/src/work-bot/work-bo
 import { apiResponse, readForm, validate, type ApiContext } from "./api-http.mts";
 import { auditMutation } from "./audit-d1.mts";
 import { camelize, moneyProjection, prismaDate, restoreMoneyColumns } from "./d1-values.mts";
-import { writeEpoch } from "./identity-d1.mts";
+import { epochFrom, epochStatement } from "./identity-d1.mts";
 import { assertOneChanged, writeAsStoreMember } from "./store-command.mts";
 import { hasStoreCapability } from "../../../packages/domain/src/permission.ts";
 import { ApiHttpError } from "./api-http.mts";
@@ -132,8 +132,18 @@ export async function getWorkBot(context: ApiContext): Promise<Response> {
   }, 200);
 }
 
-async function write<T>(context: ApiContext, scope: StoreScope, statements: D1PreparedStatement[]) {
-  const epoch = await writeEpoch(context.database);
+/**
+ * Runs a route's pre-write reads together with the write epoch in one batch (one round trip). `epoch()` raises 503
+ * UPDATE_FENCED only when called: the route calls it right before its write, after its own domain errors, where `write`
+ * used to read it.
+ */
+async function readForWrite(database: D1Database, reads: D1PreparedStatement[]) {
+  const results = await database.batch<Row>([...reads, epochStatement(database)]);
+  const epochRows = results.pop()!;
+  return { results, epoch: () => epochFrom(epochRows) };
+}
+
+function write<T>(context: ApiContext, scope: StoreScope, epoch: number, statements: D1PreparedStatement[]) {
   return writeAsStoreMember<T>(context.database, scope, epoch, statements);
 }
 
@@ -141,10 +151,12 @@ export async function updateWorkBotInstructions(context: ApiContext): Promise<Re
   const { scope, input } = await managerScope(context, async () =>
     validate(updateWorkBotInstructionsSchema.safeParse(await readForm(context.request))));
   const { database } = context;
-  const current = await database.prepare("SELECT work_bot_instructions FROM stores WHERE id = ?").bind(scope.storeId)
-    .first<string>("work_bot_instructions");
+  const { results: [store], epoch } = await readForWrite(database, [
+    database.prepare("SELECT work_bot_instructions FROM stores WHERE id = ?").bind(scope.storeId),
+  ]);
+  const current = (store!.results[0]?.work_bot_instructions ?? null) as string | null;
   const now = new Date().toISOString();
-  const result = await write(context, scope, [
+  const result = await write(context, scope, epoch(), [
     database.prepare(`UPDATE stores SET work_bot_instructions = ?, work_bot_instructions_version = work_bot_instructions_version + 1, updated_at = ?
       WHERE id = ? AND work_bot_instructions_version = ?`).bind(input.instructions, now, scope.storeId, input.version),
     assertOneChanged(database),
@@ -155,21 +167,28 @@ export async function updateWorkBotInstructions(context: ApiContext): Promise<Re
   return apiResponse({ instructions: input.instructions, instructionsVersion: input.version + 1 }, 200);
 }
 
+function serviceOption(database: D1Database, storeId: string, serviceItemId: string, durationMinutes: number) {
+  return database.prepare(serviceOptionSql).bind(serviceItemId, storeId, durationMinutes);
+}
+
 async function requireServiceOption(database: D1Database, storeId: string, serviceItemId: string, durationMinutes: number) {
-  if (!await database.prepare(serviceOptionSql).bind(serviceItemId, storeId, durationMinutes).first()) serviceOptionInvalid();
+  if (!await serviceOption(database, storeId, serviceItemId, durationMinutes).first()) serviceOptionInvalid();
 }
 
 export async function createWorkBotAlias(context: ApiContext): Promise<Response> {
   const { scope, input } = await managerScope(context, async () =>
     validate(createWorkBotAliasSchema.safeParse(await readForm(context.request))));
   const { database } = context;
-  await requireServiceOption(database, scope.storeId, input.serviceItemId, input.durationMinutes);
+  const { results: [option], epoch } = await readForWrite(database, [
+    serviceOption(database, scope.storeId, input.serviceItemId, input.durationMinutes),
+  ]);
+  if (!option!.results.length) serviceOptionInvalid();
   const aliasNormalized = normalizeWorkBotValue(input.alias);
   if (!aliasNormalized) invalidAlias();
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const alias = input.alias.trim();
-  const result = await write<Row>(context, scope, [
+  const result = await write<Row>(context, scope, epoch(), [
     serviceOptionGuard(database, scope.storeId, input.serviceItemId, input.durationMinutes),
     database.prepare(`INSERT INTO work_bot_aliases (id, store_id, alias, alias_normalized, service_item_id, duration_minutes, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, scope.storeId, alias, aliasNormalized, input.serviceItemId, input.durationMinutes, now, now),
@@ -182,7 +201,7 @@ export async function createWorkBotAlias(context: ApiContext): Promise<Response>
 }
 
 function currentAlias(database: D1Database, scope: StoreScope, aliasId: string) {
-  return database.prepare("SELECT * FROM work_bot_aliases WHERE id = ? AND store_id = ?").bind(aliasId, scope.storeId).first<Row>();
+  return database.prepare("SELECT * FROM work_bot_aliases WHERE id = ? AND store_id = ?").bind(aliasId, scope.storeId);
 }
 
 export async function updateWorkBotAlias(context: ApiContext): Promise<Response> {
@@ -191,14 +210,18 @@ export async function updateWorkBotAlias(context: ApiContext): Promise<Response>
     validate(updateWorkBotAliasSchema.safeParse(await readForm(context.request))),
   ] as const);
   const { database } = context;
-  const current = await currentAlias(database, scope, id);
+  // The alias, the service option and the write epoch in one batch; judged in the old order: 404, 400, 400, then 503.
+  const { results: [aliases, option], epoch } = await readForWrite(database, [
+    currentAlias(database, scope, id), serviceOption(database, scope.storeId, input.serviceItemId, input.durationMinutes),
+  ]);
+  const current = aliases!.results[0];
   if (!current) aliasNotFound();
-  await requireServiceOption(database, scope.storeId, input.serviceItemId, input.durationMinutes);
+  if (!option!.results.length) serviceOptionInvalid();
   const aliasNormalized = normalizeWorkBotValue(input.alias);
   if (!aliasNormalized) invalidAlias();
   const now = new Date().toISOString();
   const alias = input.alias.trim();
-  const result = await write<Row>(context, scope, [
+  const result = await write<Row>(context, scope, epoch(), [
     serviceOptionGuard(database, scope.storeId, input.serviceItemId, input.durationMinutes),
     database.prepare(`UPDATE work_bot_aliases SET alias = ?, alias_normalized = ?, service_item_id = ?, duration_minutes = ?, is_enabled = ?,
       version = version + 1, updated_at = ? WHERE id = ? AND store_id = ? AND version = ?`)
@@ -226,10 +249,11 @@ export async function deleteWorkBotAlias(context: ApiContext): Promise<Response>
     validate(uuidSchema.safeParse(context.params.aliasId)), deleteVersion(await readForm(context.request)),
   ] as const);
   const { database } = context;
-  const current = await currentAlias(database, scope, id);
+  const { results: [aliases], epoch } = await readForWrite(database, [currentAlias(database, scope, id)]);
+  const current = aliases!.results[0];
   if (!current) aliasNotFound();
   const now = new Date().toISOString();
-  const result = await write(context, scope, [
+  const result = await write(context, scope, epoch(), [
     database.prepare("DELETE FROM work_bot_aliases WHERE id = ? AND store_id = ? AND version = ?").bind(id, scope.storeId, version),
     assertOneChanged(database),
     ...auditMutation(context, scope, { action: "work_bot.alias_deleted", entityType: "work_bot_alias", entityId: id, businessDate: null, now,
@@ -245,7 +269,7 @@ export async function deleteWorkBotGroup(context: ApiContext): Promise<Response>
     validate(uuidSchema.safeParse(context.params.bindingId)), deleteVersion(await readForm(context.request)),
   ] as const);
   const { database } = context;
-  const [group, active] = await database.batch<Row>([
+  const { results: [group, active], epoch } = await readForWrite(database, [
     database.prepare("SELECT platform, bot_id, group_id, version FROM work_bot_group_bindings WHERE id = ? AND store_id = ?").bind(id, scope.storeId),
     database.prepare("SELECT 1 FROM work_bot_member_bindings WHERE group_binding_id = ? AND active_work_record_id IS NOT NULL LIMIT 1").bind(id),
   ]);
@@ -254,7 +278,7 @@ export async function deleteWorkBotGroup(context: ApiContext): Promise<Response>
   const activeRecord = () => { throw botError(409, { code: "WORK_BOT_ACTIVE_RECORD", messageZh: "群内还有进行中的机器人记工，暂时不能解除店铺绑定" }); };
   if (active!.results.length) activeRecord();
   const now = new Date().toISOString();
-  const result = await write(context, scope, [
+  const result = await write(context, scope, epoch(), [
     database.prepare(`INSERT INTO command_preconditions (kind, ok) VALUES ('version', NOT EXISTS (
       SELECT 1 FROM work_bot_member_bindings WHERE group_binding_id = ? AND active_work_record_id IS NOT NULL))`).bind(id),
     database.prepare("DELETE FROM work_bot_group_bindings WHERE id = ? AND store_id = ? AND version = ?").bind(id, scope.storeId, version),
@@ -270,10 +294,14 @@ export async function deleteWorkBotGroup(context: ApiContext): Promise<Response>
   return apiResponse({ deleted: true }, 200);
 }
 
-function memberBinding(database: D1Database, storeId: string, id: string) {
+function memberBindingStatement(database: D1Database, storeId: string, id: string) {
   return database.prepare(`SELECT b.id, b.sender_id, b.membership_id, b.active_work_record_id, b.verified_at, b.version, m.display_name
     FROM work_bot_member_bindings b JOIN work_bot_group_bindings g ON g.id = b.group_binding_id
-    JOIN store_memberships m ON m.id = b.membership_id WHERE b.id = ? AND g.store_id = ?`).bind(id, storeId).first<Row>();
+    JOIN store_memberships m ON m.id = b.membership_id WHERE b.id = ? AND g.store_id = ?`).bind(id, storeId);
+}
+
+function memberBinding(database: D1Database, storeId: string, id: string) {
+  return memberBindingStatement(database, storeId, id).first<Row>();
 }
 
 export async function deleteWorkBotMember(context: ApiContext): Promise<Response> {
@@ -281,12 +309,13 @@ export async function deleteWorkBotMember(context: ApiContext): Promise<Response
     validate(uuidSchema.safeParse(context.params.bindingId)), deleteVersion(await readForm(context.request)),
   ] as const);
   const { database } = context;
-  const current = await memberBinding(database, scope.storeId, id);
+  const { results: [bindings], epoch } = await readForWrite(database, [memberBindingStatement(database, scope.storeId, id)]);
+  const current = bindings!.results[0];
   if (!current) bindingNotFound();
   const activeRecord = () => { throw botError(409, { code: "WORK_BOT_ACTIVE_RECORD", messageZh: "该员工还有进行中的机器人记工，暂时不能解除绑定" }); };
   if (current.active_work_record_id) activeRecord();
   const now = new Date().toISOString();
-  const result = await write(context, scope, [
+  const result = await write(context, scope, epoch(), [
     database.prepare("DELETE FROM work_bot_member_bindings WHERE id = ? AND version = ? AND active_work_record_id IS NULL").bind(id, version),
     assertOneChanged(database),
     ...auditMutation(context, scope, { action: "work_bot.member_unbound", entityType: "work_bot_member_binding", entityId: id, businessDate: null, now,
@@ -306,10 +335,11 @@ export async function verifyWorkBotMember(context: ApiContext): Promise<Response
     validate(verifyWorkBotBindingSchema.safeParse(await readForm(context.request))),
   ] as const);
   const { database } = context;
-  const current = await memberBinding(database, scope.storeId, id);
+  const { results: [bindings], epoch } = await readForWrite(database, [memberBindingStatement(database, scope.storeId, id)]);
+  const current = bindings!.results[0];
   if (!current || (current.sender_id as string).startsWith(WORK_BOT_DELEGATED_SENDER_PREFIX)) bindingNotFound();
   const now = new Date().toISOString();
-  const result = await write(context, scope, [
+  const result = await write(context, scope, epoch(), [
     database.prepare("UPDATE work_bot_member_bindings SET verified_at = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ?")
       .bind(input.verified ? now : null, now, id, input.version),
     assertOneChanged(database),

@@ -20,7 +20,7 @@ import {
 import { isLanguageModelConfigured, respond, type ModelInput } from "./ai-model.mts";
 import { verifiedIdentity } from "./identity-d1.mts";
 import { invokeApiRoute } from "./internal-invoke.mts";
-import { currentStoreScope, type StoreScope } from "./store-scope.mts";
+import { currentStoreScope, readInStoreScope, storeActorIdSql, type StoreScope } from "./store-scope.mts";
 
 // Port of apps/api/src/ai/store-chat.service.ts and the conversation routes of apps/api/src/ai/ai.controller.ts.
 
@@ -60,12 +60,15 @@ function created(value: object) {
   return apiResponse(value, 201);
 }
 
+// The scope and the caller's conversations in one D1 batch; `user_id` is the account of the session's Firebase UID,
+// which is the scope's `actorId` once the membership check passes.
 export async function listAiConversations(context: ApiContext): Promise<Response> {
-  const scope = await currentStoreScope(context);
-  const { results } = await context.database.prepare(`SELECT id, assistant_type AS assistantType, created_at AS createdAt,
-      last_message_at AS lastMessageAt FROM ai_conversations WHERE store_id = ? AND user_id = ? ORDER BY last_message_at DESC, id DESC`)
-    .bind(scope.storeId, scope.actorId).all();
-  return apiResponse(results, 200);
+  const { results: [conversations] } = await readInStoreScope(context, {}, ({ storeId, firebaseUid }) => [
+    context.database.prepare(`SELECT id, assistant_type AS assistantType, created_at AS createdAt,
+      last_message_at AS lastMessageAt FROM ai_conversations WHERE store_id = ? AND user_id = ${storeActorIdSql}
+      ORDER BY last_message_at DESC, id DESC`).bind(storeId, firebaseUid),
+  ]);
+  return apiResponse(conversations!.results, 200);
 }
 
 export async function openAiConversation(context: ApiContext): Promise<Response> {

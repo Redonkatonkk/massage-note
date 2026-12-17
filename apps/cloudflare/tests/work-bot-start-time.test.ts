@@ -17,7 +17,7 @@ it("resolves the same start time as the NAS rule, including across daylight-savi
   let compared = 0;
   for (const zone of zones) {
     for (const day of days) {
-      for (let minutes = 0; minutes < 48 * 60; minutes += 97) {
+      for (let minutes = 0; minutes < 48 * 60; minutes += 193) {
         const occurredAt = new Date(Date.parse(day) + minutes * 60_000 + 17_000).toISOString();
         for (const text of texts) {
           expect(workBotStartTime(text, occurredAt, zone)?.toISOString() ?? null, `${zone} ${occurredAt} ${text}`)

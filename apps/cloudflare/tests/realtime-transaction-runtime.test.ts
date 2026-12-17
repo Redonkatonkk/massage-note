@@ -64,6 +64,9 @@ afterAll(async () => {
   if (directory) await rm(directory, { recursive: true, force: true });
 });
 
+// The realtime room delivers frames asynchronously; a loaded CI runner can take well over vitest's default second.
+const settled = (assertion: () => void) => vi.waitFor(assertion, { timeout: 10_000, interval: 20 });
+
 function subscribe() {
   const socket = new WebSocket(`ws://127.0.0.1:${runtime!.port}/fixture/socket/${store}?user=${ownerUser}`);
   sockets.push(socket);
@@ -86,7 +89,7 @@ async function send(path: string, body: object, method = "POST") {
 
 it("publishes a work-record save with payment as one revision and one entity frame", async () => {
   const frames = subscribe();
-  await vi.waitFor(() => expect(frames).toEqual([{ type: "store.changed", data: { reason: "resync", revision: 0 } }]));
+  await settled(() => expect(frames).toEqual([{ type: "store.changed", data: { reason: "resync", revision: 0 } }]));
 
   // Creation, details and payment: three audit events of one command.
   const startAt = new Date(Date.now() - 3 * 3_600_000).toISOString();
@@ -98,7 +101,7 @@ it("publishes a work-record save with payment as one revision and one entity fra
   });
   expect(created).toMatchObject({ status: "CONFIRMED" });
   const businessDate = created.businessDate.slice(0, 10);
-  await vi.waitFor(() => expect(frames.at(-1)).toEqual({ id: expect.any(String),
+  await settled(() => expect(frames.at(-1)).toEqual({ id: expect.any(String),
     type: "store.changed", data: { entityType: "work_record", businessDate, revision: 1 } }));
 
   // Editing a confirmed record together with its payment: the edit and payment audits share the command.
@@ -108,7 +111,7 @@ it("publishes a work-record save with payment as one revision and one entity fra
   });
   expect(saved).toMatchObject({ status: "CONFIRMED" });
   expect(saved.version).toBeGreaterThan(created.version + 1);
-  await vi.waitFor(() => expect(frames.at(-1)).toEqual({ id: expect.any(String),
+  await settled(() => expect(frames.at(-1)).toEqual({ id: expect.any(String),
     type: "store.changed", data: { entityType: "work_record", businessDate, revision: 2 } }));
   expect(frames.filter(frame => (frame as { data: { reason?: string } }).data.reason === "resync")).toHaveLength(1);
 
@@ -119,7 +122,7 @@ it("publishes a work-record save with payment as one revision and one entity fra
 
 it("resyncs open boards when a save with payment moves a record to another business date", async () => {
   const frames = subscribe();
-  await vi.waitFor(() => expect(frames).toEqual([{ type: "store.changed", data: { reason: "resync", revision: expect.any(Number) } }]));
+  await settled(() => expect(frames).toEqual([{ type: "store.changed", data: { reason: "resync", revision: expect.any(Number) } }]));
   const start = (frames[0] as { data: { revision: number } }).data.revision;
 
   const startAt = new Date(Date.now() - 2 * 3_600_000).toISOString();
@@ -130,7 +133,7 @@ it("resyncs open boards when a save with payment moves a record to another busin
     payment: { version: 1, cashServiceCents: 8000 },
   });
   const originalDate = created.businessDate.slice(0, 10);
-  await vi.waitFor(() => expect(frames.at(-1)).toMatchObject({ data: { entityType: "work_record", businessDate: originalDate, revision: start + 1 } }));
+  await settled(() => expect(frames.at(-1)).toMatchObject({ data: { entityType: "work_record", businessDate: originalDate, revision: start + 1 } }));
 
   // The edit audit names only the new date. Coalesced into one entity frame for that date, a board still showing the
   // original date would keep the moved record; it must resync instead, as it did before events were coalesced.
@@ -141,14 +144,14 @@ it("resyncs open boards when a save with payment moves a record to another busin
   });
   expect(saved).toMatchObject({ status: "CONFIRMED" });
   expect(saved.businessDate.slice(0, 10)).not.toBe(originalDate);
-  await vi.waitFor(() => expect(frames.at(-1)).toEqual({ type: "store.changed", data: { reason: "resync", revision: expect.any(Number) } }));
+  await settled(() => expect(frames.at(-1)).toEqual({ type: "store.changed", data: { reason: "resync", revision: expect.any(Number) } }));
   expect((frames.at(-1) as { data: { revision: number } }).data.revision).toBeGreaterThanOrEqual(start + 3);
   expect(frames.some(frame => (frame as { data: { businessDate?: string } }).data.businessDate === saved.businessDate.slice(0, 10))).toBe(false);
 }, 12_000);
 
 it("sends an undated frame when an edit alone moves a record to another business date", async () => {
   const frames = subscribe();
-  await vi.waitFor(() => expect(frames).toEqual([{ type: "store.changed", data: { reason: "resync", revision: expect.any(Number) } }]));
+  await settled(() => expect(frames).toEqual([{ type: "store.changed", data: { reason: "resync", revision: expect.any(Number) } }]));
   const start = (frames[0] as { data: { revision: number } }).data.revision;
 
   const startAt = new Date(Date.now() - 2 * 3_600_000).toISOString();
@@ -159,13 +162,13 @@ it("sends an undated frame when an edit alone moves a record to another business
   });
   expect(created.status).not.toBe("CONFIRMED");
   const originalDate = created.businessDate.slice(0, 10);
-  await vi.waitFor(() => expect(frames.at(-1)).toMatchObject({ data: { entityType: "work_record", businessDate: originalDate, revision: start + 1 } }));
+  await settled(() => expect(frames.at(-1)).toMatchObject({ data: { entityType: "work_record", businessDate: originalDate, revision: start + 1 } }));
 
   // One audit event that names only the new date: a frame dated with it would leave boards and closings still showing
   // the original date stale, so the frame carries no date and every open view re-reads.
   const movedStart = new Date(Date.parse(startAt) - 24 * 3_600_000).toISOString();
   const saved = await send(`/${created.id}`, { version: created.version, startAt: movedStart }, "PATCH");
   expect(saved.businessDate.slice(0, 10)).not.toBe(originalDate);
-  await vi.waitFor(() => expect(frames.at(-1)).toEqual({ id: expect.any(String),
+  await settled(() => expect(frames.at(-1)).toEqual({ id: expect.any(String),
     type: "store.changed", data: { entityType: "work_record", businessDate: null, revision: start + 2 } }));
 }, 12_000);

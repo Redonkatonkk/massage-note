@@ -24,9 +24,13 @@ function constantTimeEqual(left: string, right: string) {
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
+// D1's internal tables (_cf_KV) refuse even pragma_table_info with SQLITE_AUTH, so every query that touches table
+// metadata must apply this filter first.
+const userTableFilter = (column: string) => `${column} NOT LIKE 'sqlite_%' AND ${column} NOT LIKE '_cf_%' AND ${column} <> 'd1_migrations'`;
+
 async function userTables(database: D1Database) {
   const { results } = await database.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'
-    AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name <> 'd1_migrations' ORDER BY name`).all<{ name: string }>();
+    AND ${userTableFilter("name")} ORDER BY name`).all<{ name: string }>();
   return results.map(row => row.name);
 }
 
@@ -54,7 +58,7 @@ export async function handleBackupExport(request: Request, database: D1Database,
     const tables = await userTables(database);
     if (!tables.length) return new Response(null, { status: 500 });
     const { results: columnRows } = await database.prepare(`SELECT m.name AS tableName, p.name AS columnName
-      FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' ORDER BY m.name, p.cid`).all<{ tableName: string; columnName: string }>();
+      FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' AND ${userTableFilter("m.name")} ORDER BY m.name, p.cid`).all<{ tableName: string; columnName: string }>();
     const columns = new Map<string, string[]>();
     for (const row of columnRows) columns.set(row.tableName, [...columns.get(row.tableName) ?? [], row.columnName]);
     // One row of scalar subqueries per chunk: D1 rejects long UNION ALL chains.

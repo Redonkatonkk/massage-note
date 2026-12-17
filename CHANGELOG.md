@@ -14,6 +14,7 @@ For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page sav
 - Add migration `0014`: the events of one command advance the realtime revision once, so a save with a payment sends other devices one board update instead of a full resync. Writes that changed nothing (an already-applied weekly dispatch) no longer wake the realtime room.
 - Realtime reads the first change after a quiet period at once instead of after 250 ms, and a page no longer reads twice when its connection opens. Finance, manage, lost-customer and closing views refresh only for changes that affect them.
 - Moving between pages starts the store reads together with the profile read, using a `{storeId, role}` hint kept in the browser session and used only when the profile confirms it. The finance page loads members, catalog and store alongside the business day, monthly comparisons and analytics load in parallel, and settlement confirms and cash saves no longer reread unrelated lists. The manage page loads its sections in parallel, rereads only the section a save changed, and loads deleted records only on the recovery tab. Login fetches its CSRF token while the password is checked, and the AI chat no longer waits for list refreshes. Background refresh reads give up after 15 seconds instead of blocking later refreshes.
+- Fix the nightly D1 backup failing with HTTP 500: D1 now keeps an internal `_cf_KV` table whose metadata it refuses to read, and the backup's column listing did not skip internal tables as its other queries do.
 
 ## 2.0.12 — 2026-12-17
 

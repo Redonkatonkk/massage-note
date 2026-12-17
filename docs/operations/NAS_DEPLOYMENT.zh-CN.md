@@ -2,7 +2,9 @@
 
 **[English](NAS_DEPLOYMENT.md)** | **简体中文**
 
-> 当前版本：`1.82.1` · 镜像：`ghcr.io/redonkatonkk/massage-note`
+> 生产环境运行在 Cloudflare（[Cloudflare 生产环境](CLOUDFLARE.zh-CN.md)）。本手册维护 NAS 回退环境，CI 仍会构建它的镜像；只有用户要求时才更新，流量切回 NAS 前须先迁回 D1 数据。
+
+> 当前版本：`2.0.0` · 镜像：`ghcr.io/redonkatonkk/massage-note`
 > 历史版本变化统一查看 [`CHANGELOG.md`](../../CHANGELOG.zh-CN.md)，不在本手册重复累积。
 
 标准发布链路：

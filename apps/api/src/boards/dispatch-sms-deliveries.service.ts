@@ -8,6 +8,7 @@ import { PrismaService } from "../database/prisma.service.js";
 import { authenticateDeliveryAgent } from "../finance/delivery-agent.js";
 import { claimedDeliveryWhere, deliveryFailureState, dispatchCheckpointWhere, requireDeliveryLease } from "../finance/delivery-lease.js";
 import { deliveryReceiptData, receiptCandidateOrder, receiptCandidateSelect, receiptCandidatesWhere } from "../finance/delivery-receipt.js";
+import { receiptUpdate } from "../finance/delivery-receipt-values.js";
 import { activeDispatchRule } from "../stores/dispatch-rules.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 
@@ -19,7 +20,7 @@ export class DispatchSmsDeliveriesService {
     await this.access.requireCapability(userId, storeId, "STORE_SETTINGS_MANAGE");
     const latest = await this.prisma.dispatchSmsDelivery.findFirst({
       where: { storeId },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { targetDate: true, status: true, sentAt: true, deliveryStatus: true, lastErrorCode: true },
     });
     return latest && { ...latest, targetDate: latest.targetDate.toISOString().slice(0, 10) };
@@ -133,17 +134,10 @@ export class DispatchSmsDeliveriesService {
       where, select: { status: true, sentAt: true, deliveryCheckedAt: true, deliveryMessageGuid: true },
     });
     if (!previous) return { recorded: false };
-    const unavailable = ["MISSING", "PENDING"].includes(input.receipt.state);
-    const recovered = previous.status === "FAILED" && ["SENT", "DELIVERED"].includes(input.receipt.state);
-    const now = new Date();
+    const { data } = receiptUpdate(previous, input.receipt, new Date());
     const updated = await this.prisma.dispatchSmsDelivery.updateMany({
       where: { ...where, status: previous.status, deliveryCheckedAt: previous.deliveryCheckedAt },
-      data: unavailable && previous.deliveryMessageGuid
-        ? { deliveryCheckedAt: now }
-        : {
-          ...deliveryReceiptData(input.receipt),
-          ...(recovered ? { status: "SENT", sentAt: previous.sentAt ?? now, lastError: null, lastErrorCode: null } : {}),
-        },
+      data,
     });
     return { recorded: updated.count === 1 };
   }

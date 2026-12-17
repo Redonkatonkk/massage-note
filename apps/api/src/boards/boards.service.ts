@@ -638,7 +638,7 @@ export class BoardsService {
           include: {
             rows: {
               where: { id: { not: row.id } },
-              orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+              orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
             },
           },
         });

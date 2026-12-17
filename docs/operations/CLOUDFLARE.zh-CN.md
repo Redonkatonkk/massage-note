@@ -1,29 +1,116 @@
-# Cloudflare 迁移候选
+# Cloudflare 生产环境
 
 **[English](CLOUDFLARE.md)** | **简体中文**
 
-候选版本提供双语营业 Web 导出、同域静态资源路由、Durable Objects 限流和本地 D1 事务基础。NAS 继续作为生产系统。营业 API 完成前，Cloudflare 就绪端点返回 HTTP 503。候选环境的全部演练使用合成数据。
+按摩记工运行在 Cloudflare Workers 免费版上。一个 Worker 在同一域名下提供中英文静态 Web 和完整的 `/api/v1` 接口。营业数据存放在 D1（SQLite），基于 SQLite 的 Durable Objects 负责密码哈希与 Firebase 会话、限流、店铺实时事件，以及日结和派单短信的定时任务。NAS 部署保留为回退目标，见[回退到 NAS](#回退到-nas)。
 
-## 本地验证
+## 架构
+
+| 组件 | 职责 |
+| --- | --- |
+| `apps/cloudflare/src/worker.ts` | 从 Workers 静态资源提供 `/_mn-pages/<locale>` 页面和 `/_mn-assets`，设置安全响应头、CSRF 来源检查和限流，并按 [`api-routes.mts`](../../apps/cloudflare/src/api-routes.mts) 分发全部 `/api/v1` 路由。 |
+| D1 `massage-note` | Prisma 结构中的全部 48 张营业表，加上 `apps/cloudflare/migrations` 里的命令表。每次写入是一个 `db.batch()`，D1 作为单个事务提交：营业数据、审计、outbox、幂等回执和版本检查一起提交或一起回滚。 |
+| `AuthProcessor` | 与 NAS 兼容的 scrypt 密码摘要、Firebase ID 令牌校验、会话 Cookie 和吊销。 |
+| `ApiRateLimit` | 与 NAS 共用 `packages/contracts` 中规则的固定窗口限流。 |
+| `StoreRealtime` | `/api/v1/stores/:storeId/events` 上的休眠 WebSocket，并桥接 SSE；每家店在 D1 中的修订号用于发现漏掉的唤醒。 |
+| `ClosingScheduler`、`DispatchScheduler` | 每五分钟的 Cron Trigger 把每家店 23:30 的日结和派单短信计划持久化为 alarm。 |
+
+AI 店铺操作和微信记工机器人通过 [`invokeApiRoute`](../../apps/cloudflare/src/internal-invoke.mts) 调用其他路由，与该路由共用校验、权限、幂等和事务，不直接写 D1。机器人以服务器已认证的绑定成员 Firebase UID 身份执行。
+
+构建时还会从 [`BACKUP_PUBLIC_PAGE.zh-CN.md`](BACKUP_PUBLIC_PAGE.zh-CN.md) 生成灾备工具的 Google OAuth 说明页面，发布在向 Google 登记的 `/backup-info/`，以前由 NAS 代理提供。
+
+只要有 NAS 控制器路由没有出现在 Worker 中，或仍指向占位实现，`pnpm cloudflare:routes --require-parity` 就会失败。
+
+## 免费额度预算
+
+| 限制（Workers 免费版） | 设计对策 | 实测 |
+| --- | --- | --- |
+| 每个请求 10 ms CPU（不含 I/O 等待） | D1 批量读取、SQL 聚合、缓存列名转换；scrypt 在 `AuthProcessor` 中运行。 | 真实数据最忙的一天：营业台 2.4 ms，财务明细 3.6 ms，全历史经营分析 0.7 ms，其余读取低于 1.3 ms（[`cpu-budget.test.ts`](../../apps/cloudflare/tests/cpu-budget.test.ts)）。线上 Worker 的密码校验可以完成。 |
+| 每个请求 50 次 D1 查询（一个 batch 算一次） | 每次读写只用少数几个 batch；AI 工具循环按请求设上限。 | — |
+| 每个 UTC 日 100,000 行 D1 写入（索引条目也计数） | 日常使用每天几千行；大批量导入分到不同 UTC 日。 | 首次营业数据导入写入 47,819 行。 |
+| 每天 500 万行 D1 读取，每个数据库 500 MB | 按索引读取。 | 导入后约 10 MB。 |
+| 每天 100,000 个请求 | 每次打开页面或操作一个请求；静态资源不调用 Worker。 | — |
+
+修改读取路径后，用真实数据的本地副本检查 CPU：
 
 ```sh
-pnpm cloudflare:build
+CLOUDFLARE_CPU_BENCH=/path/to/persist-dir pnpm exec vitest run apps/cloudflare/tests/cpu-budget.test.ts
+```
+
+## 本地开发
+
+```sh
 pnpm cloudflare:test
-pnpm cloudflare:routes --list
+pnpm cloudflare:routes --require-parity
+pnpm exec tsc -p apps/cloudflare/tsconfig.json --noEmit
 pnpm exec wrangler d1 migrations apply massage-note-local-candidate --local --config apps/cloudflare/wrangler.jsonc
 pnpm exec wrangler dev --local --port 8789 --config apps/cloudflare/wrangler.jsonc
 ```
 
-分别带上和省略 `massage_note_locale=en-US` Cookie 请求 `/login`。检查 `/share/daily-snapshot` 的私有响应头，以及 `/api/v1/health/ready` 是否返回 HTTP 503。Cloudflare 注册路由与 NAS 不一致时，`pnpm cloudflare:routes --require-parity` 会失败。业务一致性还需要逐路由验收。
+设置 `DATABASE_INTEGRATION_TESTS=1`，并让 `DATABASE_URL` 指向已迁移的测试 PostgreSQL，还会运行双后端一致性测试：在同一批记录上比较 NAS 服务和 Worker 的完整 JSON 响应。
 
-D1 测试在 workerd 的一次性本地库中运行，验证失效写入端、整批回滚、并发版本和请求重放。迁移后默认锁定写入。目前事务测试使用合成账本和事件表。
+[`real-data-parity.test.ts`](../../apps/cloudflare/tests/real-data-parity.test.ts) 在真实数据副本上比较全部读取路由：把迁移快照分别恢复到本地 D1（`import-d1`）和空的 PostgreSQL（`restore-postgres`），让本仓库的 NestJS API 连接该数据库，再设置 `CLOUDFLARE_PARITY_PERSIST`、`CLOUDFLARE_PARITY_NEST` 和 `CLOUDFLARE_PARITY_COOKIE`（该 API 的店主会话）。在 2026-12-16 的生产快照上，全部 735 个路由返回完全相同的内容。两个后端都用记录 ID 打破排序并列，列表和 CSV 导出因此顺序唯一。
 
-测试库完成迁移后运行 `docker compose exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U massage -d massage_note_test < apps/cloudflare/postgres-inventory.sql`。清单包含列定义、约束、索引、触发器函数和授权，涵盖 Prisma 之外声明的规则。命令只读取结构元数据。
+## 部署
 
-## 生产候选条件
+[`scripts/deploy-cloudflare.mjs`](../../scripts/deploy-cloudflare.mjs) 根据本地配置生成 `apps/cloudflare/wrangler.production.jsonc`，必要时在北美东部创建 `massage-note` D1 数据库，应用 D1 迁移，部署 Worker 和静态资源，并在不打印内容的情况下上传已知密钥。
 
-- 移植并对照全部营业路由，包括 Firebase 会话撤销、员工访问边界、WebSocket/SSE、Mac 发送代理、LangBot 和定时日结。验证财务金额精确一致，以及整库双向迁移，包含未完成发送队列和撤销元数据。
-- 采集连续 14 天 NAS 基线，在隔离 Cloudflare 环境对同一候选版本回放两倍观测峰值。通过延迟、CPU 和额度验收后再排期。完成正常切换演练，以及云端写入新账后回到 NAS 的演练。
-- 始终只有一个活动写入端。转移最终已核验数据前，先处理发送中的任务并冻结原写入端。返回 NAS 前应取得 D1 最后一笔已确认交易及已核验的发送状态。保留经过独立验证的加密恢复副本。
+```sh
+pnpm exec wrangler login
+node scripts/deploy-cloudflare.mjs --build --web-env WEB.env --secrets WORKER.env
+```
 
-现行生产系统参见 [NAS 部署指南](NAS_DEPLOYMENT.zh-CN.md)和[灾难恢复指南](DISASTER_RECOVERY.zh-CN.md)。
+- `WEB.env` 存放生产 Firebase 项目的四个公开 `NEXT_PUBLIC_FIREBASE_*` 值（即 GitHub 仓库变量）。本地 `.env` 可能指向另一个项目。
+- `WORKER.env` 存放 `FIREBASE_PROJECT_ID`、`FIREBASE_CLIENT_EMAIL`、`FIREBASE_PRIVATE_KEY`、`LANGBOT_WORK_TOKEN`、`AI_TRANSCRIPTION_PROVIDER`、`MINIMAX_API_KEY`、`MINIMAX_API_BASE_URL`、`DISPATCH_ROTATION_STORE_ID`，AI 文字功能还需要 `OPENAI_API_KEY` 和公网 HTTPS 的 `OPENAI_BASE_URL`。只能在 NAS 内部访问的网关无法服务 Worker。
+- `--origin URL` 设置日报链接使用的 `WEB_ORIGIN`。`--route HOST` 接管生产域名（见切换）。`--enable-writes` 打开 D1 写入闸门。
+- `--unroute HOST` 删除该域名的 Workers 路由。之后不带 `--route` 部署会保留已有路由，因为 Wrangler 从不删除路由。
+
+密钥文件只放在私有、被 Git 忽略的目录中。
+
+## 更新部署
+
+用户要求“更新部署”时，把已提交的 `main` 发布到生产 Worker：
+
+1. 对照 Git 状态、交接指南和变更日志确认范围；递增并同步版本号。运行 `pnpm version:check`、`git diff --check`，文档有改动时再运行 `pnpm docs:check`。
+2. 提交并推送 `main`，等待该完整 SHA 的 CI。`verify-cloudflare` 负责 Worker 类型检查、路由一致性、Worker 测试和打包预演；`verify` 负责共享测试。不要在本地重复。
+3. 用 [`cloudflare_backup.py`](../../scripts/cloudflare_backup.py) 做一份最新的 D1 备份（每晚的定时任务运行同一条命令）。
+4. 有新的 D1 迁移时，按“行数 × 索引数”估算写入行数，与每天 100,000 行的额度及当天正常写入一起核算，并在最新备份的本地导入副本上演练。
+5. `node scripts/deploy-cloudflare.mjs --build --web-env WEB.env` 会应用待执行的 D1 迁移，并部署 Worker 和静态资源。生产路由在多次部署之间保持不变。只有密钥变化时才加 `--secrets`。
+6. 验收：`/api/v1/health/ready` 返回 200，`/login` 中英文都能显示，打开页面时 `wrangler tail massage-note --config apps/cloudflare/wrangler.production.jsonc` 没有异常。报告完整 SHA、版本、Worker 版本 ID、CI 结果、迁移情况和实际耗时。
+
+CI 仍会为回退环境构建 NAS 镜像。只有用户要求时才按 [NAS 部署指南](NAS_DEPLOYMENT.zh-CN.md) 更新 NAS。
+
+## 备份
+
+[`cloudflare_backup.py`](../../scripts/cloudflare_backup.py) 导出 D1，用迁移工具校验导出内容，用灾备 age 公钥加密，以 `d1-snapshot-<UTC>.ndjson.gz.age` 加 `.sha256` 标记发布到私有的灾备 Drive 目录，保留 14 份。NAS 的保留清理会忽略这些文件名。Mac 上的 LaunchAgent `com.massagenote.d1-backup` 每天本地时间 03:15 运行它。恢复时用 Mac 钥匙串中的私钥解密、解压，再用 `import-d1` 导入新的 D1 数据库，或用 `restore-postgres` 恢复到 NAS。任务使用的清单必须与结构一致：每次迁移后，从已按当前 Prisma 迁移升级的测试 PostgreSQL 重新生成清单，Prisma 迁移必须与 D1 迁移保持等价。D1 Time Travel 另外可以恢复最近七天内的任意一分钟：`wrangler d1 time-travel restore massage-note --timestamp=...`。
+
+## 监控
+
+生成的配置已开启 Workers 可观测性；`wrangler tail massage-note --config apps/cloudflare/wrangler.production.jsonc` 可以实时查看请求和异常。`node scripts/collect-nas-baseline.mjs CONFIG.json` 追加一次 `/login`、`/api/v1/health`、`/api/v1/health/ready` 的 HTTPS 采样，记录状态和耗时；JSON 配置包含 `origin`、`from`、`until` 和 `output`，Mac 上的 LaunchAgent `com.massagenote.nas-baseline` 每五分钟运行一次。时间戳中的空档表示探测中断（包括电脑休眠）。`node scripts/collect-nas-traffic.mjs CONFIG.json ZONE_ID OUTPUT.json` 读取同一域名的 Cloudflare 边缘请求数和首字节时间抽样，按路由类别汇总，使用钥匙串项 `com.massagenote.cloudflare-analytics` 或 `MASSAGE_NOTE_CLOUDFLARE_ANALYTICS_TOKEN` 中的只读 Analytics 令牌。每日总量请在 Cloudflare 控制台对照免费额度。
+
+## 数据迁移
+
+[`scripts/cloudflare_transfer.py`](../../scripts/cloudflare_transfer.py) 可以双向迁移整个数据库，带表清单、SHA-256 校验和精确整数。先用 `apps/cloudflare/postgres-inventory.sql` 从源数据库生成清单。
+
+1. `snapshot-postgres --inventory inventory.json --container CONTAINER --database massage_note --exclude-table service_item_durations --prune-transient --output source.ndjson`。`--exclude-table` 只接受 D1 迁移中不存在的遗留表；生产库仍有早期迁移留下、已不再使用的 `service_item_durations`。`--prune-transient` 省略已过期的幂等回执和七天前的 outbox 通知，Worker 不会再读取它们。
+2. `import-d1 --part core` 和 `import-d1 --part history` 生成两个 SQL 文件。history 包含审计记录、回执和 outbox，没有营业表引用它们。两部分合计写入行数超过免费日额度时，分在不同的 UTC 日执行。`--part history-early --split-at UTC` 只包含该时间之前创建的审计日志，`--part history --split-at UTC` 包含其余部分，让审计记录也能分两天导入；顺序错误或重复执行都会被拒绝。表按父表优先的顺序写入；`stores.owner_membership_id` 的循环引用在成员写入后再补上，因为远端导入可能把大文件分成多个事务提交。超过 D1 单条语句上限的值先分段暂存，再在同一条 `INSERT` 中拼接。
+3. `snapshot-d1 --d1-dump DUMP.sql`（来自 `wrangler d1 export --remote`）或 `--sqlite FILE`，然后 `compare --snapshot source.ndjson --against d1.ndjson --report reconciliation.json`。
+4. `d1-delta --snapshot BASE.ndjson --against LATEST.ndjson` 生成 SQL，把处于写入闸门关闭状态的 D1 从一个已验证快照推进到下一个。每一行变更都必须仍处于基线状态，更新只设置变化的列，重复执行会失败。
+5. `restore-postgres` 把 D1 快照恢复到空的 PostgreSQL 数据库，用于回退。
+
+2026-12-16 的生产快照迁移了 48 张表、27,685 行，逐表一致。
+
+## 切换
+
+生产域名经过 Cloudflare 代理，DNS 记录指向 NAS。Workers 路由接管该域名而不修改这条记录，所以 `node scripts/deploy-cloudflare.mjs --unroute massagenote.waltonjin.com` 可以立即把流量交还 NAS。
+
+1. 门店打烊后、NAS 在 America/New_York 00:00 执行夜间备份之前，带 `--route massagenote.waltonjin.com` 部署。Worker 接管全部流量，D1 写入仍关闭，因此 NAS 不再收到写入。Mac 短信代理和 LangBot 保持原有地址和凭据，它们的请求会等待写入闸门打开。
+2. 在 Mac 上恢复 00:00 的备份（`scripts/recovery/restore.py restore`），停止恢复出来的应用，生成精简快照。
+3. 导出 D1，与已导入的基线比较。生成 `d1-delta`，用 `wrangler d1 execute --remote --file` 应用，再次导出并与最新快照比较。
+4. 用 `--enable-writes` 打开写入，然后检查登录、营业台、记一笔工以及 Mac 代理队列。
+
+## 回退到 NAS
+
+写入闸门打开之前，执行 `--unroute` 即可：所有写入仍在 NAS 上。Cloudflare 已接受写入之后，先关闭 D1 写入并导出，用 `restore-postgres` 恢复到按当前 Prisma 迁移建好的空数据库，用 `compare` 验证，替换 NAS 数据库，最后执行 `--unroute`。
+
+NAS 系统见 [NAS 部署指南](NAS_DEPLOYMENT.zh-CN.md) 和[灾难恢复指南](DISASTER_RECOVERY.zh-CN.md)。

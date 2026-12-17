@@ -16,7 +16,10 @@ export function useStoreRealtime(storeId: string | undefined, onChange: (change:
     if (!storeId || isPortfolioDemo) return;
     let entry = channels.get(storeId);
     if (!entry) {
-      entry = { channel: createStoreChannel(`${apiBase}/stores/${storeId}/events`), subscribers: 0 };
+      entry = {
+        channel: createStoreChannel(`${apiBase}/stores/${storeId}/events`, process.env.NEXT_PUBLIC_REALTIME_WEBSOCKET === "true"),
+        subscribers: 0,
+      };
       channels.set(storeId, entry);
     }
     entry.subscribers++;

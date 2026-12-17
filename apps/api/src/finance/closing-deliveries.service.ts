@@ -1,7 +1,7 @@
 import { dateAtUtc } from "../common/utc-date.js";
 import { lockBusinessDay } from "../common/business-day-lock.js";
 import { claimedDeliveryWhere, deliveryFailureState, dispatchCheckpointWhere, requireDeliveryLease } from "./delivery-lease.js";
-import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { authenticateDeliveryAgent, hashDeliveryAgentToken } from "./delivery-agent.js";
 import { clearDeliveryReceipt, deliveryReceiptData, receiptCandidatesWhere, receiptCandidateSelect, receiptCandidateOrder, recordDeliveryReceipt } from "./delivery-receipt.js";
 import type { ClosingDeliveryReceiptInput, MessagesReceipt } from "@massage-note/contracts";
@@ -30,19 +30,13 @@ import { StoreAccessService } from "../stores/store-access.service.js";
 import { ClosingsService } from "./closings.service.js";
 import { readSnapshotMonthToDate, snapshotDateOnly } from "./daily-snapshot-earnings.js";
 import { hashDailySnapshotToken, publicDailySnapshot } from "./daily-snapshot-shares.service.js";
+import { dailySnapshotLink, deliverySnapshotToken, employeeClosingText } from "./closing-text.js";
 
 
-function dailySnapshotLink(token: string) {
+function deliverySnapshotLink(token: string) {
   try {
     const production = process.env.NODE_ENV === "production";
-    const origin = new URL(process.env.WEB_ORIGIN ?? (production ? "" : "http://localhost:3000"));
-    const localHttp = !production && origin.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname);
-    if ((origin.protocol !== "https:" && !localHttp) || origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) {
-      throw new Error("Unsupported Web origin");
-    }
-    const link = new URL("/share/daily-snapshot", origin);
-    link.hash = token;
-    return link.href;
+    return dailySnapshotLink(token, process.env.WEB_ORIGIN ?? (production ? "" : "http://localhost:3000"), !production);
   } catch {
     throw new ServiceUnavailableException({ code: "DAILY_SNAPSHOT_ORIGIN_INVALID", messageZh: "快照网页地址配置无效" });
   }
@@ -61,7 +55,7 @@ export class ClosingDeliveriesService {
     const [deliveries, agent, activeClosing] = await Promise.all([
       this.prisma.employeeClosingDelivery.findMany({
         where: { storeId, businessDate: dateAtUtc(businessDate) },
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: {
           id: true, closingId: true, membershipId: true, kind: true, status: true,
           recipientPhoneE164: true, locale: true, attemptCount: true,
@@ -328,7 +322,7 @@ export class ClosingDeliveriesService {
           nextAttemptAt: { lte: now },
           OR: [{ status: "QUEUED" }, { status: "CLAIMED", leaseExpiresAt: { lt: now } }],
         },
-        orderBy: { createdAt: "asc" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       });
       if (!candidate) return null;
       const claimableWhere = {
@@ -400,7 +394,7 @@ export class ClosingDeliveriesService {
     // Derive the same unguessable token on retries. The authenticated agent's
     // secret stays out of the database, and each delivery has its own token.
     const credential = authorization!.match(/^Bearer\s+(.+)$/i)![1]!;
-    const token = createHmac("sha256", credential).update(`daily-snapshot:v1:${deliveryId}`).digest("base64url");
+    const token = deliverySnapshotToken(credential, deliveryId);
     const tokenHash = hashDailySnapshotToken(token);
     return this.prisma.$transaction(async tx => {
       const businessDate = snapshotDateOnly(claimed.businessDate);
@@ -433,7 +427,7 @@ export class ClosingDeliveriesService {
         } });
         return { authorized: false };
       }
-      const link = dailySnapshotLink(token);
+      const link = deliverySnapshotLink(token);
       const snapshot = publicDailySnapshot(job.snapshotJson);
       if (job.snapshotShare) {
         // An earlier attempt may have submitted this link even if its response
@@ -450,14 +444,7 @@ export class ClosingDeliveriesService {
           deliveryId, tokenHash, expiresAt: new Date(now.getTime() + DAILY_SNAPSHOT_TTL_MS), monthToDateJson: monthToDate,
         } });
       }
-      const en = job.locale === "en_US";
-      const amount = new Intl.NumberFormat(en ? "en-US" : "zh-CN", { style: "currency", currency: "USD", currencyDisplay: "narrowSymbol" })
-        .format(snapshot.employee.confirmedIncomeCents / 100);
-      const name = snapshot.employee.displayName.replace(/[\r\n\u000b\u000c\u0085\u2028\u2029]+/g, " ").trim();
-      const lines = en
-        ? [`Name: ${name}`, `Date: ${businessDate}`, `Today's total earnings: ${amount}`, `Details: ${link}`]
-        : [`名字：${name}`, `日期：${businessDate}`, `今日总收入：${amount}`, `详情页面：${link}`];
-      return { authorized: true, text: lines.join("\n") };
+      return { authorized: true, text: employeeClosingText(snapshot, businessDate, job.locale, link) };
     });
   }
 

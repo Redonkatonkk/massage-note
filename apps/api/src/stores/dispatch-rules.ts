@@ -2,12 +2,12 @@ import { dispatchRuleIdSchema, fullTimePartTimeDispatchRule, type DispatchRuleId
 
 type DispatchStore = { id: string; automaticDispatchEnabled: boolean; dispatchRuleId: string | null };
 
-export function selectedDispatchRule(store: DispatchStore): DispatchRuleId | null {
+export function selectedDispatchRule(store: DispatchStore, legacyStoreId = process.env.DISPATCH_ROTATION_STORE_ID): DispatchRuleId | null {
   const saved = dispatchRuleIdSchema.safeParse(store.dispatchRuleId).data;
   if (saved) return saved;
   // Pre-upgrade enabled stores have no saved rule. Only the configured store may inherit one.
   return store.dispatchRuleId === null && store.automaticDispatchEnabled &&
-    store.id === process.env.DISPATCH_ROTATION_STORE_ID?.trim().toLowerCase()
+    store.id === legacyStoreId?.trim().toLowerCase()
     ? fullTimePartTimeDispatchRule
     : null;
 }

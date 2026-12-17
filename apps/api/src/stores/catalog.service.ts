@@ -6,7 +6,6 @@ import {
 import { Prisma, type User } from "@massage-note/database";
 import type {
   CreateCatalogItemInput,
-  CatalogServicePriceOption,
   CatalogListQuery,
   DeleteCatalogItemInput,
   InitializeCatalog,
@@ -18,6 +17,7 @@ import { toJsonSafe } from "../common/json-safe.interceptor.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "./store-access.service.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
+import { matchesPriceOption, priceOptionData } from "./catalog-price-option.js";
 
 type CatalogItemResult = {
   id: string;
@@ -25,17 +25,6 @@ type CatalogItemResult = {
   deletedAt: Date | null;
   [key: string]: unknown;
 };
-
-function priceOptionData(option: CatalogServicePriceOption, position: number) {
-  return {
-    durationMinutes: option.durationMinutes,
-    priceCents: BigInt(option.priceCents),
-    priceOptionLabel: option.priceOptionLabel || null,
-    automaticDiscountAmountCents: option.automaticDiscountAmountCents == null ? null : BigInt(option.automaticDiscountAmountCents),
-    automaticDiscountRateBps: option.automaticDiscountRateBps ?? null,
-    position,
-  };
-}
 
 @Injectable()
 export class CatalogService {
@@ -352,12 +341,7 @@ export class CatalogService {
             const previous = await transaction.serviceItemPriceOption.findMany({ where: { serviceItemId: itemId } });
             const desired = input.priceOptions.map(priceOptionData).map((data) => ({
               data,
-              existing: previous.find((option) =>
-                option.durationMinutes === data.durationMinutes &&
-                option.priceCents === data.priceCents &&
-                option.priceOptionLabel === data.priceOptionLabel &&
-                option.automaticDiscountAmountCents === data.automaticDiscountAmountCents &&
-                option.automaticDiscountRateBps === data.automaticDiscountRateBps),
+              existing: previous.find((option) => matchesPriceOption(option, data)),
             }));
             await transaction.serviceItemPriceOption.deleteMany({
               where: { serviceItemId: itemId, id: { in: previous.filter((option) =>
@@ -481,18 +465,18 @@ export class CatalogService {
         const current = input.type === "SERVICE"
           ? await transaction.serviceItem.findMany({
               where: { storeId, deletedAt: null },
-              orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+              orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
               select: { id: true, version: true },
             })
           : input.type === "ADDON"
             ? await transaction.addonItem.findMany({
                 where: { storeId, deletedAt: null },
-                orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+                orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
                 select: { id: true, version: true },
               })
             : await transaction.discountItem.findMany({
                 where: { storeId, deletedAt: null },
-                orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+                orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
                 select: { id: true, version: true },
               });
         const currentVersions = new Map(current.map((item) => [item.id, item.version]));
@@ -532,17 +516,17 @@ export class CatalogService {
         const items = input.type === "SERVICE"
           ? await transaction.serviceItem.findMany({
               where: { storeId, deletedAt: null },
-              orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+              orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
               include: { priceOptions: { orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] } },
             })
           : input.type === "ADDON"
             ? await transaction.addonItem.findMany({
                 where: { storeId, deletedAt: null },
-                orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+                orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
               })
             : await transaction.discountItem.findMany({
                 where: { storeId, deletedAt: null },
-                orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+                orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
               });
         await transaction.auditLog.create({
           data: {

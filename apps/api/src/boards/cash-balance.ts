@@ -1,30 +1,16 @@
 import type { CashBalancePayment, CashBalancePriorPeriodPayout } from "@massage-note/contracts";
-import { Prisma, type Store } from "@massage-note/database";
-import { businessDateFor, calculateCashBalance, cashResetDate } from "@massage-note/domain";
+import type { Prisma, Store } from "@massage-note/database";
+import { businessDateFor, cashResetDate } from "@massage-note/domain";
 import { dateAtUtc, dateOnly } from "../common/utc-date.js";
 import { drawerHandoffWhere } from "../finance/handoff-splits.js";
 import { payrollPayoutHistory, readCashTipHandling } from "../finance/payroll-payout-rules.js";
 import { readDrawerPayrollByWorkDate } from "../finance/settlement-payout-state.js";
 import { cashSettlementSettingsOn, cashSettlementSettingsSelect, type CashSettlementSettings } from "../stores/cash-settlement-settings.js";
 
-export function savedCashChange(snapshot: Prisma.JsonValue | undefined): number | null {
-  const store = snapshot && typeof snapshot === "object" && !Array.isArray(snapshot) ? snapshot.store : null;
-  const change = store && typeof store === "object" && !Array.isArray(store) ? store.cashChangeCents : null;
-  return typeof change === "number" && Number.isSafeInteger(change) ? change : null;
-}
+import { cashBalanceFromReceipts, cashBalanceWithWorkDays, priorDrawerPayouts, type DrawerPayment } from "./cash-balance-values.js";
+export { savedCashChange } from "./cash-balance-values.js";
 
 type CashSettings = CashSettlementSettings & Partial<Pick<Store, "payrollPayoutRules" | "timezone">>;
-
-function safeCents(value: bigint) {
-  const cents = Number(value);
-  if (!Number.isSafeInteger(cents)) throw new RangeError("现金余额超出安全整数范围");
-  return cents;
-}
-
-function cashPaymentDates(paidByDate: Iterable<[string, bigint]>) {
-  return [...paidByDate].sort(([a], [b]) => a.localeCompare(b))
-    .map(([date, amount]) => ({ date, amountCents: safeCents(amount) }));
-}
 
 async function readPriorPeriodPayouts(
   client: Prisma.TransactionClient, storeId: string, resetDate: string, businessDate: string, payments: CashBalancePayment[],
@@ -41,15 +27,7 @@ async function readPriorPeriodPayouts(
   const lastWorkDate = dateAtUtc(resetDate);
   lastWorkDate.setUTCDate(lastWorkDate.getUTCDate() - 1);
   const days = await readDrawerPayrollByWorkDate(client, storeId, firstWorkDate, dateOnly(lastWorkDate), [...membershipIds]);
-  // Keep only the cash allocated to earlier work and posted in the displayed reset period.
-  const results: CashBalancePriorPeriodPayout[] = [];
-  for (const { membershipId, name, businessDate: workDate, paidByDate } of days) {
-    const dates = [...paidByDate].filter(([date]) => date >= resetDate && date <= businessDate);
-    if (!dates.length) continue;
-    const paidCents = safeCents(dates.reduce((total, [, amount]) => total + amount, 0n));
-    results.push({ membershipId, name, businessDate: workDate, paidCents, paymentDates: cashPaymentDates(dates) });
-  }
-  return results;
+  return priorDrawerPayouts(days, resetDate, businessDate);
 }
 
 export async function readBoardCashBalance(client: Prisma.TransactionClient, storeId: string, businessDate: string) {
@@ -69,34 +47,12 @@ export async function readBoardCashBalance(client: Prisma.TransactionClient, sto
     }),
     readPriorPeriodPayouts(client, storeId, balance.resetDate, businessDate, balance.breakdown.payments),
   ]);
-  const dateKey = (date: string, membershipId: string) => `${date}:${membershipId}`;
-  const rows = new Map(payrollByDate.map(row => [dateKey(row.businessDate, row.membershipId), { ...row, handoff: 0n }]));
-  function recordWorkPayment(date: string, membershipId: string, name: string, amount: bigint, paymentDate?: string, handoff = 0n) {
-    const key = dateKey(date, membershipId);
-    const row = rows.get(key) ?? { businessDate: date, membershipId, name, paid: 0n, unpaid: 0n, deducted: 0n, handoff: 0n,
-      paidByDate: new Map<string, bigint>() };
-    row.paid += amount;
-    row.handoff += handoff;
-    if (paymentDate) row.paidByDate.set(paymentDate, (row.paidByDate.get(paymentDate) ?? 0n) + amount);
-    rows.set(key, row);
-  }
-  for (const payment of balance.breakdown.payments) {
-    if (payment.kind === "DAILY_SETTLEMENT" && payment.membershipId && payment.name !== null) {
-      recordWorkPayment(payment.periodStart, payment.membershipId, payment.name, BigInt(payment.amountCents), payment.paymentDate);
-    }
-  }
-  for (const { businessDate: workDate, handoffAmountCents, handoffPaidBusinessDate, handoffRecipient } of handoffsByDate) {
-    if (handoffRecipient && handoffAmountCents !== null && handoffPaidBusinessDate) {
-      recordWorkPayment(dateOnly(workDate), handoffRecipient.id, handoffRecipient.displayName, handoffAmountCents, dateOnly(handoffPaidBusinessDate), handoffAmountCents);
-    }
-  }
-  const workDays = [...rows.values()].sort((a, b) => a.businessDate.localeCompare(b.businessDate) || a.membershipId.localeCompare(b.membershipId))
-    .map(({ paid, unpaid, deducted, handoff, paidByDate, ...row }) => ({
-      ...row, expectedCents: safeCents(paid + unpaid + deducted), paidCents: safeCents(paid),
-      unpaidCents: safeCents(unpaid), deductedCents: safeCents(deducted), handoffCents: safeCents(handoff),
-      paymentDates: cashPaymentDates(paidByDate),
-    }));
-  return { ...balance, breakdown: { ...balance.breakdown, workDays, priorPeriodPayouts } };
+  const handoffs: DrawerPayment[] = handoffsByDate.flatMap(row => row.handoffRecipient && row.handoffAmountCents !== null && row.handoffPaidBusinessDate ? [{
+    id: row.handoffRecipient.id, membershipId: row.handoffRecipient.id, name: row.handoffRecipient.displayName,
+    date: dateOnly(row.handoffPaidBusinessDate), periodStart: dateOnly(row.businessDate), periodEnd: dateOnly(row.businessDate),
+    kind: "HANDOFF", amount: row.handoffAmountCents,
+  }] : []);
+  return cashBalanceWithWorkDays(balance, payrollByDate, handoffs, priorPeriodPayouts);
 }
 
 /** Read receipts and posted payouts at the same point in time. */
@@ -152,29 +108,6 @@ export async function readCashBalance(client: Prisma.TransactionClient, storeId:
     kind: "HANDOFF" as const, date: dateOnly(row.handoffPaidBusinessDate), name: row.handoffRecipient?.displayName ?? null,
     periodStart: dateOnly(row.businessDate), periodEnd: dateOnly(row.businessDate), amount: row.handoffAmountCents,
   }] : []);
-  const wages = [...legacyPayments, ...payrollPayments];
-  const payrollPaid = wages.reduce((total, row) => total + row.amount, 0n);
-  const handoffPaid = handoffPayments.reduce((total, row) => total + row.amount, 0n);
-  const serviceReceipts = services._sum.cashServiceCents ?? 0n;
-  const giftCardReceipts = giftSales._sum.cashCents ?? 0n;
-  const balance = calculateCashBalance(settings.cashResetAmountCents, [
-    serviceReceipts, giftCardReceipts, tips.retainedByStore, -payrollPaid, -handoffPaid,
-  ]);
-  const balanceCents = safeCents(balance);
-  const payments: CashBalancePayment[] = [...wages, ...handoffPayments]
-    .filter(row => row.amount !== 0n)
-    .sort((a, b) => b.date.localeCompare(a.date) || (a.name ?? "").localeCompare(b.name ?? "") || a.id.localeCompare(b.id))
-    .map(({ amount, ...row }) => ({ ...row, amountCents: safeCents(amount) }));
-  return {
-    enabled: true, resetDate, balanceCents, missingClosingDates: [] as string[],
-    breakdown: {
-      openingCents: safeCents(settings.cashResetAmountCents),
-      serviceReceiptsCents: safeCents(serviceReceipts),
-      giftCardReceiptsCents: safeCents(giftCardReceipts),
-      retainedTipsCents: safeCents(tips.retainedByStore),
-      payrollPaidCents: safeCents(payrollPaid),
-      handoffPaidCents: safeCents(handoffPaid),
-      payments,
-    },
-  };
+  return cashBalanceFromReceipts({ resetDate, opening: settings.cashResetAmountCents, serviceReceipts: services._sum.cashServiceCents ?? 0n,
+    giftCardReceipts: giftSales._sum.cashCents ?? 0n, retainedTips: tips.retainedByStore, payments: [...legacyPayments, ...payrollPayments, ...handoffPayments] });
 }

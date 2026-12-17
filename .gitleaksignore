@@ -1,0 +1,2 @@
+# Synthetic store-backup fixture: the "secret" field holds a placeholder name, not a credential.
+apps/cloudflare/tests/fixtures/store-data-nas-backup.json:generic-api-key:803

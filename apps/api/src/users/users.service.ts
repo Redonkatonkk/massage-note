@@ -27,7 +27,7 @@ export class UsersService {
             deletedAt: null,
             store: { status: "ACTIVE", deletedAt: null },
           },
-          orderBy: { joinedAt: "asc" },
+          orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
           select: {
             id: true,
             role: true,

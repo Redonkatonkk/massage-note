@@ -54,7 +54,7 @@ export async function prepareWeeklyDispatch(
   const previousApplication = isFuture && fresh.weeklyDispatchAppliedAt
     ? await transaction.auditLog.findFirst({
       where: { storeId, entityId: board.id, action: "board.weekly_dispatch_applied", AND: activeHistory },
-      orderBy: { createdAt: "desc" }, select: { afterJson: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { afterJson: true },
     }) : null;
   const previousData = previousApplication?.afterJson as { overwritten?: boolean; managedMembershipIds?: string[]; addedMembershipIds?: string[] } | null;
   if (previousData?.overwritten) return { applied: false, rankingReady: !fresh.rankingPending };

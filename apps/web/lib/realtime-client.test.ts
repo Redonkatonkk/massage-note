@@ -10,6 +10,19 @@ class FakeSource extends EventTarget {
   close() { this.closed = true; }
   emit(type: string, data: unknown = {}) { this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(data) })); }
 }
+class FakeSocket {
+  static OPEN = 1;
+  static instances: FakeSocket[] = [];
+  readyState = FakeSocket.OPEN;
+  onopen?: () => void;
+  onerror?: () => void;
+  onclose?: () => void;
+  onmessage?: (event: MessageEvent<string>) => void;
+  send = vi.fn();
+  constructor(public url: string) { FakeSocket.instances.push(this); }
+  close() { this.readyState = 3; this.onclose?.(); }
+  emit(data: string | object) { this.onmessage?.(new MessageEvent("message", { data: typeof data === "string" ? data : JSON.stringify(data) })); }
+}
 let win: EventTarget;
 let doc: EventTarget & { visibilityState: string };
 let network: { onLine: boolean };
@@ -17,18 +30,20 @@ const cleanups: Array<() => void> = [];
 beforeEach(() => {
   vi.useFakeTimers();
   FakeSource.instances = [];
-  win = new EventTarget();
+  FakeSocket.instances = [];
+  win = Object.assign(new EventTarget(), { location: { href: "https://fixture.test/finance" } });
   doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
   network = { onLine: true };
   vi.stubGlobal("window", win);
   vi.stubGlobal("document", doc);
   vi.stubGlobal("navigator", network);
   vi.stubGlobal("EventSource", FakeSource);
+  vi.stubGlobal("WebSocket", FakeSocket);
 });
 afterEach(() => { cleanups.splice(0).forEach(fn => fn()); vi.useRealTimers(); vi.unstubAllGlobals(); });
-function subscribe(refresh = vi.fn().mockResolvedValue(undefined)) {
+function subscribe(refresh = vi.fn().mockResolvedValue(undefined), websocket = false) {
   const state = vi.fn();
-  const channel = createStoreChannel("/events");
+  const channel = createStoreChannel("/events", websocket);
   cleanups.push(channel.subscribe(refresh, state));
   return { channel, refresh, state, source: FakeSource.instances.at(-1)! };
 }
@@ -49,6 +64,30 @@ it("shares a connection, coalesces writes, and requires REST success plus live e
   expect(refresh).toHaveBeenCalledOnce();
   expect(other).toHaveBeenCalledOnce();
   expect(refresh.mock.calls[0]![0].full).toBe(false);
+});
+
+it("uses a same-origin WebSocket, refreshes after reconnect and falls back to SSE if the upgrade fails", async () => {
+  const { refresh, state } = subscribe(undefined, true);
+  const socket = FakeSocket.instances[0]!;
+  expect(socket.url).toBe("wss://fixture.test/events");
+  socket.emit({ type: "store.changed", data: { reason: "resync" } });
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(state).toHaveBeenLastCalledWith("已同步");
+  expect(socket.send).toHaveBeenCalledWith("ping");
+  socket.emit("pong");
+  refresh.mockClear();
+  socket.emit({ type: "store.changed", data: { entityType: "work_record", businessDate: "2026-09-17" } });
+  await vi.advanceTimersByTimeAsync(250);
+  expect(refresh).toHaveBeenLastCalledWith({ full: false, changes: [{ entityType: "work_record", businessDate: "2026-09-17" }] });
+  socket.close();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(FakeSocket.instances).toHaveLength(2);
+  expect(refresh).toHaveBeenLastCalledWith({ full: true, changes: [] });
+  FakeSocket.instances[1]!.close();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(FakeSource.instances).toHaveLength(1);
+  FakeSource.instances[0]!.emit("heartbeat");
+  expect(state).toHaveBeenLastCalledWith("已同步");
 });
 
 it("suspends in background and offline, resumes with a full read", async () => {

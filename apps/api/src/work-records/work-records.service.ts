@@ -403,7 +403,7 @@ export class WorkRecordsService {
         entityType: "work_record",
         entityId: recordId,
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 50,
     });
     return { ...record, auditTrail };
@@ -423,7 +423,7 @@ export class WorkRecordsService {
     return this.prisma.workRecord.findMany({
       where: { storeId, deletedAt: { not: null } },
       include: recordInclude,
-      orderBy: [{ deletedAt: "desc" }, { startAt: "desc" }],
+      orderBy: [{ deletedAt: "desc" }, { startAt: "desc" }, { id: "desc" }],
       take: 100,
     });
   }

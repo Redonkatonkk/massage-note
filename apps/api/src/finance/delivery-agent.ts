@@ -1,19 +1,15 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { UnauthorizedException } from "@nestjs/common";
 import type { Prisma } from "@massage-note/database";
-
-export function hashDeliveryAgentToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
+import { deliveryAgentToken, hashDeliveryAgentToken, matchesDeliveryAgentHash } from "./delivery-agent-token.js";
+export { hashDeliveryAgentToken } from "./delivery-agent-token.js";
 
 /** Shared authentication for daily-closing and range-settlement deliveries. */
 export async function authenticateDeliveryAgent(
   client: Pick<Prisma.TransactionClient, "closingDeliveryAgent">,
   authorization: string | undefined,
 ) {
-  const token = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
-  const prefix = token?.match(/^mna_([a-f0-9]{10})_/)?.[1];
-  if (!token || !prefix) {
+  const credential = deliveryAgentToken(authorization);
+  if (!credential) {
     throw new UnauthorizedException({
       code: "DELIVERY_AGENT_TOKEN_REQUIRED",
       messageZh: "发送代理凭证无效",
@@ -21,17 +17,16 @@ export async function authenticateDeliveryAgent(
   }
 
   const agent = await client.closingDeliveryAgent.findUnique({
-    where: { tokenPrefix: prefix },
+    where: { tokenPrefix: credential.prefix },
     include: { store: { select: { status: true, deletedAt: true } } },
   });
-  const presentedHash = hashDeliveryAgentToken(token);
+  const presentedHash = hashDeliveryAgentToken(credential.token);
   if (
     !agent ||
     agent.revokedAt ||
     agent.store.status !== "ACTIVE" ||
     agent.store.deletedAt ||
-    agent.tokenHash.length !== presentedHash.length ||
-    !timingSafeEqual(Buffer.from(agent.tokenHash), Buffer.from(presentedHash))
+    !matchesDeliveryAgentHash(agent.tokenHash, presentedHash)
   ) {
     throw new UnauthorizedException({
       code: "DELIVERY_AGENT_TOKEN_INVALID",

@@ -14,20 +14,25 @@ export function payrollPayoutRulesOn(history: readonly PayrollPayoutRevision[], 
 
 export async function readCashTipHandling(client: Prisma.TransactionClient, storeId: string,
   history: readonly PayrollPayoutRevision[], scope: Prisma.WorkRecordWhereInput) {
-  const totals = { direct: 0n, retainedByStore: 0n };
-  if (!history.some(revision => revision.rules.CASH_TIP)) return totals;
+  if (!history.some(revision => revision.rules.CASH_TIP)) return { direct: 0n, retainedByStore: 0n };
   const days = await client.workRecord.groupBy({
     by: ["businessDate", "employeeMembershipId"],
     where: { ...scope, storeId, status: "CONFIRMED", deletedAt: null, cashTipCents: { gt: 0 } },
     _sum: { cashTipCents: true },
   });
-  for (const day of days) {
-    const rules = payrollPayoutRulesOn(history, day.businessDate.toISOString().slice(0, 10));
+  return sumCashTipHandling(history, days.map(day => ({
+    date: day.businessDate.toISOString().slice(0, 10), cents: day._sum.cashTipCents ?? 0n,
+  })));
+}
+
+export function sumCashTipHandling(history: readonly PayrollPayoutRevision[], days: readonly { date: string; cents: bigint }[]) {
+  const totals = { direct: 0n, retainedByStore: 0n };
+  for (const { date, cents } of days) {
+    const rules = payrollPayoutRulesOn(history, date);
     if (!rules?.CASH_TIP) continue;
-    const tips = day._sum.cashTipCents ?? 0n;
-    const direct = directCashTipCents(tips, rules);
+    const direct = directCashTipCents(cents, rules);
     totals.direct += direct;
-    totals.retainedByStore += tips - direct;
+    totals.retainedByStore += cents - direct;
   }
   return totals;
 }

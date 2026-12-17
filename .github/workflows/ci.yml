@@ -58,14 +58,16 @@ jobs:
           pnpm --filter @massage-note/database migrate:deploy
           pnpm --filter @massage-note/database test
           pnpm --filter @massage-note/api exec vitest run --passWithNoTests --maxWorkers=1
+          pnpm exec vitest run apps/cloudflare/tests/*.integration.test.ts --maxWorkers=1
         env:
           DATABASE_INTEGRATION_TESTS: "1"
+          WRANGLER_SEND_METRICS: "false"
       - name: Build production applications for branches and pull requests
         if: github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && !inputs.build_nas_image)
         run: pnpm build
 
   verify-cloudflare:
-    name: Verify Cloudflare candidate
+    name: Verify Cloudflare Worker
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -78,7 +80,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @massage-note/contracts --filter @massage-note/domain build
       - run: pnpm cloudflare:build
-      - run: pnpm exec tsc -p apps/cloudflare/tsconfig.json && pnpm cloudflare:routes && pnpm cloudflare:test
+      - run: pnpm exec tsc -p apps/cloudflare/tsconfig.json && pnpm cloudflare:routes --require-parity && pnpm cloudflare:test
+      - run: python3 -B -m unittest discover -s scripts/test -p test_cloudflare_transfer.py
       - run: pnpm exec wrangler deploy --dry-run --config apps/cloudflare/wrangler.jsonc
 
   build-nas-image:

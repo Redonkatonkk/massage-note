@@ -5,8 +5,21 @@
   "main": "src/worker.ts",
   "workers_dev": false,
   "preview_urls": false,
-  "durable_objects": { "bindings": [{ "name": "RATE_LIMIT", "class_name": "ApiRateLimit" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ApiRateLimit"] }],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "durable_objects": { "bindings": [
+    { "name": "RATE_LIMIT", "class_name": "ApiRateLimit" },
+    { "name": "AUTH_PROCESSOR", "class_name": "AuthProcessor" },
+    { "name": "CLOSING_SCHEDULER", "class_name": "ClosingScheduler" },
+    { "name": "REALTIME", "class_name": "StoreRealtime" },
+    { "name": "DISPATCH_SCHEDULER", "class_name": "DispatchScheduler" }
+  ] },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["ApiRateLimit"] },
+    { "tag": "v2", "new_sqlite_classes": ["AuthProcessor"] },
+    { "tag": "v3", "new_sqlite_classes": ["ClosingScheduler"] },
+    { "tag": "v4", "new_sqlite_classes": ["StoreRealtime"] },
+    { "tag": "v5", "new_sqlite_classes": ["DispatchScheduler"] }
+  ],
   "assets": {
     "directory": "dist",
     "binding": "ASSETS",

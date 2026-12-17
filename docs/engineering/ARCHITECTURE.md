@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](ARCHITECTURE.zh-CN.md)**
 
-> Verified against version: `1.82.1`
+> Verified against version: `2.0.0`
 
 Massage note is a TypeScript modular monolith managed by the pnpm workspace. Web, API and shared packages are developed and tested in the same repository. Production can be run as a Web/API dual container or simultaneously in a Synology single image.
 
@@ -192,12 +192,19 @@ The domain function `calculateCashChange` computes expected drawer movement for 
 
 | Scene | Form |
 | --- | --- |
+| Production | Cloudflare Workers Free plan: one Worker serves the static Web export per locale and `/api/v1` on D1, with Durable Objects for sessions, rate limits, realtime events and schedules; see [Cloudflare production](../operations/CLOUDFLARE.md) |
 | Local development | Next.js `:3000` + NestJS `:4000` + Docker PostgreSQL/Redis |
 | Ordinary production Compose | Independent `web` and `api` containers, the port is only bound to loopback |
-| Synology | A `nas` application image starts Web/API at the same time; Next.js proxies `/api/*` to the API in the container |
+| Synology (fallback) | A `nas` application image starts Web/API at the same time; Next.js proxies `/api/*` to the API in the container |
 | Fixed Mac | LaunchAgent only issues HTTPS requests to the NAS and reviews the sending lease; uses LaunchServices as the same FDA-authorized interfaceless App to temporarily store and read verified PNG/JPEG, and executes the packaged AppleScript in the App to send attachments silently; App only reads the local sending status metadata of the precise task; local started/submitted/accepted checkpoint and collection time protection receipt interruption, pending recovery and failure back-off, do not simulate interface operations |
 
 The one-shot `migrate` service applies database migrations, followed by `harden` to restrict the application account. CI checks versions and documentation links, tooling, types, unit tests, database/API integration tests, and production builds on push/PR. Successful `main` verification publishes `linux/amd64` NAS images.
+
+<a id="cloudflare-worker"></a>
+
+## Cloudflare Worker
+
+`apps/cloudflare` implements every NestJS route for D1. It reuses `packages/domain`, `packages/contracts` and the pure `*-values.ts` modules extracted from the API services, so pricing, commissions, closing, cash settlement and payroll share one calculation. Each write becomes one D1 batch (one transaction) containing the business rows, audit and outbox rows, the idempotency receipt and SQL preconditions for versions, membership and the write fence; a failed precondition aborts the batch. Money crosses the D1 boundary as text and becomes `bigint`. Reads use few batched queries to stay within the free plan's 10 ms CPU and 50 queries per request. AI store actions and the work bot call other routes through `invokeApiRoute`, so they keep each route's checks. Dual-backend tests compare full JSON responses from both implementations on the same data, and route parity is enforced in CI. Reason: the Worker must stay a faithful port while the NestJS API remains the development reference and NAS fallback.
 
 <a id="修改位置速查"></a>
 

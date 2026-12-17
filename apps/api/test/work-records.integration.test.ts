@@ -39,24 +39,6 @@ const ownerMembershipId = randomUUID();
 const employeeMembershipId = randomUUID();
 const actor = (id: string) => ({ id }) as User;
 
-function safeStartAtForForwardShift(): Date {
-  const startAt = new Date();
-  startAt.setUTCSeconds(0, 0);
-  const localParts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(startAt);
-  const hour = Number(localParts.find((part) => part.type === "hour")?.value ?? 0);
-  const minute = Number(localParts.find((part) => part.type === "minute")?.value ?? 0);
-  const localMinutes = hour * 60 + minute;
-  if (localMinutes >= 21 * 60 + 30 && localMinutes < 22 * 60) {
-    startAt.setUTCMinutes(startAt.getUTCMinutes() - 60);
-  }
-  return startAt;
-}
-
 describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
   beforeAll(async () => {
     await prisma.user.createMany({
@@ -506,86 +488,88 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
   });
 
   it("增减额外项目会调整结束时间，修改开始时间会保留工作时长", async () => {
-    const startAt = safeStartAtForForwardShift();
-    const durationRecord = await workRecords.create(
-      actor(employeeId),
-      storeId,
-      {
-        employeeMembershipId,
-        startAt: startAt.toISOString(),
-        serviceItemId,
-        serviceDurationMinutes: 60,
-      },
-      "addon-duration-create-key-0001",
-      "addon-duration-create",
-    );
-
-    const withAddon = await workRecords.update(
-      actor(employeeId),
-      storeId,
-      durationRecord.id,
-      {
-        version: durationRecord.version,
-        addons: [
-          {
-            sourceItemId: addonItemId,
-            isCustom: false,
-            name: "热石",
-            shortName: "热石",
-            amountCents: 2_500,
-          },
-        ],
-      },
-      "addon-duration-add-key-0001",
-      "addon-duration-add",
-    );
-    expect(withAddon.endAt).toEqual(new Date(startAt.getTime() + 75 * 60_000));
-    expect(withAddon.actualDurationMinutes).toBe(75);
-
-    // Editing a catalog add-on must persist the per-record duration on reopening.
-    let edited = withAddon;
-    for (const durationMinutes of [30, 0, null]) {
-      edited = await workRecords.update(
-        actor(employeeId), storeId, durationRecord.id,
-        { version: edited.version, addons: [{ sourceItemId: addonItemId, isCustom: false,
-          name: "热石", shortName: "热石", amountCents: 2_500, durationMinutes }] },
-        `addon-duration-edit-${durationMinutes}-key`, `addon-duration-edit-${durationMinutes}`,
+    const startAt = new Date("2026-09-18T16:00:00.000Z");
+    await deviceTimeContext.run({ timezone: "America/New_York", now: startAt }, async () => {
+      const durationRecord = await workRecords.create(
+        actor(employeeId),
+        storeId,
+        {
+          employeeMembershipId,
+          startAt: startAt.toISOString(),
+          serviceItemId,
+          serviceDurationMinutes: 60,
+        },
+        "addon-duration-create-key-0001",
+        "addon-duration-create",
       );
-      const reopened = await workRecords.get(actor(employeeId), storeId, durationRecord.id);
-      expect(reopened.addonSnapshots[0]?.durationMinutes).toBe(durationMinutes);
-      expect(reopened.actualDurationMinutes).toBe(60 + (durationMinutes ?? 0));
-      expect(reopened.endAt).toEqual(new Date(startAt.getTime() + (60 + (durationMinutes ?? 0)) * 60_000));
-    }
 
-    const shiftedStart = new Date(startAt.getTime() + 30 * 60_000);
-    const shifted = await workRecords.update(
-      actor(employeeId),
-      storeId,
-      durationRecord.id,
-      {
-        version: edited.version,
-        startAt: shiftedStart.toISOString(),
-      },
-      "addon-duration-shift-key-0001",
-      "addon-duration-shift",
-    );
-    expect(shifted.endAt).toEqual(
-      new Date(shiftedStart.getTime() + 60 * 60_000),
-    );
-    expect(shifted.actualDurationMinutes).toBe(60);
+      const withAddon = await workRecords.update(
+        actor(employeeId),
+        storeId,
+        durationRecord.id,
+        {
+          version: durationRecord.version,
+          addons: [
+            {
+              sourceItemId: addonItemId,
+              isCustom: false,
+              name: "热石",
+              shortName: "热石",
+              amountCents: 2_500,
+            },
+          ],
+        },
+        "addon-duration-add-key-0001",
+        "addon-duration-add",
+      );
+      expect(withAddon.endAt).toEqual(new Date(startAt.getTime() + 75 * 60_000));
+      expect(withAddon.actualDurationMinutes).toBe(75);
 
-    const withoutAddon = await workRecords.update(
-      actor(employeeId),
-      storeId,
-      durationRecord.id,
-      { version: shifted.version, addons: [] },
-      "addon-duration-remove-key-0001",
-      "addon-duration-remove",
-    );
-    expect(withoutAddon.endAt).toEqual(
-      new Date(shiftedStart.getTime() + 60 * 60_000),
-    );
-    expect(withoutAddon.actualDurationMinutes).toBe(60);
+      // Editing a catalog add-on must persist the per-record duration on reopening.
+      let edited = withAddon;
+      for (const durationMinutes of [30, 0, null]) {
+        edited = await workRecords.update(
+          actor(employeeId), storeId, durationRecord.id,
+          { version: edited.version, addons: [{ sourceItemId: addonItemId, isCustom: false,
+            name: "热石", shortName: "热石", amountCents: 2_500, durationMinutes }] },
+          `addon-duration-edit-${durationMinutes}-key`, `addon-duration-edit-${durationMinutes}`,
+        );
+        const reopened = await workRecords.get(actor(employeeId), storeId, durationRecord.id);
+        expect(reopened.addonSnapshots[0]?.durationMinutes).toBe(durationMinutes);
+        expect(reopened.actualDurationMinutes).toBe(60 + (durationMinutes ?? 0));
+        expect(reopened.endAt).toEqual(new Date(startAt.getTime() + (60 + (durationMinutes ?? 0)) * 60_000));
+      }
+
+      const shiftedStart = new Date(startAt.getTime() + 30 * 60_000);
+      const shifted = await workRecords.update(
+        actor(employeeId),
+        storeId,
+        durationRecord.id,
+        {
+          version: edited.version,
+          startAt: shiftedStart.toISOString(),
+        },
+        "addon-duration-shift-key-0001",
+        "addon-duration-shift",
+      );
+      expect(shifted.endAt).toEqual(
+        new Date(shiftedStart.getTime() + 60 * 60_000),
+      );
+      expect(shifted.actualDurationMinutes).toBe(60);
+
+      const withoutAddon = await workRecords.update(
+        actor(employeeId),
+        storeId,
+        durationRecord.id,
+        { version: shifted.version, addons: [] },
+        "addon-duration-remove-key-0001",
+        "addon-duration-remove",
+      );
+      expect(withoutAddon.endAt).toEqual(
+        new Date(shiftedStart.getTime() + 60 * 60_000),
+      );
+      expect(withoutAddon.actualDurationMinutes).toBe(60);
+    });
   });
 
   it("按项目时长保存自动折扣并保留既有记工的规则快照", async () => {

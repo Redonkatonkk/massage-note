@@ -1,8 +1,9 @@
-import { createHash } from "node:crypto";
 import { ConflictException, Injectable } from "@nestjs/common";
 import { Prisma } from "@massage-note/database";
 import { PrismaService } from "../database/prisma.service.js";
 import { toJsonSafe } from "./json-safe.interceptor.js";
+import { idempotencyRequestHash } from "./idempotency-hash.js";
+export { idempotencyRequestHash } from "./idempotency-hash.js";
 
 interface IdempotencyOptions {
   storeId: string;
@@ -12,28 +13,6 @@ interface IdempotencyOptions {
   payload: unknown;
   responseCode: number;
   isolationLevel?: Prisma.TransactionIsolationLevel;
-}
-
-function canonicalValue(value: unknown): unknown {
-  if (typeof value === "bigint") return value.toString();
-  if (value instanceof Date) return value.toISOString();
-  if (Array.isArray(value)) return value.map(canonicalValue);
-  if (value !== null && typeof value === "object") {
-    return Object.fromEntries(
-      Object.entries(value)
-        .filter(([, entry]) => entry !== undefined)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, entry]) => [key, canonicalValue(entry)]),
-    );
-  }
-  return value;
-}
-
-export function idempotencyRequestHash(payload: unknown): string {
-  const encoded = JSON.stringify(canonicalValue(payload)) ?? "null";
-  return createHash("sha256")
-    .update(encoded)
-    .digest("hex");
 }
 
 @Injectable()
@@ -106,6 +85,18 @@ export class IdempotencyService {
       }
       throw error;
     }
+  }
+
+  async replayCompleted<T>(options: Pick<IdempotencyOptions, "storeId" | "userId" | "key" | "route" | "payload">): Promise<T | null> {
+    const receipt = await this.prisma.idempotencyRequest.findFirst({
+      where: {
+        storeId: options.storeId, userId: options.userId, key: options.key, route: options.route,
+        requestHash: idempotencyRequestHash(options.payload), status: "COMPLETED", expiresAt: { gt: new Date() },
+        responseCode: 200,
+      },
+      select: { responseJson: true },
+    });
+    return (receipt?.responseJson ?? null) as T | null;
   }
 
   private resolveExisting<T>(

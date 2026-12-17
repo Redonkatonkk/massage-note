@@ -37,6 +37,20 @@ export function snapshotDayEarnings(employee: DailySnapshot["employee"]) {
   };
 }
 
+export function snapshotMonthTotals(
+  dateTo: string, prior: ReturnType<typeof snapshotEarningsBySource>, employee: DailySnapshot["employee"],
+): DailySnapshotMonthToDate {
+  const selected = snapshotDayEarnings(employee);
+  const cash = prior.cash + selected.cash;
+  const nonCash = prior.nonCash + selected.nonCash;
+  return {
+    dateFrom: `${dateTo.slice(0, 7)}-01`, dateTo,
+    cashIncomeCents: snapshotEarningsCents(cash),
+    nonCashIncomeCents: snapshotEarningsCents(nonCash),
+    totalIncomeCents: snapshotEarningsCents(cash + nonCash),
+  };
+}
+
 export async function readSnapshotMonthToDate(
   client: Prisma.TransactionClient,
   storeId: string,
@@ -56,13 +70,5 @@ export async function readSnapshotMonthToDate(
   const prior = snapshotEarningsBySource(_sum);
   const groups = await readHandoffEarnings(client, storeId, { gte: dateAtUtc(dateFrom), lt: dateAtUtc(dateTo) }, membershipId);
   prior.cash += netHandoffEarnings(groups.get(membershipId)?.entries ?? []);
-  const selected = snapshotDayEarnings(employee);
-  const cash = prior.cash + selected.cash;
-  const nonCash = prior.nonCash + selected.nonCash;
-  return {
-    dateFrom, dateTo,
-    cashIncomeCents: snapshotEarningsCents(cash),
-    nonCashIncomeCents: snapshotEarningsCents(nonCash),
-    totalIncomeCents: snapshotEarningsCents(cash + nonCash),
-  };
+  return snapshotMonthTotals(dateTo, prior, employee);
 }

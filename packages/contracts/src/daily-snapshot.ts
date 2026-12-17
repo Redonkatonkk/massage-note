@@ -7,6 +7,7 @@ export const CLOSING_DELIVERY_PROTOCOL_HEADER = "X-Closing-Delivery-Protocol";
 export const DAILY_SNAPSHOT_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
 export const prepareClosingTextSchema = z.strictObject({ leaseToken: z.uuid() });
+export const authorizeDispatchSmsSchema = prepareClosingTextSchema.extend({ startDispatch: z.literal(true).optional() });
 export type PreparedClosingText = { authorized: false } | { authorized: true; text: string };
 
 export const dailySnapshotTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);

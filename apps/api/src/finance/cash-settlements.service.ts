@@ -1,4 +1,4 @@
-import type { DailyPayrollPayout, StoreRole } from "@massage-note/contracts";
+import type { DailyPayrollPayout } from "@massage-note/contracts";
 import { dateAtUtc } from "../common/utc-date.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import {
@@ -14,45 +14,18 @@ import type {
   SettleCashInput,
 } from "@massage-note/contracts";
 import {
-  calculateDailyCashSettlement,
-  calculateDailyFullSettlement,
   hasStoreCapability,
 } from "@massage-note/domain";
 import { lockBusinessDay } from "../common/business-day-lock.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
-import { cashSettlementRecordAmounts, inheritedCashSettlementAmounts } from "./cash-settlement-changes.js";
+import { calculateCashRows, cashRowsWithPayouts, type CalculatedCashRow } from "./cash-settlement-rows.js";
 import { payrollPayoutHistory, payrollPayoutRulesOn } from "./payroll-payout-rules.js";
 import { dailyPayout, dailyPayouts } from "./settlement-payout-state.js";
 
 type FinanceClient = Prisma.TransactionClient | PrismaService;
 
-interface CalculatedCashRow {
-  membershipId: string;
-  displayName: string;
-  role: StoreRole;
-  cashServiceCents: bigint;
-  cashTipCents: bigint;
-  cashReceivedCents: bigint;
-  cashAllocatedServiceWageCents: bigint;
-  cashAcquiredServiceWageCents: bigint;
-  cashWageShortfallCents: bigint;
-  cashRetainedCents: bigint;
-  cashToSubmitToStoreCents: bigint;
-  dailySettlementEnabled: boolean;
-  additionalServiceWagePaidCents: bigint;
-  nonCashTipPaidCents: bigint;
-  dailySettlementPayoutCents: bigint;
-  incompleteRecordCount: number;
-  status: "UNSETTLED" | "SETTLED";
-  note: string;
-  settledBy: string | null;
-  settledByDisplayName: string | null;
-  settledAt: Date | null;
-  version: number;
-  settlementId: string | null;
-}
 
 @Injectable()
 export class CashSettlementsService {
@@ -74,14 +47,7 @@ export class CashSettlementsService {
     return {
       storeId,
       businessDate,
-      rows: rows.map(({ configuredPayout: _, configuredCashTips, ...row }) => {
-        const payout = payouts.get(row.membershipId);
-        const directCashTips = BigInt(payout?.directCents ?? 0);
-        return { ...row, ...(payout ? { payout, cashTipCents: row.cashTipCents + configuredCashTips,
-          cashReceivedCents: row.cashReceivedCents + configuredCashTips,
-          cashRetainedCents: row.cashRetainedCents + directCashTips,
-          cashToSubmitToStoreCents: row.cashToSubmitToStoreCents + configuredCashTips - directCashTips } : {}) };
-      }),
+      rows: cashRowsWithPayouts(rows, payouts),
     };
   }
 
@@ -502,7 +468,7 @@ export class CashSettlementsService {
           deletedAt: null,
           ...(membershipId ? { employeeMembershipId: membershipId } : {}),
         },
-        orderBy: { startAt: "asc" },
+        orderBy: [{ startAt: "asc" }, { id: "asc" }],
         select: {
           employeeMembershipId: true,
           status: true,
@@ -528,70 +494,10 @@ export class CashSettlementsService {
       client.storeMembership.findMany({
         where: { storeId },
         select: { userId: true, displayName: true },
-        orderBy: { joinedAt: "desc" },
+        orderBy: [{ joinedAt: "desc" }, { id: "desc" }],
       }),
     ]);
-    const settledByName = new Map<string, string>();
-    for (const item of allStoreMemberships) {
-      if (item.userId && !settledByName.has(item.userId)) {
-        settledByName.set(item.userId, item.displayName);
-      }
-    }
-    const employees = new Map<string, {
-      membership: (typeof records)[number]["employee"];
-      confirmed: ReturnType<typeof cashSettlementRecordAmounts>[];
-      incompleteRecordCount: number;
-    }>();
-    for (const record of records) {
-      const id = record.employeeMembershipId;
-      const group = employees.get(id) ?? { membership: record.employee, confirmed: [], incompleteRecordCount: 0 };
-      if (record.status === "CONFIRMED") group.confirmed.push(cashSettlementRecordAmounts(record));
-      else group.incompleteRecordCount++;
-      employees.set(id, group);
-    }
-    const storedByMembership = new Map(
-      existing.map((settlement) => [settlement.membershipId, settlement]),
-    );
-    return [...employees].map(([membershipId, { membership, confirmed: memberRecords, incompleteRecordCount }]) => {
-      const inherited = memberRecords.map(record => inheritedCashSettlementAmounts(record, rules));
-      const calculated = calculateDailyCashSettlement(inherited);
-      const stored = storedByMembership.get(membershipId);
-      const amounts = stored?.status === "SETTLED" ? stored : calculated;
-      const dailySettlementEnabled = stored?.status === "SETTLED" ? stored.dailySettlementEnabled
-        : membership.dailySettlementEnabled;
-      const daily = calculateDailyFullSettlement(inherited);
-      const additionalServiceWagePaidCents = stored?.status === "SETTLED" ? stored.additionalServiceWagePaidCents : dailySettlementEnabled ? daily.additionalServiceWagePaidCents : 0n;
-      const nonCashTipPaidCents = stored?.status === "SETTLED" ? stored.nonCashTipPaidCents : dailySettlementEnabled ? daily.nonCashTipPaidCents : 0n;
-      return {
-        configuredPayout: Boolean(rules),
-        configuredCashTips: rules?.CASH_TIP ? memberRecords.reduce((sum, record) => sum + record.cashTipCents, 0n) : 0n,
-        dailySettlementEnabled,
-        additionalServiceWagePaidCents,
-        nonCashTipPaidCents,
-        dailySettlementPayoutCents: amounts.cashAcquiredServiceWageCents + additionalServiceWagePaidCents + nonCashTipPaidCents,
-        incompleteRecordCount,
-        membershipId,
-        displayName: membership.displayName,
-        role: membership.role,
-        cashServiceCents: amounts.cashServiceCents,
-        cashTipCents: amounts.cashTipCents,
-        cashReceivedCents: amounts.cashReceivedCents,
-        cashAllocatedServiceWageCents:
-          amounts.cashAllocatedServiceWageCents,
-        cashAcquiredServiceWageCents:
-          amounts.cashAcquiredServiceWageCents,
-        cashWageShortfallCents: amounts.cashWageShortfallCents,
-        cashRetainedCents: amounts.cashRetainedCents,
-        cashToSubmitToStoreCents: amounts.cashToSubmitToStoreCents,
-        status: stored?.status ?? "UNSETTLED",
-        note: stored?.note ?? "",
-        settledBy: stored?.settledBy ?? null,
-        settledByDisplayName: stored?.settledBy ? settledByName.get(stored.settledBy) ?? "原店铺成员" : null,
-        settledAt: stored?.settledAt ?? null,
-        version: stored?.version ?? 0,
-        settlementId: stored?.id ?? null,
-      };
-    });
+    return calculateCashRows(records, existing, allStoreMemberships, rules);
   }
 
   private throwCashRowNotFound(): never {

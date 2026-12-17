@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](DEVELOPMENT.zh-CN.md)**
 
-> Applies to version: `1.82.1`
+> Applies to version: `2.0.0`
 
 This guide describes the current repository’s development workflow. See [`PRODUCT.md`](../product/PRODUCT.md) for business rules, [`ARCHITECTURE.md`](ARCHITECTURE.md) for code boundaries, and [`API.md`](API.md) for HTTP details.
 
@@ -41,7 +41,7 @@ http://localhost:4000/api/v1/health/ready
 
 For the operating boundaries of Firebase, OpenAI and optional MiniMax transcription, see [Security Instructions](../operations/SECURITY.md); when Firebase is not available locally, development login must be explicitly enabled on both the Web and API sides. Reason: One-sided enablement cannot establish a development session, and production authentication is protected by force-off logic.
 
-For the isolated Workers build, D1 transaction tests and NAS route comparison, see the [Cloudflare migration candidate](../operations/CLOUDFLARE.md).
+Production runs the same API as a Cloudflare Worker on D1. A route change must update both the NestJS service and its `apps/cloudflare` port, with tests for each; see [Cloudflare production](../operations/CLOUDFLARE.md) for the Worker tests, parity checks and CPU budget.
 
 ## Daily earnings snapshot
 
@@ -83,7 +83,7 @@ Run `pnpm demo:seed` only when the user explicitly requests synthetic demo scena
 | `pnpm typecheck` | Check all workspace types |
 | `pnpm test` | Runs repository tools, domain rules, contracts, Mac agents, web helpers and API non-database tests |
 | `pnpm test:tooling` | Node.js built-in tests that run repository scripts |
-| `pnpm test:integration` | Create/migrate standalone test databases and run database and API integration tests |
+| `pnpm test:integration` | Create/migrate standalone test databases and run the database, API and Worker parity integration tests serially, as CI does |
 | `python3 -m unittest discover -s integrations/langbot-plugin/tests -v` | Run the same LangBot boundary and parsing tests as CI |
 | `pnpm build` | Check version consistency and build all workspaces |
 | `pnpm db:generate` | Generate Prisma Client |
@@ -93,6 +93,10 @@ Run `pnpm demo:seed` only when the user explicitly requests synthetic demo scena
 | `pnpm demo:seed` | Apply migrations and create or refresh pinned local demo data |
 | `pnpm docker:status` | Check the PostgreSQL/Redis status of this project |
 | `pnpm version:check` | Check version number, image tag and document tag |
+| `pnpm cloudflare:test` | Run the Worker and D1 tests in workerd (`DATABASE_INTEGRATION_TESTS=1` adds the PostgreSQL parity tests) |
+| `pnpm cloudflare:routes --require-parity` | Fail when a NestJS route is missing from the Worker or still points at a placeholder |
+| `pnpm cloudflare:build` | Build the static Web export for both locales into `apps/cloudflare/dist` |
+| `node scripts/deploy-cloudflare.mjs` | Deploy the Worker, assets and D1 migrations to the signed-in Cloudflare account |
 | `pnpm docs:check` | Check local links, bilingual pairs and documented HTTP routes |
 | `pnpm ui:check` | Check the color/rounded source of all style breakpoints and work record panel sharing rules |
 | `pnpm ui:mobile` | Check all routes and the DOM cascading style of common spring layers at 320–760px without starting the browser |

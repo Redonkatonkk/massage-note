@@ -50,7 +50,7 @@ export class MembershipsService {
     await this.access.requireCapability(actor.id, storeId, "MEMBERSHIP_MANAGE");
     return this.prisma.storeJoinRequest.findMany({
       where: { storeId, status: "PENDING" },
-      orderBy: { createdAt: "asc" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       include: {
         user: {
           select: { id: true, firstName: true, lastName: true, phoneE164: true },
@@ -63,7 +63,7 @@ export class MembershipsService {
     await this.access.requireCapability(actor.id, storeId, "MEMBERSHIP_MANAGE");
     return this.prisma.storeMembership.findMany({
       where: { storeId },
-      orderBy: [{ status: "asc" }, { joinedAt: "asc" }],
+      orderBy: [{ status: "asc" }, { joinedAt: "asc" }, { id: "asc" }],
       include: {
         user: {
           select: { id: true, firstName: true, lastName: true, phoneE164: true },

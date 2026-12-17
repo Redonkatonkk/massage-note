@@ -3,8 +3,10 @@ import { dateAtUtc, dateOnly } from "../common/utc-date.js";
 import { BadRequestException } from "@nestjs/common";
 import type { Prisma } from "@massage-note/database";
 import type { DailyPayrollPayout, EmployeeSettlementQuery, PayrollPayoutTotals } from "@massage-note/contracts";
-import { calculateSettlementDays, type PayrollPayoutChannel, type SettlementDayIncome, type SettlementScope, type SettlementAmountType } from "@massage-note/domain";
-import { payrollPayoutHistory, payrollPayoutRulesOn } from "./payroll-payout-rules.js";
+import { calculateSettlementDays, type PayrollPayoutChannel, type SettlementScope, type SettlementAmountType } from "@massage-note/domain";
+import { payrollPayoutHistory } from "./payroll-payout-rules.js";
+import { sumConfiguredPayroll } from "./payroll-settlement-values.js";
+import { settlementDaysForMember } from "./settlement-income.js";
 import { idempotencyRequestHash } from "../common/idempotency.service.js";
 
 export async function dailyPayouts(tx: Prisma.TransactionClient, storeId: string, membershipIds: string[], businessDate: string) {
@@ -38,17 +40,9 @@ export async function configuredPayoutDue(tx: Prisma.TransactionClient, storeId:
 }
 
 export function payoutTotals(days: ReturnType<typeof calculateSettlementDays>, scope: SettlementScope): PayrollPayoutTotals | undefined {
-  const items = days.flatMap(day => day.payoutItems.filter(item => scope === "ALL" || item.scope === scope));
-  if (!items.some(item => item.configured)) return undefined;
-  const sum = (field: "cashCents" | "checkCents" | "dailyCashCents" | "legacyCents" | "directCents") => {
-    const total = items.reduce((value, item) => value + item[field], 0n);
-    if (total > BigInt(Number.MAX_SAFE_INTEGER)) {
-      throw new BadRequestException({ code: "AMOUNT_TOTAL_TOO_LARGE", messageZh: "结算金额超出系统允许范围" });
-    }
-    return Number(total);
-  };
-  return { cashCents: sum("cashCents"), checkCents: sum("checkCents"), dailyCashCents: sum("dailyCashCents"),
-    legacyCents: sum("legacyCents"), directCents: sum("directCents") };
+  return sumConfiguredPayroll(days, scope, () => {
+    throw new BadRequestException({ code: "AMOUNT_TOTAL_TOO_LARGE", messageZh: "结算金额超出系统允许范围" });
+  });
 }
 
 export async function readSettlementState(tx: Prisma.TransactionClient, storeId: string, query: EmployeeSettlementQuery, excludePaymentId?: string, includeHandoffCalendar = false) {
@@ -133,7 +127,7 @@ async function loadSettlementInputs(tx: Prisma.TransactionClient, storeId: strin
   const periods = byMember(await tx.payrollSettlement.findMany({
     where: { ...selection, membershipId: { in: ids }, confirmation: { is: { amountBased: true } } },
     select: { membershipId: true, periodStart: true, periodEnd: true },
-    orderBy: { periodStart: "asc" },
+    orderBy: [{ periodStart: "asc" }, { id: "asc" }],
   }), "membershipId");
   const ranges = new Map<string, ReturnType<typeof connectedRange>>();
   const groups = new Map<string, { range: ReturnType<typeof connectedRange>; members: string[] }>();
@@ -160,7 +154,7 @@ async function loadSettlementInputs(tx: Prisma.TransactionClient, storeId: strin
     }),
     tx.dailyCashSettlement.findMany({
       where: { storeId, OR: cashFilters, status: "SETTLED", deletedAt: null },
-      select: { membershipId: true, businessDate: true, cashRetainedCents: true, cashTipCents: true, dailySettlementEnabled: true, version: true }, orderBy: { businessDate: "asc" },
+      select: { membershipId: true, businessDate: true, cashRetainedCents: true, cashTipCents: true, dailySettlementEnabled: true, version: true }, orderBy: [{ businessDate: "asc" }, { id: "asc" }],
     }),
     tx.payrollSettlement.findMany({
       where: { ...selection, OR: payrollFilters },
@@ -184,37 +178,9 @@ async function buildSettlementState(tx: Prisma.TransactionClient, storeId: strin
   const records = inputs.records.get(query.membershipId) ?? [];
   const cash = inputs.cash.get(query.membershipId) ?? [];
   const payroll = inputs.payroll.get(query.membershipId) ?? [];
-  const byDay = new Map<string, SettlementDayIncome>();
-  for (const record of records) {
-    const businessDate = dateOnly(record.businessDate);
-    const day = byDay.get(businessDate) ?? { businessDate, cashIncomeCents: 0n, nonCashIncomeCents: 0n, cashTipCents: 0n, nonCashTipCents: 0n, hasCashService: false, hasNonCashService: false, hasCash: false, hasNonCash: false, dailySettlementEnabled: record.employee.dailySettlementEnabled, payoutRules: payrollPayoutRulesOn(rules, businessDate) };
-    const cashWage = record.cashAllocatedServiceWageCents ?? 0n;
-    const cashIncome = cashWage + (record.cashTipCents ?? 0n);
-    const nonCashIncome = record.totalLargeFeeWageCents - cashWage + (record.cardTipCents ?? 0n) + (record.giftCardTipCents ?? 0n);
-    day.cashIncomeCents += cashIncome;
-    day.nonCashIncomeCents += nonCashIncome;
-    day.cashTipCents = (day.cashTipCents ?? 0n) + (record.cashTipCents ?? 0n);
-    day.nonCashTipCents = (day.nonCashTipCents ?? 0n) + (record.cardTipCents ?? 0n) + (record.giftCardTipCents ?? 0n);
-    day.hasCashService ||= (record.cashServiceCents ?? 0n) !== 0n || cashWage !== 0n;
-    day.hasNonCashService ||= (record.cardServiceCents ?? 0n) !== 0n || (record.giftCardServiceCents ?? 0n) !== 0n || record.totalLargeFeeWageCents - cashWage !== 0n;
-    day.hasCash ||= (record.cashServiceCents ?? 0n) !== 0n || (record.cashTipCents ?? 0n) !== 0n || cashIncome !== 0n;
-    day.hasNonCash ||= (record.cardServiceCents ?? 0n) !== 0n || (record.giftCardServiceCents ?? 0n) !== 0n || (record.cardTipCents ?? 0n) !== 0n || (record.giftCardTipCents ?? 0n) !== 0n || nonCashIncome !== 0n;
-    byDay.set(businessDate, day);
-  }
-  // A split-only cash day is visible as paid. Split amounts stay outside the
-  // payout buckets, since payers use their own cash and recipients already have it.
-  const receivedHandoffs = new Set<string>();
-  if (includeHandoffCalendar && query.paymentScope !== "NON_CASH" && query.amountType !== "TIP") {
-    const groups = await readHandoffEarnings(tx, storeId, dateRange, query.membershipId);
-    for (const entry of groups.get(query.membershipId)?.entries ?? []) {
-      if (entry.amountCents < 0) continue;
-      receivedHandoffs.add(entry.businessDate);
-      if (!byDay.has(entry.businessDate)) byDay.set(entry.businessDate, {
-        businessDate: entry.businessDate, cashIncomeCents: 0n, nonCashIncomeCents: 0n,
-        hasCash: false, hasNonCash: false,
-      });
-    }
-  }
+  const handoffs = includeHandoffCalendar && query.paymentScope !== "NON_CASH" && query.amountType !== "TIP"
+    ? (await readHandoffEarnings(tx, storeId, dateRange, query.membershipId)).get(query.membershipId)?.entries
+    : undefined;
   const confirmations = payroll.flatMap((entry) => entry.confirmation && ["CASH", "NON_CASH", "ALL"].includes(entry.paymentScope ?? "")
     ? [{ periodStart: dateOnly(entry.periodStart), periodEnd: dateOnly(entry.periodEnd), paymentScope: entry.paymentScope as SettlementScope, amountType: entry.amountType as SettlementAmountType,
       payoutChannel: (entry.confirmation.payoutChannel ?? undefined) as PayrollPayoutChannel | undefined,
@@ -224,13 +190,9 @@ async function buildSettlementState(tx: Prisma.TransactionClient, storeId: strin
         ...(entry.confirmation.payoutChannel === "CASH"
           ? { cashPaidCents: entry.totalPaidCents, cashPaymentDate: inputs.paymentDates.get(entry.id)! } : {}),
       } : {}) }] : []);
-  const days = calculateSettlementDays([...byDay.values()], confirmations,
-    cash.map((item) => ({ businessDate: dateOnly(item.businessDate), cashRetainedCents: item.cashRetainedCents, cashTipCents: item.cashTipCents, dailySettlementEnabled: item.dailySettlementEnabled })), query.amountType ?? "ALL")
-    .filter(day => day.businessDate >= query.dateFrom && day.businessDate <= query.dateTo)
-    .map(day => receivedHandoffs.has(day.businessDate) ? {
-      ...day, hasCash: true,
-      cashConfirmed: day.cashConfirmed || day.cashUnsettledCents === 0n,
-      cashSettled: day.cashSettled || day.cashUnsettledCents === 0n,
-    } : day);
+  const days = settlementDaysForMember(records, rules, confirmations,
+    cash.map((item) => ({ businessDate: dateOnly(item.businessDate), cashRetainedCents: item.cashRetainedCents,
+      cashTipCents: item.cashTipCents, dailySettlementEnabled: item.dailySettlementEnabled })), query.amountType ?? "ALL", handoffs)
+    .filter(day => day.businessDate >= query.dateFrom && day.businessDate <= query.dateTo);
   return { days, records, cash, payroll, rules };
 }

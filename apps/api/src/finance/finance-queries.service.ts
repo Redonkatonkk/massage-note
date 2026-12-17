@@ -487,6 +487,7 @@ export class FinanceQueriesService {
             await client.storeMembership.findMany({
               where: { storeId },
               select: { id: true },
+              orderBy: { id: "asc" },
             })
           ).map((membership) => membership.id)
       : [actorMembership.id];
@@ -541,12 +542,13 @@ export class FinanceQueriesService {
             : {}),
         deletedAt: null,
       },
-      orderBy: [{ businessDate: "desc" }, { startAt: "desc" }],
+      // id breaks ties so exports list same-time records in the same order on NAS and the Worker.
+      orderBy: [{ businessDate: "desc" }, { startAt: "desc" }, { id: "desc" }],
       include: {
         employee: { select: { id: true, displayName: true, role: true } },
         serviceSnapshot: true,
-        addonSnapshots: { orderBy: { position: "asc" } },
-        discountSnapshots: { orderBy: { position: "asc" } },
+        addonSnapshots: { orderBy: [{ position: "asc" }, { id: "asc" }] },
+        discountSnapshots: { orderBy: [{ position: "asc" }, { id: "asc" }] },
         payment: true,
       },
     });
@@ -587,7 +589,7 @@ export class FinanceQueriesService {
       include: {
         operator: { select: { id: true, displayName: true, role: true } },
       },
-      orderBy: [{ businessDate: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ businessDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
     });
   }
 

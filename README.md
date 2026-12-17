@@ -6,7 +6,7 @@
 
 **[Latest release](https://github.com/Redonkatonkk/massage-note/releases/latest)** · **[Changelog](CHANGELOG.md)**
 
-Current version: `1.82.1`
+Current version: `2.0.0`
 
 A full-stack TypeScript application for massage shop operations in the United States, with an English/Chinese interface for phones, tablets, and desktops. It connects service records, split payments, employee commissions, daily closing, payroll tracking, and business analytics in one auditable workflow.
 
@@ -47,7 +47,7 @@ A single service can combine a discount, an add-on, cash, a card payment, a gift
 | Store and employee isolation | API services check active membership, role, store scope, and object ownership. Integration tests exercise access boundaries. |
 | Reliable synchronization | SSE events tell clients to refetch authoritative REST data. Refreshes are coalesced, and stale requests are discarded after store changes or unmounting. |
 | Controlled AI writes | The web assistant produces a server-stored preview. Confirmation rechecks authorization and consumes the preview once; financial totals come from deterministic queries. |
-| Deployment and recovery | CI verifies the code and builds a NAS image in parallel, then promotes the same image digest to immutable version tags. Compose, database account hardening, backup, and recovery tooling are included. |
+| Deployment and recovery | Production runs on the Cloudflare Workers Free plan: one Worker serves the static web export and the full API with D1 and Durable Objects, measured within the free CPU and write quotas. Nightly encrypted D1 backups and D1 Time Travel cover recovery; a verified two-way data transfer keeps the NAS image as the rollback target. |
 
 <a id="系统架构"></a>
 
@@ -68,7 +68,9 @@ flowchart LR
     Bot["LangBot / WeChat · optional"] -->|Scoped integration API| API
 ```
 
-PostgreSQL is the source of truth. SSE carries change notifications, and clients reload the relevant data through REST. The API owns authorization, transactions, and final financial calculations; the web app handles presentation and interaction. Shared Zod contracts validate inputs across application boundaries.
+In production the API runs as a Cloudflare Worker (`apps/cloudflare`) on D1 with Durable Objects for sessions, rate limits, realtime events and schedules; the NestJS API remains the development reference and the NAS fallback, and dual-backend tests compare their responses. See [Cloudflare production](docs/operations/CLOUDFLARE.md).
+
+The database is the source of truth. SSE or WebSocket events carry change notifications, and clients reload the relevant data through REST. The API owns authorization, transactions, and final financial calculations; the web app handles presentation and interaction. Shared Zod contracts validate inputs across application boundaries.
 
 | Layer | Technology |
 | --- | --- |
@@ -77,12 +79,13 @@ PostgreSQL is the source of truth. SSE carries change notifications, and clients
 | Persistence | PostgreSQL 17, Prisma, forward-only migrations |
 | Identity and request controls | Firebase Auth, HttpOnly session cookies, CSRF/origin checks, Redis 8 rate limiting |
 | Verification | Vitest, React/jsdom component tests, database/API integration tests, repository checks |
-| Delivery | Node.js 24, pnpm 11, Docker Compose, GitHub Actions, GHCR, Synology NAS |
+| Delivery | Cloudflare Workers, D1, Durable Objects, Workers Static Assets; Node.js 24, pnpm 11, Docker Compose, GitHub Actions, GHCR, Synology NAS (fallback) |
 
 ```text
 apps/
   web/              Responsive bilingual UI and API client
   api/              Authentication, authorization, REST, SSE, transactions
+  cloudflare/       Production Worker: the same API on D1 and Durable Objects
   messages-agent/   Statement rendering and macOS Messages delivery
 packages/
   domain/           Pure financial, commission, date, and permission rules
@@ -182,7 +185,7 @@ This README is the English project overview. Product, engineering, operations, r
 - [Product rules](docs/product/PRODUCT.md) — roles, workflows, and financial definitions.
 - [Architecture](docs/engineering/ARCHITECTURE.md) · [API reference](docs/engineering/API.md) · [Development guide](docs/engineering/DEVELOPMENT.md).
 - [UI design](docs/engineering/UI_DESIGN.md) — visual conventions and mobile reading order.
-- [Docker deployment](docs/operations/DEPLOYMENT.md) · [NAS deployment](docs/operations/NAS_DEPLOYMENT.md).
+- [Cloudflare production](docs/operations/CLOUDFLARE.md) · [Docker deployment](docs/operations/DEPLOYMENT.md) · [NAS deployment](docs/operations/NAS_DEPLOYMENT.md).
 - [Operations](docs/operations/OPERATIONS.md) · [Security](docs/operations/SECURITY.md) · [Release checklist](docs/operations/RELEASE_CHECKLIST.md).
 - [Messages agent](docs/operations/MESSAGES_AGENT.md) · [LangBot integration](docs/operations/LANGBOT_WORK_BOT.md).
 - [Maintainer handoff](docs/engineering/AI_HANDOFF.md) · [Changelog](CHANGELOG.md).

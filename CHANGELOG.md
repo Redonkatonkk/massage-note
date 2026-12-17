@@ -4,6 +4,99 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.0 — 2026-12-16
+
+- Run production on the Cloudflare Workers Free plan. The Worker now implements all 172 API routes on D1, including finance summaries, details, analytics and CSV export, employee-summary delivery queueing, store data export and import, the WeChat work bot and LangBot integration, and the AI assistant with transcription. AI actions and the work bot call the existing routes in-process, so they keep each route's permissions, idempotency and transactions.
+- Report readiness from D1, and fail the route parity check while any route is a placeholder.
+- Keep warm requests within the free plan's 10 ms CPU budget: the busiest board measured 2.4 ms on real data. Add a CPU benchmark against a local copy of real data.
+- Deploy with `scripts/deploy-cloudflare.mjs`, which creates D1, applies migrations, uploads secrets and attaches or removes the production route without changing DNS.
+- Transfer real data: accept PostgreSQL timestamps with trimmed milliseconds, exclude the unused `service_item_durations` table, omit expired receipts and old outbox notifications, split imports across UTC days for the write quota, write tables parents first, stage values above the D1 statement limit, and generate verified incremental updates for the cutover.
+- Back up D1 nightly, encrypted, to the private recovery Drive folder.
+- Serve the recovery tool's Google OAuth information pages at `/backup-info/` from the Worker.
+- Verify the Worker against the NestJS API on a copy of production data: all 735 read routes return identical bodies. Break ordering ties by record ID on both backends, so same-time records, finance exports, closing previews and gift card usage keep one order.
+- Let the work bot act for bound members without a login account, as NAS does, recording `langbot` audit events. Accept LangBot requests without an Origin header, and fix AI model calls that the Workers runtime rejected.
+
+## 1.82.20 — 2026-12-16
+
+- Port employee period settlement previews, calendars, payment confirmation and share creation to D1. Preserve partial payments, deductions, existing shares and idempotent replay.
+- Port personal payroll balances to D1 and compare outstanding and overpaid amounts with the NAS calculation.
+
+## 1.82.19 — 2026-12-16
+
+- Schedule dispatch SMS in Cloudflare and commit weekly board preparation with the SMS job.
+- Port payroll ledger reads and writes, and let managers list, cancel and retry existing employee-summary deliveries in D1.
+
+## 1.82.18 — 2026-12-16
+
+- Port board attendance changes, both ranking rules, and weekly dispatch setup and application to D1. Preserve dated full-time anchors, leave and return, and future manual attendance and order.
+
+## 1.82.17 — 2026-12-16
+
+- Port detailed work recording, standalone edits, and combined detail and payment saves to D1. Keep pricing snapshots, mixed payments, handoff posting dates, and cash settlement changes in the same transaction.
+
+## 1.82.16 — 2026-12-16
+
+- Port store settings, ownership transfer and soft deletion to D1. Preserve payout rule effective dates and in-flight dispatch checkpoints. Both backends replay completed ownership and deletion requests for the original authorized caller.
+
+## 1.82.15 — 2026-12-16
+
+- Port employee creation, profile changes, separation, restoration and commission settings to D1. Share the wage recalculation with NAS, and keep commission history, open-day wages, cash settlement status and receipts in one transaction.
+
+## 1.82.14 — 2026-12-16
+
+- Port store join requests, registered-name claims, and manager approval and rejection to D1. Preserve pending-request deduplication and the original membership ID when staff return.
+
+## 1.82.13 — 2026-12-16
+
+- Port all catalog management endpoints to D1. Preserve per-option pricing, archived items, version checks and replayable responses.
+
+## 1.82.12 — 2026-12-16
+
+- Add hibernating per-store WebSocket notifications and an SSE bridge for existing pages on Cloudflare. Publish only committed change markers, refresh missed changes and stop delivery after a membership or session is revoked.
+
+## 1.82.11 — 2026-12-16
+
+- Port the Mac agent's daily statement queue and credential management to D1. Managers can list, queue, resend and cancel statements. The agent retains the existing claim order, lease, send checkpoint, share link and receipt protocol.
+- Port the dispatch SMS agent API so queued jobs can resume after a database transfer. Preserve settings checks, send checkpoints and receipt reconciliation.
+- Port the payroll statement agent API with the existing attachment checkpoints, resend rounds and receipt recovery.
+
+## 1.82.10 — 2026-12-16
+
+- Schedule D1 closing through persistent Durable Object alarms at 23:30 in each store's time zone. Reuse the NAS rules for warnings, cancelled days and automatic receipts.
+- Serve existing daily snapshot links and calendars on Cloudflare. Keep the saved day immutable and recheck the recipient before reading live dates or earnings.
+
+## 1.82.9 — 2026-12-16
+
+- Port closing and cancellation to D1. Save the closing, employee statement snapshots, audit events and replayable receipt together. Preserve completed deliveries and dispatch checkpoints on cancellation, and prevent repeat sends across closing cycles.
+
+## 1.82.8 — 2026-12-16
+
+- Port store and employee day-closing previews to D1. Share the exact-cent calculations and warnings with NAS, and check both responses against the same closed-day records, gift card sale, drawer split and partial payroll payment.
+
+## 1.82.7 — 2026-12-16
+
+- Port expenses to D1 with monthly allocation, recurring rule history, per-period overrides and deletion and restoration. Preserve expense receipts created on NAS and verify that stale revisions leave the ledger, audit and outbox unchanged.
+
+## 1.82.6 — 2026-12-16
+
+- Port work record deletion and restoration and the cash handoff workflow to D1. Use one transaction for settlement, payroll entries, audit history and replay. Verify daily cash totals and payout revisions on the same PostgreSQL and D1 fixture.
+
+## 1.82.5 — 2026-12-15
+
+- Port the daily board, drawer balance, clock-in and clock-out, and manual attendance additions and ordering. Add the gift card sales ledger and access to active employee settlement links on the Cloudflare candidate.
+
+## 1.82.4 — 2026-12-15
+
+- Port work record creation, payment confirmation, record history, drawer payment details, lost customers and the audit log to the Cloudflare candidate. Keep numeric API cents compatible with NAS and commit write receipts, row history and outbox entries with each command.
+
+## 1.82.3 — 2026-12-15
+
+- Port password login, Firebase sessions, profiles and store onboarding to the Cloudflare candidate. Add scoped membership, commission, catalog and business calendar reads, checksum-verified primary-key snapshot deltas, and daily ledger reconciliation reports.
+
+## 1.82.2 — 2026-12-15
+
+- Add the Cloudflare business schema, isolated PostgreSQL/D1 snapshot transfer and checksum comparison, and shared idempotency receipts. Port the account-state, CSRF and local sign-out endpoints and add NAS baseline collectors.
+
 ## 1.82.1 — 2026-12-15
 
 - Deduct drawer-funded handoff splits from the Business overview total on the payment date. Cash balance details show each payment, and the original worker’s statements identify splits paid from the drawer.

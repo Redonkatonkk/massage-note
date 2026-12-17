@@ -8,6 +8,7 @@ import { MembershipsService } from "../src/stores/memberships.service.js";
 import { StoreAccessService } from "../src/stores/store-access.service.js";
 import { StoreManagementService } from "../src/stores/store-management.service.js";
 import { StoresService } from "../src/stores/stores.service.js";
+import { toJsonSafe } from "../src/common/json-safe.interceptor.js";
 import { IdempotencyService } from "../src/common/idempotency.service.js";
 
 const enabled = process.env.DATABASE_INTEGRATION_TESTS === "1";
@@ -452,6 +453,10 @@ describe.skipIf(!enabled).sequential("成员审批与跨店隔离", () => {
     });
     expect(transferred.previousOwner.role).toBe("MANAGER");
     expect(transferred.newOwner.role).toBe("OWNER");
+    await expect(storeManagement.transferOwner(actor(ownerId), storeId,
+      { version: 2, newOwnerMembershipId: managerMembershipId }, "owner-transfer-key-0001", "owner-transfer-retry"))
+      .resolves.toEqual(toJsonSafe(transferred));
+
 
     await expect(
       storeManagement.transferOwner(
@@ -479,6 +484,9 @@ describe.skipIf(!enabled).sequential("成员审批与跨店隔离", () => {
       "delete-store-request",
     );
     expect(deleted).toMatchObject({ status: "DELETED", version: 4 });
+    await expect(storeManagement.delete(actor(managerId), storeId, { version: 3, reason: "集成测试删除" },
+      "delete-store-key-0001", "delete-store-retry")).resolves.toEqual(toJsonSafe(deleted));
+
     await expect(stores.listForUser(managerId)).resolves.not.toEqual(
       expect.arrayContaining([
         expect.objectContaining({ store: expect.objectContaining({ id: storeId }) }),

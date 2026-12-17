@@ -3,7 +3,8 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma } from "@massage-note/database";
 import type { ClearExpensePeriodInput, CreateExpenseInput, ExpenseMonthResponse, ExpensePeriodInput, ReviseExpenseInput, StopExpenseInput, UpdateExpenseInput } from "@massage-note/contracts";
 import { hasStoreCapability, isExpenseBoundary } from "@massage-note/domain";
-import { dto, include, readExpenseMonth, ruleValue, type Item } from "./expense-month.js";
+import { include, readExpenseMonth, type Item } from "./expense-month.js";
+import { expenseDto as dto, ruleValue } from "./expense-values.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { toJsonSafe } from "../common/json-safe.interceptor.js";

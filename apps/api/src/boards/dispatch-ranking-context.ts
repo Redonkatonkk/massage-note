@@ -2,22 +2,15 @@ import { firstToLastDispatchRule, type DispatchRuleId } from "@massage-note/cont
 import { Prisma } from "@massage-note/database";
 import { rotationContext } from "./rotation-context.js";
 
-type RankingRows = Parameters<typeof rotationContext>[3];
-
-type VisibleAttendance = {
-  membershipId: string;
-  displayName: string | null;
-  businessDate: Date;
-  position: number;
-  isReference: boolean;
-};
+import { firstToLastRanking, type VisibleAttendance } from "./first-to-last-ranking.js";
+import type { RankingEmployee } from "./rotation-values.js";
 
 export async function dispatchRankingContext(
   tx: Prisma.TransactionClient,
   storeId: string,
   date: string,
   ruleId: DispatchRuleId,
-  rows: RankingRows,
+  rows: RankingEmployee[],
 ) {
   if (ruleId === firstToLastDispatchRule) {
     // Read the reference queue and earlier attendance against the same snapshot.
@@ -62,36 +55,7 @@ export async function dispatchRankingContext(
       ) latest
       WHERE NOT EXISTS (SELECT 1 FROM reference_order prior WHERE prior.membership_id = attendee.id)
     `;
-    const referenceOrder = attendance.filter(entry => entry.isReference).sort((left, right) => left.position - right.position);
-    const [head, ...rest] = referenceOrder;
-    const referenceHead = head ? {
-      membershipId: head.membershipId,
-      displayName: head.displayName!,
-      businessDate: head.businessDate.toISOString().slice(0, 10),
-    } : null;
-    const history = new Map(attendance.map(entry => [entry.membershipId, entry]));
-    const visibleById = new Map(rows.map(row => [row.membershipId, row]));
-    const rotated = [...rest, ...(head ? [head] : [])]
-      .map(entry => visibleById.get(entry.membershipId))
-      .filter(row => row !== undefined);
-    const returning = rows.filter(row => !history.get(row.membershipId)?.isReference).sort((left, right) => {
-      const earlierLeft = history.get(left.membershipId);
-      const earlierRight = history.get(right.membershipId);
-      const last = Number.MAX_SAFE_INTEGER;
-      return (earlierLeft?.position ?? last) - (earlierRight?.position ?? last)
-        || (earlierLeft?.businessDate.getTime() ?? 0) - (earlierRight?.businessDate.getTime() ?? 0);
-    });
-    const entries = [...rotated, ...returning].map(({ membershipId, membership }, index) => {
-      const previous = history.get(membershipId);
-      return {
-        membershipId,
-        displayName: membership.displayName,
-        lastPosition: previous?.position ?? null,
-        lastBusinessDate: previous?.businessDate.toISOString().slice(0, 10) ?? null,
-        generatedPosition: index + 1,
-      };
-    });
-    return { explanation: { ruleId, schemaVersion: 5 as const, referenceHead, entries }, missingDate: null };
+    return firstToLastRanking(attendance, rows);
   }
 
   const context = await rotationContext(tx, storeId, date, rows);

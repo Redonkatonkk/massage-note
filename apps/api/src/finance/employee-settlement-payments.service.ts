@@ -2,15 +2,22 @@ import { dateAtUtc, dateOnly } from "../common/utc-date.js";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, type User } from "@massage-note/database";
 import type { ConfirmEmployeeSettlementInput, EmployeeSettlementCalendarQuery, EmployeeSettlementQuery } from "@massage-note/contracts";
-import { businessDateFor as storeBusinessDateFor, settlementUnsettledTotal } from "@massage-note/domain";
+import { businessDateFor as storeBusinessDateFor } from "@massage-note/domain";
 import { lockBusinessDay } from "../common/business-day-lock.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 import { EmployeeSettlementsService } from "./employee-settlements.service.js";
-import { payoutTotals, readSettlementState, settlementStateRevision } from "./settlement-payout-state.js";
+import { employeeSettlementPayment, employeeSettlementQuote } from "./employee-settlement-values.js";
+import { readSettlementState, settlementStateRevision } from "./settlement-payout-state.js";
 
+
+function rejectPayment(status: 400 | 409, code: string, messageZh: string): never {
+  const error = { code, messageZh };
+  if (status === 409) throw new ConflictException(error);
+  throw new BadRequestException(error);
+}
 
 @Injectable()
 export class EmployeeSettlementPaymentsService {
@@ -61,33 +68,7 @@ export class EmployeeSettlementPaymentsService {
       for (const date of [...new Set(preview.records.map((record) => record.businessDate))].sort()) {
         await lockBusinessDay(tx, storeId, date);
       }
-      if (preview.payment.revision !== input.revision) {
-        throw new ConflictException({ code: "SETTLEMENT_DATA_CHANGED", messageZh: "记工或结算状态已变化，请重新生成结算单后核对付款" });
-      }
-      if (preview.records.length === 0) {
-        throw new BadRequestException({ code: "EMPTY_SETTLEMENT", messageZh: "当前范围没有可登记付款的已确认记工" });
-      }
-      const payout = preview.payment.payout;
-      const channel = input.payoutChannel;
-      if (channel && !payout) throw new BadRequestException({ code: "PAYOUT_RULE_NOT_APPLICABLE", messageZh: "当前范围没有对应的工资发放规则" });
-      const outstanding = channel === "CHECK" ? payout!.checkCents
-        : channel === "CASH" ? (input.dailyCashOnly ? payout!.dailyCashCents : payout!.cashCents)
-          : payout?.legacyCents ?? preview.payment.unsettledCents;
-      if (preview.payment.fullyConfirmed || (outstanding === 0 && (channel || payout))) {
-        throw new ConflictException({ code: "SETTLEMENT_ALREADY_CONFIRMED", messageZh: "所选范围已确认结清，无需重复登记" });
-      }
-      const unsettledCents = BigInt(outstanding);
-      const deductionCents = BigInt(input.deductionCents);
-      if (deductionCents > unsettledCents) {
-        throw new BadRequestException({ code: "SETTLEMENT_DEDUCTION_TOO_LARGE", messageZh: "抵扣金额不能超过本次未结金额" });
-      }
-      const totalPaidCents = input.paidCents === undefined ? unsettledCents - deductionCents : BigInt(input.paidCents);
-      if (totalPaidCents + deductionCents > unsettledCents) {
-        throw new BadRequestException({ code: "SETTLEMENT_PAYMENT_TOO_LARGE", messageZh: "实付与抵扣合计不能超过本次未结金额" });
-      }
-      if (totalPaidCents + deductionCents === 0n && unsettledCents > 0n) {
-        throw new BadRequestException({ code: "SETTLEMENT_PAYMENT_REQUIRED", messageZh: "请输入本次实付金额或抵扣金额" });
-      }
+      const { channel, unsettledCents, deductionCents, totalPaidCents } = employeeSettlementPayment(input, preview, rejectPayment);
       const ledger = await tx.payrollSettlement.create({ data: {
         storeId, membershipId: input.membershipId,
         settlementDate: dateAtUtc(businessDateFor({ startAt: deviceNow(), timezone: member.store.timezone })),
@@ -120,21 +101,7 @@ export class EmployeeSettlementPaymentsService {
   private async quote(tx: Prisma.TransactionClient, storeId: string, query: EmployeeSettlementQuery) {
     const preview = await this.settlements.buildPreview(storeId, query, tx);
     const state = await readSettlementState(tx, storeId, query);
-    const unsettledCents = settlementUnsettledTotal(state.days, query.paymentScope);
-    if (unsettledCents > BigInt(Number.MAX_SAFE_INTEGER)) {
-      throw new BadRequestException({ code: "AMOUNT_TOTAL_TOO_LARGE", messageZh: "结算金额超出系统允许范围" });
-    }
-    const recordDates = new Set(preview.records.map(record => record.businessDate));
-    const relevant = state.days.filter((day) => recordDates.has(day.businessDate) && (query.paymentScope === "ALL" || (query.paymentScope === "CASH" ? day.hasCash : day.hasNonCash)));
-    const payout = payoutTotals(state.days, query.paymentScope);
-    return { ...preview, payment: {
-      unsettledCents: Number(unsettledCents),
-      ...(payout ? { payout } : {}),
-      fullyConfirmed: payout ? relevant.length > 0 && unsettledCents === 0n : relevant.length > 0 && relevant.every((day) =>
-        (query.paymentScope === "NON_CASH" || !day.hasCash || (day.cashSettled && day.cashUnsettledCents === 0n)) &&
-        (query.paymentScope === "CASH" || !day.hasNonCash || day.nonCashSettled) &&
-        (day.hasCash || day.hasNonCash || (day.cashConfirmed && day.nonCashConfirmed))),
-      revision: settlementStateRevision(query, state),
-    } };
+    return { ...preview, payment: employeeSettlementQuote(query, preview.records, state.days,
+      () => settlementStateRevision(query, state), rejectPayment) };
   }
 }

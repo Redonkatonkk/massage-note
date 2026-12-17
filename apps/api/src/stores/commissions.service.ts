@@ -10,12 +10,7 @@ import type {
   SetEmployeeDefaultCommissionInput,
   SetEmployeeItemCommissionInput,
 } from "@massage-note/contracts";
-import {
-  calculateWorkRecordFinance,
-  multiplyByBps,
-  resolveCommission,
-  resolveCustomItemCommission,
-} from "@massage-note/domain";
+import { refreshWorkRecordCommission } from "./commission-refresh-values.js";
 import { lockBusinessDay } from "../common/business-day-lock.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { PrismaService } from "../database/prisma.service.js";
@@ -39,11 +34,11 @@ export class CommissionsService {
     const [defaultHistory, itemHistory] = await Promise.all([
       this.prisma.employeeDefaultCommission.findMany({
         where: { storeId, membershipId },
-        orderBy: { effectiveFrom: "desc" },
+        orderBy: [{ effectiveFrom: "desc" }, { id: "desc" }],
       }),
       this.prisma.employeeItemCommission.findMany({
         where: { storeId, membershipId },
-        orderBy: [{ itemType: "asc" }, { itemId: "asc" }, { effectiveFrom: "desc" }],
+        orderBy: [{ itemType: "asc" }, { itemId: "asc" }, { effectiveFrom: "desc" }, { id: "desc" }],
       }),
     ]);
     return { membership, defaultHistory, itemHistory };
@@ -314,7 +309,7 @@ export class CommissionsService {
       }),
       transaction.employeeItemCommission.findMany({
         where: { storeId, membershipId, effectiveTo: null },
-        orderBy: { effectiveFrom: "asc" },
+        orderBy: [{ effectiveFrom: "asc" }, { id: "asc" }],
         select: { itemType: true, itemId: true, commissionBps: true },
       }),
     ]);
@@ -352,114 +347,23 @@ export class CommissionsService {
         item.commissionBps,
       ]),
     );
-    const resolveSnapshotCommission = (
-      itemType: "SERVICE" | "ADDON",
-      sourceItemId: string | null,
-      currentBps: number,
-      currentSource: string,
-    ) => {
-      if (currentSource === "MANAGER_OVERRIDE") {
-        return { bps: currentBps, source: currentSource };
-      }
-      if (!sourceItemId) {
-        return resolveCustomItemCommission({
-          employeeDefaultBps: membership.defaultCommissionBps,
-          storeDefaultBps: store.globalCommissionBps,
-        });
-      }
-      return resolveCommission({
-        employeeItemBps:
-          employeeItemCommissions.get(`${itemType}:${sourceItemId}`) ?? null,
-        employeeDefaultBps: membership.defaultCommissionBps,
-        itemDefaultBps:
-          itemType === "SERVICE"
-            ? serviceDefaults.get(sourceItemId) ?? null
-            : addonDefaults.get(sourceItemId) ?? null,
-        storeDefaultBps: store.globalCommissionBps,
-      });
-    };
-
     const settlementChanges: CashSettlementChange[] = [];
     for (const record of records) {
-      if (!record.serviceSnapshot) continue;
-      const serviceCommission = resolveSnapshotCommission(
-        "SERVICE",
-        record.serviceSnapshot.sourceServiceItemId,
-        record.serviceSnapshot.commissionBps,
-        record.serviceSnapshot.commissionSource,
-      );
-      const serviceWageCents = multiplyByBps(
-        record.serviceSnapshot.amountCents,
-        serviceCommission.bps,
-      );
-      const nextAddons = record.addonSnapshots.map((addon) => {
-        const commission = resolveSnapshotCommission(
-          "ADDON",
-          addon.sourceAddonItemId,
-          addon.commissionBps,
-          addon.commissionSource,
-        );
-        return {
-          ...addon,
-          commissionBps: commission.bps,
-          commissionSource: commission.source,
-          wageCents: multiplyByBps(addon.amountCents, commission.bps),
-        };
+      const next = refreshWorkRecordCommission(record, {
+        employeeDefaultBps: membership.defaultCommissionBps,
+        storeDefaultBps: store.globalCommissionBps,
+        employeeItems: employeeItemCommissions, serviceItems: serviceDefaults, addonItems: addonDefaults,
       });
-      const finance = calculateWorkRecordFinance({
-        mainServiceAmountCents: record.serviceSnapshot.amountCents,
-        mainServiceCommissionBps: serviceCommission.bps,
-        addons: nextAddons.map((addon) => ({
-          amountCents: addon.amountCents,
-          commissionBps: addon.commissionBps,
-        })),
-        discountAmountsCents: record.discountSnapshots.map(
-          (discount) => discount.amountCents,
-        ),
-        cashServiceCents: record.cashServiceCents ?? 0n,
-        cardServiceCents: record.cardServiceCents ?? 0n,
-        giftCardServiceCents: record.giftCardServiceCents ?? 0n,
-        cashTipCents: record.cashTipCents ?? 0n,
-        cardTipCents: record.cardTipCents ?? 0n,
-        giftCardTipCents: record.giftCardTipCents ?? 0n,
-      });
-      // Preserve the booked cash basis if an automatic re-rate would overdraw
-      // an employee-funded split. The record can still be corrected explicitly.
-      if (record.handoffFromDrawer === false &&
-          (record.handoffAmountCents ?? 0n) > finance.cashAllocatedServiceWageCents + finance.cashTipCents) continue;
-      const snapshotsChanged =
-        record.serviceSnapshot.commissionBps !== serviceCommission.bps ||
-        record.serviceSnapshot.commissionSource !== serviceCommission.source ||
-        record.serviceSnapshot.wageCents !== serviceWageCents ||
-        nextAddons.some((addon, index) => {
-          const current = record.addonSnapshots[index];
-          return !current ||
-            current.commissionBps !== addon.commissionBps ||
-            current.commissionSource !== addon.commissionSource ||
-            current.wageCents !== addon.wageCents;
-        });
-      const totalsChanged =
-        record.mainServiceWageCents !== finance.mainServiceWageCents ||
-        record.addonWageCents !== finance.addonWageCents ||
-        record.totalLargeFeeWageCents !== finance.totalLargeFeeWageCents ||
-        (record.status === "CONFIRMED" &&
-          (record.employeeTotalIncomeCents !== finance.employeeTotalIncomeCents ||
-            record.cashAllocatedServiceWageCents !==
-              finance.cashAllocatedServiceWageCents ||
-            record.cashAcquiredServiceWageCents !==
-              finance.cashAcquiredServiceWageCents ||
-            record.cashWageShortfallCents !== finance.cashWageShortfallCents));
-      if (!snapshotsChanged && !totalsChanged) continue;
-
+      if (!next || !record.serviceSnapshot) continue;
       await transaction.workRecordServiceSnapshot.update({
-        where: { id: record.serviceSnapshot.id },
+        where: { id: next.service.id },
         data: {
-          commissionBps: serviceCommission.bps,
-          commissionSource: serviceCommission.source,
-          wageCents: serviceWageCents,
+          commissionBps: next.service.commissionBps,
+          commissionSource: next.service.commissionSource,
+          wageCents: next.service.wageCents,
         },
       });
-      for (const addon of nextAddons) {
+      for (const addon of next.addons) {
         await transaction.workRecordAddonSnapshot.update({
           where: { id: addon.id },
           data: {
@@ -472,19 +376,7 @@ export class CommissionsService {
       const updated = await transaction.workRecord.update({
         where: { id: record.id },
         data: {
-          mainServiceWageCents: finance.mainServiceWageCents,
-          addonWageCents: finance.addonWageCents,
-          totalLargeFeeWageCents: finance.totalLargeFeeWageCents,
-          ...(record.status === "CONFIRMED"
-            ? {
-                employeeTotalIncomeCents: finance.employeeTotalIncomeCents,
-                cashAllocatedServiceWageCents:
-                  finance.cashAllocatedServiceWageCents,
-                cashAcquiredServiceWageCents:
-                  finance.cashAcquiredServiceWageCents,
-                cashWageShortfallCents: finance.cashWageShortfallCents,
-              }
-            : {}),
+          ...next.wages,
           updatedBy: actorUserId,
           version: { increment: 1 },
         },
@@ -507,9 +399,9 @@ export class CommissionsService {
             version: record.version,
           },
           afterJson: {
-            mainServiceCommissionBps: serviceCommission.bps,
+            mainServiceCommissionBps: next.service.commissionBps,
             totalLargeFeeWageCents:
-              finance.totalLargeFeeWageCents.toString(),
+              next.wages.totalLargeFeeWageCents.toString(),
             version: record.version + 1,
           },
           reason: "当前营业日按最新员工提成设置重新计算",

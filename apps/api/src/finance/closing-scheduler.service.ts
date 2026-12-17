@@ -1,15 +1,11 @@
 import { ConflictException, Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import { ClosingsService } from "./closings.service.js";
+import { localMinuteReader } from "../common/local-minute.js";
 
 export function scheduledClosingDate(now: Date, timezone: string): string | null {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit",
-    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  }).formatToParts(now);
-  const value = (type: string) => parts.find(part => part.type === type)!.value;
-  return value("hour") === "23" && value("minute") === "30"
-    ? `${value("year")}-${value("month")}-${value("day")}` : null;
+  const { date, time } = localMinuteReader(timezone)(now);
+  return time === "23:30" ? date : null;
 }
 
 @Injectable()

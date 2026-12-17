@@ -21,7 +21,7 @@ export class LostCustomersService {
     const currentDate = businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone) });
     const personalHistory = query.businessDate !== currentDate && !hasStoreCapability(membership.role, "FINANCE_READ_STORE");
     if (personalHistory) throw new ForbiddenException({ code: "LOST_CUSTOMER_HISTORY_FORBIDDEN", messageZh: "普通员工只能查看当前营业日的跑客记录" });
-    const rows = await this.prisma.lostCustomer.findMany({ where: { storeId, businessDate: dateAtUtc(query.businessDate), deletedAt: null }, orderBy: [{ occurredTime: "asc" }, { createdAt: "asc" }] });
+    const rows = await this.prisma.lostCustomer.findMany({ where: { storeId, businessDate: dateAtUtc(query.businessDate), deletedAt: null }, orderBy: [{ occurredTime: "asc" }, { createdAt: "asc" }, { id: "asc" }] });
     return rows.map((row) => this.serialize(row));
   }
 

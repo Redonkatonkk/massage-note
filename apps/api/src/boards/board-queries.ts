@@ -1,5 +1,7 @@
 import { dateAtUtc } from "../common/utc-date.js";
 import { readBoardCashBalance, savedCashChange } from "./cash-balance.js";
+import { cashBalanceRecordRows } from "./cash-balance-records.js";
+import { boardCashState, boardIncome, boardStatistics } from "./board-values.js";
 import { businessDateFor, deviceNow, deviceTimezone } from "../common/device-time.js";
 import { Prisma, type User } from "@massage-note/database";
 import { activeDispatchRule } from "../stores/dispatch-rules.js";
@@ -7,37 +9,16 @@ import { rankingExplanationSchema } from "@massage-note/contracts";
 import type { CalendarDateRangeQuery } from "@massage-note/contracts";
 import {
   calculateAverageRevenue,
-  calculatePersonalClosingPaymentDividends,
   calculateRevenue,
-  calculateStoreIncome,
-  calculateBoardTotalIncome,
-  directCashTipCents,
   hasStoreCapability,
 } from "@massage-note/domain";
 import { PrismaService } from "../database/prisma.service.js";
 import { drawerHandoffPaidCents } from "../finance/handoff-splits.js";
-import { personalClosingCashDue, personalClosingPaymentRecord } from "../finance/personal-closing-payment.js";
 import { payrollPayoutHistory, payrollPayoutRulesOn } from "../finance/payroll-payout-rules.js";
 import { dailyPayouts } from "../finance/settlement-payout-state.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 
 import { findBoardStore } from "./board-store.js";
-
-interface BoardStatistics {
-  recordCount: number;
-  grossFeeBaseCents: bigint;
-  discountTotalCents: bigint;
-  discountedFeePerformanceCents: bigint;
-  totalTipCents: bigint;
-  totalLargeFeeWageCents: bigint;
-  employeeIncomeCents: bigint;
-  giftCardSaleCount: number;
-  giftCardCashCents: bigint;
-  giftCardCardCents: bigint;
-  giftCardSalesAmountCents: bigint;
-  giftCardRedemptionCents: bigint;
-  storeIncomeCents: bigint;
-}
 
 export class BoardQueries {
   constructor(
@@ -157,31 +138,7 @@ export class BoardQueries {
       this.prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { payrollPayoutRules: true } }),
     ]);
     const rules = payrollPayoutRulesOn(payrollPayoutHistory(store.payrollPayoutRules), businessDate);
-    let cashTips = 0n;
-    let directTips = 0n;
-    return records.map(({ employee, ...record }) => {
-      const dailySettlementEnabled = settlement?.dailySettlementEnabled ?? employee.dailySettlementEnabled;
-      const settlesTips = dailySettlementEnabled && record.status === "CONFIRMED";
-      let cashTipForSettlementCents = 0n;
-      if (settlesTips && rules?.CASH_TIP) {
-        const cashTip = record.cashTipCents ?? 0n;
-        cashTips += cashTip;
-        // Cash tip rules round once per employee and date. Allocate the change in the
-        // rounded running total so the displayed records add up to that day's split.
-        const directTipsThroughRecord = directCashTipCents(cashTips, rules);
-        cashTipForSettlementCents = cashTip - (directTipsThroughRecord - directTips);
-        directTips = directTipsThroughRecord;
-      }
-      const tipsForSettlement = settlesTips
-        ? cashTipForSettlementCents + (record.cardTipCents ?? 0n) + (record.giftCardTipCents ?? 0n)
-        : 0n;
-      return {
-        ...record,
-        dailySettlementEnabled,
-        cashTipForSettlementCents,
-        commissionForSettlementCents: record.totalLargeFeeWageCents + tipsForSettlement,
-      };
-    });
+    return cashBalanceRecordRows(records, settlement?.dailySettlementEnabled, rules);
   }
 
   async getBoard(actor: User, storeId: string, businessDate: string) {
@@ -234,7 +191,7 @@ export class BoardQueries {
             ? { employeeMembershipId: personalHistoryMembershipId }
             : {}),
         },
-        orderBy: { startAt: "asc" },
+        orderBy: [{ startAt: "asc" }, { id: "asc" }],
         include: {
           employee: { select: { role: true } },
           serviceSnapshot: true,
@@ -330,32 +287,17 @@ export class BoardQueries {
       const employeeRecords = records.filter(record => record.employeeMembershipId === row.membershipId);
       const employeeShifts = shifts.filter(shift => shift.membershipId === row.membershipId);
       const { dailySettlementEnabled, ...membership } = row.membership;
-      const confirmed = employeeRecords.filter(record => record.status === "CONFIRMED");
-      const payout = payouts.get(row.membershipId);
-      const handoff = settledMemberships.has(row.membershipId);
-      const scheduledCashDue = (payout?.dailyCashCents ?? 0) > 0;
-      const cashSettled = handoff && !scheduledCashDue;
-      const cashUnsettled = Boolean(closing) && membership.role === "EMPLOYEE" && (scheduledCashDue ||
-        (!handoff && personalClosingCashDue(calculatePersonalClosingPaymentDividends(confirmed.map(personalClosingPaymentRecord)),
-          dailySettlementEnabled, payoutRules) > 0n));
+      const cash = boardCashState(employeeRecords, membership.role, Boolean(closing), settledMemberships.has(row.membershipId),
+        dailySettlementEnabled, (payouts.get(row.membershipId)?.dailyCashCents ?? 0) > 0, payoutRules);
       return {
         ...row,
         membership,
-        cashSettled,
-        cashUnsettled,
+        ...cash,
         shifts: employeeShifts,
         workRecords: employeeRecords,
-        statistics: this.calculateRowStatistics(employeeRecords),
+        statistics: boardStatistics(employeeRecords),
       };
     });
-    const statistics = this.calculateRowStatistics(records);
-    for (const sale of giftCardSales) {
-      statistics.giftCardSaleCount += 1;
-      statistics.giftCardCashCents += sale.cashCents;
-      statistics.giftCardCardCents += sale.cardCents;
-      statistics.giftCardSalesAmountCents += sale.amountCents;
-    }
-    statistics.storeIncomeCents = calculateStoreIncome(statistics);
     const cashChangeCents = mayReadStoreFinance ? savedCashChange(closing?.totalsSnapshotJson) : null;
     const [cashBalance, drawerHandoffPaid] = mayReadStoreFinance
       ? await this.prisma.$transaction(transaction => Promise.all([
@@ -379,24 +321,10 @@ export class BoardQueries {
       ),
       nextGiftCardSerialNumber: store.nextGiftCardSerialNumber <= 9999 ? String(store.nextGiftCardSerialNumber) : "",
       statistics: {
-        ...statistics,
-        customerTypeCounts: {
-          newCount: serviceRecords.filter(record => record.customerType === "NEW").length,
-          returningCount: serviceRecords.filter(record => record.customerType === "RETURNING").length,
-          unmarkedCount: serviceRecords.filter(record => record.customerType === null).length,
-        },
+        ...boardIncome(records, giftCardSales, drawerHandoffPaid),
         cashChangeCents,
         cashBalance,
         recentClosedRevenue,
-        revenueCents: calculateRevenue({ ...statistics, giftCardServiceCents }),
-        totalIncomeCents: calculateBoardTotalIncome({
-          storeIncomeCents: statistics.storeIncomeCents,
-          drawerHandoffPaidCents: drawerHandoffPaid,
-          workers: records.filter((record) => record.status !== "PLACEHOLDER").map((record) => ({
-            role: record.employee.role,
-            incomeCents: record.totalLargeFeeWageCents + (record.totalTipCents ?? 0n),
-          })),
-        }),
       },
       ranking: {
         enabled: personalHistoryMembershipId
@@ -408,67 +336,5 @@ export class BoardQueries {
           : null,
       },
     };
-  }
-
-  private calculateRowStatistics(
-    records: Array<{
-      status: string;
-      grossFeeBaseCents: bigint;
-      discountTotalCents: bigint;
-      discountedFeePerformanceCents: bigint;
-      totalTipCents: bigint | null;
-      totalLargeFeeWageCents: bigint;
-      giftCardServiceCents: bigint | null;
-      giftCardTipCents: bigint | null;
-    }>,
-  ) {
-    const statistics = records.filter((record) => record.status !== "PLACEHOLDER").reduce<BoardStatistics>(
-      (total, record) => {
-        const totalTipCents = record.totalTipCents ?? 0n;
-        const employeeIncomeCents =
-          record.totalLargeFeeWageCents + totalTipCents;
-        return {
-          recordCount: total.recordCount + 1,
-          grossFeeBaseCents:
-            total.grossFeeBaseCents + record.grossFeeBaseCents,
-          discountTotalCents:
-            total.discountTotalCents + record.discountTotalCents,
-          discountedFeePerformanceCents:
-            total.discountedFeePerformanceCents +
-            record.discountedFeePerformanceCents,
-          totalTipCents: total.totalTipCents + totalTipCents,
-          totalLargeFeeWageCents:
-            total.totalLargeFeeWageCents + record.totalLargeFeeWageCents,
-          employeeIncomeCents:
-            total.employeeIncomeCents + employeeIncomeCents,
-          giftCardSaleCount: total.giftCardSaleCount,
-          giftCardCashCents: total.giftCardCashCents,
-          giftCardCardCents: total.giftCardCardCents,
-          giftCardSalesAmountCents: total.giftCardSalesAmountCents,
-          giftCardRedemptionCents:
-            total.giftCardRedemptionCents +
-            (record.giftCardServiceCents ?? 0n) +
-            (record.giftCardTipCents ?? 0n),
-          storeIncomeCents: total.storeIncomeCents,
-        };
-      },
-      {
-        recordCount: 0,
-        grossFeeBaseCents: 0n,
-        discountTotalCents: 0n,
-        discountedFeePerformanceCents: 0n,
-        totalTipCents: 0n,
-        totalLargeFeeWageCents: 0n,
-        employeeIncomeCents: 0n,
-        giftCardSaleCount: 0,
-        giftCardCashCents: 0n,
-        giftCardCardCents: 0n,
-        giftCardSalesAmountCents: 0n,
-        giftCardRedemptionCents: 0n,
-        storeIncomeCents: 0n,
-      },
-    );
-    statistics.storeIncomeCents = calculateStoreIncome(statistics);
-    return statistics;
   }
 }

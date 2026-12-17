@@ -1,9 +1,10 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { Prisma, type User } from "@massage-note/database";
+import type { Prisma, Store, StoreMembership, User } from "@massage-note/database";
 import type {
   DeleteStoreInput,
   TransferOwnerInput,
@@ -19,64 +20,7 @@ import { cashSettlementSettingsChanged } from "./cash-settlement-settings.js";
 import { dispatchSmsSettingsSelect, updateDispatchSmsSettings } from "./dispatch-sms-settings.js";
 import { activeDispatchRule, selectedDispatchRule } from "./dispatch-rules.js";
 import { StoreAccessService } from "./store-access.service.js";
-
-function storeSnapshot(store: {
-  id: string;
-  name: string;
-  timezone: string;
-  businessCutoffLocal: string;
-  globalCommissionBps: number;
-  mondayThursdayAutoDiscountEnabled: boolean;
-  mondayThursdayAutoDiscountThresholdCents: bigint;
-  mondayThursdayAutoDiscountAmountCents: bigint;
-  giftCardAutoDiscountEnabled: boolean;
-  giftCardAutoDiscountThresholdCents: bigint;
-  giftCardAutoDiscountBps: number;
-  cashSettlementEnabled: boolean;
-  cashSettlementCycle: string;
-  cashResetWeekday: number;
-  cashResetMonthDay: number;
-  cashResetAmountCents: bigint;
-  payrollPayoutRules: Prisma.JsonValue | null;
-  closingDefaultLocale: string;
-  automaticDispatchEnabled: boolean;
-  excludeHighlightedFromDispatch: boolean;
-  dispatchRuleId: string | null;
-  ownerMembershipId: string | null;
-  status: string;
-  version: number;
-}) {
-  return {
-    id: store.id,
-    name: store.name,
-    timezone: store.timezone,
-    businessCutoffLocal: store.businessCutoffLocal,
-    globalCommissionBps: store.globalCommissionBps,
-    mondayThursdayAutoDiscountEnabled:
-      store.mondayThursdayAutoDiscountEnabled,
-    mondayThursdayAutoDiscountThresholdCents:
-      store.mondayThursdayAutoDiscountThresholdCents.toString(),
-    mondayThursdayAutoDiscountAmountCents:
-      store.mondayThursdayAutoDiscountAmountCents.toString(),
-    giftCardAutoDiscountEnabled: store.giftCardAutoDiscountEnabled,
-    giftCardAutoDiscountThresholdCents:
-      store.giftCardAutoDiscountThresholdCents.toString(),
-    giftCardAutoDiscountBps: store.giftCardAutoDiscountBps,
-    cashSettlementEnabled: store.cashSettlementEnabled,
-    cashSettlementCycle: store.cashSettlementCycle,
-    cashResetWeekday: store.cashResetWeekday,
-    cashResetMonthDay: store.cashResetMonthDay,
-    cashResetAmountCents: store.cashResetAmountCents.toString(),
-    payrollPayoutRules: store.payrollPayoutRules,
-    closingDefaultLocale: store.closingDefaultLocale,
-    automaticDispatchEnabled: store.automaticDispatchEnabled,
-    excludeHighlightedFromDispatch: store.excludeHighlightedFromDispatch,
-    dispatchRuleId: store.dispatchRuleId,
-    ownerMembershipId: store.ownerMembershipId,
-    status: store.status,
-    version: store.version,
-  };
-}
+import { payrollRulesChanged, revisePayrollRules, storeSnapshot } from "./store-settings-values.js";
 
 function dispatchSettings(store: { id: string; automaticDispatchEnabled: boolean; dispatchRuleId: string | null }) {
   return {
@@ -144,12 +88,8 @@ export class StoreManagementService {
         });
         if (!current) this.throwStoreNotFound();
         const history = payrollPayoutHistory(current.payrollPayoutRules);
-        const previousRules = history.at(-1);
-        let payoutRevision;
-        if (input.payrollPayoutRules && Object.entries(input.payrollPayoutRules).some(([key, rule]) => {
-          const previous = previousRules?.rules[key as keyof typeof input.payrollPayoutRules] ?? null;
-          return rule?.cashTiming !== previous?.cashTiming || rule?.checkBps !== previous?.checkBps;
-        })) {
+        let payoutHistory;
+        if (input.payrollPayoutRules && payrollRulesChanged(history.at(-1)?.rules, input.payrollPayoutRules)) {
           const today = businessDateFor({
             startAt: new Date(), timezone: input.timezone ?? current.timezone,
           });
@@ -160,13 +100,7 @@ export class StoreManagementService {
             transaction.dailyCashSettlement.findFirst({ where: { storeId }, select: { id: true } }),
             transaction.businessDayClosing.findFirst({ where: { storeId }, select: { id: true } }),
           ]);
-          const next = new Date(today);
-          next.setUTCDate(next.getUTCDate() + 1);
-          const effectiveFrom = previousRules && previousRules.effectiveFrom > today
-            ? previousRules.effectiveFrom
-            : activity.some(Boolean)
-              ? next.toISOString().slice(0, 10) : today;
-          payoutRevision = { effectiveFrom, rules: input.payrollPayoutRules };
+          payoutHistory = revisePayrollRules(history, input.payrollPayoutRules, today, activity.some(Boolean));
         }
         const ruleId = input.dispatchRuleId === undefined ? selectedDispatchRule(current) : input.dispatchRuleId;
         const enabled = input.automaticDispatchEnabled ?? (activeDispatchRule(current) !== null);
@@ -240,7 +174,7 @@ export class StoreManagementService {
             ...(input.closingDefaultLocale === undefined
               ? {}
               : { closingDefaultLocale: input.closingDefaultLocale }),
-            ...(payoutRevision ? { payrollPayoutRules: [...history.filter(item => item.effectiveFrom < payoutRevision.effectiveFrom), payoutRevision] } : {}),
+            ...(payoutHistory ? { payrollPayoutRules: payoutHistory } : {}),
             automaticDispatchEnabled: enabled,
             ...(input.excludeHighlightedFromDispatch === undefined ? {} : {
               excludeHighlightedFromDispatch: input.excludeHighlightedFromDispatch,
@@ -289,20 +223,18 @@ export class StoreManagementService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const currentOwner = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "OWNER_TRANSFER",
-    );
+    const options = { storeId, userId: actor.id, key: idempotencyKey, route: "/api/v1/stores/:storeId/owner-transfer",
+      payload: input, responseCode: 200 };
+    const currentOwner = await this.access.requireCapability(actor.id, storeId, "OWNER_TRANSFER").catch(async error => {
+      if (error instanceof ForbiddenException) {
+        const replay = await this.replayFormerOwner<{ store: Store; previousOwner: StoreMembership; newOwner: StoreMembership }>(options, false);
+        if (replay) return { replay };
+      }
+      throw error;
+    });
+    if ("replay" in currentOwner) return currentOwner.replay;
     return this.idempotency.execute(
-      {
-        storeId,
-        userId: actor.id,
-        key: idempotencyKey,
-        route: "/api/v1/stores/:storeId/owner-transfer",
-        payload: input,
-        responseCode: 200,
-      },
+      options,
       async (transaction) => {
         const locked = await transaction.$queryRaw<
           Array<{ owner_membership_id: string | null; version: number }>
@@ -402,20 +334,18 @@ export class StoreManagementService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const owner = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "STORE_DELETE",
-    );
+    const options = { storeId, userId: actor.id, key: idempotencyKey, route: "/api/v1/stores/:storeId:delete",
+      payload: input, responseCode: 200 };
+    const owner = await this.access.requireCapability(actor.id, storeId, "STORE_DELETE").catch(async error => {
+      if (error instanceof ForbiddenException) {
+        const replay = await this.replayFormerOwner<Store>(options, true);
+        if (replay) return { replay };
+      }
+      throw error;
+    });
+    if ("replay" in owner) return owner.replay;
     return this.idempotency.execute(
-      {
-        storeId,
-        userId: actor.id,
-        key: idempotencyKey,
-        route: "/api/v1/stores/:storeId:delete",
-        payload: input,
-        responseCode: 200,
-      },
+      options,
       async (transaction) => {
         const current = await transaction.store.findFirst({
           where: { id: storeId, status: "ACTIVE", deletedAt: null },
@@ -460,6 +390,20 @@ export class StoreManagementService {
         return deleted;
       },
     );
+  }
+
+  private async replayFormerOwner<T>(receipt: { storeId: string; userId: string; key: string; route: string; payload: unknown },
+    deleted: boolean) {
+    const member = await this.prisma.storeMembership.findFirst({
+      where: {
+        storeId: receipt.storeId, userId: receipt.userId, status: "ACTIVE", deletedAt: null, user: { status: "ACTIVE" },
+        role: deleted ? "OWNER" : "MANAGER",
+        store: deleted ? { status: "DELETED", deletedBy: receipt.userId } : { status: "ACTIVE", deletedAt: null },
+      },
+      select: { id: true },
+    });
+    if (!member) return null;
+    return this.idempotency.replayCompleted<T>(receipt);
   }
 
   private async throwStoreConflict(

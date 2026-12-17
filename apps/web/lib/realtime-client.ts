@@ -12,12 +12,15 @@ type Listener = {
   loaded: boolean;
 };
 
-export function createStoreChannel(url: string) {
+export function createStoreChannel(url: string, preferWebSocket = false) {
   const listeners = new Set<Listener>();
-  let source: EventSource | undefined;
+  let source: EventSource | WebSocket | undefined;
+  let socket: WebSocket | undefined;
+  let tryWebSocket = preferWebSocket;
   let debounce: ReturnType<typeof setTimeout> | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let lastMessage = 0;
+  let lastPing = 0;
   let lastFallback = 0;
   let healthy = false;
   let degraded = false;
@@ -66,8 +69,10 @@ export function createStoreChannel(url: string) {
 
   function close() {
     generation++;
-    source?.close();
+    const previous = source;
     source = undefined;
+    socket = undefined;
+    previous?.close();
     healthy = false;
     if (debounce) clearTimeout(debounce);
     debounce = undefined;
@@ -77,36 +82,65 @@ export function createStoreChannel(url: string) {
   function connect() {
     if (source || !enabled()) return;
     lastMessage = Date.now();
-    const connection = new EventSource(url, { withCredentials: true });
+    if (tryWebSocket && typeof WebSocket !== "undefined") {
+      const address = new URL(url, window.location.href);
+      address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
+      socket = new WebSocket(address.href);
+    }
+    const ws = socket;
+    const sse = ws ? undefined : new EventSource(url, { withCredentials: true });
+    const connection = ws ?? sse!;
     source = connection;
+    let connected = false;
     const received = () => {
       if (source !== connection) return false;
       lastMessage = Date.now();
       healthy = true;
       degraded = false;
+      connected = true;
       return true;
     };
-    // Opening HTTP alone does not prove that the proxy is delivering events.
     connection.onopen = () => { if (source === connection) schedule(fullResync()); };
-    connection.addEventListener("heartbeat", () => { if (received()) publish(); });
-    connection.addEventListener("store.changed", event => {
+    const changeReceived = (data: Record<string, unknown> | null) => {
       if (!received()) return;
-      let change = fullResync();
-      try {
-        const data = JSON.parse((event as MessageEvent<string>).data) as Record<string, unknown>;
-        if (typeof data.entityType === "string" && !data.reason) change = {
-          full: false,
-          changes: [{ entityType: data.entityType, businessDate: typeof data.businessDate === "string" ? data.businessDate : null }],
-        };
-      } catch { /* Unknown notifications conservatively invalidate all data. */ }
-      schedule(change);
-    });
-    connection.onerror = () => {
-      if (source !== connection) return;
-      healthy = false;
-      if (!degraded) { degraded = true; lastFallback = Date.now(); schedule(fullResync()); }
-      publish();
+      schedule(data && typeof data.entityType === "string" && !data.reason ? {
+        full: false,
+        changes: [{ entityType: data.entityType, businessDate: typeof data.businessDate === "string" ? data.businessDate : null }],
+      } : fullResync());
     };
+    const heartbeat = () => { if (received()) publish(); };
+    connection.onerror = () => { if (source === connection) connectionLost(); };
+    if (ws) {
+      ws.onclose = () => {
+        if (source !== ws) return;
+        source = undefined;
+        socket = undefined;
+        if (!connected) tryWebSocket = false;
+        connectionLost();
+      };
+      ws.onmessage = event => {
+        if (event.data === "pong") { heartbeat(); return; }
+        try {
+          const frame = JSON.parse(event.data as string) as { type: string; data: Record<string, unknown> };
+          if (frame.type === "store.changed") changeReceived(frame.data);
+          if (frame.type === "session.ended" && source === ws) {
+            close();
+            connectionLost();
+          }
+        } catch { changeReceived(null); }
+      };
+    }
+    sse?.addEventListener("heartbeat", heartbeat);
+    sse?.addEventListener("store.changed", event => {
+      try { changeReceived(JSON.parse((event as MessageEvent<string>).data)); }
+      catch { changeReceived(null); }
+    });
+  }
+
+  function connectionLost() {
+    healthy = false;
+    if (!degraded) { degraded = true; lastFallback = Date.now(); schedule(fullResync()); }
+    publish();
   }
 
   function resume() {
@@ -122,10 +156,16 @@ export function createStoreChannel(url: string) {
   }
   function tick() {
     if (!enabled()) return;
+    if (!source) connect();
     if (source && Date.now() - lastMessage >= 10_000) {
+      if (socket && !healthy) tryWebSocket = false;
       close();
-      if (!degraded) { degraded = true; lastFallback = Date.now(); schedule(fullResync()); }
+      connectionLost();
       connect();
+    }
+    if (socket && socket.readyState === WebSocket.OPEN && Date.now() - lastPing >= 4_000) {
+      lastPing = Date.now();
+      socket.send("ping");
     }
     if (Date.now() - lastFallback >= 30_000 && (!healthy || [...listeners].some(listener => !listener.loaded))) {
       lastFallback = Date.now();

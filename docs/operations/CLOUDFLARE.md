@@ -1,29 +1,116 @@
-# Cloudflare migration candidate
+# Cloudflare production
 
 **English** | **[简体中文](CLOUDFLARE.zh-CN.md)**
 
-The candidate provides a bilingual export of the business Web, same-origin asset routing, Durable Object rate limiting and a local D1 transaction foundation. NAS remains the production system. The Cloudflare readiness endpoint returns HTTP 503 while the business API is incomplete. Use synthetic data for all candidate exercises.
+Massage Note runs on the Cloudflare Workers Free plan. One Worker serves the bilingual static Web export and the complete `/api/v1` API from the same origin. D1 (SQLite) holds the business data, and SQLite-backed Durable Objects handle password hashing and Firebase sessions, rate limiting, realtime store events, and the closing and dispatch SMS schedules. The NAS deployment remains available as the rollback target; see [Rollback to NAS](#rollback-to-nas).
 
-## Local verification
+## Architecture
+
+| Component | Role |
+| --- | --- |
+| `apps/cloudflare/src/worker.ts` | Serves `/_mn-pages/<locale>` documents and `/_mn-assets` from Workers Static Assets, applies security headers, CSRF origin checks and rate limits, and dispatches every `/api/v1` route from [`api-routes.mts`](../../apps/cloudflare/src/api-routes.mts). |
+| D1 `massage-note` | All 48 business tables from the Prisma schema plus the command tables in `apps/cloudflare/migrations`. Each write is one `db.batch()`, which D1 commits as a single transaction: business rows, audit, outbox, idempotency receipt and version checks commit or roll back together. |
+| `AuthProcessor` | scrypt password digests compatible with NAS, Firebase ID token verification, session cookies and revocation. |
+| `ApiRateLimit` | Fixed-window limits shared with the NAS rules in `packages/contracts`. |
+| `StoreRealtime` | Hibernating WebSockets with an SSE bridge on `/api/v1/stores/:storeId/events`; a D1 revision per store detects missed wake-ups. |
+| `ClosingScheduler`, `DispatchScheduler` | The five-minute Cron Trigger persists each store's 23:30 closing and dispatch SMS schedule in an alarm. |
+
+AI store actions and the WeChat work bot call other routes through [`invokeApiRoute`](../../apps/cloudflare/src/internal-invoke.mts), so they share each route's validation, permissions, idempotency and transactions instead of writing to D1 directly. The work bot acts as the bound member's Firebase UID, which the server has already authenticated.
+
+The build also renders the recovery tool's Google OAuth information pages from [`BACKUP_PUBLIC_PAGE.md`](BACKUP_PUBLIC_PAGE.md) to `/backup-info/`, the URL registered with Google, which the NAS proxy served before.
+
+`pnpm cloudflare:routes --require-parity` fails if any NAS controller route is missing from the Worker or still points at a placeholder.
+
+## Free plan budget
+
+| Limit (Workers Free) | Design response | Measured |
+| --- | --- | --- |
+| 10 ms CPU per request (I/O excluded) | Batched D1 reads, SQL aggregation, cached column-name conversion. scrypt runs in `AuthProcessor`. | Busiest real day: board 2.4 ms, finance details 3.6 ms, full-history analytics 0.7 ms, other reads below 1.3 ms ([`cpu-budget.test.ts`](../../apps/cloudflare/tests/cpu-budget.test.ts)). Password checks complete on the deployed Worker. |
+| 50 D1 queries per request (a batch counts as one) | Reads and writes are a few batches each. AI tool loops are capped per request. | — |
+| 100,000 D1 rows written per UTC day (index entries count) | Steady use is a few thousand rows a day. Large imports are split across UTC days. | The initial business import wrote 47,819 rows. |
+| 5 million D1 rows read per day, 500 MB per database | Indexed reads. | About 10 MB after the import. |
+| 100,000 requests per day | One request per page view or action; static assets are served without invoking the Worker. | — |
+
+Run the CPU check against a local copy of real data after changing a read path:
 
 ```sh
-pnpm cloudflare:build
+CLOUDFLARE_CPU_BENCH=/path/to/persist-dir pnpm exec vitest run apps/cloudflare/tests/cpu-budget.test.ts
+```
+
+## Local development
+
+```sh
 pnpm cloudflare:test
-pnpm cloudflare:routes --list
+pnpm cloudflare:routes --require-parity
+pnpm exec tsc -p apps/cloudflare/tsconfig.json --noEmit
 pnpm exec wrangler d1 migrations apply massage-note-local-candidate --local --config apps/cloudflare/wrangler.jsonc
 pnpm exec wrangler dev --local --port 8789 --config apps/cloudflare/wrangler.jsonc
 ```
 
-Check `/login` with and without the `massage_note_locale=en-US` Cookie. Check `/share/daily-snapshot` for the private response headers and `/api/v1/health/ready` for HTTP 503. `pnpm cloudflare:routes --require-parity` fails while Cloudflare's registered route inventory differs from NAS. Route registration alone cannot establish business parity.
+`DATABASE_INTEGRATION_TESTS=1` with `DATABASE_URL` pointing at the migrated test PostgreSQL also runs the dual-backend parity tests, which compare complete JSON responses from the NAS services and the Worker on the same records.
 
-The D1 test suite executes a disposable local database under workerd. It verifies stale writer rejection, all-or-nothing batch writes, concurrent version checks and request replay. The migration initializes writes as fenced. Its command table tests currently use a synthetic ledger and outbox.
+[`real-data-parity.test.ts`](../../apps/cloudflare/tests/real-data-parity.test.ts) compares every read route on a copy of real data: restore a transfer snapshot into a local D1 (`import-d1`) and into an empty PostgreSQL (`restore-postgres`), start this checkout's NestJS API on that database, and set `CLOUDFLARE_PARITY_PERSIST`, `CLOUDFLARE_PARITY_NEST` and `CLOUDFLARE_PARITY_COOKIE` (an owner session for that API). On the 2026-12-16 production snapshot all 735 routes returned identical bodies. Both backends break ordering ties by record ID so lists and CSV exports have one deterministic order.
 
-Run `docker compose exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U massage -d massage_note_test < apps/cloudflare/postgres-inventory.sql` after migrating the test database. The inventory returns column definitions, constraints, indexes, trigger functions and grants, including rules declared outside Prisma. It reads schema metadata only.
+## Deploy
 
-## Conditions for a production candidate
+[`scripts/deploy-cloudflare.mjs`](../../scripts/deploy-cloudflare.mjs) generates `apps/cloudflare/wrangler.production.jsonc` from the local configuration, creates the `massage-note` D1 database in Eastern North America if needed, applies D1 migrations, deploys the Worker and assets, and uploads known secrets without printing them.
 
-- Port and compare all business routes, including Firebase session revocation, staff access boundaries, WebSocket/SSE, the Mac delivery agent, LangBot and scheduled closing. Verify exact financial totals and both directions of full-database transfer, including unsettled queues and undo metadata.
-- Collect the 14-day NAS baseline and replay twice the measured peak against the same candidate in an isolated Cloudflare environment. Check the latency, CPU and quota budgets before scheduling a cutover. Complete both a cutover rehearsal and a return to NAS after Cloudflare has accepted new writes.
-- Use a single active writer. Drain sends and freeze the previous writer before transferring the final verified data. A return to NAS requires the latest acknowledged D1 transactions and verified delivery state. Retain encrypted, independently verified recovery copies.
+```sh
+pnpm exec wrangler login
+node scripts/deploy-cloudflare.mjs --build --web-env WEB.env --secrets WORKER.env
+```
 
-See the [NAS deployment guide](NAS_DEPLOYMENT.md) and the [disaster recovery guide](DISASTER_RECOVERY.md) for the active production system.
+- `WEB.env` holds the four public `NEXT_PUBLIC_FIREBASE_*` values of the production Firebase project (the GitHub repository variables). The local `.env` may target a different project.
+- `WORKER.env` holds `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `LANGBOT_WORK_TOKEN`, `AI_TRANSCRIPTION_PROVIDER`, `MINIMAX_API_KEY`, `MINIMAX_API_BASE_URL`, `DISPATCH_ROTATION_STORE_ID` and, for AI text, `OPENAI_API_KEY` and a public HTTPS `OPENAI_BASE_URL`. A gateway that is reachable only inside the NAS cannot serve the Worker.
+- `--origin URL` sets `WEB_ORIGIN` for daily-snapshot links. `--route HOST` attaches the production hostname (see cutover). `--enable-writes` opens the D1 write fence.
+- `--unroute HOST` removes that hostname's Workers route. A later deploy without `--route` keeps an existing route, because Wrangler never deletes routes.
+
+Keep secret files in a private, Git-ignored directory.
+
+## Update deployment
+
+When the user asks for `更新部署` (update deployment), release the committed `main` to the production Worker:
+
+1. Confirm the scope against Git status, the handoff guide and the changelog; bump and synchronize the version. Run `pnpm version:check`, `git diff --check` and, for documentation changes, `pnpm docs:check`.
+2. Commit, push `main` and wait for CI on that full SHA. `verify-cloudflare` runs the Worker typecheck, route parity, Worker tests and a bundle dry run; `verify` runs the shared suites. Do not repeat them locally.
+3. Take a fresh D1 backup with [`cloudflare_backup.py`](../../scripts/cloudflare_backup.py) (the nightly job runs the same command).
+4. For a new D1 migration, estimate its rows written (rows times indexes) against the 100,000-row daily quota and the day's normal writes, and rehearse it on a local import of the latest backup.
+5. `node scripts/deploy-cloudflare.mjs --build --web-env WEB.env` applies pending D1 migrations and deploys the Worker and assets. The production route persists across deployments. Add `--secrets` only when a secret changed.
+6. Accept: `/api/v1/health/ready` returns 200, `/login` renders in both languages, and `wrangler tail massage-note --config apps/cloudflare/wrangler.production.jsonc` shows no exceptions while a page loads. Report the full SHA, version, Worker version ID, CI result, migrations and the actual elapsed time.
+
+The NAS image is still built by CI for the fallback. Update the NAS only when the user asks for it, following the [NAS deployment guide](NAS_DEPLOYMENT.md).
+
+## Backups
+
+[`cloudflare_backup.py`](../../scripts/cloudflare_backup.py) exports D1, verifies the export with the transfer tool, encrypts it to the recovery age recipient and publishes it to the private recovery Drive folder as `d1-snapshot-<UTC>.ndjson.gz.age` with a `.sha256` marker, keeping 14 copies. The NAS retention ignores these names. The Mac LaunchAgent `com.massagenote.d1-backup` runs it at 03:15 local time. To restore, decrypt with the identity in the Mac keychain, gunzip, then use `import-d1` for a new D1 database or `restore-postgres` for the NAS. The job's inventory must match the schema: after a migration, regenerate it from the test PostgreSQL migrated with the current Prisma migrations, which must stay equivalent to the D1 migrations. D1 Time Travel additionally restores any minute of the last seven days: `wrangler d1 time-travel restore massage-note --timestamp=...`.
+
+## Monitoring
+
+Workers observability is enabled in the generated configuration; `wrangler tail massage-note --config apps/cloudflare/wrangler.production.jsonc` streams live requests and exceptions. `node scripts/collect-nas-baseline.mjs CONFIG.json` appends an HTTPS sample of `/login`, `/api/v1/health` and `/api/v1/health/ready` with status and elapsed time; the JSON config holds `origin`, `from`, `until` and `output`, and the Mac LaunchAgent `com.massagenote.nas-baseline` runs it every five minutes. Gaps in the timestamps show probe outages, including sleep. `node scripts/collect-nas-traffic.mjs CONFIG.json ZONE_ID OUTPUT.json` reads sampled Cloudflare edge request counts and time to first byte for the same host, grouped by route family, with a read-only Analytics token from the `com.massagenote.cloudflare-analytics` Keychain item or `MASSAGE_NOTE_CLOUDFLARE_ANALYTICS_TOKEN`. Compare daily totals with the free quotas in the Cloudflare dashboard.
+
+## Data transfer
+
+[`scripts/cloudflare_transfer.py`](../../scripts/cloudflare_transfer.py) moves the complete database in both directions with table manifests, SHA-256 checksums and exact integers. Generate the inventory with `apps/cloudflare/postgres-inventory.sql` from the source database.
+
+1. `snapshot-postgres --inventory inventory.json --container CONTAINER --database massage_note --exclude-table service_item_durations --prune-transient --output source.ndjson`. `--exclude-table` accepts only legacy tables that no D1 migration defines; production still has the unused `service_item_durations` table from an early migration. `--prune-transient` omits expired idempotency receipts and outbox notifications older than seven days, which the Worker never reads.
+2. `import-d1 --part core` and `import-d1 --part history` produce two SQL files. History holds the audit trail, receipts and outbox, and no business table references them. Apply each part on a different UTC day when their combined rows written would exceed the free daily limit. `--part history-early --split-at UTC` takes only the audit logs created before that time, and `--part history --split-at UTC` the rest, so the audit trail can also span two days; each part refuses to run out of order or twice. Tables are written parents first; the `stores.owner_membership_id` cycle is filled after memberships, because the remote importer may commit a large file in several transactions. Values larger than the D1 statement limit are staged in segments and assembled in a single `INSERT`.
+3. `snapshot-d1 --d1-dump DUMP.sql` (from `wrangler d1 export --remote`) or `--sqlite FILE`, then `compare --snapshot source.ndjson --against d1.ndjson --report reconciliation.json`.
+4. `d1-delta --snapshot BASE.ndjson --against LATEST.ndjson` writes SQL that moves a fenced D1 database from one verified snapshot to the next. Every changed row must still be in its baseline state, updates set only changed columns, and a second application fails.
+5. `restore-postgres` restores a D1 snapshot into an empty PostgreSQL database for the return path.
+
+The production snapshot of 2026-12-16 transferred 48 tables and 27,685 rows, matching table by table.
+
+## Cutover
+
+The production hostname is proxied by Cloudflare and its DNS record points at the NAS. A Workers route takes over the hostname without changing that record, so `node scripts/deploy-cloudflare.mjs --unroute massagenote.waltonjin.com` returns traffic to the NAS immediately.
+
+1. After the store closes and before the NAS nightly backup at 00:00 America/New_York, deploy with `--route massagenote.waltonjin.com`. The Worker serves all traffic with D1 writes still fenced, so the NAS receives no further writes. The Mac Messages agent and LangBot keep their URLs and credentials; their requests wait for the fence to open.
+2. Restore the 00:00 backup on the Mac (`scripts/recovery/restore.py restore`), stop the restored app, and take a pruned snapshot.
+3. Export D1 and compare it with the imported baseline. Generate `d1-delta`, apply it with `wrangler d1 execute --remote --file`, export again and compare with the latest snapshot.
+4. Open writes with `--enable-writes`, then check login, the board, a recorded work item and the Mac agent queue.
+
+## Rollback to NAS
+
+Before the write fence opens, run `--unroute`: the NAS still holds every write. After Cloudflare has accepted writes, fence D1, export it, `restore-postgres` into an empty database built from the current Prisma migrations, verify with `compare`, swap the NAS database, then run `--unroute`.
+
+See the [NAS deployment guide](NAS_DEPLOYMENT.md) and the [disaster recovery guide](DISASTER_RECOVERY.md) for the NAS system.

@@ -21,6 +21,14 @@ export const workBotPreviewSchema = z.object({
   fingerprints: z.array(z.string()),
 });
 
+let managementSchema: unknown;
+
+/** The JSON Schema LangBot gives its model for structured intents; generated once per process. */
+export function workBotManagementSchema() {
+  managementSchema ??= z.toJSONSchema(workBotParsedIntentSchema);
+  return managementSchema;
+}
+
 export function workBotFingerprint(value: unknown): string {
   const canonical = JSON.stringify(value, (_key, field) => {
     if (typeof field === "bigint") return field.toString();

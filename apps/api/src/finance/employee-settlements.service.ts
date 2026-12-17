@@ -1,6 +1,5 @@
-import { netHandoffEarnings, readHandoffEarnings } from "./handoff-splits.js";
+import { readHandoffEarnings } from "./handoff-splits.js";
 import { dateAtUtc, dateOnly } from "../common/utc-date.js";
-import { idempotencyRequestHash } from "../common/idempotency.service.js";
 import { claimedDeliveryWhere, deliveryFailureState, dispatchCheckpointWhere, requireDeliveryLease } from "./delivery-lease.js";
 import { randomUUID } from "node:crypto";
 import { authenticateDeliveryAgent } from "./delivery-agent.js";
@@ -18,12 +17,13 @@ import { Prisma, type User } from "@massage-note/database";
 import type {
   ClosingDeliveryFailureInput,
   CreateEmployeeSummaryDeliveryInput,
-  EmployeeSettlementPaymentScope,
   EmployeeSettlementQuery,
 } from "@massage-note/contracts";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
+import { acceptsSettlementHandoffs, buildSettlementStatement } from "./employee-settlement-values.js";
 import { FinanceQueriesService } from "./finance-queries.service.js";
+import { buildSummarySnapshot, isSameSummaryRequest, legacySummaryRequestHash, summaryAuditAfter, summaryQueuedAction, summaryRequestHash } from "./settlement-summary-values.js";
 
 const resetSettlementDispatch = {
   ...clearDeliveryReceipt, detailSentAt: null, sentAt: null,
@@ -48,7 +48,7 @@ export class EmployeeSettlementsService {
     const [deliveries, agent] = await Promise.all([
       this.prisma.employeeSettlementDelivery.findMany({
         where: { storeId, documentType: "EMPLOYEE_SUMMARY" },
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 100,
         select: {
           id: true, membershipId: true, documentType: true, periodStart: true, periodEnd: true,
@@ -80,18 +80,12 @@ export class EmployeeSettlementsService {
       const existing = await transaction.employeeSettlementDelivery.findUnique({
         where: { storeId_requestKey: { storeId, requestKey } },
       });
-      const requestHash = idempotencyRequestHash({ ...input, membershipIds: [...new Set(input.membershipIds)].sort() });
       if (existing) {
         const snapshot = existing.snapshotJson as Record<string, unknown>;
         // Older jobs retain the original filters in the audit log.
-        const audit = snapshot.requestHash ? null : await transaction.auditLog.findFirst({ where: { storeId, entityId: existing.id, action: "finance.employee_summary_delivery_queued" }, select: { afterJson: true } });
-        const previous = audit?.afterJson as Record<string, unknown> | undefined;
-        const previousHash = snapshot.requestHash ?? (previous ? idempotencyRequestHash({ ...previous, membershipIds: [...new Set(previous.membershipIds as string[])].sort() }) : null);
-        const same = previousHash === requestHash && existing.documentType === "EMPLOYEE_SUMMARY"
-          && dateOnly(existing.periodStart) === input.dateFrom
-          && dateOnly(existing.periodEnd) === input.dateTo
-          && existing.paymentScope === input.paymentMethod
-          && existing.recipientPhoneE164 === input.recipientPhoneE164;
+        const audit = snapshot.requestHash ? null : await transaction.auditLog.findFirst({ where: { storeId, entityId: existing.id, action: summaryQueuedAction }, select: { afterJson: true } });
+        const previousHash = legacySummaryRequestHash(snapshot, audit?.afterJson as Record<string, unknown> | undefined);
+        const same = isSameSummaryRequest({ ...existing, periodStart: dateOnly(existing.periodStart), periodEnd: dateOnly(existing.periodEnd) }, input, previousHash);
         if (!same) throw new ConflictException({ code: "IDEMPOTENCY_KEY_REUSED", messageZh: "同一个请求键不能用于不同的员工小计发送任务" });
         return existing;
       }
@@ -115,32 +109,15 @@ export class EmployeeSettlementsService {
       ]);
       if (!store) throw new NotFoundException({ code: "STORE_NOT_FOUND", messageZh: "没有找到店铺" });
       if (summary.employees.length === 0) throw new ConflictException({ code: "EMPLOYEE_SUMMARY_EMPTY", messageZh: "当前范围没有可发送的员工小计" });
-      const snapshot = {
-        documentType: "EMPLOYEE_SUMMARY" as const,
-        requestHash,
+      const snapshot = buildSummarySnapshot({
+        requestHash: summaryRequestHash(input),
         storeName: store.name,
         storeTimezone: store.timezone,
-        dateFrom: summary.filters.dateFrom,
-        dateTo: summary.filters.dateTo,
-        paymentMethod: summary.filters.paymentMethod,
-        amountType: summary.filters.amountType,
-        highlightFilter: summary.filters.highlightFilter,
-        employees: summary.employees.map((employee) => ({
-          membershipId: employee.membershipId,
-          displayName: employee.displayName,
-          role: employee.role,
-          defaultCommissionBps: employee.defaultCommissionBps,
-          hasDifferentItemCommission: employee.hasDifferentItemCommission,
-          recordCount: employee.recordCount,
-          mainServiceAmountCents: this.safeNumber(employee.mainServiceAmountCents),
-          addonTotalCents: this.safeNumber(employee.addonTotalCents),
-          grossFeeBaseCents: this.safeNumber(employee.grossFeeBaseCents),
-          totalTipCents: this.safeNumber(employee.totalTipCents),
-          totalLargeFeeWageCents: this.safeNumber(employee.totalLargeFeeWageCents),
-          employeeIncomeCents: this.safeNumber(employee.employeeIncomeCents),
-        })),
+        filters: summary.filters,
         generatedAt: new Date().toISOString(),
-      };
+      }, summary.employees, () => {
+        throw new BadRequestException({ code: "MONEY_OUT_OF_RANGE", messageZh: "结算金额超出系统允许范围" });
+      });
       const delivery = await transaction.employeeSettlementDelivery.create({
         data: {
           storeId,
@@ -160,17 +137,9 @@ export class EmployeeSettlementsService {
       await transaction.auditLog.create({
         data: {
           storeId, actorUserId: actor.id, actorMembershipId: manager.id,
-          source: "api", action: "finance.employee_summary_delivery_queued",
+          source: "api", action: summaryQueuedAction,
           entityType: "employee_settlement_delivery", entityId: delivery.id,
-          afterJson: {
-            dateFrom: input.dateFrom,
-            dateTo: input.dateTo,
-            paymentMethod: input.paymentMethod,
-            amountType: input.amountType,
-            highlightFilter: input.highlightFilter,
-            membershipIds: input.membershipIds,
-            recipientPhoneE164: input.recipientPhoneE164,
-          } as Prisma.InputJsonValue,
+          afterJson: summaryAuditAfter(input) as Prisma.InputJsonValue,
           requestId,
         },
       });
@@ -249,7 +218,7 @@ export class EmployeeSettlementsService {
     const now = new Date();
     const candidate = await this.prisma.employeeSettlementDelivery.findFirst({
       where: { storeId: agent.storeId, documentType: "EMPLOYEE_SUMMARY", nextAttemptAt: { lte: now }, OR: [{ status: "QUEUED" }, { status: "CLAIMED", leaseExpiresAt: { lt: now } }] },
-      orderBy: { createdAt: "asc" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     if (!candidate) return null;
     const leaseToken = randomUUID();
@@ -347,70 +316,13 @@ export class EmployeeSettlementsService {
       orderBy: [{ businessDate: "asc" }, { startAt: "asc" }, { id: "asc" }],
       include: { serviceSnapshot: { select: { name: true, shortName: true } }, addonSnapshots: { orderBy: { position: "asc" }, select: { name: true, shortName: true } } },
     });
-    const amountType = query.amountType ?? "ALL";
-    const handoffGroups = query.paymentScope !== "NON_CASH" && amountType !== "TIP"
+    const handoffGroups = acceptsSettlementHandoffs(query)
       ? await readHandoffEarnings(client, storeId, { gte: dateAtUtc(query.dateFrom), lte: dateAtUtc(query.dateTo) }, member.id)
       : undefined;
-    const handoffEarnings = handoffGroups?.get(member.id)?.entries ?? [];
-    const handoffNet = netHandoffEarnings(handoffEarnings);
-    const records = rows.map((record) => {
-      const cashLargeFeeWageCents = amountType === "TIP" ? 0n : record.cashAllocatedServiceWageCents ?? 0n;
-      const nonCashLargeFeeWageCents = amountType === "TIP" ? 0n : record.totalLargeFeeWageCents - cashLargeFeeWageCents;
-      const cashTipCents = amountType === "SERVICE" ? 0n : record.cashTipCents ?? 0n;
-      const nonCashTipCents = amountType === "SERVICE" ? 0n : (record.cardTipCents ?? 0n) + (record.giftCardTipCents ?? 0n);
-      const cashIncomeCents = cashLargeFeeWageCents + cashTipCents;
-      const nonCashIncomeCents = nonCashLargeFeeWageCents + nonCashTipCents;
-      return {
-        id: record.id, businessDate: dateOnly(record.businessDate), startAt: record.startAt.toISOString(), endAt: record.endAt?.toISOString() ?? null,
-        serviceName: record.serviceSnapshot?.name ?? "自定义项目", serviceShortName: record.serviceSnapshot?.shortName ?? record.serviceSnapshot?.name ?? "自定义",
-        addons: record.addonSnapshots,
-        grossFeeBaseCents: this.safeNumber(record.grossFeeBaseCents),
-        cashServiceCents: this.safeNumber(record.cashServiceCents ?? 0n),
-        cardServiceCents: this.safeNumber(record.cardServiceCents ?? 0n),
-        giftCardServiceCents: this.safeNumber(record.giftCardServiceCents ?? 0n),
-        nonCashServiceCents: this.safeNumber((record.cardServiceCents ?? 0n) + (record.giftCardServiceCents ?? 0n)),
-        cashLargeFeeWageCents: this.safeNumber(cashLargeFeeWageCents), nonCashLargeFeeWageCents: this.safeNumber(nonCashLargeFeeWageCents),
-        cashTipCents: this.safeNumber(cashTipCents),
-        cardTipCents: this.safeNumber(amountType === "SERVICE" ? 0n : record.cardTipCents ?? 0n),
-        giftCardTipCents: this.safeNumber(amountType === "SERVICE" ? 0n : record.giftCardTipCents ?? 0n),
-        nonCashTipCents: this.safeNumber(nonCashTipCents),
-        cashIncomeCents: this.safeNumber(cashIncomeCents), nonCashIncomeCents: this.safeNumber(nonCashIncomeCents), totalIncomeCents: this.safeNumber(cashIncomeCents + nonCashIncomeCents),
-      };
-    }).filter((record) => this.includeRecord(record, query.paymentScope) && (amountType !== "TIP" || (query.paymentScope !== "NON_CASH" && record.cashTipCents !== 0) || (query.paymentScope !== "CASH" && record.nonCashTipCents !== 0)));
-    if (records.length > 999) throw new BadRequestException({ code: "RECORD_LIMIT_EXCEEDED", messageZh: `当前范围有 ${records.length} 笔已确认记工，最多支持 999 笔，请缩短日期区间`, latestResource: { recordCount: records.length, limit: 999 } });
-    const sum = (key: keyof (typeof records)[number]) => this.safeNumber(records.reduce((total, record) => total + (typeof record[key] === "number" ? BigInt(record[key]) : 0n), 0n));
-    return {
-      storeId, storeName: member.store.name, storeTimezone: member.store.timezone,
-      dateFrom: query.dateFrom, dateTo: query.dateTo, paymentScope: query.paymentScope, amountType,
-      employee: { membershipId: member.id, displayName: member.displayName },
-      summary: {
-        recordCount: records.length,
-        cashServiceCents: sum("cashServiceCents"), nonCashServiceCents: sum("nonCashServiceCents"),
-        cashLargeFeeWageCents: sum("cashLargeFeeWageCents"), nonCashLargeFeeWageCents: sum("nonCashLargeFeeWageCents"),
-        cashTipCents: sum("cashTipCents"), nonCashTipCents: sum("nonCashTipCents"),
-        cashIncomeCents: this.safeNumber(BigInt(sum("cashIncomeCents")) + handoffNet), nonCashIncomeCents: sum("nonCashIncomeCents"),
-        totalIncomeCents: query.paymentScope === "CASH"
-          ? this.safeNumber(BigInt(sum("cashIncomeCents")) + handoffNet)
-          : query.paymentScope === "NON_CASH"
-            ? sum("nonCashIncomeCents")
-            : this.safeNumber(BigInt(sum("totalIncomeCents")) + handoffNet),
-      },
-      records,
-      ...(handoffEarnings.length ? { handoffEarnings } : {}),
-      generatedAt: new Date().toISOString(),
-    };
-  }
-
-  private includeRecord(record: { cashServiceCents: number; nonCashServiceCents: number; cashTipCents: number; nonCashTipCents: number; cashIncomeCents: number; nonCashIncomeCents: number }, scope: EmployeeSettlementPaymentScope) {
-    if (scope === "ALL") return true;
-    if (scope === "CASH") return record.cashServiceCents !== 0 || record.cashTipCents !== 0 || record.cashIncomeCents !== 0;
-    return record.nonCashServiceCents !== 0 || record.nonCashTipCents !== 0 || record.nonCashIncomeCents !== 0;
-  }
-
-  private safeNumber(value: bigint) {
-    const number = Number(value);
-    if (!Number.isSafeInteger(number)) throw new BadRequestException({ code: "MONEY_OUT_OF_RANGE", messageZh: "结算金额超出系统允许范围" });
-    return number;
+    return buildSettlementStatement(storeId, { ...member, storeName: member.store.name, storeTimezone: member.store.timezone },
+      query, rows, handoffGroups?.get(member.id)?.entries ?? [], new Date().toISOString(), (_status, code, messageZh, latestResource) => {
+        throw new BadRequestException({ code, messageZh, ...(latestResource && { latestResource }) });
+      });
   }
 
   private async assertAgentReady(storeId: string, client: Prisma.TransactionClient = this.prisma) {

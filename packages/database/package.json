@@ -1,6 +1,6 @@
 {
   "name": "@massage-note/database",
-  "version": "1.82.1",
+  "version": "2.0.0",
   "private": true,
   "exports": {
     ".": {

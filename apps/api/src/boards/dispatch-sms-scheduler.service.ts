@@ -1,7 +1,7 @@
 import { dateAtUtc } from "../common/utc-date.js";
 import { activeDispatchRule } from "../stores/dispatch-rules.js";
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
-import { dailyRankingText } from "@massage-note/domain";
+import { dispatchSmsText } from "./dispatch-sms-text.js";
 import { lockBusinessDay } from "../common/business-day-lock.js";
 import { dispatchSmsClock } from "../common/dispatch-sms-time.js";
 import { PrismaService } from "../database/prisma.service.js";
@@ -76,20 +76,14 @@ export class DispatchSmsScheduler implements OnModuleInit, OnModuleDestroy {
                 id: true, rankedAt: true, rankingPending: true,
                 rows: {
                   where: { isHidden: false },
-                  orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+                  orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
                   select: { isHidden: true, membership: { select: { displayName: true } } },
                 },
               },
             });
             const ready = prepared?.rankingReady ?? (board && !board.rankingPending &&
               (board.rankedAt !== null || await this.boards.hasManualDispatchOrder(tx, store.id, board.id)));
-            const body = ready && board
-              ? board.rows.length === 0
-                ? `${clock.targetDate}排工顺序\n明日暂无排工`
-                : dailyRankingText(clock.targetDate, board.rows.map(row => ({
-                  ...row, membership: { displayName: row.membership.displayName.replace(/[\u0000-\u001f\u0085\u2028\u2029]+/gu, " ").trim() },
-                })))
-              : null;
+            const body = ready && board ? dispatchSmsText(clock.targetDate, board.rows.map(row => row.membership.displayName)) : null;
             const tooLong = body !== null && Buffer.byteLength(body) > 4096;
             await tx.dispatchSmsDelivery.create({
               data: {

@@ -3,14 +3,16 @@ import worker from "../src/worker";
 
 type Env = Parameters<typeof worker.fetch>[1];
 
-function run(path: string, options: RequestInit = {}) {
+function run(path: string, options: RequestInit = {}, database: Env["DB"] = {} as Env["DB"]) {
   const fetchAsset = vi.fn(async (request: Request) => {
     const { pathname } = new URL(request.url);
     return new Response(request.method === "HEAD" ? null : pathname, { status: pathname.endsWith("/missing.html") ? 404 : 200 });
   });
   const assets = { fetch: fetchAsset } as unknown as Env["ASSETS"];
   const rateLimit = { getByName: () => ({ fetch: async () => new Response(null, { status: 204 }) }) } as unknown as Env["RATE_LIMIT"];
-  const response = worker.fetch(new Request(`https://example.test${path}`, options), { ASSETS: assets, DB: {} as Env["DB"], RATE_LIMIT: rateLimit });
+  const response = worker.fetch(new Request(`https://example.test${path}`, options), {
+    ASSETS: assets, DB: database, RATE_LIMIT: rateLimit, CLOSING_SCHEDULER: {} as Env["CLOSING_SCHEDULER"],
+  });
   return { response, fetchAsset };
 }
 
@@ -39,13 +41,71 @@ describe("Cloudflare document routing", () => {
     expect(await html.text()).toBe("/_mn-pages/zh-CN/404.html");
   });
 
-  it("blocks direct access to hidden documents and keeps unfinished API routes out of the static fallback", async () => {
+  it("blocks direct access to hidden documents and keeps API routes out of the static fallback", async () => {
     const direct = run("/_mn-pages/en-US/login.html");
     expect((await direct.response).status).toBe(404);
     expect(direct.fetchAsset).not.toHaveBeenCalled();
-    const unsupported = run("/api/v1/stores", { method: "POST" });
-    expect((await unsupported.response).status).toBe(404);
-    expect(unsupported.fetchAsset).not.toHaveBeenCalled();
-    expect((await run("/api/v1/health/ready").response).status).toBe(503);
+    const unknown = run("/api/v1/stores/10000000-0000-4000-8000-000000000001/unknown", { method: "POST", headers: { Origin: "https://example.test" } });
+    expect((await unknown.response).status).toBe(404);
+    expect(unknown.fetchAsset).not.toHaveBeenCalled();
+    const forged = run("/api/v1/stores/10000000-0000-4000-8000-000000000001/data/import/preview", { method: "POST" });
+    expect((await forged.response).status).toBe(403);
+    expect(forged.fetchAsset).not.toHaveBeenCalled();
+  });
+
+  it("serves the recovery tool's public information page at its approved path", async () => {
+    const redirect = await run("/backup-info").response;
+    expect(redirect.status).toBe(308);
+    expect(redirect.headers.get("Location")).toBe("https://example.test/backup-info/");
+    const index = run("/backup-info/", { headers: { Cookie: "massage_note_locale=en-US" } });
+    expect(await (await index.response).text()).toBe("/backup-info/index.html");
+    expect(index.fetchAsset.mock.calls[0]?.[0].headers.has("Cookie")).toBe(false);
+  });
+
+  it("reports readiness from the database", async () => {
+    const unavailable = await run("/api/v1/health/ready").response;
+    expect(unavailable.status).toBe(503);
+    expect(await unavailable.json()).toMatchObject({ code: "DATABASE_NOT_READY" });
+    const database = { prepare: () => ({ first: async () => ({ 1: 1 }) }) } as unknown as Env["DB"];
+    const ready = await run("/api/v1/health/ready", {}, database).response;
+    expect(ready.status).toBe(200);
+    expect(await ready.json()).toMatchObject({ status: "ready", service: "massage-note-api", database: "ok" });
+    expect(ready.headers.get("Cache-Control")).toBe("no-cache");
+  });
+});
+
+describe("Cloudflare auth entry points", () => {
+  it("sets a ten-minute CSRF cookie that matches the response token", async () => {
+    const response = await run("/api/v1/auth/csrf").response;
+    const { csrfToken } = await response.json<{ csrfToken: string }>();
+    expect(csrfToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(response.headers.get("Set-Cookie")).toContain(`massage_csrf=${csrfToken}; Max-Age=600; Path=/`);
+    expect(response.headers.get("Set-Cookie")).toContain("Secure; SameSite=Lax");
+  });
+
+  it("queries account status using the normalized phone without returning the password hash", async () => {
+    const first = vi.fn(async () => ({ hasPassword: 1 }));
+    const bind = vi.fn(() => ({ first }));
+    const prepare = vi.fn(() => ({ bind }));
+    const database = { prepare } as unknown as Env["DB"];
+    const response = await run("/api/v1/auth/account-status", {
+      method: "POST", body: JSON.stringify({ phoneE164: "+15551234567" }),
+      headers: { "Content-Type": "application/json", Origin: "https://example.test" },
+    }, database).response;
+    expect(response.status).toBe(201);
+    expect(bind).toHaveBeenCalledWith("+15551234567");
+    expect(await response.json()).toEqual({ exists: true, hasPassword: true });
+  });
+
+  it("rejects a forged origin before reading the database or expiring the session", async () => {
+    const response = await run("/api/v1/auth/session", {
+      method: "DELETE", headers: { Origin: "https://elsewhere.test", "X-Request-Id": "test-request-0001" },
+    }).response;
+    expect(response.status).toBe(403);
+    expect(response.headers.get("Set-Cookie")).toBeNull();
+    expect(await response.json()).toMatchObject({ code: "CSRF_ORIGIN_REJECTED", requestId: "test-request-0001" });
+    const valid = await run("/api/v1/auth/session", { method: "DELETE", headers: { Origin: "https://example.test" } }).response;
+    expect(await valid.json()).toEqual({ authenticated: false });
+    expect(valid.headers.get("Set-Cookie")).toContain("massage_note_session=; Path=/");
   });
 });

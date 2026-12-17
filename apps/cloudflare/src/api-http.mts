@@ -1,0 +1,151 @@
+import { jsonSafeInteger } from "../../api/src/common/json-money.ts";
+
+const bodyLimit = 100 * 1024;
+
+export class ApiHttpError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly fieldErrors: Record<string, string[]> | undefined;
+  readonly latestResource: object | undefined;
+
+  constructor(status: number, code: string, message: string, fieldErrors?: Record<string, string[]>, latestResource?: object) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.fieldErrors = fieldErrors;
+    this.latestResource = latestResource;
+  }
+}
+
+export interface ApiContext {
+  request: Request;
+  requestId: string;
+  params: Readonly<Record<string, string | undefined>>;
+  database: D1Database;
+  sessionCookieName: string;
+  webOrigin?: string | undefined;
+  realtime?: DurableObjectNamespace | undefined;
+  notifyStore?: ((storeId: string) => void) | undefined;
+  authProcessor?: DurableObjectNamespace | undefined;
+  dispatchRotationStoreId?: string | undefined;
+  deviceTime?: { timezone: string; now: Date } | undefined;
+  /** Set only by `invokeApiRoute` for a caller the server already authenticated. Never read from a request. */
+  trustedIdentity?: { uid: string } | undefined;
+  /**
+   * Set only by `invokeApiRoute` for the WeChat work bot: the route acts as the bound member (NAS `WorkBotAccess`), even
+   * when that member has no login account. Never read from a request.
+   */
+  trustedWorkBot?: TrustedWorkBot | undefined;
+  /** Secrets and configuration for the AI gateway, the LangBot integration and similar optional services. */
+  env?: Readonly<Record<string, unknown>> | undefined;
+}
+
+export interface TrustedWorkBot {
+  bindingId: string;
+  membershipId: string;
+  storeId: string;
+}
+
+export type ApiHandler = (context: ApiContext) => Response | Promise<Response>;
+
+export function readDeviceTime(request: Request) {
+  const timezone = request.headers.get("X-Device-Timezone");
+  const instant = request.headers.get("X-Device-Time");
+  if (!timezone && !instant) return undefined;
+  const invalid = () => new ApiHttpError(400, "HTTP_400", "设备日期或时区无效");
+  if (!timezone || !instant || !/^\d{4}-\d{2}-\d{2}T/.test(instant)) throw invalid();
+  const now = new Date(instant);
+  if (!Number.isFinite(now.getTime())) throw invalid();
+  try { new Intl.DateTimeFormat("en", { timeZone: timezone }).format(now); }
+  catch { throw invalid(); }
+  return { timezone, now };
+}
+
+function paramValues(params: URLSearchParams): Record<string, unknown> {
+  return Object.fromEntries(Array.from(new Set(params.keys()), key => {
+    const values = params.getAll(key);
+    return [key, values.length === 1 ? values[0] : values];
+  }));
+}
+
+export function readQuery(request: Request) {
+  return paramValues(new URL(request.url).searchParams);
+}
+
+export function validate<T>(result: { success: true; data: T } | { success: false; error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> } }): T {
+  if (result.success) return result.data;
+  const fields: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
+  for (const issue of result.error.issues) {
+    const path = issue.path.length ? issue.path.map(String).join(".") : "_form";
+    (fields[path] ??= []).push(issue.message);
+  }
+  throw new ApiHttpError(400, "VALIDATION_FAILED", "请检查填写内容后重试", fields);
+}
+
+function oversized(): ApiHttpError {
+  return new ApiHttpError(413, "REQUEST_BODY_TOO_LARGE", "请求文件过大，导入文件不能超过 50 MiB");
+}
+
+export async function readForm(request: Request): Promise<Record<string, unknown>> {
+  const contentType = request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
+  if (contentType !== "application/json" && contentType !== "application/x-www-form-urlencoded") return {};
+  if (Number(request.headers.get("Content-Length")) > bodyLimit) throw oversized();
+  if (!request.body) return {};
+
+  const reader = request.body.getReader();
+  const bytes = new Uint8Array(bodyLimit);
+  let length = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value.byteLength + length > bodyLimit) {
+        await reader.cancel();
+        throw oversized();
+      }
+      bytes.set(value, length);
+      length += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (length === 0) return {};
+  const text = new TextDecoder().decode(bytes.subarray(0, length));
+  if (contentType === "application/x-www-form-urlencoded") {
+    return paramValues(new URLSearchParams(text));
+  }
+  try {
+    const value: unknown = JSON.parse(text);
+    if (!value || typeof value !== "object") throw new Error("Expected a JSON object or array");
+    return value as Record<string, unknown>;
+  } catch {
+    throw new ApiHttpError(400, "INVALID_JSON_BODY", "请求内容格式不正确，请检查 JSON 文件");
+  }
+}
+
+export function apiResponse(value: object, status: number, headers?: HeadersInit) {
+  return apiJsonResponse(serializeApiJson(value), status, headers);
+}
+
+export function serializeApiJson(value: object) {
+  return JSON.stringify(value, (_key, field: unknown) => typeof field === "bigint" ? jsonSafeInteger(field) : field);
+}
+
+export function apiJsonResponse(body: string, status: number, headers?: HeadersInit) {
+  const outputHeaders = new Headers(headers);
+  outputHeaders.set("Content-Type", "application/json");
+  return new Response(body, { status, headers: outputHeaders });
+}
+
+export function apiError(error: unknown, requestId: string) {
+  if (error instanceof ApiHttpError) {
+    try {
+      return apiResponse({ code: error.code, messageZh: error.message, requestId,
+        ...(error.fieldErrors && { fieldErrors: error.fieldErrors }),
+        ...(error.latestResource && { latestResource: error.latestResource }) }, error.status);
+    } catch {
+      // An out-of-range resource must never leak rounded values in an error response.
+    }
+  }
+  return apiResponse({ code: "HTTP_500", messageZh: "系统暂时出现问题，请稍后再试", requestId }, 500);
+}

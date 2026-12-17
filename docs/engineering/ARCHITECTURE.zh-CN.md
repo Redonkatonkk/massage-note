@@ -2,7 +2,7 @@
 
 **[English](ARCHITECTURE.md)** | **简体中文**
 
-> 状态：与 `1.82.1` 代码结构核对。
+> 状态：与 `2.0.0` 代码结构核对。
 
 Massage note 是一个 pnpm workspace 管理的 TypeScript 模块化单体。Web、API 和共享包在同一仓库开发与测试，生产可以按 Web/API 双容器运行，也可以在群晖单镜像中同时运行。
 
@@ -172,12 +172,17 @@ Web 表单
 
 | 场景 | 形态 |
 | --- | --- |
+| 生产 | Cloudflare Workers 免费版：一个 Worker 按语言提供静态 Web，并在 D1 上提供 `/api/v1`；会话、限流、实时事件和定时任务由 Durable Objects 负责，见 [Cloudflare 生产环境](../operations/CLOUDFLARE.zh-CN.md) |
 | 本地开发 | Next.js `:3000` + NestJS `:4000` + Docker PostgreSQL/Redis |
 | 普通生产 Compose | 独立 `web` 与 `api` 容器，端口只绑定 loopback |
-| 群晖 | 一个 `nas` 应用镜像同时启动 Web/API；Next.js 把 `/api/*` 代理到容器内 API |
+| 群晖（回退） | 一个 `nas` 应用镜像同时启动 Web/API；Next.js 把 `/api/*` 代理到容器内 API |
 | 固定 Mac | LaunchAgent 只向 NAS 发出 HTTPS 请求并复核发送租约；通过 LaunchServices 以同一个 FDA 授权的无界面 App 身份暂存、读取已验证的 PNG/JPEG，并在 App 内执行随包 AppleScript 静默发送附件；App 仅读取精确任务的本机发送状态元数据；本地 started/submitted/accepted 检查点及领取时间保护回执中断、待确认恢复与失败退避，不模拟界面操作 |
 
 数据库迁移在应用启动前由一次性 `migrate` 服务执行，随后 `harden` 服务收紧应用账号权限。CI 在每次 push/PR 执行版本与本地文档链接检查、工具测试、类型检查、单元测试、数据库/API 集成测试和生产构建；`main` 验证成功后再发布 `linux/amd64` NAS 镜像。
+
+## Cloudflare Worker
+
+`apps/cloudflare` 为 D1 实现了全部 NestJS 路由。它复用 `packages/domain`、`packages/contracts` 以及从 API 服务中抽出的纯函数 `*-values.ts` 模块，所以定价、提成、日结、现金交接和工资共用同一套计算。每次写入是一个 D1 batch（一个事务），包含营业数据、审计和 outbox、幂等回执，以及版本、成员身份和写入闸门的 SQL 前置条件；任一条件不满足即整批中止。金额以文本跨越 D1 边界，再转为 `bigint`。读取只用少量批量查询，以满足免费版每个请求 10 ms CPU 和 50 次查询的限制。AI 店铺操作和记工机器人通过 `invokeApiRoute` 调用其他路由，保留各路由的检查。双后端测试在相同数据上比较两套实现的完整 JSON 响应，CI 强制路由一致。保留原因：NestJS API 仍是开发参考实现和 NAS 回退，Worker 必须保持忠实移植。
 
 ## 修改位置速查
 

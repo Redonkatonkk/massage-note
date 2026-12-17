@@ -49,6 +49,19 @@ export async function cashSettlementSettingsOn(
     select: { action: true, createdAt: true, businessDate: true, beforeJson: true, afterJson: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
+  return cashSettlementSettingsFromAudit(audits, businessDate, current);
+}
+
+interface CashSettingsAudit {
+  action: string;
+  createdAt: Date | string;
+  businessDate: Date | string | null;
+  beforeJson: Prisma.JsonValue;
+  afterJson: Prisma.JsonValue;
+}
+
+export function cashSettlementSettingsFromAudit(audits: CashSettingsAudit[], businessDate: string,
+  current: CashSettlementSettings & { timezone: string }): CashSettlementSettings {
   let earliest: { date: string; version: number; settings: CashSettlementSettings } | undefined;
   for (const audit of audits) {
     // An import replaces the target's business data and its settings baseline.
@@ -56,7 +69,7 @@ export async function cashSettlementSettingsOn(
     const before = settingsSnapshot(audit.beforeJson);
     const after = settingsSnapshot(audit.afterJson);
     if (!before || !after || !cashSettlementSettingsChanged(before.settings, after.settings)) continue;
-    const date = audit.businessDate ? dateOnly(audit.businessDate)
+    const date = audit.businessDate ? dateOnly(new Date(audit.businessDate))
       : businessDateFor({ startAt: audit.createdAt, timezone: after.timezone ?? current.timezone });
     if (date <= businessDate) continue;
     const version = after.version ?? 0;

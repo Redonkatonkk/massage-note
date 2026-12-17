@@ -5,15 +5,15 @@ import { businessDateFor, deviceNow } from "../common/device-time.js";
 import { workBotAvailability } from "./work-bot-availability.js";
 import { workBotStartTime } from "./work-bot-start-time.js";
 import { parseRequest } from "../common/zod-request.js";
-import { z } from "zod";
 import { workBotParsedIntentSchema } from "@massage-note/contracts";
 import { WorkBotAccess } from "./work-bot-access.js";
 import { workBotDateRange } from "./work-bot-query.js";
 import { formatWorkBotMoney, formatWorkBotTime, parseWorkBotDollars } from "./work-bot-format.js";
+import { WORK_BOT_DELEGATED_SENDER_PREFIX, WORK_BOT_HELP_REPLY, workBotCommandKey, workBotIntegrationActorId, workBotManagementChanges } from "./work-bot-values.js";
 import { WorkRecordsService } from "../work-records/work-records.service.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { updateWorkRecordSchema, confirmPaymentSchema } from "@massage-note/contracts";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import {
   BadRequestException,
   ConflictException,
@@ -49,7 +49,7 @@ import {
   parseWorkBotMessage,
   parsedIntentAppearsInRawText,
 } from "./work-bot.parser.js";
-import { previewOutcome, workBotConfirmation, workBotFingerprint, workBotPreviewSchema, workBotReviewMs, type WorkBotActionReview } from "./work-bot-review.js";
+import { previewOutcome, workBotConfirmation, workBotFingerprint, workBotManagementSchema, workBotPreviewSchema, workBotReviewMs, type WorkBotActionReview } from "./work-bot-review.js";
 
 interface WorkBotReply {
   outcome: string;
@@ -81,8 +81,8 @@ type InternalWorkBotInput = WorkBotEventInput & {
 type WorkAction = Extract<WorkBotParsedIntent, { kind: "START" | "FINISH" | "ADJUST" | "MANAGE" }>;
 type WorkChange = WorkAction | Extract<WorkBotParsedIntent, { kind: "BATCH" }>;
 
-const HELP_REPLY = "支持记工和查账：最近 15 天折后大费列表；查询结果含记录编号，可按编号修改、付款、删除和恢复；高亮/取消高亮；折扣和加项添加/移除。示例：绑定店铺 123456、绑定 张三、大力 90、Jessie 脚 30、Lily 下了，收 75/15卡，评论；Lily 加热石；Lily 加评论折扣。信息不完整时不会写账。";
-const DELEGATED_SENDER_PREFIX = "__massage_note_delegated__:";
+const HELP_REPLY = WORK_BOT_HELP_REPLY;
+const DELEGATED_SENDER_PREFIX = WORK_BOT_DELEGATED_SENDER_PREFIX;
 
 @Injectable()
 export class WorkBotService {
@@ -124,7 +124,7 @@ export class WorkBotService {
           deletedAt: null,
         },
         select: { id: true, displayName: true },
-        orderBy: [{ displayNameNormalized: "asc" }],
+        orderBy: [{ displayNameNormalized: "asc" }, { id: "asc" }],
       }),
       this.prisma.discountItem.findMany({ where: { storeId: group.storeId, isEnabled: true, deletedAt: null }, select: { name: true, shortName: true } }),
       this.prisma.addonItem.findMany({ where: { storeId: group.storeId, isEnabled: true, deletedAt: null }, select: { name: true, shortName: true } }),
@@ -137,7 +137,7 @@ export class WorkBotService {
       storeId: group.storeId,
       today: businessDateFor({ startAt: deviceNow(), timezone: group.store.timezone }),
       timezone: group.store.timezone,
-      managementSchema: z.toJSONSchema(workBotParsedIntentSchema),
+      managementSchema: workBotManagementSchema(),
       discounts, addons,
       instructions: group.store.workBotInstructions,
       storeName: group.store.name,
@@ -316,7 +316,7 @@ export class WorkBotService {
     const previous = await transaction.workBotOperation.findFirst({
       where: { platform: input.platform, botId: input.botId, groupId: input.groupId, senderId: input.senderId,
         outcome: previewOutcome, parsedJson: { path: ["code"], equals: command.code } },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
     const parsed = workBotPreviewSchema.safeParse(previous?.parsedJson);
     if (!previous || !parsed.success || parsed.data.expiresAt <= Date.now()) {
@@ -460,7 +460,7 @@ export class WorkBotService {
     const { group, binding } = context;
     const service = new WorkRecordsService(this.prisma, new WorkBotAccess(this.prisma, binding.id), new IdempotencyService(this.prisma)).withWorkBotAudit();
     const actor = { id: binding.membershipId } as User;
-    const key = `bot-${createHash("sha256").update(`${input.botId}:${input.groupId}:${input.messageId}`).digest("hex")}`;
+    const key = workBotCommandKey(input);
     const store = await this.requireStoreSettings(transaction, group.storeId);
     const employeeId = intent.create?.employeeMembershipId ?? intent.details?.employeeMembershipId;
     const serviceId = intent.create?.serviceItemId ?? intent.details?.serviceItemId;
@@ -542,35 +542,7 @@ export class WorkBotService {
   }
 
   private managementChanges(intent: Extract<WorkAction, { kind: "MANAGE" }>, employee?: string, service?: string): string {
-    const labels: Record<string, string> = {
-      employeeMembershipId: "员工", serviceItemId: "项目", startAt: "开始", endAt: "结束", businessDate: "营业日",
-      durationMinutes: "时长", serviceDurationMinutes: "项目时长", mainServiceAmountCents: "项目金额", mainServiceCommissionBps: "提成",
-      cashServiceCents: "现金大费", cardServiceCents: "刷卡大费", giftCardServiceCents: "礼卡大费",
-      cashTipCents: "现金小费", cardTipCents: "刷卡小费", giftCardTipCents: "礼卡小费", giftCardSerialNumber: "礼卡",
-      isPlaceholder: "占位", customerType: "客源", customService: "自定义项目", isHighlighted: "高亮", isDispatchExcluded: "排工时排除",
-      addons: "加项", discounts: "折扣", automaticDiscountSuppressed: "停用自动折扣", tipSettledManualFlag: "小费已结清",
-      largeFeeSettledManualFlag: "大费已结清", note: "备注", reason: "原因",
-    };
-    return Object.entries({ ...intent.create, ...intent.details, ...intent.payment, ...(intent.reason ? { reason: intent.reason } : {}) })
-      .filter(([field]) => field !== "servicePriceOptionId")
-      .map(([field, value]) => {
-        let shown = String(value);
-        if (field === "employeeMembershipId" && employee) shown = employee;
-        if (field === "serviceItemId" && service) shown = service;
-        if (typeof value === "number" && field.endsWith("Cents")) shown = formatWorkBotMoney(BigInt(value));
-        if (typeof value === "number" && field.endsWith("Bps")) shown = `${value / 100}%`;
-        if (typeof value === "boolean") shown = value ? "是" : "否";
-        if (value === null) shown = "清空";
-        if (Array.isArray(value)) shown = value.map(item => `${item.name} ${"amountCents" in item && item.amountCents != null ? formatWorkBotMoney(BigInt(item.amountCents)) : ""}`.trim()).join("、") || "清空";
-        if (field === "customService" && intent.create?.customService) {
-          const custom = intent.create.customService;
-          shown = `${custom.name} ${custom.durationMinutes} 分钟 ${formatWorkBotMoney(BigInt(custom.amountCents))}`;
-        } else if (field === "customService" && intent.details?.customService) {
-          const custom = intent.details.customService;
-          shown = `${custom.name} ${custom.durationMinutes} 分钟 ${formatWorkBotMoney(BigInt(custom.amountCents))}`;
-        }
-        return `${labels[field] ?? field} ${shown}`;
-      }).join("；");
+    return workBotManagementChanges(intent, employee, service);
   }
 
   async getSettings(actor: User, storeId: string) {
@@ -584,10 +556,10 @@ export class WorkBotService {
               membership: { select: { id: true, displayName: true, status: true } },
               activeWorkRecord: { select: { id: true, startAt: true, endAt: true, status: true } },
             },
-            orderBy: { updatedAt: "desc" },
+            orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
           },
         },
-        orderBy: { updatedAt: "desc" },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       }),
       this.prisma.workBotAlias.findMany({
         where: { storeId },
@@ -608,7 +580,7 @@ export class WorkBotService {
       this.prisma.workBotOperation.findMany({
         where: { storeId },
         include: { workRecord: { select: { id: true, businessDate: true } } },
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 100,
       }),
       this.prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { workBotInstructions: true, workBotInstructionsVersion: true } }),
@@ -754,7 +726,7 @@ export class WorkBotService {
     if (!group) return this.persistReply(transaction, input, intent, { outcome: "GROUP_NOT_BOUND", reply: "请先发送“绑定店铺 6位店铺代码”。" });
     const members = await transaction.storeMembership.findMany({ where: {
       storeId: group.storeId, status: "ACTIVE", deletedAt: null,
-    }, orderBy: { displayName: "asc" } });
+    }, orderBy: [{ displayName: "asc" }, { id: "asc" }] });
     const targetName = normalizeDisplayName(intent.memberName);
     const exact = members.filter((member) => member.displayNameNormalized === targetName);
     const fuzzy = exact.length ? exact : members.filter((member) => member.displayNameNormalized.includes(targetName) || targetName.includes(member.displayNameNormalized));
@@ -807,7 +779,7 @@ export class WorkBotService {
     if (intent.memberName) {
       const members = await transaction.storeMembership.findMany({ where: {
         storeId: group.storeId, status: "ACTIVE", deletedAt: null, isServiceProvider: true,
-      }, orderBy: { displayName: "asc" } });
+      }, orderBy: [{ displayName: "asc" }, { id: "asc" }] });
       const targetName = normalizeDisplayName(intent.memberName);
       const exact = members.filter((member) => member.displayNameNormalized === targetName);
       const fuzzy = exact.length ? exact : members.filter((member) => member.displayNameNormalized.includes(targetName) || targetName.includes(member.displayNameNormalized));
@@ -1027,7 +999,7 @@ export class WorkBotService {
     if (review) return review;
     const service = new WorkRecordsService(this.prisma, new WorkBotAccess(this.prisma, binding.id), new IdempotencyService(this.prisma)).withWorkBotAudit();
     const actor = { id: binding.membershipId } as User;
-    const key = `bot-${createHash("sha256").update(`${input.botId}:${input.groupId}:${input.messageId}`).digest("hex")}`;
+    const key = workBotCommandKey(input);
     const updated = await service.update(actor, group.storeId, record.id, parseRequest(updateWorkRecordSchema, details), key, requestId, transaction);
     if (intent.kind === "FINISH") {
       const cash = intent.paymentMethod === "CASH";
@@ -1162,14 +1134,14 @@ export class WorkBotService {
   private async resolveEmployeeDefaultCommission(transaction: Prisma.TransactionClient, storeId: string, membershipId: string, fallback: number | null, effectiveAt: Date) {
     const history = await transaction.employeeDefaultCommission.findFirst({ where: {
       storeId, membershipId, effectiveFrom: { lte: effectiveAt }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: effectiveAt } }],
-    }, orderBy: { effectiveFrom: "desc" }, select: { commissionBps: true } });
+    }, orderBy: [{ effectiveFrom: "desc" }, { id: "desc" }], select: { commissionBps: true } });
     return history?.commissionBps ?? fallback;
   }
 
   private async resolveEmployeeItemCommission(transaction: Prisma.TransactionClient, storeId: string, membershipId: string, itemId: string, effectiveAt: Date) {
     const history = await transaction.employeeItemCommission.findFirst({ where: {
       storeId, membershipId, itemType: "SERVICE", itemId, effectiveFrom: { lte: effectiveAt }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: effectiveAt } }],
-    }, orderBy: { effectiveFrom: "desc" }, select: { commissionBps: true } });
+    }, orderBy: [{ effectiveFrom: "desc" }, { id: "desc" }], select: { commissionBps: true } });
     return history?.commissionBps ?? null;
   }
 
@@ -1184,8 +1156,7 @@ export class WorkBotService {
   }
 
   private integrationActorId(secret: string): string {
-    const hex = createHash("sha256").update(`massage-note-work-bot:${secret}`).digest("hex").slice(0, 32);
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+    return workBotIntegrationActorId(secret);
   }
 
   private aliasNotFound(): never { throw new NotFoundException({ code: "WORK_BOT_ALIAS_NOT_FOUND", messageZh: "没有找到这个记工黑话" }); }

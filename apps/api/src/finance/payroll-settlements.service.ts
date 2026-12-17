@@ -24,7 +24,7 @@ import { IdempotencyService } from "../common/idempotency.service.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
-import { payrollPayoutHistory, payrollPayoutRulesOn } from "./payroll-payout-rules.js";
+import { hasConfiguredPayrollPeriod } from "./payroll-settlement-values.js";
 import { configuredPayoutDue } from "./settlement-payout-state.js";
 
 
@@ -70,10 +70,10 @@ export class PayrollSettlementsService {
             : { deletedAt: null }),
         },
         include: payrollInclude,
-        orderBy: [{ settlementDate: "desc" }, { createdAt: "desc" }],
+        orderBy: [{ settlementDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
         take: 1_000,
       }),
-      this.prisma.storeMembership.findMany({ where: { storeId }, select: { userId: true, displayName: true }, orderBy: { joinedAt: "desc" } }),
+      this.prisma.storeMembership.findMany({ where: { storeId }, select: { userId: true, displayName: true }, orderBy: [{ joinedAt: "desc" }, { id: "desc" }] }),
     ]);
     const names = new Map<string, string>();
     for (const item of actors) {
@@ -117,7 +117,7 @@ export class PayrollSettlementsService {
     ) {
       this.throwPayrollReadForbidden();
     }
-    const actors = await this.prisma.storeMembership.findMany({ where: { storeId, userId: { in: [settlement.createdBy, settlement.updatedBy] } }, select: { userId: true, displayName: true }, orderBy: { joinedAt: "desc" } });
+    const actors = await this.prisma.storeMembership.findMany({ where: { storeId, userId: { in: [settlement.createdBy, settlement.updatedBy] } }, select: { userId: true, displayName: true }, orderBy: [{ joinedAt: "desc" }, { id: "desc" }] });
     const names = new Map(
       actors.flatMap((item) =>
         item.userId ? [[item.userId, item.displayName] as const] : [],
@@ -503,14 +503,7 @@ export class PayrollSettlementsService {
 
   private assertLegacyPayrollPeriod(data: Prisma.JsonValue | null, periodStart: string, periodEnd: string,
     scope: EmployeeSettlementPaymentScope, type: EmployeeSettlementAmountType = "ALL") {
-    const history = payrollPayoutHistory(data);
-    const rules = [payrollPayoutRulesOn(history, periodStart), ...history
-      .filter(revision => revision.effectiveFrom > periodStart && revision.effectiveFrom <= periodEnd).map(revision => revision.rules)];
-    const hasConfiguredItem = rules.some(rule => rule && (
-      (scope !== "NON_CASH" && ((type !== "TIP" && rule.CASH_SERVICE) || (type !== "SERVICE" && rule.CASH_TIP))) ||
-      (scope !== "CASH" && ((type !== "TIP" && rule.NON_CASH_SERVICE) || (type !== "SERVICE" && rule.NON_CASH_TIP)))
-    ));
-    if (hasConfiguredItem) throw new ConflictException({ code: "PAYROLL_PAYOUT_PREVIEW_REQUIRED", messageZh: "所选项目有工资发放规则，请从上方区间结算单选择发放方式并登记" });
+    if (hasConfiguredPayrollPeriod(data, periodStart, periodEnd, scope, type)) throw new ConflictException({ code: "PAYROLL_PAYOUT_PREVIEW_REQUIRED", messageZh: "所选项目有工资发放规则，请从上方区间结算单选择发放方式并登记" });
   }
 
   private async assertPayoutBalance(tx: Prisma.TransactionClient, storeId: string, entry: {

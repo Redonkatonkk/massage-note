@@ -1,0 +1,858 @@
+{
+  "format": "massage-note-store",
+  "formatVersion": 1,
+  "appVersion": "1.82.20",
+  "mode": "full",
+  "exportedAt": "2026-12-16T22:28:40.033Z",
+  "source": {
+    "storeName": "PRIVATE_PERSON_7031 按摩店 🌿",
+    "storeCode": "385016",
+    "dateFrom": "2026-10-01",
+    "dateTo": "2026-10-01"
+  },
+  "data": {
+    "store": {
+      "id": "d625c02d-1dbc-4366-a470-f8699212efc4",
+      "storeCode": "385016",
+      "name": "PRIVATE_PERSON_7031 按摩店 🌿",
+      "workBotInstructions": "PRIVATE_PERSON_7031 说明",
+      "workBotInstructionsVersion": 1,
+      "timezone": "America/New_York",
+      "businessCutoffLocal": "22:00",
+      "globalCommissionBps": 5000,
+      "mondayThursdayAutoDiscountEnabled": true,
+      "mondayThursdayAutoDiscountThresholdCents": "12000",
+      "mondayThursdayAutoDiscountAmountCents": "500",
+      "giftCardAutoDiscountEnabled": false,
+      "giftCardAutoDiscountThresholdCents": "0",
+      "giftCardAutoDiscountBps": 0,
+      "cashSettlementEnabled": true,
+      "cashSettlementCycle": "MONTHLY",
+      "cashResetWeekday": 3,
+      "cashResetMonthDay": 15,
+      "cashResetAmountCents": "53102",
+      "payrollPayoutRules": [
+        {
+          "rules": {
+            "CASH_TIP": {
+              "checkBps": 0,
+              "cashTiming": "DAILY"
+            },
+            "CASH_SERVICE": {
+              "checkBps": 0,
+              "cashTiming": "DAILY"
+            },
+            "NON_CASH_TIP": {
+              "checkBps": 10000,
+              "cashTiming": "PERIOD"
+            },
+            "NON_CASH_SERVICE": {
+              "checkBps": 10000,
+              "cashTiming": "PERIOD"
+            }
+          },
+          "effectiveFrom": "2026-09-01"
+        }
+      ],
+      "automaticDispatchEnabled": false,
+      "excludeHighlightedFromDispatch": false,
+      "dispatchRuleId": null,
+      "weeklyDispatchJson": {
+        "friday": [],
+        "monday": [
+          "169d7048-9516-463a-af47-22325b7edef7",
+          "badf07d7-553a-432e-be2f-72f287ee85de"
+        ],
+        "sunday": [],
+        "tuesday": [],
+        "saturday": [],
+        "thursday": [
+          "badf07d7-553a-432e-be2f-72f287ee85de"
+        ],
+        "wednesday": []
+      },
+      "weeklyDispatchEffectiveFrom": "2026-10-01T00:00:00.000Z",
+      "nextGiftCardSerialNumber": 1001,
+      "closingDefaultLocale": "zh_CN",
+      "ownerMembershipId": "1cbbdc8e-8774-4881-8573-d5838d2d5135",
+      "status": "ACTIVE",
+      "version": 1,
+      "deletedAt": null,
+      "deletedBy": null,
+      "deleteReason": null,
+      "createdAt": "2026-12-16T22:28:39.230Z",
+      "updatedAt": "2026-12-16T22:28:39.262Z"
+    },
+    "tables": {
+      "storeMembership": [
+        {
+          "id": "169d7048-9516-463a-af47-22325b7edef7",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "userId": "3cd767d1-51ce-4f56-a5f8-0c00e93c3299",
+          "role": "EMPLOYEE",
+          "displayName": "PRIVATE_PERSON_7031",
+          "displayNameNormalized": "private_person_7031",
+          "isServiceProvider": true,
+          "employmentType": "PART_TIME",
+          "defaultCommissionBps": 6100,
+          "dailySettlementEnabled": true,
+          "closingDeliveryEnabled": true,
+          "closingDeliveryPhoneE164": "+12025550123",
+          "closingImageLocale": "en_US",
+          "status": "ACTIVE",
+          "joinedAt": "2026-12-16T22:28:39.260Z",
+          "leftAt": null,
+          "version": 1,
+          "deletedAt": null,
+          "deletedBy": null,
+          "deleteReason": null,
+          "createdAt": "2026-12-16T22:28:39.260Z",
+          "updatedAt": "2026-12-16T22:28:39.260Z"
+        },
+        {
+          "id": "1cbbdc8e-8774-4881-8573-d5838d2d5135",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "userId": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "role": "OWNER",
+          "displayName": "PRIVATE_PERSON_7031-owner",
+          "displayNameNormalized": "PRIVATE_PERSON_7031-owner",
+          "isServiceProvider": true,
+          "employmentType": "FULL_TIME",
+          "defaultCommissionBps": null,
+          "dailySettlementEnabled": false,
+          "closingDeliveryEnabled": false,
+          "closingDeliveryPhoneE164": null,
+          "closingImageLocale": null,
+          "status": "ACTIVE",
+          "joinedAt": "2026-12-16T22:28:39.244Z",
+          "leftAt": null,
+          "version": 1,
+          "deletedAt": null,
+          "deletedBy": null,
+          "deleteReason": null,
+          "createdAt": "2026-12-16T22:28:39.244Z",
+          "updatedAt": "2026-12-16T22:28:39.244Z"
+        },
+        {
+          "id": "2c5e8166-7064-48ac-96c6-73f09ab22d9f",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "userId": null,
+          "role": "EMPLOYEE",
+          "displayName": "Former",
+          "displayNameNormalized": "former",
+          "isServiceProvider": true,
+          "employmentType": null,
+          "defaultCommissionBps": null,
+          "dailySettlementEnabled": false,
+          "closingDeliveryEnabled": false,
+          "closingDeliveryPhoneE164": null,
+          "closingImageLocale": null,
+          "status": "INACTIVE",
+          "joinedAt": "2026-12-16T22:28:39.260Z",
+          "leftAt": "2026-10-01T00:00:00.000Z",
+          "version": 1,
+          "deletedAt": "2026-10-01T00:00:00.000Z",
+          "deletedBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "deleteReason": "left",
+          "createdAt": "2026-12-16T22:28:39.260Z",
+          "updatedAt": "2026-12-16T22:28:39.260Z"
+        },
+        {
+          "id": "7768935d-114e-4371-b062-d963b8f0611e",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "userId": "ef72f203-28f3-4569-8e2a-1525a287ae3c",
+          "role": "MANAGER",
+          "displayName": "PRIVATE_PERSON_7031-manager",
+          "displayNameNormalized": "PRIVATE_PERSON_7031-manager",
+          "isServiceProvider": true,
+          "employmentType": null,
+          "defaultCommissionBps": null,
+          "dailySettlementEnabled": false,
+          "closingDeliveryEnabled": false,
+          "closingDeliveryPhoneE164": null,
+          "closingImageLocale": null,
+          "status": "ACTIVE",
+          "joinedAt": "2026-12-16T22:28:39.260Z",
+          "leftAt": null,
+          "version": 1,
+          "deletedAt": null,
+          "deletedBy": null,
+          "deleteReason": null,
+          "createdAt": "2026-12-16T22:28:39.260Z",
+          "updatedAt": "2026-12-16T22:28:39.260Z"
+        },
+        {
+          "id": "badf07d7-553a-432e-be2f-72f287ee85de",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "userId": null,
+          "role": "EMPLOYEE",
+          "displayName": "第二位 员工",
+          "displayNameNormalized": "第二位 员工",
+          "isServiceProvider": true,
+          "employmentType": "FULL_TIME",
+          "defaultCommissionBps": null,
+          "dailySettlementEnabled": false,
+          "closingDeliveryEnabled": false,
+          "closingDeliveryPhoneE164": null,
+          "closingImageLocale": null,
+          "status": "ACTIVE",
+          "joinedAt": "2026-12-16T22:28:39.260Z",
+          "leftAt": null,
+          "version": 1,
+          "deletedAt": null,
+          "deletedBy": null,
+          "deleteReason": null,
+          "createdAt": "2026-12-16T22:28:39.260Z",
+          "updatedAt": "2026-12-16T22:28:39.260Z"
+        }
+      ],
+      "serviceItem": [
+        {
+          "id": "4036f5af-c8e0-4393-80cd-5c9e648eea1c",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "fullName": "PRIVATE_PERSON_7031",
+          "shortName": "PRIVATE_PERSON_7031",
+          "durationMinutes": 60,
+          "priceCents": "10000",
+          "defaultCommissionBps": null,
+          "position": 0,
+          "isEnabled": true,
+          "version": 1,
+          "deletedAt": null,
+          "deletedBy": null,
+          "deleteReason": null,
+          "createdAt": "2026-12-16T22:28:39.263Z",
+          "updatedAt": "2026-12-16T22:28:39.263Z"
+        }
+      ],
+      "serviceItemPriceOption": [
+        {
+          "id": "0c2cde73-5f12-4db8-a5ab-524a54e93664",
+          "serviceItemId": "4036f5af-c8e0-4393-80cd-5c9e648eea1c",
+          "durationMinutes": 60,
+          "priceCents": "10000",
+          "priceOptionLabel": "Weekday",
+          "automaticDiscountAmountCents": "700",
+          "automaticDiscountRateBps": null,
+          "position": 0,
+          "createdAt": "2026-12-16T22:28:39.264Z",
+          "updatedAt": "2026-12-16T22:28:39.264Z"
+        }
+      ],
+      "addonItem": [
+        {
+          "id": "cd057a77-15e5-4b96-80eb-69bcc8fcc8fc",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "name": "PRIVATE_PERSON_7031-addon",
+          "shortName": "PRIVATE_PERSON_7031-addon",
+          "amountCents": "2000",
+          "durationMinutes": 15,
+          "defaultCommissionBps": null,
+          "position": 0,
+          "isEnabled": true,
+          "version": 1,
+          "deletedAt": null,
+          "deletedBy": null,
+          "deleteReason": null,
+          "createdAt": "2026-12-16T22:28:39.266Z",
+          "updatedAt": "2026-12-16T22:28:39.266Z"
+        }
+      ],
+      "discountItem": [
+        {
+          "id": "b9fbd826-70ea-4e5c-bb8c-5b9d87e0f75d",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "name": "PRIVATE_PERSON_7031-discount",
+          "shortName": "PRIVATE_PERSON_7031-discount",
+          "amountCents": "1000",
+          "rateBps": null,
+          "position": 0,
+          "isEnabled": false,
+          "version": 1,
+          "deletedAt": null,
+          "deletedBy": null,
+          "deleteReason": null,
+          "createdAt": "2026-12-16T22:28:39.267Z",
+          "updatedAt": "2026-12-16T22:28:39.267Z"
+        }
+      ],
+      "employeeDefaultCommission": [
+        {
+          "id": "93f5444b-547f-434e-b94b-ede384c01a31",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "membershipId": "169d7048-9516-463a-af47-22325b7edef7",
+          "commissionBps": 6000,
+          "effectiveFrom": "2026-10-01T00:00:00.000Z",
+          "effectiveTo": null,
+          "createdBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "createdAt": "2026-12-16T22:28:39.268Z"
+        }
+      ],
+      "employeeItemCommission": [
+        {
+          "id": "427ef9ae-9e4f-4dfc-aa74-f4a4e9cd964a",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "membershipId": "169d7048-9516-463a-af47-22325b7edef7",
+          "itemType": "SERVICE",
+          "itemId": "4036f5af-c8e0-4393-80cd-5c9e648eea1c",
+          "commissionBps": 5500,
+          "effectiveFrom": "2026-10-01T00:00:00.000Z",
+          "effectiveTo": null,
+          "createdBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "createdAt": "2026-12-16T22:28:39.269Z"
+        },
+        {
+          "id": "a56596b7-0b4f-4616-a75f-b34ab7b050ca",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "membershipId": "169d7048-9516-463a-af47-22325b7edef7",
+          "itemType": "ADDON",
+          "itemId": "cd057a77-15e5-4b96-80eb-69bcc8fcc8fc",
+          "commissionBps": 4000,
+          "effectiveFrom": "2026-10-01T00:00:00.000Z",
+          "effectiveTo": null,
+          "createdBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "createdAt": "2026-12-16T22:28:39.270Z"
+        }
+      ],
+      "shift": [
+        {
+          "id": "d167c883-da33-4437-a87a-06e86b2d5f6d",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "membershipId": "169d7048-9516-463a-af47-22325b7edef7",
+          "businessDate": "2026-10-01T00:00:00.000Z",
+          "clockInAt": "2026-10-01T00:00:00.000Z",
+          "clockOutAt": "2026-10-01T01:00:00.123Z",
+          "createdBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "updatedBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "version": 1,
+          "createdAt": "2026-12-16T22:28:39.271Z",
+          "updatedAt": "2026-12-16T22:28:39.271Z"
+        }
+      ],
+      "dailyBoard": [
+        {
+          "id": "a6f8d1d3-7a9b-4220-88ad-9536b57b32aa",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "businessDate": "2026-10-01T00:00:00.000Z",
+          "version": 1,
+          "rankedAt": "2026-10-01T00:00:00.000Z",
+          "weeklyDispatchAppliedAt": null,
+          "rankingExplanation": {
+            "entries": [
+              {
+                "nested": {
+                  "a": null,
+                  "b": [
+                    1,
+                    2.5,
+                    -3
+                  ]
+                },
+                "position": 1,
+                "displayName": "PRIVATE_PERSON_7031",
+                "membershipId": "169d7048-9516-463a-af47-22325b7edef7"
+              }
+            ],
+            "generatedAt": "2026-10-01T00:00:00.000Z",
+            "schemaVersion": 1
+          },
+          "fullTimeOrder": [
+            "badf07d7-553a-432e-be2f-72f287ee85de"
+          ],
+          "fullTimeOrderOverride": [
+            "badf07d7-553a-432e-be2f-72f287ee85de"
+          ],
+          "rankingPending": true,
+          "createdAt": "2026-12-16T22:28:39.272Z",
+          "updatedAt": "2026-12-16T22:28:39.272Z"
+        }
+      ],
+      "dailyEmployeeRow": [
+        {
+          "id": "9670c311-ba19-412f-a7ea-e94812a7f94b",
+          "boardId": "a6f8d1d3-7a9b-4220-88ad-9536b57b32aa",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "membershipId": "169d7048-9516-463a-af47-22325b7edef7",
+          "position": "0.0000000001",
+          "isHidden": false,
+          "addedBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "version": 1,
+          "createdAt": "2026-12-16T22:28:39.273Z",
+          "updatedAt": "2026-12-16T22:28:39.273Z"
+        },
+        {
+          "id": "ba494298-a0d4-48d0-bd97-fad829b58e63",
+          "boardId": "a6f8d1d3-7a9b-4220-88ad-9536b57b32aa",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "membershipId": "badf07d7-553a-432e-be2f-72f287ee85de",
+          "position": "-2.5",
+          "isHidden": true,
+          "addedBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "version": 1,
+          "createdAt": "2026-12-16T22:28:39.275Z",
+          "updatedAt": "2026-12-16T22:28:39.275Z"
+        },
+        {
+          "id": "ed39bd56-a1ca-4a85-9158-d35689273f98",
+          "boardId": "a6f8d1d3-7a9b-4220-88ad-9536b57b32aa",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "membershipId": "1cbbdc8e-8774-4881-8573-d5838d2d5135",
+          "position": "1234567890.0000000009",
+          "isHidden": false,
+          "addedBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "version": 1,
+          "createdAt": "2026-12-16T22:28:39.275Z",
+          "updatedAt": "2026-12-16T22:28:39.275Z"
+        }
+      ],
+      "workRecord": [
+        {
+          "id": "792b67a9-d8cc-4dc0-91e1-fa4267015a31",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "employeeMembershipId": "169d7048-9516-463a-af47-22325b7edef7",
+          "businessDate": "2026-10-01T00:00:00.000Z",
+          "storeTimezoneSnapshot": "America/New_York",
+          "businessCutoffSnapshot": "22:00",
+          "startAt": "2026-10-01T00:00:00.000Z",
+          "endAt": null,
+          "actualDurationMinutes": null,
+          "status": "CONFIRMED",
+          "customerType": "RETURNING",
+          "mainServiceAmountCents": "10000",
+          "addonTotalCents": "2000",
+          "grossFeeBaseCents": "12000",
+          "discountTotalCents": "1000",
+          "discountedFeePerformanceCents": "11000",
+          "cashServiceCents": "0",
+          "cardServiceCents": "0",
+          "giftCardSerialNumber": "PRIVATE_ONLINE_USER",
+          "giftCardIsOnline": true,
+          "giftCardServiceCents": "11000",
+          "cashTipCents": "0",
+          "cardTipCents": "0",
+          "giftCardTipCents": "0",
+          "totalTipCents": "0",
+          "actualServiceCollectedCents": "11000",
+          "customerTotalPaidCents": "11000",
+          "paymentDifferenceCents": "0",
+          "mainServiceWageCents": "5500",
+          "addonWageCents": "1000",
+          "totalLargeFeeWageCents": "6500",
+          "employeeTotalIncomeCents": "6500",
+          "cashAllocatedServiceWageCents": "0",
+          "cashAcquiredServiceWageCents": "0",
+          "cashWageShortfallCents": "0",
+          "tipSettledManualFlag": false,
+          "largeFeeSettledManualFlag": false,
+          "automaticDiscountSuppressed": false,
+          "isHighlighted": false,
+          "isDispatchExcluded": false,
+          "manualPriceFlag": false,
+          "handoffRecipientMembershipId": "7768935d-114e-4371-b062-d963b8f0611e",
+          "handoffAmountCents": "2501",
+          "handoffPaidBusinessDate": "2026-10-01T00:00:00.000Z",
+          "handoffFromDrawer": true,
+          "note": "PRIVATE_PERSON_7031 \"quoted\" \\ backslash",
+          "version": 1,
+          "deletedAt": null,
+          "deletedBy": null,
+          "deleteReason": null,
+          "createdBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "updatedBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "createdAt": "2026-12-16T22:28:39.276Z",
+          "updatedAt": "2026-12-16T22:28:39.276Z"
+        }
+      ],
+      "workRecordServiceSnapshot": [
+        {
+          "id": "5e5a870e-707b-4e8c-a475-f69cea6bfb1a",
+          "workRecordId": "792b67a9-d8cc-4dc0-91e1-fa4267015a31",
+          "sourceServiceItemId": "4036f5af-c8e0-4393-80cd-5c9e648eea1c",
+          "sourceServicePriceOptionId": null,
+          "priceOptionLabel": "Weekday",
+          "catalogPriceCents": "10000",
+          "isCustom": false,
+          "name": "PRIVATE_PERSON_7031",
+          "shortName": "PRIVATE_PERSON_7031",
+          "amountCents": "10000",
+          "durationMinutes": 60,
+          "automaticDiscountAmountCents": null,
+          "automaticDiscountRateBps": null,
+          "commissionBps": 5500,
+          "commissionSource": "EMPLOYEE_ITEM",
+          "wageCents": "5500"
+        }
+      ],
+      "workRecordAddonSnapshot": [
+        {
+          "id": "9ccb4a28-e0a1-4c5d-93c4-445786788809",
+          "workRecordId": "792b67a9-d8cc-4dc0-91e1-fa4267015a31",
+          "sourceAddonItemId": "cd057a77-15e5-4b96-80eb-69bcc8fcc8fc",
+          "isCustom": false,
+          "name": "PRIVATE_PERSON_7031-addon",
+          "shortName": "PRIVATE_PERSON_7031-addon",
+          "amountCents": "2000",
+          "durationMinutes": null,
+          "commissionBps": 5000,
+          "commissionSource": "STORE_DEFAULT",
+          "wageCents": "1000",
+          "position": 0
+        }
+      ],
+      "workRecordDiscountSnapshot": [
+        {
+          "id": "31d0626f-3181-4196-ad50-6bd38b0e35cb",
+          "workRecordId": "792b67a9-d8cc-4dc0-91e1-fa4267015a31",
+          "sourceDiscountItemId": "b9fbd826-70ea-4e5c-bb8c-5b9d87e0f75d",
+          "isCustom": false,
+          "isAutomatic": false,
+          "name": "PRIVATE_PERSON_7031-discount",
+          "amountCents": "1000",
+          "rateBps": null,
+          "position": 0
+        }
+      ],
+      "paymentBreakdown": [
+        {
+          "id": "be4a69df-0c88-4738-91c6-b5f433c9bd8d",
+          "workRecordId": "792b67a9-d8cc-4dc0-91e1-fa4267015a31",
+          "cashServiceCents": null,
+          "cardServiceCents": null,
+          "giftCardSerialNumber": "PRIVATE_ONLINE_USER",
+          "giftCardIsOnline": true,
+          "giftCardServiceCents": "11000",
+          "cashTipCents": null,
+          "cardTipCents": null,
+          "giftCardTipCents": null,
+          "confirmedAt": null,
+          "confirmedBy": null,
+          "version": 1,
+          "createdAt": "2026-12-16T22:28:39.284Z",
+          "updatedAt": "2026-12-16T22:28:39.284Z"
+        }
+      ],
+      "giftCardSale": [
+        {
+          "id": "60fbfc76-2736-4b2f-97dd-f6584c96e125",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "businessDate": "2026-10-01T00:00:00.000Z",
+          "serialNumber": "PRIVATE_ONLINE_USER",
+          "isOnline": true,
+          "serialNumberNormalized": "private_online_user",
+          "faceValueCents": "11000",
+          "discountThresholdCents": "0",
+          "discountRateBps": 0,
+          "discountCents": "0",
+          "cashCents": "0",
+          "cardCents": "11000",
+          "amountCents": "11000",
+          "operatorMembershipId": "169d7048-9516-463a-af47-22325b7edef7",
+          "version": 1,
+          "deletedAt": null,
+          "deletedBy": null,
+          "deleteReason": null,
+          "createdBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "updatedBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "createdAt": "2026-12-16T22:28:39.285Z",
+          "updatedAt": "2026-12-16T22:28:39.285Z"
+        }
+      ],
+      "lostCustomer": [
+        {
+          "id": "7352e38e-9ee3-4e71-898a-7e1ccb0e81d4",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "businessDate": "2026-10-01T00:00:00.000Z",
+          "occurredTime": "12:30",
+          "customerCount": 1,
+          "isWalkIn": false,
+          "note": "169d7048-9516-463a-af47-22325b7edef7",
+          "version": 1,
+          "deletedAt": "2026-10-01T00:00:00.000Z",
+          "deletedBy": null,
+          "createdBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "updatedBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "createdAt": "2026-12-16T22:28:39.287Z",
+          "updatedAt": "2026-12-16T22:28:39.287Z"
+        }
+      ],
+      "businessDayClosing": [
+        {
+          "id": "7003787b-0894-4f5c-937b-359f13162034",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "businessDate": "2026-10-01T00:00:00.000Z",
+          "cycleNo": 1,
+          "status": "CLOSED",
+          "isForced": true,
+          "forceReason": "PRIVATE_PERSON_7031",
+          "warningSnapshotJson": [
+            {
+              "code": "PENDING_PAYMENT",
+              "messageZh": "PRIVATE_PERSON_7031",
+              "membershipId": "169d7048-9516-463a-af47-22325b7edef7"
+            }
+          ],
+          "totalsSnapshotJson": {
+            "store": {
+              "totalIncomeCents": 11000
+            },
+            "employees": [
+              {
+                "displayName": "PRIVATE_PERSON_7031",
+                "membershipId": "169d7048-9516-463a-af47-22325b7edef7",
+                "employeeTotalIncomeCents": 6500
+              }
+            ]
+          },
+          "closedBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "closedAt": "2026-12-16T22:28:39.298Z",
+          "cancelledBy": null,
+          "cancelledAt": null,
+          "version": 1
+        }
+      ],
+      "dailyCashSettlement": [
+        {
+          "id": "c6287817-f57a-4c1f-b7c5-2a7ba83757e0",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "businessDate": "2026-10-01T00:00:00.000Z",
+          "membershipId": "169d7048-9516-463a-af47-22325b7edef7",
+          "cashServiceCents": "901",
+          "cashTipCents": "17",
+          "cashReceivedCents": "918",
+          "cashAllocatedServiceWageCents": "423",
+          "cashAcquiredServiceWageCents": "421",
+          "cashWageShortfallCents": "2",
+          "cashRetainedCents": "438",
+          "cashToSubmitToStoreCents": "480",
+          "dailySettlementEnabled": false,
+          "additionalServiceWagePaidCents": "0",
+          "nonCashTipPaidCents": "0",
+          "status": "SETTLED",
+          "note": "PRIVATE_PERSON_7031",
+          "settledBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "settledAt": "2026-10-01T00:00:00.000Z",
+          "version": 1,
+          "deletedAt": null,
+          "deletedBy": null,
+          "deleteReason": null,
+          "createdAt": "2026-12-16T22:28:39.300Z",
+          "updatedAt": "2026-12-16T22:28:39.300Z"
+        }
+      ],
+      "payrollSettlement": [
+        {
+          "id": "0bebd1cc-bf45-455a-8d93-6ab574478731",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "membershipId": "169d7048-9516-463a-af47-22325b7edef7",
+          "settlementDate": "2026-10-01T00:00:00.000Z",
+          "periodStart": "2026-10-01T00:00:00.000Z",
+          "periodEnd": "2026-10-01T00:00:00.000Z",
+          "serviceWageCents": "6500",
+          "cashTipCents": "0",
+          "cardTipCents": "0",
+          "adjustmentCents": "0",
+          "totalPaidCents": "6500",
+          "paymentMethod": "CASH",
+          "paymentScope": null,
+          "amountType": "ALL",
+          "note": "PRIVATE_PERSON_7031",
+          "createdBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "updatedBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "version": 1,
+          "deletedAt": null,
+          "deletedBy": null,
+          "deleteReason": null,
+          "createdAt": "2026-12-16T22:28:39.301Z",
+          "updatedAt": "2026-12-16T22:28:39.301Z"
+        },
+        {
+          "id": "78dcdea2-c849-4423-90a8-e19ee9858590",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "membershipId": "badf07d7-553a-432e-be2f-72f287ee85de",
+          "settlementDate": "2026-10-01T00:00:00.000Z",
+          "periodStart": "2026-10-01T00:00:00.000Z",
+          "periodEnd": "2026-10-01T00:00:00.000Z",
+          "serviceWageCents": "0",
+          "cashTipCents": "0",
+          "cardTipCents": "0",
+          "adjustmentCents": "9007199254750001",
+          "totalPaidCents": "9007199254750001",
+          "paymentMethod": "CASH",
+          "paymentScope": null,
+          "amountType": "SERVICE",
+          "note": "",
+          "createdBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "updatedBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "version": 1,
+          "deletedAt": null,
+          "deletedBy": null,
+          "deleteReason": null,
+          "createdAt": "2026-12-16T22:28:39.304Z",
+          "updatedAt": "2026-12-16T22:28:39.304Z"
+        }
+      ],
+      "payrollSettlementConfirmation": [
+        {
+          "payrollSettlementId": "0bebd1cc-bf45-455a-8d93-6ab574478731",
+          "unsettledCents": "6500",
+          "deductionCents": "0",
+          "amountBased": true,
+          "payoutChannel": "CASH",
+          "dailyCashOnly": true,
+          "fromCashHandoff": false,
+          "createdAt": "2026-12-16T22:28:39.303Z"
+        }
+      ],
+      "expenseItem": [
+        {
+          "id": "60777ebd-79e6-4b1f-8931-8da643b49a2d",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "name": "PRIVATE_PERSON_7031",
+          "note": "PRIVATE_PERSON_7031",
+          "kind": "RECURRING",
+          "occurredOn": null,
+          "amountCents": null,
+          "version": 1,
+          "deletedAt": null,
+          "deletedBy": null,
+          "createdBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "updatedBy": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "createdAt": "2026-12-16T22:28:39.304Z",
+          "updatedAt": "2026-12-16T22:28:39.304Z"
+        }
+      ],
+      "expenseRuleRevision": [
+        {
+          "id": "21ea46ee-86a1-4e2f-89c0-ac953fd80da0",
+          "itemId": "60777ebd-79e6-4b1f-8931-8da643b49a2d",
+          "startDate": "2026-10-01T00:00:00.000Z",
+          "endExclusive": null,
+          "unit": "MONTH",
+          "interval": 1,
+          "amountMode": "BUDGET",
+          "defaultAmountFrom": "2026-10-01T00:00:00.000Z",
+          "amountCents": "100000",
+          "createdAt": "2026-12-16T22:28:39.306Z"
+        }
+      ],
+      "expensePeriodOverride": [
+        {
+          "id": "9bbd70c6-5647-4799-9988-8f497d3f0e88",
+          "ruleId": "21ea46ee-86a1-4e2f-89c0-ac953fd80da0",
+          "periodStart": "2026-10-01T00:00:00.000Z",
+          "amountCents": "90000",
+          "updatedAt": "2026-12-16T22:28:39.307Z"
+        }
+      ],
+      "workBotAlias": [
+        {
+          "id": "0b7f5937-e1d3-4135-80b1-46f56448a9b7",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "alias": "PRIVATE_PERSON_7031",
+          "aliasNormalized": "private_person_7031",
+          "serviceItemId": "4036f5af-c8e0-4393-80cd-5c9e648eea1c",
+          "durationMinutes": 60,
+          "isEnabled": true,
+          "version": 1,
+          "createdAt": "2026-12-16T22:28:39.309Z",
+          "updatedAt": "2026-12-16T22:28:39.309Z"
+        }
+      ],
+      "auditLog": [
+        {
+          "id": "1718ce67-5c81-4928-9d22-d0ef6275ff38",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "actorUserId": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "actorMembershipId": "1cbbdc8e-8774-4881-8573-d5838d2d5135",
+          "source": "api",
+          "action": "shift.clocked_out",
+          "entityType": "shift",
+          "entityId": "775255f0-1a5a-45f4-9876-302c35b5f71d",
+          "businessDate": "2026-10-01T00:00:00.000Z",
+          "beforeJson": null,
+          "afterJson": {
+            "membershipId": "badf07d7-553a-432e-be2f-72f287ee85de",
+            "isFullTimeLeave": true,
+            "isFullTimeLeaveUndone": true
+          },
+          "reason": null,
+          "requestId": "5401f2b5-062a-42c8-a349-3d8731798295",
+          "idempotencyKeyHash": null,
+          "actorSnapshotJson": {
+            "id": "1cbbdc8e-8774-4881-8573-d5838d2d5135",
+            "role": "OWNER",
+            "displayName": "PRIVATE_PERSON_7031-owner"
+          },
+          "originAuditId": null,
+          "createdAt": "2026-12-16T22:28:39.317Z"
+        },
+        {
+          "id": "18603091-b111-4f3e-8525-d6ac787acf23",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "actorUserId": "3cd767d1-51ce-4f56-a5f8-0c00e93c3299",
+          "actorMembershipId": "169d7048-9516-463a-af47-22325b7edef7",
+          "source": "ai",
+          "action": "work_record.created",
+          "entityType": "work_record",
+          "entityId": "792b67a9-d8cc-4dc0-91e1-fa4267015a31",
+          "businessDate": "2026-10-01T00:00:00.000Z",
+          "beforeJson": {
+            "phoneE164": "+12025550123",
+            "displayName": "PRIVATE_PERSON_7031",
+            "unknownField": {
+              "secret": "PRIVATE_PERSON_7031"
+            }
+          },
+          "afterJson": {
+            "records": [
+              {
+                "note": "PRIVATE_PERSON_7031",
+                "displayName": "PRIVATE_PERSON_7031",
+                "totalPaidCents": 6500,
+                "employeeMembershipId": "169d7048-9516-463a-af47-22325b7edef7",
+                "giftCardSerialNumber": "PRIVATE_ONLINE_USER"
+              }
+            ]
+          },
+          "reason": "PRIVATE_PERSON_7031",
+          "requestId": "PRIVATE_PERSON_7031",
+          "idempotencyKeyHash": null,
+          "actorSnapshotJson": {
+            "id": "169d7048-9516-463a-af47-22325b7edef7",
+            "role": "EMPLOYEE",
+            "displayName": "PRIVATE_PERSON_7031"
+          },
+          "originAuditId": null,
+          "createdAt": "2026-12-16T22:28:39.310Z"
+        },
+        {
+          "id": "6f169ce4-15ad-4d2d-8875-c35aac682e13",
+          "storeId": "d625c02d-1dbc-4366-a470-f8699212efc4",
+          "actorUserId": "76dd9c24-8fcd-4833-a006-6cfb97c56ee8",
+          "actorMembershipId": "1cbbdc8e-8774-4881-8573-d5838d2d5135",
+          "source": "api",
+          "action": "shift.clocked_out",
+          "entityType": "shift",
+          "entityId": "bb9a0c84-f482-4fdd-880f-d0afcfb16d6a",
+          "businessDate": "2026-10-01T00:00:00.000Z",
+          "beforeJson": null,
+          "afterJson": {
+            "membershipId": "badf07d7-553a-432e-be2f-72f287ee85de",
+            "isFullTimeLeave": true
+          },
+          "reason": null,
+          "requestId": "d81d8309-5398-414b-895a-c8df86923107",
+          "idempotencyKeyHash": null,
+          "actorSnapshotJson": {
+            "id": "1cbbdc8e-8774-4881-8573-d5838d2d5135",
+            "role": "OWNER",
+            "displayName": "PRIVATE_PERSON_7031-owner"
+          },
+          "originAuditId": null,
+          "createdAt": "2026-12-16T22:28:39.315Z"
+        }
+      ]
+    }
+  },
+  "checksum": "df64db9593bb6d721e54e5b772228c9aae7feaa3747cb9c76c50c838c8dcd2a7"
+}

@@ -26,6 +26,8 @@ import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 
 
+import { giftCardLedger, normalizeGiftCardSerial } from "./gift-card-ledger.js";
+
 const saleInclude = {
   operator: {
     select: { id: true, displayName: true, role: true, status: true },
@@ -56,7 +58,7 @@ export class GiftCardsService {
       this.prisma.giftCardSale.findMany({
         where: { storeId, deletedAt: null },
         include: saleInclude,
-        orderBy: [{ businessDate: "asc" }, { createdAt: "asc" }],
+        orderBy: [{ businessDate: "asc" }, { createdAt: "asc" }, { id: "asc" }],
       }),
       this.prisma.workRecord.findMany({
         where: {
@@ -76,7 +78,7 @@ export class GiftCardsService {
           employee: { select: { id: true, displayName: true } },
           serviceSnapshot: { select: { shortName: true } },
         },
-        orderBy: [{ businessDate: "asc" }, { startAt: "asc" }],
+        orderBy: [{ businessDate: "asc" }, { startAt: "asc" }, { id: "asc" }],
       }),
     ]);
     if (!store) {
@@ -85,65 +87,7 @@ export class GiftCardsService {
         messageZh: "店铺不存在或已停用",
       });
     }
-    const serializeUsageRecord = (record: (typeof records)[number]) => ({
-      id: record.id,
-      businessDate: record.businessDate,
-      startAt: record.startAt,
-      serviceShortName: record.serviceSnapshot?.shortName ?? null,
-      employee: record.employee,
-      serviceCents: record.giftCardServiceCents ?? 0n,
-      tipCents: record.giftCardTipCents ?? 0n,
-      amountCents:
-        (record.giftCardServiceCents ?? 0n) + (record.giftCardTipCents ?? 0n),
-    });
-    const usageBySerial = new Map<string, typeof records>();
-    const onlineAccounts = new Map<string, {
-      username: string;
-      sales: typeof sales;
-      usageRecords: ReturnType<typeof serializeUsageRecord>[];
-    }>();
-    const onlineAccount = (username: string) => {
-      const key = username.trim();
-      let account = onlineAccounts.get(key);
-      if (!account) {
-        account = { username: key, sales: [], usageRecords: [] };
-        onlineAccounts.set(key, account);
-      }
-      return account;
-    };
-    for (const record of records) {
-      const serial = record.giftCardSerialNumber;
-      if (!serial) continue;
-      if (record.giftCardIsOnline) {
-        onlineAccount(serial).usageRecords.push(serializeUsageRecord(record));
-        continue;
-      }
-      const key = this.normalizeSerial(serial);
-      const matches = usageBySerial.get(key) ?? [];
-      matches.push(record);
-      usageBySerial.set(key, matches);
-    }
-    sales.sort((left, right) => this.compareSerialNumbers(left.serialNumber, right.serialNumber));
-    for (const sale of sales) {
-      if (sale.isOnline) onlineAccount(sale.serialNumber).sales.push(sale);
-    }
-    const registeredSerials = new Set(sales.filter((sale) => !sale.isOnline).map((sale) => this.normalizeSerial(sale.serialNumber)));
-    const legacyUsages = [...usageBySerial.entries()]
-      .filter(([serial]) => !registeredSerials.has(serial))
-      .map(([, matchingRecords]) => ({
-        serialNumber: matchingRecords[0]!.giftCardSerialNumber!.trim(),
-        usageRecords: matchingRecords.map(serializeUsageRecord),
-      }))
-      .sort((left, right) => this.compareSerialNumbers(left.serialNumber, right.serialNumber));
-    return {
-      nextSerialNumber: store.nextGiftCardSerialNumber <= 9999 ? String(store.nextGiftCardSerialNumber) : "",
-      legacyUsages,
-      onlineAccounts: [...onlineAccounts.values()].sort((left, right) => this.compareSerialNumbers(left.username, right.username)),
-      sales: sales.map((sale) => ({
-        ...sale,
-        usageRecords: sale.isOnline ? [] : (usageBySerial.get(this.normalizeSerial(sale.serialNumber)) ?? []).map(serializeUsageRecord),
-      })),
-    };
+    return giftCardLedger(store.nextGiftCardSerialNumber, sales, records);
   }
 
   async listDeleted(actor: User, storeId: string) {
@@ -152,7 +96,7 @@ export class GiftCardsService {
     return this.prisma.giftCardSale.findMany({
       where: { storeId, deletedAt: { not: null } },
       include: saleInclude,
-      orderBy: [{ deletedAt: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ deletedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
       take: 100,
     });
   }
@@ -185,7 +129,7 @@ export class GiftCardsService {
             input.serialNumber,
           );
           const serialNumber = allocation.serialNumber;
-          const serialNumberNormalized = this.normalizeSerial(serialNumber);
+          const serialNumberNormalized = normalizeGiftCardSerial(serialNumber);
           const cashCents = BigInt(input.cashCents);
           const cardCents = BigInt(input.cardCents);
           const usesLegacyPricing = input.faceValueCents === undefined;
@@ -278,7 +222,7 @@ export class GiftCardsService {
           await this.requireOperator(transaction, storeId, operatorMembershipId);
           const serialNumber = input.serialNumber?.trim() ?? current.serialNumber;
           const isOnline = isGiftCardUsername(serialNumber);
-          if (!isOnline && (current.isOnline || this.normalizeSerial(serialNumber) !== this.normalizeSerial(current.serialNumber))) {
+          if (!isOnline && (current.isOnline || normalizeGiftCardSerial(serialNumber) !== normalizeGiftCardSerial(current.serialNumber))) {
             await this.allocateSerialNumber(transaction, storeId, serialNumber);
           }
           const faceValueCents = BigInt(input.faceValueCents ?? current.faceValueCents);
@@ -296,7 +240,7 @@ export class GiftCardsService {
             data: {
               serialNumber,
               isOnline,
-              serialNumberNormalized: this.normalizeSerial(serialNumber),
+              serialNumberNormalized: normalizeGiftCardSerial(serialNumber),
               faceValueCents,
               discountCents: pricing.discountCents,
               cashCents,
@@ -553,10 +497,6 @@ export class GiftCardsService {
     }
   }
 
-  private normalizeSerial(value: string): string {
-    return value.normalize("NFKC").trim().replace(/\s+/g, " ").toUpperCase();
-  }
-
   private async allocateSerialNumber(
     transaction: Prisma.TransactionClient,
     storeId: string,
@@ -603,7 +543,7 @@ export class GiftCardsService {
           discountRateBps: store.giftCardAutoDiscountEnabled ? store.giftCardAutoDiscountBps : 0,
         };
       }
-      const serialNumberNormalized = this.normalizeSerial(serialNumber);
+      const serialNumberNormalized = normalizeGiftCardSerial(serialNumber);
       const existingSale = await transaction.giftCardSale.findFirst({
         where: { storeId, serialNumberNormalized, isOnline: false },
         select: { id: true },
@@ -699,10 +639,6 @@ export class GiftCardsService {
         messageZh: "礼物卡付款总额必须大于 0",
       });
     }
-  }
-
-  private compareSerialNumbers(left: string, right: string): number {
-    return left.localeCompare(right, "zh-CN", { numeric: true, sensitivity: "base" });
   }
 
   private auditSnapshot(sale: {

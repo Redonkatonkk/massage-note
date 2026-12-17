@@ -1,7 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, Headers, Param, Post, Query, Req, Res, UseGuards } from "@nestjs/common";
-import { aiMessageSchema, confirmAiPreviewSchema, confirmStoreAiActionSchema, storeAiTurnSchema, uuidSchema } from "@massage-note/contracts";
+import { aiMessageSchema, confirmAiPreviewSchema, storeAiTurnSchema, uuidSchema } from "@massage-note/contracts";
 import type { Request, Response } from "express";
-import { z } from "zod";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import { SessionAuthGuard } from "../auth/session-auth.guard.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
@@ -9,8 +8,7 @@ import { parseRequest } from "../common/zod-request.js";
 import { AiService } from "./ai.service.js";
 import { voiceSegmentMaxBytes } from "./speech-to-text.provider.js";
 import { StoreChatService } from "./store-chat.service.js";
-
-const chatLocale = z.enum(["zh-CN", "en-US"]).default("zh-CN");
+import { storeChatConfirmInput, storeChatImportInput, storeChatLocale, storeChatOpenInput } from "./store-chat-values.js";
 
 async function readVoiceRecording(request: Request, maximumBytes: number, limitError: { code: string; messageZh: string }) {
   const chunks: Buffer[] = [];
@@ -40,7 +38,7 @@ export class AiController {
 
   @Post("conversations")
   openConversation(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Body() body: unknown) {
-    const { startNew } = parseRequest(z.strictObject({ startNew: z.boolean().default(false) }), body);
+    const { startNew } = parseRequest(storeChatOpenInput, body);
     return this.chat.open(user, parseRequest(uuidSchema, storeId), startNew);
   }
 
@@ -61,18 +59,18 @@ export class AiController {
 
   @Post("conversations/:conversationId/previews/:previewId/confirm")
   confirmStoreAction(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("conversationId") id: string, @Param("previewId") previewId: string, @Body() body: unknown) {
-    const input = parseRequest(confirmStoreAiActionSchema.extend({ locale: chatLocale }), body);
+    const input = parseRequest(storeChatConfirmInput, body);
     return this.chat.resolve(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, id), parseRequest(uuidSchema, previewId), "confirm", input.locale, input.confirmName);
   }
 
   @Delete("conversations/:conversationId/previews/:previewId")
   cancelStoreAction(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("conversationId") id: string, @Param("previewId") previewId: string, @Query("locale") locale: unknown) {
-    return this.chat.resolve(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, id), parseRequest(uuidSchema, previewId), "cancel", parseRequest(chatLocale, locale));
+    return this.chat.resolve(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, id), parseRequest(uuidSchema, previewId), "cancel", parseRequest(storeChatLocale, locale));
   }
 
   @Post("conversations/:conversationId/import-completed")
   async chatImportCompleted(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("conversationId") id: string, @Body() body: unknown) {
-    const { previewId, locale } = parseRequest(z.strictObject({ previewId: uuidSchema, locale: chatLocale }), body);
+    const { previewId, locale } = parseRequest(storeChatImportInput, body);
     await this.chat.importCompleted(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, id), previewId, locale);
     return { recorded: true };
   }

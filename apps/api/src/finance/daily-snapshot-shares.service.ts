@@ -152,7 +152,7 @@ export class DailySnapshotSharesService {
           },
         ],
       },
-      orderBy: { businessDate: "asc" },
+      orderBy: [{ businessDate: "asc" }, { id: "asc" }],
       select: { businessDate: true },
     });
     return { share, anchorDate, minDate: first ? snapshotDateOnly(first.businessDate) : anchorDate, maxDate };

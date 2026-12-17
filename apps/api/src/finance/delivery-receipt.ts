@@ -1,18 +1,7 @@
-import type { ClosingDeliveryReceiptInput, MessagesReceipt } from "@massage-note/contracts";
+import type { ClosingDeliveryReceiptInput } from "@massage-note/contracts";
 import type { Prisma } from "@massage-note/database";
-
-export const clearDeliveryReceipt = {
-  deliveryStatus: null, deliveryMessageGuid: null, deliveryErrorCode: null,
-  deliveryService: null, deliveryCheckedAt: null,
-};
-
-export function deliveryReceiptData(receipt: MessagesReceipt | ClosingDeliveryReceiptInput["receipt"]) {
-  return {
-    deliveryStatus: receipt.state, deliveryMessageGuid: receipt.messageGuid,
-    deliveryErrorCode: receipt.errorCode, deliveryService: receipt.service,
-    deliveryCheckedAt: new Date(),
-  };
-}
+import { receiptUpdate, unconfirmedDeliveryCodes } from "./delivery-receipt-values.js";
+export { clearDeliveryReceipt, deliveryReceiptData } from "./delivery-receipt-values.js";
 
 // Only terminal sending tasks are observed. Polling never queues or sends a message.
 export function receiptCandidatesWhere(storeId: string) {
@@ -23,7 +12,7 @@ export function receiptCandidatesWhere(storeId: string) {
       { OR: [{ deliveryStatus: null }, { deliveryStatus: { not: "DELIVERED" } }] },
       { OR: [
         { status: "SENT" as const },
-        { status: "FAILED" as const, lastErrorCode: { in: ["MESSAGES_RESULT_AMBIGUOUS", "DETAIL_RESULT_AMBIGUOUS", "MESSAGES_DELIVERY_FAILED"] } },
+        { status: "FAILED" as const, lastErrorCode: { in: unconfirmedDeliveryCodes } },
       ] },
     ],
   };
@@ -47,15 +36,8 @@ export async function recordDeliveryReceipt(
     : await transaction.employeeSettlementDelivery.findFirst({ where });
   if (!previous) return { recorded: false };
   // Missing attachments or a transient pending flag do not erase a recorded result.
-  const unavailable = ["MISSING", "PENDING"].includes(input.receipt.state);
-  const recovered = previous.status === "FAILED" && ["DELIVERED", "SENT"].includes(input.receipt.state);
   const now = new Date();
-  const data = unavailable && previous.deliveryMessageGuid
-    ? { deliveryCheckedAt: now }
-    : {
-        ...deliveryReceiptData(input.receipt),
-        ...(recovered ? { status: "SENT" as const, sentAt: previous.sentAt ?? now, lastError: null, lastErrorCode: null } : {}),
-      };
+  const { data, recovered } = receiptUpdate(previous, input.receipt, now);
   const receiptWhere = { ...where, status: previous.status, deliveryCheckedAt: previous.deliveryCheckedAt };
   const changed = kind === "closing"
     ? await transaction.employeeClosingDelivery.updateMany({ where: receiptWhere, data })

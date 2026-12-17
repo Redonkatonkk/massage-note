@@ -3,6 +3,15 @@ import type { Prisma } from "@massage-note/database";
 
 const memberSelect = { id: true, displayName: true, role: true, dailySettlementEnabled: true } as const;
 type HandoffMember = Prisma.StoreMembershipGetPayload<{ select: typeof memberSelect }>;
+export interface HandoffRecord {
+  id: string;
+  businessDate: string | Date;
+  handoffAmountCents: bigint | null;
+  handoffFromDrawer: boolean | null;
+  handoffPaidBusinessDate: string | Date | null;
+  employee: HandoffMember;
+  handoffRecipient: HandoffMember | null;
+}
 
 export async function readHandoffEarnings(
   client: Prisma.TransactionClient, storeId: string, businessDate: Prisma.DateTimeFilter, membershipId?: string,
@@ -21,6 +30,10 @@ export async function readHandoffEarnings(
     },
     orderBy: [{ businessDate: "asc" }, { startAt: "asc" }, { id: "asc" }],
   });
+  return groupHandoffEarnings(records, membershipId);
+}
+
+export function groupHandoffEarnings(records: readonly HandoffRecord[], membershipId?: string) {
   const groups = new Map<string, { member: HandoffMember; entries: HandoffEarning[] }>();
   function add(member: HandoffMember, entry: HandoffEarning) {
     if (membershipId && member.id !== membershipId) return;
@@ -28,11 +41,12 @@ export async function readHandoffEarnings(
     group.entries.push(entry);
     groups.set(member.id, group);
   }
+  const day = (value: string | Date) => value instanceof Date ? value.toISOString().slice(0, 10) : value;
   for (const record of records) {
     if (record.handoffAmountCents == null || !record.handoffRecipient || !record.handoffPaidBusinessDate) continue;
     const entry = {
-      recordId: record.id, businessDate: record.businessDate.toISOString().slice(0, 10),
-      paidBusinessDate: record.handoffPaidBusinessDate.toISOString().slice(0, 10),
+      recordId: record.id, businessDate: day(record.businessDate),
+      paidBusinessDate: day(record.handoffPaidBusinessDate),
     };
     const cents = Number(record.handoffAmountCents);
     add(record.handoffRecipient, { ...entry, amountCents: cents, counterpartyName: record.employee.displayName });

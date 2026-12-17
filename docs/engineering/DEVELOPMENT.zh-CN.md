@@ -2,7 +2,7 @@
 
 **[English](DEVELOPMENT.md)** | **简体中文**
 
-> 适用版本：`1.82.1`
+> 适用版本：`2.0.0`
 
 本文只记录当前仓库的开发流程。业务含义看 [`PRODUCT.md`](../product/PRODUCT.zh-CN.md)，代码边界看 [`ARCHITECTURE.md`](ARCHITECTURE.zh-CN.md)，HTTP 细节看 [`API.md`](API.zh-CN.md)。
 
@@ -33,7 +33,7 @@ http://localhost:4000/api/v1/health
 http://localhost:4000/api/v1/health/ready
 ```
 
-隔离环境的 Workers 构建、D1 事务测试和 NAS 路由对照见 [Cloudflare 迁移候选](../operations/CLOUDFLARE.zh-CN.md)。
+生产环境以 Cloudflare Worker 在 D1 上运行同一套 API。修改路由时必须同时更新 NestJS 服务和 `apps/cloudflare` 中的移植，并分别补测试；Worker 测试、一致性检查和 CPU 预算见 [Cloudflare 生产环境](../operations/CLOUDFLARE.zh-CN.md)。
 
 Firebase、OpenAI 和可选的 MiniMax 转写的运行边界见 [安全说明](../operations/SECURITY.zh-CN.md)；本地没有 Firebase 时，Web 与 API 两侧须显式开启开发登录。保留原因：单侧启用不能建立开发会话，生产认证另由强制关闭逻辑保护。
 
@@ -71,7 +71,7 @@ DEV_AUTH_SECRET=replace-with-a-local-random-secret-at-least-32-characters
 | `pnpm typecheck` | 检查全部 workspace 类型 |
 | `pnpm test` | 运行仓库工具、领域、契约、Mac 代理、Web 辅助函数和 API 非数据库测试 |
 | `pnpm test:tooling` | 运行仓库脚本的 Node.js 内置测试 |
-| `pnpm test:integration` | 创建/迁移独立测试库并运行数据库与 API 集成测试 |
+| `pnpm test:integration` | 创建/迁移独立测试库，并像 CI 一样串行运行数据库、API 和 Worker 一致性集成测试 |
 | `python3 -m unittest discover -s integrations/langbot-plugin/tests -v` | 运行 LangBot 插件边界与解析测试（已纳入 CI） |
 | `pnpm build` | 检查版本一致性并构建全部 workspace |
 | `pnpm db:generate` | 生成 Prisma Client |
@@ -81,6 +81,10 @@ DEV_AUTH_SECRET=replace-with-a-local-random-secret-at-least-32-characters
 | `pnpm demo:seed` | 应用迁移并创建或刷新固定本地演示数据 |
 | `pnpm docker:status` | 查看本项目 PostgreSQL/Redis 状态 |
 | `pnpm version:check` | 检查版本号、镜像标签和文档标记 |
+| `pnpm cloudflare:test` | 在 workerd 中运行 Worker 和 D1 测试（加 `DATABASE_INTEGRATION_TESTS=1` 会运行 PostgreSQL 一致性测试） |
+| `pnpm cloudflare:routes --require-parity` | NestJS 路由在 Worker 中缺失或仍为占位实现时失败 |
+| `pnpm cloudflare:build` | 把中英文静态 Web 构建到 `apps/cloudflare/dist` |
+| `node scripts/deploy-cloudflare.mjs` | 把 Worker、静态资源和 D1 迁移部署到已登录的 Cloudflare 账号 |
 | `pnpm docs:check` | 检查本地链接、双语配对与 HTTP 路由表 |
 | `pnpm ui:check` | 检查全部样式断点的颜色/圆角来源和记工面板共享规则 |
 | `pnpm ui:mobile` | 核对全部路由与常用弹层在 320–760px 的 DOM 层叠样式，不启动浏览器 |

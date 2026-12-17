@@ -34,8 +34,16 @@ export function messagesReceiptError(item: Delivery) {
   return item.status === "SENT" ? null : item.lastError;
 }
 
-export function needsMessagesPolling(item: Delivery) {
-  if (item.status === "QUEUED" || item.status === "CLAIMED") return true;
-  return (item.status === "SENT" || item.status === "FAILED") && item.deliveryStatus !== "DELIVERED"
-    && Date.now() - Date.parse(item.createdAt) <= 30 * 24 * 60 * 60_000;
+const receiptWindowMs = 60 * 60_000;
+
+/**
+ * How often an open page should re-read a delivery list, or null to stop. Queued and claimed tasks change within
+ * seconds. The Mac agent checks receipts every minute during a message's first hour and every 30 minutes after, so a
+ * page follows that first hour once a minute and then stops; SMS often never reports delivery, and polling every
+ * few seconds for 30 days kept idle pages reading D1 all day. Realtime refreshes and actions still reload the list.
+ */
+export function messagesPollInterval(items: readonly Delivery[], fastMs: number): number | null {
+  if (items.some(item => item.status === "QUEUED" || item.status === "CLAIMED")) return fastMs;
+  return items.some(item => (item.status === "SENT" || item.status === "FAILED") && item.deliveryStatus !== "DELIVERED"
+    && Date.now() - Date.parse(item.createdAt) <= receiptWindowMs) ? 60_000 : null;
 }

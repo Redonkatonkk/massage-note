@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`2.0.8`
+> 适用版本：`2.0.9`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -118,7 +118,7 @@
 | GET | `/stores/:storeId/finance/my-balance` | 当前成员的累计应得、已取得、已支付和尚欠/超付 |
 | GET | `/stores/:storeId/finance/export.csv` | 与汇总筛选一致且防公式注入的 UTF-8 CSV 导出，包括高亮标记列 |
 | GET | `/stores/:storeId/audit-logs` | 按时间、对象、动作和操作人查询审计 |
-| GET | `/stores/:storeId/events` | 支持 `Last-Event-ID` 的 SSE 实时事件流 |
+| GET | `/stores/:storeId/events` | 支持 `Last-Event-ID` 的 SSE 实时事件流。在 Worker 上，`?revision=` 从页面最后看到的修订号继续。 |
 | GET/POST | `/stores/:storeId/ai/conversations` | 列出或创建对话 |
 | GET | `/stores/:storeId/ai/conversations/:conversationId` | 读取对话 |
 | POST | `/stores/:storeId/ai/conversations/:conversationId/select` | 选择当前对话 |
@@ -324,6 +324,7 @@ Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提�
 - 网页一次“保存”涉及详情和付款时调用 `/work-records/:recordId/save`，任一步失败均回滚；单独修改详情仍可 PATCH。409 后应重新读取并核对，不得自动采用新版本重发旧字段。保留原因：业务、审计与状态必须共同提交，独立连接和租约仍需鉴权。
 - AI 确认的创建、详情、付款、审计和预览消费处于同一事务；并发确认返回 `AI_PREVIEW_EXECUTING`。AI UPDATE 中省略的付款项保留，切换方式必须显式将原方式置零；原有礼物卡金额和序列号保留。保留原因：业务、审计与状态必须共同提交，独立连接和租约仍需鉴权。
 - SSE 同实例同店共享 2 秒 outbox 轮询，每个连接仍独立验证成员及账号状态，慢轮询不会被取消；同账号多个连接均收通知。每轮发送 `heartbeat`，新连接及每 30 秒发出不带事件 ID 的 `store.changed`（`reason: resync`），覆盖共享游标之前的状态与延迟提交事务。接口及事件 payload 保持兼容，客户端恢复连接后完整读取 REST。响应显式设置 `X-Accel-Buffering: no` 与禁缓存/转换指令；没有订阅时释放店铺轮询。保留原因：业务、审计与状态必须共同提交，独立连接和租约仍需鉴权。
+- Cloudflare Worker 在每个 `store.changed` 帧中加入店铺已提交的 `revision`。用 `?revision=N` 建立连接且店铺没有变化时，第一帧是 `store.synced`（`{ revision }`）而不是 resync，客户端保留现有数据；第一帧是其他内容时重新读取 REST。NAS 忽略该参数，照常先发 resync。保留原因：页面每 5 分钟重连一次以重新校验登录，每次都重读营业台会让 D1 全天被读取。
 - 发送代理的授权、检查点、完成和失败回写均检查未过期租约及当前令牌；租约失效返回 `DELIVERY_LEASE_INVALID`。
 - 两个代理队列的 `jobs/:id/authorize` 均支持 `startDispatch: true`。同一发送轮次只能登记开始一次，成功返回 `dispatchRecorded: true`。租约过期后重新领取时返回 `dispatchStarted`。只有登记开始前符合条件的 `PRE_SEND_FAILURE` 可自动重试，最多三次。`jobs/:id/fail` 可附带失败 `receipt`，用于保存 Mac 的观察结果。管理员明确重试员工小计时递增 `sendRound`，领取和回执候选接口均返回该字段，用于区分共用附件路径的发送轮次。
 - 任务完成字段（`SENT`／`sentAt`）记录提交。完成请求可选 `receipt`，包含 `messageGuid`、`state`（`SENT` 或 `DELIVERED`）、`errorCode: 0` 和可空 `service`。列表返回 `deliveryStatus`、`deliveryMessageGuid`、`deliveryErrorCode`、`deliveryService` 和 `deliveryCheckedAt`。两个代理队列的 `GET jobs/receipts` 均按最早核对时间返回最近 30 天最多 20 个待核对的已结束任务。`POST jobs/:id/receipt` 接收 `{ attemptCount, receipt }`，状态支持 `MISSING`、`PENDING`、`SENT`、`DELIVERED` 和 `FAILED`。迟到的 `SENT` 或 `DELIVERED` 可更新待核对任务。店铺凭证和尝试次数隔离旧回执，缺少元数据时保留已知结果，回执变化与审计同时保存。

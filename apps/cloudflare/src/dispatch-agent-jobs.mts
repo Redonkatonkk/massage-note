@@ -61,7 +61,8 @@ export async function claimDispatchJob(context: ApiContext) {
   const now = clock.toISOString();
   const target = enabledTarget(context, agent.storeId, config, clock);
   // Fast path for empty polling. The write below repeats the queue conditions.
-  const eligible = `store_id = ? AND next_attempt_at <= ? AND (status = 'QUEUED' OR (status = 'CLAIMED' AND lease_expires_at <= ?))
+  // `status IN` lets the (store_id, status, next_attempt_at) index skip finished deliveries; the OR alone cannot.
+  const eligible = `store_id = ? AND status IN ('QUEUED', 'CLAIMED') AND next_attempt_at <= ? AND (status = 'QUEUED' OR (status = 'CLAIMED' AND lease_expires_at <= ?))
     AND (dispatch_started_at IS NOT NULL OR (target_date = ? AND EXISTS (${sameConfiguration})))`;
   const keys = [agent.storeId, now, now, target, agent.storeId, ...configValues(config)];
   const candidate = await database.prepare(`SELECT id FROM dispatch_sms_deliveries WHERE ${eligible} ORDER BY target_date, id LIMIT 1`)

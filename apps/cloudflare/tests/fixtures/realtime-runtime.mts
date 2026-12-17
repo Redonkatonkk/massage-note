@@ -38,7 +38,8 @@ export default {
       url.pathname = path.replace("/fixture/socket/", "/api/v1/stores/") + "/events";
       headers.set("Cookie", `massage_note_session=${url.searchParams.get("user")}`);
       headers.set("Origin", url.searchParams.get("origin") ?? url.origin);
-      url.search = "";
+      const revision = url.searchParams.get("revision");
+      url.search = revision === null ? "" : `?revision=${revision}`;
     }
     const auth = { getByName: () => ({ fetch: async (_path: string, init: RequestInit) => {
       const { value } = JSON.parse(init.body as string) as { value: string };

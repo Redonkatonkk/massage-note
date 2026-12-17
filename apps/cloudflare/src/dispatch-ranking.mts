@@ -13,10 +13,12 @@ export function requireRankingVersion(database: D1Database, store: string, versi
     COALESCE((SELECT version FROM store_ranking_versions WHERE store_id = ?), 0) = ?)`).bind(store, version);
 }
 
-export const notUndone = `NOT EXISTS (
-  SELECT 1 FROM audit_undos u LEFT JOIN audit_log_transactions t ON t.audit_log_id = a.id
-  WHERE u.store_id = a.store_id AND (u.audit_log_id = a.id OR u.transaction_id = t.transaction_id)
-)`;
+// Two lookups instead of one OR, so each uses an index (migration 0011) rather than scanning the store's undos per row.
+export const notUndone = `NOT EXISTS (SELECT 1 FROM audit_undos u WHERE u.store_id = a.store_id AND u.audit_log_id = a.id)
+  AND NOT EXISTS (
+    SELECT 1 FROM audit_log_transactions t JOIN audit_undos u ON u.store_id = a.store_id AND u.transaction_id = t.transaction_id
+    WHERE t.audit_log_id = a.id
+  )`;
 
 export function rotationHistoryQueries(database: D1Database, store: string, date: string) {
   return [

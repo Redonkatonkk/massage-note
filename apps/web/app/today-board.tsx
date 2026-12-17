@@ -226,7 +226,9 @@ function TodayBoardContent({
     return Number.isFinite(serverTime) ? serverTime : Date.now();
   });
 
-  useEffect(() => { void refreshDeliveries(); }, [board.isClosed, refreshDeliveries]);
+  // Each board reload, including one a realtime change triggers, also reloads the queue, so a send started on another
+  // device appears without polling.
+  useEffect(() => { void refreshDeliveries(); }, [board, refreshDeliveries]);
 
   useEffect(() => {
     if (!initialRecordId) return;

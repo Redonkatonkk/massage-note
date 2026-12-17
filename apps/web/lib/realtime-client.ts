@@ -1,4 +1,10 @@
-/** One connection per store per browser page. No account-level deduplication. */
+/**
+ * One connection per store per browser page. No account-level deduplication.
+ * Each frame from the Worker carries the store's committed revision. Reconnects send the last one seen, and an unchanged
+ * store answers `store.synced`, so routine reconnects (the five-minute session check, a page returning to the
+ * foreground) keep the page's data instead of reloading it. A server without revisions (the NAS) answers every connect
+ * with a resync, which reloads as before.
+ */
 export type RealtimeState = "连接中" | "已同步" | "网络已断开";
 export interface StoreChange { entityType: string; businessDate?: string | null }
 export interface RealtimeChange { full: boolean; changes: StoreChange[] }
@@ -25,6 +31,8 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
   let healthy = false;
   let degraded = false;
   let generation = 0;
+  let revision: number | undefined;
+  let awaitingSync = false;
   const enabled = () => navigator.onLine && document.visibilityState !== "hidden";
   const publish = () => listeners.forEach(listener => listener.state(
     !navigator.onLine ? "网络已断开" : healthy && listener.loaded && !listener.pending ? "已同步" : "连接中",
@@ -82,13 +90,16 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
   function connect() {
     if (source || !enabled()) return;
     lastMessage = Date.now();
+    const target = new URL(url, window.location.href);
+    if (revision !== undefined) target.searchParams.set("revision", String(revision));
+    awaitingSync = revision !== undefined;
     if (tryWebSocket && typeof WebSocket !== "undefined") {
-      const address = new URL(url, window.location.href);
+      const address = new URL(target);
       address.protocol = address.protocol === "https:" ? "wss:" : "ws:";
       socket = new WebSocket(address.href);
     }
     const ws = socket;
-    const sse = ws ? undefined : new EventSource(url, { withCredentials: true });
+    const sse = ws ? undefined : new EventSource(target.href, { withCredentials: true });
     const connection = ws ?? sse!;
     source = connection;
     let connected = false;
@@ -100,15 +111,34 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       connected = true;
       return true;
     };
-    connection.onopen = () => { if (source === connection) schedule(fullResync()); };
+    connection.onopen = () => { if (source === connection && revision === undefined) schedule(fullResync()); };
+    const noteRevision = (data: Record<string, unknown> | null) => {
+      if (data && typeof data.revision === "number" && Number.isSafeInteger(data.revision)) revision = data.revision;
+    };
     const changeReceived = (data: Record<string, unknown> | null) => {
       if (!received()) return;
+      awaitingSync = false;
+      noteRevision(data);
       schedule(data && typeof data.entityType === "string" && !data.reason ? {
         full: false,
         changes: [{ entityType: data.entityType, businessDate: typeof data.businessDate === "string" ? data.businessDate : null }],
       } : fullResync());
     };
-    const heartbeat = () => { if (received()) publish(); };
+    const synced = (data: Record<string, unknown> | null) => {
+      if (!received()) return;
+      // EventSource can reconnect on its own with the URL's older revision; the server confirmed that one.
+      const matches = typeof data?.revision === "number" && data.revision === revision;
+      noteRevision(data);
+      awaitingSync = false;
+      if (matches) publish();
+      else schedule(fullResync());
+    };
+    const heartbeat = () => {
+      if (!received()) return;
+      // A reconnect answered without a revision frame first comes from a server that cannot confirm the data is current.
+      if (awaitingSync) { awaitingSync = false; schedule(fullResync()); }
+      publish();
+    };
     connection.onerror = () => { if (source === connection) connectionLost(); };
     if (ws) {
       ws.onclose = () => {
@@ -123,6 +153,7 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
         try {
           const frame = JSON.parse(event.data as string) as { type: string; data: Record<string, unknown> };
           if (frame.type === "store.changed") changeReceived(frame.data);
+          if (frame.type === "store.synced") synced(frame.data);
           if (frame.type === "session.ended" && source === ws) {
             close();
             connectionLost();
@@ -135,11 +166,21 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       try { changeReceived(JSON.parse((event as MessageEvent<string>).data)); }
       catch { changeReceived(null); }
     });
+    sse?.addEventListener("store.synced", event => {
+      try { synced(JSON.parse((event as MessageEvent<string>).data)); }
+      catch { synced(null); }
+    });
   }
 
   function connectionLost() {
     healthy = false;
-    if (!degraded) { degraded = true; lastFallback = Date.now(); schedule(fullResync()); }
+    if (!degraded) {
+      degraded = true;
+      lastFallback = Date.now();
+      // With a known revision the reconnect decides whether anything changed; the 30-second fallback still reloads
+      // if the connection stays down.
+      if (revision === undefined) schedule(fullResync());
+    }
     publish();
   }
 
@@ -150,7 +191,7 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       tryWebSocket = preferWebSocket;
       connect();
       lastFallback = Date.now();
-      schedule(fullResync());
+      if (revision === undefined) schedule(fullResync());
     }
   }
   function pageShow(event: PageTransitionEvent) {

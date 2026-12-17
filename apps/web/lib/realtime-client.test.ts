@@ -212,3 +212,60 @@ it("unknown events and bfcache restoration force full reads; cleanup stops every
   expect(refresh).not.toHaveBeenCalled();
   expect(FakeSource.instances.every(item => item.closed)).toBe(true);
 });
+
+it("keeps loaded data when a reconnect confirms the revision and reloads when it changed", async () => {
+  const { refresh, state } = subscribe(undefined, true);
+  const first = FakeSocket.instances[0]!;
+  expect(first.url).toBe("wss://fixture.test/events");
+  first.emit({ type: "store.changed", data: { reason: "resync", revision: 7 } });
+  await vi.advanceTimersByTimeAsync(250);
+  expect(refresh).toHaveBeenCalledOnce();
+  refresh.mockClear();
+
+  // The server closes every socket after five minutes so the page verifies its session again.
+  first.close();
+  await vi.advanceTimersByTimeAsync(1_000);
+  const second = FakeSocket.instances.at(-1)!;
+  expect(second.url).toBe("wss://fixture.test/events?revision=7");
+  second.emit({ type: "store.synced", data: { revision: 7 } });
+  // Stay connected past the 30-second fallback: nothing reloads while the socket answers.
+  for (let elapsed = 0; elapsed < 32_000; elapsed += 4_000) {
+    await vi.advanceTimersByTimeAsync(4_000);
+    second.emit("pong");
+  }
+  expect(FakeSocket.instances.at(-1)).toBe(second);
+  expect(refresh).not.toHaveBeenCalled();
+  expect(state).toHaveBeenLastCalledWith("已同步");
+
+  second.emit({ type: "store.changed", data: { entityType: "work_record", businessDate: "2026-09-17", revision: 8 } });
+  await vi.advanceTimersByTimeAsync(250);
+  expect(refresh).toHaveBeenCalledOnce();
+  refresh.mockClear();
+  second.close();
+  await vi.advanceTimersByTimeAsync(1_000);
+  const third = FakeSocket.instances.at(-1)!;
+  expect(third.url).toBe("wss://fixture.test/events?revision=8");
+  third.emit({ type: "store.changed", data: { reason: "resync", revision: 10 } });
+  await vi.advanceTimersByTimeAsync(250);
+  expect(refresh).toHaveBeenCalledWith({ full: true, changes: [] });
+});
+
+it("reloads after a reconnect to a server that sends no revision confirmation", async () => {
+  const { refresh, source } = subscribe();
+  source.onopen?.();
+  source.emit("store.changed", { reason: "resync", revision: 3 });
+  await vi.advanceTimersByTimeAsync(250);
+  refresh.mockClear();
+  doc.visibilityState = "hidden";
+  doc.dispatchEvent(new Event("visibilitychange"));
+  doc.visibilityState = "visible";
+  doc.dispatchEvent(new Event("visibilitychange"));
+  const resumed = FakeSource.instances.at(-1)!;
+  expect(resumed.url).toBe("https://fixture.test/events?revision=3");
+  resumed.onopen?.();
+  await vi.advanceTimersByTimeAsync(250);
+  expect(refresh).not.toHaveBeenCalled();
+  resumed.emit("heartbeat");
+  await vi.advanceTimersByTimeAsync(250);
+  expect(refresh).toHaveBeenCalledWith({ full: true, changes: [] });
+});

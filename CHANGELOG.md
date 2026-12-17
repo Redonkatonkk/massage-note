@@ -4,6 +4,13 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.9 — 2026-12-17
+
+- Keep production's recurring D1 reads within the Workers Free plan's 5 million rows a day; the account passed 96% within six hours of the UTC day. Open pages no longer reload the board on every five-minute session reconnect: realtime frames carry the store's revision, and a reconnect for an unchanged store receives `store.synced` and keeps its data. The realtime watchdog reads only the revision instead of re-running the authorization join every 30 seconds.
+- Add migration `0011` with indexes for the dispatch ranking's full-time leave history (10,396 rows a call to 71 on a copy of production), one day's audit rows in creation order and the cash settings history, which walked the store's whole audit history, an empty dispatch SMS queue (23 rows every 10 seconds to 0) and delivery receipt checks that skip delivered messages. The undo check uses two indexed lookups instead of one `OR`.
+- Poll the closing delivery queue on the board and Finance only while a task is queued or claimed (15 seconds) or awaiting its first-hour receipt (1 minute); each board reload refreshes the queue. Employee summary deliveries follow the same rule instead of polling every 10 seconds for 30 days.
+- Add the `read-budget.test.ts` report of rows read per page on a copy of real data, and the Cloudflare manual's daily read budget.
+
 ## 2.0.8 — 2026-12-17
 
 - Explain an exhausted Workers Free D1 quota instead of failing with a generic error. Cloudflare rejects every D1 query until 00:00 UTC once the account passes the daily rows read or written; the Worker now answers with 503 `DATABASE_QUOTA_EXHAUSTED`, the reset time and `Retry-After`, and logs a warning rather than an exception. The Web shows one banner at the top with the local reset time until a request succeeds or that time passes.

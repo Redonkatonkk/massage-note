@@ -1,16 +1,19 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { messagesNeedsReviewLabel, messagesReceiptError, messagesReceiptLabel, messagesStatusClass, needsMessagesPolling } from "./messages-delivery";
+import { messagesNeedsReviewLabel, messagesReceiptError, messagesReceiptLabel, messagesStatusClass, messagesPollInterval } from "./messages-delivery";
 import { translateText } from "./i18n";
 
 afterEach(() => vi.useRealTimers());
-it("keeps recent sent/failed tasks polling until delivery, without reviving cancelled or old tasks", () => {
+it("polls in-flight tasks quickly and receipts for their first hour, without reviving cancelled or old tasks", () => {
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-10-26T12:00:00Z"));
-  const item = { status: "SENT" as const, createdAt: "2026-10-25T12:00:00Z" };
-  expect(needsMessagesPolling(item)).toBe(true);
-  expect(needsMessagesPolling({ ...item, status: "FAILED" })).toBe(true);
-  expect(needsMessagesPolling({ ...item, deliveryStatus: "DELIVERED" })).toBe(false);
-  expect(needsMessagesPolling({ ...item, status: "CANCELLED" })).toBe(false);
-  expect(needsMessagesPolling({ ...item, createdAt: "2026-09-01T12:00:00Z" })).toBe(false);
+  const item = { status: "SENT" as const, createdAt: "2026-10-26T11:30:00Z" };
+  expect(messagesPollInterval([item], 15_000)).toBe(60_000);
+  expect(messagesPollInterval([{ ...item, status: "FAILED" }], 15_000)).toBe(60_000);
+  expect(messagesPollInterval([item, { ...item, status: "QUEUED" }], 15_000)).toBe(15_000);
+  expect(messagesPollInterval([{ ...item, deliveryStatus: "DELIVERED" }], 15_000)).toBeNull();
+  expect(messagesPollInterval([{ ...item, status: "CANCELLED" }], 15_000)).toBeNull();
+  // SMS often never confirms delivery; after the first hour the page stops polling.
+  expect(messagesPollInterval([{ ...item, createdAt: "2026-10-26T10:59:00Z" }], 15_000)).toBeNull();
+  expect(messagesPollInterval([], 15_000)).toBeNull();
   expect(messagesReceiptLabel({ ...item, status: "QUEUED", deliveryStatus: "DELIVERED" })).toBeNull();
   expect(messagesReceiptError({ ...item, lastError: "obsolete failure" })).toBeNull();
   const macError = { ...item, deliveryStatus: "FAILED" as const, deliveryErrorCode: 100 };

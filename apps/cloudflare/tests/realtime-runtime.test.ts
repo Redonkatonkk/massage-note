@@ -65,8 +65,8 @@ afterAll(async () => {
   if (directory) await rm(directory, { recursive: true, force: true });
 });
 
-function subscribe(user: string) {
-  const socket = new WebSocket(`ws://127.0.0.1:${runtime!.port}/fixture/socket/${store}?user=${user}`);
+function subscribe(user: string, revision?: number) {
+  const socket = new WebSocket(`ws://127.0.0.1:${runtime!.port}/fixture/socket/${store}?user=${user}${revision === undefined ? "" : `&revision=${revision}`}`);
   sockets.push(socket);
   const frames: unknown[] = [];
   socket.addEventListener("message", event => { frames.push(event.data === "pong" ? "pong" : JSON.parse(String(event.data))); });
@@ -94,7 +94,7 @@ it("bridges the two transports, publishes committed changes and drops revoked se
     expect(sse).toContain("event: store.changed");
     expect(sse).toContain('"reason":"resync"');
     await vi.waitFor(() => {
-      expect(owner.frames).toEqual([{ type: "store.changed", data: { reason: "resync" } }]);
+      expect(owner.frames).toEqual([{ type: "store.changed", data: { reason: "resync", revision: 0 } }]);
       expect(employee.frames).toEqual(owner.frames);
     });
     owner.socket.send("ping");
@@ -116,7 +116,7 @@ it("bridges the two transports, publishes committed changes and drops revoked se
       body: JSON.stringify({ businessDate: currentDate, occurredTime: "16:00", note: "private fixture note" }),
     });
     expect(changed.status, await changed.clone().text()).toBe(201);
-    const last = { type: "store.changed", data: { entityType: "lost_customer", businessDate: currentDate } };
+    const last = { type: "store.changed", data: { entityType: "lost_customer", businessDate: currentDate, revision: 1 } };
     await vi.waitFor(() => {
       expect(owner.frames.at(-1)).toEqual({ ...last, id: expect.any(String) });
       expect(employee.frames.at(-1)).toEqual(owner.frames.at(-1));
@@ -131,7 +131,17 @@ it("bridges the two transports, publishes committed changes and drops revoked se
 
     // Both commits carry an old timestamp and have no immediate wake-up.
     expect(await (await fixtureCommit(["2026-10-19", "2026-10-18"])).json()).toEqual({ revision: 3 });
-    await vi.waitFor(() => expect(owner.frames.at(-1)).toEqual({ type: "store.changed", data: { reason: "resync" } }), { timeout: 2_000 });
+    // The watchdog reads only the revision and finds the sockets behind.
+    await vi.waitFor(() => expect(owner.frames.at(-1)).toEqual({ type: "store.changed", data: { reason: "resync", revision: 3 } }), { timeout: 2_000 });
+    // A page that reconnects with the revision it already has keeps its data; an older one reloads.
+    const current = subscribe(primaryUser, 3);
+    const behind = subscribe(primaryUser, 2);
+    await vi.waitFor(() => {
+      expect(current.frames).toEqual([{ type: "store.synced", data: { revision: 3 } }]);
+      expect(behind.frames).toEqual([{ type: "store.changed", data: { reason: "resync", revision: 3 } }]);
+    });
+    current.socket.close();
+    behind.socket.close();
     const employeeFrameCount = employee.frames.length;
     const removed = await fixtureCommit(["2026-10-17"], { revokeMembership: employeeMembership, notify: true });
     expect(removed.status, await removed.clone().text()).toBe(200);

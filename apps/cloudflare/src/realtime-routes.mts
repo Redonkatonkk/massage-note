@@ -21,9 +21,14 @@ export async function storeRealtime(context: ApiContext) {
   const scope = await currentStoreScope(context, identity);
   const lastEvent = request.headers.get("Last-Event-ID");
   if (!upgrade && lastEvent) validate(uuidSchema.safeParse(lastEvent));
+  // The revision the page last saw; an unchanged store answers `store.synced` and the page keeps its data.
+  const known = new URL(request.url).searchParams.get("revision");
   if (!context.realtime) throw new ApiHttpError(503, "REALTIME_UNAVAILABLE", "实时同步暂时不可用");
   const response = await context.realtime.getByName(scope.storeId).fetch("https://realtime.internal/subscribe", {
-    headers: { Upgrade: "websocket", "X-Massage-Store-Scope": JSON.stringify({ ...scope, authTime: identity.authTime, expiresAt: identity.expiresAt }) },
+    headers: {
+      Upgrade: "websocket", "X-Massage-Store-Scope": JSON.stringify({ ...scope, authTime: identity.authTime, expiresAt: identity.expiresAt }),
+      ...(known !== null && /^\d{1,15}$/.test(known) && { "X-Massage-Known-Revision": known }),
+    },
   });
   if (response.status === 403) activeMembershipRequired();
   const socket = response.webSocket;

@@ -12,7 +12,7 @@
 | D1 `massage-note` | Prisma 结构中的全部 48 张营业表，加上 `apps/cloudflare/migrations` 里的命令表。每次写入是一个 `db.batch()`，D1 作为单个事务提交：营业数据、审计、outbox、幂等回执和版本检查一起提交或一起回滚。 |
 | `AuthProcessor` | 与 NAS 兼容的 scrypt 密码摘要、Firebase ID 令牌校验、会话 Cookie 和吊销。 |
 | `ApiRateLimit` | 与 NAS 共用 `packages/contracts` 中规则的固定窗口限流。 |
-| `StoreRealtime` | `/api/v1/stores/:storeId/events` 上的休眠 WebSocket，并桥接 SSE；每家店在 D1 中的修订号用于发现漏掉的唤醒。 |
+| `StoreRealtime` | `/api/v1/stores/:storeId/events` 上的休眠 WebSocket，并桥接 SSE。每帧都带店铺在 D1 中的修订号；重连时带上 `?revision=` 且店铺没有变化，会收到 `store.synced` 而不是 resync；30 秒看门狗读取修订号，发现漏掉的唤醒。 |
 | `ClosingScheduler`、`DispatchScheduler` | 每五分钟的 Cron Trigger 把每家店 23:30 的日结和派单短信计划持久化为 alarm。 |
 
 AI 店铺操作和微信记工机器人通过 [`invokeApiRoute`](../../apps/cloudflare/src/internal-invoke.mts) 调用其他路由，与该路由共用校验、权限、幂等和事务，不直接写 D1。机器人以服务器已认证的绑定成员 Firebase UID 身份执行。
@@ -28,7 +28,7 @@ AI 店铺操作和微信记工机器人通过 [`invokeApiRoute`](../../apps/clou
 | 每个请求 10 ms CPU（不含 I/O 等待） | D1 批量读取、SQL 聚合、缓存列名转换；scrypt 在 `AuthProcessor` 中运行。 | 真实数据最忙的一天：营业台 2.4 ms，财务明细 3.6 ms，全历史经营分析 0.7 ms，其余读取低于 1.3 ms（[`cpu-budget.test.ts`](../../apps/cloudflare/tests/cpu-budget.test.ts)）。线上 Worker 的密码校验可以完成。 |
 | 每个请求 50 次 D1 查询（一个 batch 算一次） | 每次读写只用少数几个 batch；AI 工具循环按请求设上限。 | — |
 | 每个 UTC 日 100,000 行 D1 写入（索引条目也计数） | 日常使用每天几千行；大批量导入分到不同 UTC 日。 | 首次营业数据导入写入 47,819 行。 |
-| 每天 500 万行 D1 读取，每个数据库 500 MB | 按索引读取。迁移 `0010` 用 `ANALYZE` 收集索引统计；没有统计时 SQLite 会选择范围很宽的索引。修改读取路径后用 `d1 insights` 检查。 | 收集统计前，生产环境首日读取 437 万行。修复后的真实数据：当天营业台约 1,700 行，14 天前的营业台约 3,900 行，打烊预览约 430 行，员工余额约 670 行。经营分析（约 21,600 行）和财务汇总（约 8,400 行）读取最多。导入后约 10 MB。 |
+| 每天 500 万行 D1 读取，每个数据库 500 MB | 按索引读取。迁移 `0010` 用 `ANALYZE` 收集索引统计；没有统计时 SQLite 会选择范围很宽的索引。修改读取路径后用 `d1 insights` 检查。 | 收集统计前，生产环境首日读取 437 万行。修复后的真实数据：当天营业台约 1,700 行，14 天前的营业台约 3,900 行，打烊预览约 430 行，员工余额约 670 行。经营分析（约 21,600 行）和财务汇总（约 8,400 行）读取最多。导入后约 10 MB。反复发生的读取见[每日读取预算](#每日读取预算)。 |
 | 每天 100,000 个请求 | 每次打开页面或操作一个请求；静态资源不调用 Worker。 | 切换后空闲时的生产环境：每分钟约 32 个 Worker 请求（每天约 46,000 个），主要是短信代理每 10 秒轮询三个领取接口。 |
 
 修改读取路径后，用真实数据的本地副本检查 CPU：
@@ -51,6 +51,29 @@ node scripts/check-cloudflare-quota.mjs --account ACCOUNT_ID --install-launch-ag
 ```
 
 `--dry-run` 以 JSON 输出用量，不发通知。`--install-launch-agent` 写入并加载 LaunchAgent `com.massagenote.cloudflare-quota`，Mac 唤醒时每 15 分钟运行一次，每次结果追加到指定日志；提醒状态保存在 `~/Library/Application Support/MassageNote/cloudflare-quota.json`。Mac 休眠时不会提醒。该 LaunchAgent 已于 2026-12-17 安装；在令牌配置好之前，它每次运行只会报告缺少令牌。
+
+## 每日读取预算
+
+2026-12-17，这个 UTC 日开始还不到六小时，账号的读取量就超过了每天 500 万行的 96%，账号随后升级到 Workers Paid。按查询的分析数据（GraphQL Analytics API 的 `d1QueriesAdaptiveGroups`）显示了读取量的去向。2.0.9 去掉了其中反复发生的部分：
+
+| 来源 | 之前 | 改动 |
+| --- | --- | --- |
+| 开着的页面每 5 分钟整页重读 | 每个实时连接 5 分钟后断开、重新校验登录，每次重连都会重读营业台（约 2,100 行，主要是现金和工资历史）。店都关门了，整夜开着的页面每小时仍读约 75,000 行。 | 每帧都带上店铺的修订号。重连时带上 `?revision=`，店铺没有变化就回 `store.synced`，页面保留现有数据；页面回到前台时同样处理（[`realtime-client.ts`](../../apps/web/lib/realtime-client.ts)）。 |
+| 实时看门狗 | 每家店每 30 秒重跑一次权限联表查询（约 30 行）。 | 只读修订号（1 行），有连接落后时才推送。推送、撤销会话和成员变动仍做完整检查（[`realtime-room.mts`](../../apps/cloudflare/src/realtime-room.mts)）。 |
+| 派单排位的全职请假历史 | 每次 10,396 行；23:30 打烊和派单期间跑了 68 次。 | 只含移除和隐藏员工行的部分索引：在生产数据副本上为 71 行。 |
+| 按创建顺序读取一天的审计记录；现金设置历史 | 为了省掉排序，SQLite 沿 `(store_id, created_at)` 走完约 10,900 行。 | 同时满足筛选和排序的索引。撤销检查改为两次走索引的查找，不再用一个 `OR`。 |
+| Mac 代理轮询 | 派单领取每 10 秒读一遍该店发过的全部消息（23 行）；打烊回执检查每分钟读一遍全部已发消息（382 行）。 | 按领取顺序的部分索引（队列为空时读 0 行），以及排除已送达消息的回执索引（174 行）。 |
+| 营业台的发送队列 | 每个店长的营业台每 15 秒读一次队列。 | 营业台刷新时顺带刷新队列；只有任务在排队或发送中（每 15 秒），或发出后一小时内等待回执（每分钟）时才轮询。 |
+
+这些索引在迁移 [`0011`](../../apps/cloudflare/migrations/0011_narrow_recurring_reads.sql) 中，写入约 13,000 行，主要是覆盖全部审计记录的按日审计索引（在每天 100,000 行写入额度之内）。以下按 2026-12-17 的流量估算，发布后尚未实测：空闲时每小时约 20,000 行（每天约 50 万行），23:30 打烊和派单约 30 万行。每次保存都会让所有开着的营业台连同发送队列各重读约 2,400 行，所以 100 次保存、三个开着的营业台约增加 70 万行，全天合计约 150 万行。发布后用额度预警核对。剩下读取最多的是营业台的工资现金历史（每次刷新约 1,500 行）、财务汇总（约 8,400 行）和经营分析（约 21,700 行）。30 天营收趋势（约 2,100 行）只在店长查看已打烊日期的营业台时计算；从切换到 2026-12-17 06:30 UTC，生产环境一次都没有运行过，不值得为它单独增加请求模式。
+
+[`read-budget.test.ts`](../../apps/cloudflare/tests/read-budget.test.ts) 在真实数据副本上报告每个页面读取的行数及其最重的查询：
+
+```sh
+CLOUDFLARE_READ_BENCH=/path/to/persist-dir CLOUDFLARE_READ_REPORT=reads.json pnpm exec vitest run apps/cloudflare/tests/read-budget.test.ts
+```
+
+执行计划取决于生产环境的统计信息。比较前先把生产环境 `SELECT tbl, idx, stat FROM sqlite_stat1` 的结果复制到本地副本；只在生产数据下才出问题的计划，要到按查询的分析数据里看。
 
 ## 本地开发
 

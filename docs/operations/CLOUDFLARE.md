@@ -12,7 +12,7 @@ Massage Note runs on the Cloudflare Workers Free plan. One Worker serves the bil
 | D1 `massage-note` | All 48 business tables from the Prisma schema plus the command tables in `apps/cloudflare/migrations`. Each write is one `db.batch()`, which D1 commits as a single transaction: business rows, audit, outbox, idempotency receipt and version checks commit or roll back together. |
 | `AuthProcessor` | scrypt password digests compatible with NAS, Firebase ID token verification, session cookies and revocation. |
 | `ApiRateLimit` | Fixed-window limits shared with the NAS rules in `packages/contracts`. |
-| `StoreRealtime` | Hibernating WebSockets with an SSE bridge on `/api/v1/stores/:storeId/events`; a D1 revision per store detects missed wake-ups. |
+| `StoreRealtime` | Hibernating WebSockets with an SSE bridge on `/api/v1/stores/:storeId/events`. Every frame carries the store's D1 revision; a reconnect that sends `?revision=` for an unchanged store receives `store.synced` instead of a resync, and a 30-second watchdog reads the revision to catch missed wake-ups. |
 | `ClosingScheduler`, `DispatchScheduler` | The five-minute Cron Trigger persists each store's 23:30 closing and dispatch SMS schedule in an alarm. |
 
 AI store actions and the WeChat work bot call other routes through [`invokeApiRoute`](../../apps/cloudflare/src/internal-invoke.mts), so they share each route's validation, permissions, idempotency and transactions instead of writing to D1 directly. The work bot acts as the bound member's Firebase UID, which the server has already authenticated.
@@ -28,7 +28,7 @@ The build also renders the recovery tool's Google OAuth information pages from [
 | 10 ms CPU per request (I/O excluded) | Batched D1 reads, SQL aggregation, cached column-name conversion. scrypt runs in `AuthProcessor`. | Busiest real day: board 2.4 ms, finance details 3.6 ms, full-history analytics 0.7 ms, other reads below 1.3 ms ([`cpu-budget.test.ts`](../../apps/cloudflare/tests/cpu-budget.test.ts)). Password checks complete on the deployed Worker. |
 | 50 D1 queries per request (a batch counts as one) | Reads and writes are a few batches each. AI tool loops are capped per request. | — |
 | 100,000 D1 rows written per UTC day (index entries count) | Steady use is a few thousand rows a day. Large imports are split across UTC days. | The initial business import wrote 47,819 rows. |
-| 5 million D1 rows read per day, 500 MB per database | Indexed reads. Migration `0010` collects index statistics with `ANALYZE`; without them SQLite picks wide indexes. Check read paths with `d1 insights` after a change. | The first production day read 4.37 million rows before statistics. Real data after the fix: today's board about 1,700 rows, a 14-day-old board about 3,900, closing preview about 430, an employee's balance about 670. Finance analytics (about 21,600) and summaries (about 8,400) are the heaviest reads. About 10 MB after the import. |
+| 5 million D1 rows read per day, 500 MB per database | Indexed reads. Migration `0010` collects index statistics with `ANALYZE`; without them SQLite picks wide indexes. Check read paths with `d1 insights` after a change. | The first production day read 4.37 million rows before statistics. Real data after the fix: today's board about 1,700 rows, a 14-day-old board about 3,900, closing preview about 430, an employee's balance about 670. Finance analytics (about 21,600) and summaries (about 8,400) are the heaviest reads. About 10 MB after the import. Recurring reads: see [Daily read budget](#daily-read-budget). |
 | 100,000 requests per day | One request per page view or action; static assets are served without invoking the Worker. | Idle production after the cutover: about 32 Worker requests a minute (about 46,000 a day), mostly the messages agent polling its three claim endpoints every 10 seconds. |
 
 Run the CPU check against a local copy of real data after changing a read path:
@@ -51,6 +51,29 @@ node scripts/check-cloudflare-quota.mjs --account ACCOUNT_ID --install-launch-ag
 ```
 
 `--dry-run` prints the totals as JSON without notifying. `--install-launch-agent` writes and loads the LaunchAgent `com.massagenote.cloudflare-quota`, which runs every 15 minutes while the Mac is awake and appends each result to the given log; its alert state is kept in `~/Library/Application Support/MassageNote/cloudflare-quota.json`. A sleeping Mac sends no alerts. The LaunchAgent was installed on 2026-12-17; until the token exists, its runs only report the missing token.
+
+## Daily read budget
+
+On 2026-12-17 the account passed 96% of the 5 million daily rows read before the UTC day was six hours old, and the account was upgraded to Workers Paid. Per-query analytics (`d1QueriesAdaptiveGroups` in the GraphQL Analytics API) showed where the rows went. Version 2.0.9 removes the recurring part:
+
+| Source | Before | Change |
+| --- | --- | --- |
+| Open pages reloading every five minutes | Each realtime socket closes after five minutes to re-verify its session, and every reconnect reloaded the board (about 2,100 rows, mostly its cash and payroll history). Pages left open overnight read about 75,000 rows an hour with the stores closed. | Frames carry the store's revision. A reconnect sends `?revision=` and an unchanged store answers `store.synced`, so the page keeps its data; a page returning to the foreground does the same ([`realtime-client.ts`](../../apps/web/lib/realtime-client.ts)). |
+| Realtime watchdog | Every 30 seconds per store the alarm re-ran the authorization join (about 30 rows). | It reads the revision (1 row) and pushes only when a socket is behind. Pushes, session revocation and membership changes still run the full check ([`realtime-room.mts`](../../apps/cloudflare/src/realtime-room.mts)). |
+| Full-time leave history for the dispatch ranking | 10,396 rows a call; the 23:30 closing and dispatch window ran it 68 times. | A partial index on removed and hidden board rows: 71 rows on a copy of production. |
+| One day's audit rows in creation order; cash settings history | SQLite avoided the sort by walking `(store_id, created_at)` through about 10,900 rows. | Indexes that serve both the filter and the order. The undo check uses two indexed lookups instead of one `OR`. |
+| Mac agent polling | The dispatch claim read every message the store had sent (23 rows) every 10 seconds; the closing receipt check read every message sent (382) each minute. | A claim-order partial index (0 rows on an empty queue) and receipt indexes without delivered messages (174). |
+| Board delivery queue | Every manager's board read the queue every 15 seconds. | Board reloads refresh it; polling runs only while a task is queued or claimed (15 seconds) or awaiting its first-hour receipt (1 minute). |
+
+These indexes are in migration [`0011`](../../apps/cloudflare/migrations/0011_narrow_recurring_reads.sql), which writes about 13,000 rows, mostly the one-day audit index over every audit row (within the 100,000 daily rows written). Estimated from the 2026-12-17 traffic, not yet measured after release: about 20,000 rows an hour while idle (about 0.5 million a day) and about 0.3 million for the 23:30 closing and dispatch. Each save reloads every open board at about 2,400 rows with the delivery queue, so 100 saves with three open boards add about 0.7 million, about 1.5 million a day in all. Confirm with the quota alert after the release. The largest remaining reads are the board's payroll and cash history (about 1,500 rows a reload), the finance summary (about 8,400) and analytics (about 21,700). The 30-day revenue trend (about 2,100 rows) runs only on a closed day's board for managers, and production ran it no times between the cutover and 2026-12-17 06:30 UTC, so it is not worth a separate request mode.
+
+[`read-budget.test.ts`](../../apps/cloudflare/tests/read-budget.test.ts) reports the rows each page reads on a copy of real data, with its heaviest queries:
+
+```sh
+CLOUDFLARE_READ_BENCH=/path/to/persist-dir CLOUDFLARE_READ_REPORT=reads.json pnpm exec vitest run apps/cloudflare/tests/read-budget.test.ts
+```
+
+Production statistics decide the plans. Copy `SELECT tbl, idx, stat FROM sqlite_stat1` from production into the local copy before comparing, and check plans that only misbehave under production data in the per-query analytics.
 
 ## Local development
 

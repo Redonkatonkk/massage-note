@@ -11,7 +11,7 @@ import { apiRequest, errorMessage } from "../../lib/api";
 import { formatCommissionRate } from "../../lib/employee-subtotal";
 import { formatUsdPrecise } from "../../lib/money";
 import type { EmployeeSettlementDelivery, EmployeeSettlementDeliveryList, FinanceSummaryResponse } from "../../lib/types";
-import { messagesDeliveryNotice, messagesNeedsReviewLabel, messagesSubmittedLabel, messagesReceiptLabel, messagesStatusClass, messagesReceiptError, needsMessagesPolling } from "../../lib/messages-delivery";
+import { messagesDeliveryNotice, messagesNeedsReviewLabel, messagesSubmittedLabel, messagesReceiptLabel, messagesStatusClass, messagesReceiptError, messagesPollInterval } from "../../lib/messages-delivery";
 
 type EmployeeSubtotal = FinanceSummaryResponse["employees"][number];
 
@@ -149,8 +149,9 @@ export function EmployeeSubtotalSection({
   useEffect(() => { setRecipientPhone((current) => current || displayUsPhone(ownerPhone)); }, [ownerPhone]);
   useEffect(() => { if (canSend) void loadDeliveries().catch(() => undefined); }, [canSend, loadDeliveries]);
   useEffect(() => {
-    if (!deliveries?.deliveries.some(needsMessagesPolling)) return;
-    const timer = window.setInterval(() => void loadDeliveries().catch(() => undefined), 10_000);
+    const interval = deliveries ? messagesPollInterval(deliveries.deliveries, 10_000) : null;
+    if (interval === null) return;
+    const timer = window.setInterval(() => void loadDeliveries().catch(() => undefined), interval);
     return () => window.clearInterval(timer);
   }, [deliveries, loadDeliveries]);
   useEffect(() => {

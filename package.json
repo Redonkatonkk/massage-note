@@ -17,7 +17,7 @@
     "pretest": "pnpm predev",
     "test": "pnpm test:tooling && pnpm -r test",
     "db:test:prepare": "node scripts/prepare-integration-db.mjs && DATABASE_URL=${MASSAGE_NOTE_TEST_DATABASE_URL:-postgresql://massage:massage@localhost:5432/massage_note_test} pnpm --filter @massage-note/database migrate:deploy",
-    "test:integration": "pnpm predev && pnpm db:test:prepare && DATABASE_URL=${MASSAGE_NOTE_TEST_DATABASE_URL:-postgresql://massage:massage@localhost:5432/massage_note_test} DATABASE_INTEGRATION_TESTS=1 pnpm --filter @massage-note/database test && DATABASE_URL=${MASSAGE_NOTE_TEST_DATABASE_URL:-postgresql://massage:massage@localhost:5432/massage_note_test} DATABASE_INTEGRATION_TESTS=1 pnpm --filter @massage-note/api exec vitest run --passWithNoTests --maxWorkers=1 && DATABASE_URL=${MASSAGE_NOTE_TEST_DATABASE_URL:-postgresql://massage:massage@localhost:5432/massage_note_test} DATABASE_INTEGRATION_TESTS=1 vitest run apps/cloudflare/tests/*.integration.test.ts --maxWorkers=1",
+    "test:integration": "pnpm predev && pnpm db:test:prepare && DATABASE_URL=${MASSAGE_NOTE_TEST_DATABASE_URL:-postgresql://massage:massage@localhost:5432/massage_note_test} DATABASE_INTEGRATION_TESTS=1 pnpm --filter @massage-note/database test && DATABASE_URL=${MASSAGE_NOTE_TEST_DATABASE_URL:-postgresql://massage:massage@localhost:5432/massage_note_test} DATABASE_INTEGRATION_TESTS=1 pnpm --filter @massage-note/api exec vitest run --passWithNoTests --maxWorkers=1 && DATABASE_URL=${MASSAGE_NOTE_TEST_DATABASE_URL:-postgresql://massage:massage@localhost:5432/massage_note_test} DATABASE_INTEGRATION_TESTS=1 vitest run --config vitest.cloudflare.config.ts apps/cloudflare/tests/*.integration.test.ts --maxWorkers=1",
     "test:domain": "pnpm --filter @massage-note/domain test",
     "docker:up": "docker compose up -d",
     "docker:status": "docker compose ps",
@@ -29,7 +29,7 @@
     "demo:build": "node scripts/build-portfolio-demo.mjs",
     "cloudflare:build": "node scripts/build-cloudflare-web.mjs",
     "cloudflare:routes": "node scripts/check-cloudflare-routes.mjs",
-    "cloudflare:test": "vitest run apps/cloudflare/tests",
+    "cloudflare:test": "vitest run --config vitest.cloudflare.config.ts apps/cloudflare/tests",
     "demo:fixtures": "pnpm predev && pnpm --filter @massage-note/api build && node scripts/generate-portfolio-data.mjs"
   },
   "devDependencies": {

@@ -50,10 +50,13 @@ export function calculateWorkRecordAutomaticDiscounts({
   const weekday = new Date(`${businessDate}T00:00:00.000Z`).getUTCDay();
   const threshold = settings.mondayThursdayAutoDiscountThresholdCents;
   const amount = settings.mondayThursdayAutoDiscountAmountCents;
+  const afterManual = grossFeeBaseCents - manualDiscountTotalCents;
+  // Capped at what the manual discounts leave, so a free or heavily discounted visit still saves.
   const weekdayCents = !isHighlighted && settings.mondayThursdayAutoDiscountEnabled &&
-    weekday >= 1 && weekday <= 4 && threshold > 0n && amount > 0n && amount <= threshold && grossFeeBaseCents >= threshold
-    ? amount : 0n;
-  const remaining = grossFeeBaseCents - manualDiscountTotalCents - weekdayCents;
+    weekday >= 1 && weekday <= 4 && threshold > 0n && amount > 0n && amount <= threshold && grossFeeBaseCents >= threshold &&
+    afterManual > 0n
+    ? minCents(amount, afterManual) : 0n;
+  const remaining = afterManual - weekdayCents;
   const serviceCents = remaining > 0n
     ? minCents(remaining, calculateServiceAutomaticDiscount(service.amountCents, service))
     : 0n;

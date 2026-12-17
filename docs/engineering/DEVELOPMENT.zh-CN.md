@@ -81,7 +81,7 @@ DEV_AUTH_SECRET=replace-with-a-local-random-secret-at-least-32-characters
 | `pnpm demo:seed` | 应用迁移并创建或刷新固定本地演示数据 |
 | `pnpm docker:status` | 查看本项目 PostgreSQL/Redis 状态 |
 | `pnpm version:check` | 检查版本号、镜像标签和文档标记 |
-| `pnpm cloudflare:test` | 在 workerd 中运行 Worker 和 D1 测试（加 `DATABASE_INTEGRATION_TESTS=1` 会运行 PostgreSQL 一致性测试） |
+| `pnpm cloudflare:test` | 在 workerd 中运行 Worker 和 D1 测试（加 `DATABASE_INTEGRATION_TESTS=1` 会运行 PostgreSQL 一致性测试）。单独运行某个 Worker 测试文件用 `pnpm exec vitest run --config vitest.cloudflare.config.ts <文件>`，测试才能回放固定的设备日期 |
 | `pnpm cloudflare:routes --require-parity` | NestJS 路由在 Worker 中缺失或仍为占位实现时失败 |
 | `pnpm cloudflare:build` | 把中英文静态 Web 构建到 `apps/cloudflare/dist` |
 | `node scripts/deploy-cloudflare.mjs` | 把 Worker、静态资源和 D1 迁移部署到已登录的 Cloudflare 账号 |

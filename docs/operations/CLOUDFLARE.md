@@ -34,7 +34,7 @@ The build also renders the recovery tool's Google OAuth information pages from [
 Run the CPU check against a local copy of real data after changing a read path:
 
 ```sh
-CLOUDFLARE_CPU_BENCH=/path/to/persist-dir pnpm exec vitest run apps/cloudflare/tests/cpu-budget.test.ts
+CLOUDFLARE_CPU_BENCH=/path/to/persist-dir pnpm exec vitest run --config vitest.cloudflare.config.ts apps/cloudflare/tests/cpu-budget.test.ts
 ```
 
 ## When a daily quota runs out
@@ -50,7 +50,7 @@ node scripts/check-cloudflare-quota.mjs --account ACCOUNT_ID --dry-run
 node scripts/check-cloudflare-quota.mjs --account ACCOUNT_ID --install-launch-agent .local-ai/cloudflare-quota/quota.log
 ```
 
-`--dry-run` prints the totals as JSON without notifying. `--install-launch-agent` writes and loads the LaunchAgent `com.massagenote.cloudflare-quota`, which runs every 15 minutes while the Mac is awake and appends each result to the given log; its alert state is kept in `~/Library/Application Support/MassageNote/cloudflare-quota.json`. A sleeping Mac sends no alerts. The LaunchAgent was installed on 2026-12-17; until the token exists, its runs only report the missing token.
+`--dry-run` prints the totals as JSON without notifying. `--install-launch-agent` writes and loads the LaunchAgent `com.massagenote.cloudflare-quota`, which runs every 15 minutes while the Mac is awake and appends each result to the given log; its alert state is kept in `~/Library/Application Support/MassageNote/cloudflare-quota.json`. A sleeping Mac sends no alerts. The LaunchAgent was installed on 2026-12-17 and disabled the same day while the account is on Workers Paid, which has no daily limits; the plist stays in place. Turn it back on with `launchctl enable gui/$(id -u)/com.massagenote.cloudflare-quota` followed by `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.massagenote.cloudflare-quota.plist`.
 
 ## Daily read budget
 
@@ -67,12 +67,14 @@ On 2026-12-17 the account passed 96% of the 5 million daily rows read before the
 
 These indexes are in migration [`0011`](../../apps/cloudflare/migrations/0011_narrow_recurring_reads.sql), which writes about 13,000 rows, mostly the one-day audit index over every audit row (within the 100,000 daily rows written). Estimated from the 2026-12-17 traffic, not yet measured after release: about 20,000 rows an hour while idle (about 0.5 million a day) and about 0.3 million for the 23:30 closing and dispatch. Each save reloads every open board at about 2,400 rows with the delivery queue, so 100 saves with three open boards add about 0.7 million, about 1.5 million a day in all. Confirm with the quota alert after the release. The largest remaining reads are the board's payroll and cash history (about 1,500 rows a reload), the finance summary (about 8,400) and analytics (about 21,700). The 30-day revenue trend (about 2,100 rows) runs only on a closed day's board for managers, and production ran it no times between the cutover and 2026-12-17 06:30 UTC, so it is not worth a separate request mode.
 
+Migration [`0012`](../../apps/cloudflare/migrations/0012_bounded_history_reads.sql) bounds reads that grew with every day of business. The 0011 receipt indexes were ordered by last check, so messages that never confirm delivery (most SMS) stayed in them and sorted first: each minute's poll walked all of them before the 30-day window applied. The receipt indexes are now keyed by send time and range-scan the window. Partial indexes also cover the work bot's unpaid-work lookup (it walked the employee's whole history three times per message), the gift card ledger (it read every confirmed record) and the bot's "confirm <code>" lookup, which now also only reads previews younger than their ten-minute expiry. The Web no longer reloads the board for events it does not show (message deliveries and receipts, share links, join requests, work-bot bindings, lost customers), does not re-apply the weekly dispatch on incremental refreshes, skips status polls while the page is hidden, and checks a task still queued after an hour every five minutes. The automatic closing no longer retries a day whose warnings need a person, matching the NAS.
+
 Version 2.0.12 bounds the full-time rotation history the dispatch ranking reads (see [architecture](../engineering/ARCHITECTURE.md)). On a copy of production the weekly dispatch page fell from 2,349 to 424 rows and one rotation ranking on the latest date from about 2,340 to 470. Migration [`0013`](../../apps/cloudflare/migrations/0013_bounded_rotation_history.sql) adds a partial index of visible board rows by employee, about 700 rows written plus statistics. Until a store saves its first manual anchor, the ranking still walks back to the first missing day, as it needs every board to report it.
 
 [`read-budget.test.ts`](../../apps/cloudflare/tests/read-budget.test.ts) reports the rows each page reads on a copy of real data, with its heaviest queries:
 
 ```sh
-CLOUDFLARE_READ_BENCH=/path/to/persist-dir CLOUDFLARE_READ_REPORT=reads.json pnpm exec vitest run apps/cloudflare/tests/read-budget.test.ts
+CLOUDFLARE_READ_BENCH=/path/to/persist-dir CLOUDFLARE_READ_REPORT=reads.json pnpm exec vitest run --config vitest.cloudflare.config.ts apps/cloudflare/tests/read-budget.test.ts
 ```
 
 Production statistics decide the plans. Copy `SELECT tbl, idx, stat FROM sqlite_stat1` from production into the local copy before comparing, and check plans that only misbehave under production data in the per-query analytics. A database built by the migrations alone took its statistics on empty tables, which makes partial indexes look empty; run `ANALYZE` after loading data, as `rotation-history.test.ts` does.
@@ -122,7 +124,7 @@ The NAS image is still built by CI for the fallback. Update the NAS only when th
 
 ## Backups
 
-The NAS backs up the whole D1 database every night. The Synology Task Scheduler task `massage-note-d1-backup` runs [`nas-d1-backup.sh`](../../scripts/nas-d1-backup.sh) as the DSM administrator account every day at 03:15 (NAS time, New York). It reads every table through the Worker's read-only `/_mn-backup/` endpoint, which accepts only `Authorization: Bearer` with the `BACKUP_EXPORT_TOKEN` Worker secret and does not exist without it, in pages of 500 rows so each request stays within the free CPU limit. Integers keep every digit. The job retries once if row counts change during the export, and keeps 30 archives.
+The NAS backs up the whole D1 database every night. The Synology Task Scheduler task `massage-note-d1-backup` runs [`nas-d1-backup.sh`](../../scripts/nas-d1-backup.sh) as the DSM administrator account every day at 03:15 (NAS time, New York). It reads every table through the Worker's read-only `/_mn-backup/` endpoint, which accepts only `Authorization: Bearer` with the `BACKUP_EXPORT_TOKEN` Worker secret and does not exist without it, in pages of 500 rows so each request stays within the free CPU limit. Integers keep every digit. The job retries once if row counts change during the export, and keeps 30 archives. A failed download, an empty table list or a page without paging headers stops the job without saving an archive or removing old ones. The table list uses a handful of queries, within the Free plan's 50 D1 queries per request. The DSM task carries its own copy of the script and rewrites `nas-d1-backup.sh` in the backup directory before each run, so copying the file alone is undone that night. After changing [`nas-d1-backup.sh`](../../scripts/nas-d1-backup.sh), run `node .local-ai/dsm-update-d1-backup-script.mjs --apply`: it embeds the script in `.local-ai/d1-backup/dsm-task-script.sh`, replaces the task's script through the DSM API and reads it back. Without `--apply` it only compares the task with the repository and saves the task's configuration under `.local-ai/d1-backup/`. Then run the task once with `dsm-run-task.mjs`.
 
 | Item | Location |
 | --- | --- |
@@ -130,7 +132,7 @@ The NAS backs up the whole D1 database every night. The Synology Task Scheduler 
 | Script, token and log | `nas-d1-backup.sh`, `.export-token` (mode 0600) and `backup.log` in the same directory |
 | Token copy on the Mac | `.local-ai/d1-backup/export-token` (Git-ignored) |
 | Task script | `.local-ai/d1-backup/dsm-task-script.sh` (Git-ignored; holds the token). Paste it as a user-defined script in DSM Task Scheduler, daily 03:15. It reads through the `*.workers.dev` hostname, so it does not depend on the production route. DSM Adaptive MFA refuses API-created tasks from new devices, so the task was created in the DSM web UI; the API can still run an existing task with `node .local-ai/dsm-run-task.mjs "massage-note-d1-backup"`, which waits and prints the task history. |
-| Verified | First run 2026-12-16 22:18 EST: exit 0, `d1-20261217T031831Z.tar.gz`, 3 MB |
+| Verified | First run 2026-12-16 22:18 EST: exit 0, `d1-20261217T031831Z.tar.gz`, 3 MB. Script from 2.0.11 installed 2026-12-17 11:44 EST: exit 0, `d1-20261217T164455Z.tar.gz`, 28,511 rows |
 
 To restore, copy an archive from the NAS and run `python3 scripts/cloudflare_transfer.py restore-nas-backup --inventory INVENTORY.json --backup d1-<UTC>.tar.gz --output restored.sqlite`, then `snapshot-d1 --sqlite restored.sqlite` and `import-d1` for a new D1 database or `restore-postgres` for the NAS. A full export reads about 30,000 rows, under 1% of the daily read quota, and writes nothing. D1 Time Travel additionally restores any minute of the last seven days: `wrangler d1 time-travel restore massage-note --timestamp=...`.
 

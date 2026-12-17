@@ -5,7 +5,8 @@ import { workBotStartTime } from "../src/work-bot-start-time.mts";
 const texts = [
   "上工 大力", "1:00 上工 大力", "下午1:00 上工，大力60", "晚上11点 上工", "凌晨1点30分 上工", "12:30 上工", "中午12点 上工",
   "今天 下午3点 上工", "今天 1:30 上工", "2:30 上工", "1:30 上工", "早上7点半 上工", "两点 上工", "十一点 上工", "0:15 上工",
-  "23:45 上工", "上午12点 上工", "1点 2点 上工", "昨天 3点 上工", "10分钟前 上工", "3点 上工 大力",
+  "23:45 上工", "上午12点 上工", "1点 2点 上工", "昨天 3点 上工", "10分钟前 上工", "3点 上工 大力", "九点上工", "早上9点上工",
+  "今天 0点 上工", "4:20 上工", "7点45 上工",
 ];
 const zones = ["America/New_York", "America/Los_Angeles", "Asia/Shanghai", "Asia/Kathmandu", "Australia/Lord_Howe", "Pacific/Chatham", "Europe/London"];
 // Ordinary days plus the 2026 daylight-saving changes in the United States, Europe and Australia.
@@ -16,7 +17,7 @@ it("resolves the same start time as the NAS rule, including across daylight-savi
   let compared = 0;
   for (const zone of zones) {
     for (const day of days) {
-      for (let minutes = 0; minutes < 48 * 60; minutes += 241) {
+      for (let minutes = 0; minutes < 48 * 60; minutes += 97) {
         const occurredAt = new Date(Date.parse(day) + minutes * 60_000 + 17_000).toISOString();
         for (const text of texts) {
           expect(workBotStartTime(text, occurredAt, zone)?.toISOString() ?? null, `${zone} ${occurredAt} ${text}`)

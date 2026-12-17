@@ -34,7 +34,7 @@ AI 店铺操作和微信记工机器人通过 [`invokeApiRoute`](../../apps/clou
 修改读取路径后，用真实数据的本地副本检查 CPU：
 
 ```sh
-CLOUDFLARE_CPU_BENCH=/path/to/persist-dir pnpm exec vitest run apps/cloudflare/tests/cpu-budget.test.ts
+CLOUDFLARE_CPU_BENCH=/path/to/persist-dir pnpm exec vitest run --config vitest.cloudflare.config.ts apps/cloudflare/tests/cpu-budget.test.ts
 ```
 
 ## 每日额度用完时
@@ -50,7 +50,7 @@ node scripts/check-cloudflare-quota.mjs --account ACCOUNT_ID --dry-run
 node scripts/check-cloudflare-quota.mjs --account ACCOUNT_ID --install-launch-agent .local-ai/cloudflare-quota/quota.log
 ```
 
-`--dry-run` 以 JSON 输出用量，不发通知。`--install-launch-agent` 写入并加载 LaunchAgent `com.massagenote.cloudflare-quota`，Mac 唤醒时每 15 分钟运行一次，每次结果追加到指定日志；提醒状态保存在 `~/Library/Application Support/MassageNote/cloudflare-quota.json`。Mac 休眠时不会提醒。该 LaunchAgent 已于 2026-12-17 安装；在令牌配置好之前，它每次运行只会报告缺少令牌。
+`--dry-run` 以 JSON 输出用量，不发通知。`--install-launch-agent` 写入并加载 LaunchAgent `com.massagenote.cloudflare-quota`，Mac 唤醒时每 15 分钟运行一次，每次结果追加到指定日志；提醒状态保存在 `~/Library/Application Support/MassageNote/cloudflare-quota.json`。Mac 休眠时不会提醒。该 LaunchAgent 于 2026-12-17 安装，账号当天升级到没有每日上限的 Workers Paid 后即被禁用，plist 保留不删。重新启用时运行 `launchctl enable gui/$(id -u)/com.massagenote.cloudflare-quota`，再运行 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.massagenote.cloudflare-quota.plist`。
 
 ## 每日读取预算
 
@@ -67,12 +67,14 @@ node scripts/check-cloudflare-quota.mjs --account ACCOUNT_ID --install-launch-ag
 
 这些索引在迁移 [`0011`](../../apps/cloudflare/migrations/0011_narrow_recurring_reads.sql) 中，写入约 13,000 行，主要是覆盖全部审计记录的按日审计索引（在每天 100,000 行写入额度之内）。以下按 2026-12-17 的流量估算，发布后尚未实测：空闲时每小时约 20,000 行（每天约 50 万行），23:30 打烊和派单约 30 万行。每次保存都会让所有开着的营业台连同发送队列各重读约 2,400 行，所以 100 次保存、三个开着的营业台约增加 70 万行，全天合计约 150 万行。发布后用额度预警核对。剩下读取最多的是营业台的工资现金历史（每次刷新约 1,500 行）、财务汇总（约 8,400 行）和经营分析（约 21,700 行）。30 天营收趋势（约 2,100 行）只在店长查看已打烊日期的营业台时计算；从切换到 2026-12-17 06:30 UTC，生产环境一次都没有运行过，不值得为它单独增加请求模式。
 
+迁移 [`0012`](../../apps/cloudflare/migrations/0012_bounded_history_reads.sql) 限制了随营业天数增长的读取。0011 的回执索引按上次检查时间排序，从不确认送达的消息（大多数短信）一直留在索引里并排在最前，每分钟的轮询都要先走完它们，30 天的窗口才起作用；现在回执索引按发送时间排序，只扫描窗口内的范围。部分索引还覆盖了记工机器人查找待付款记工（原来每条消息要把该员工的全部历史扫三遍）、礼物卡台账（原来读取全部已确认记工），以及机器人“确认 <码>”的查找，后者现在只读未过十分钟有效期的预览。Web 对营业台不显示的事件（消息发送与回执、分享链接、加入申请、机器人绑定、跑客）不再重读营业台，增量刷新不再重复应用每周派单，页面在后台时暂停状态轮询，排队超过一小时的任务改为每五分钟检查一次。自动日结遇到需要人工处理的警告时不再重试，与 NAS 一致。
+
 2.0.12 限制了派单排位读取的全职轮转历史（见[架构说明](../engineering/ARCHITECTURE.zh-CN.md)）。在生产数据副本上，每周排工页从 2,349 行降到 424 行，最新日期的一次轮转排位从约 2,340 行降到 470 行。迁移 [`0013`](../../apps/cloudflare/migrations/0013_bounded_rotation_history.sql) 新增按员工索引可见营业台行的部分索引，写入约 700 行外加统计信息。门店保存第一个人工基准之前，排位仍要往回走到第一个缺失日期，因为报告它需要每一天的营业台。
 
 [`read-budget.test.ts`](../../apps/cloudflare/tests/read-budget.test.ts) 在真实数据副本上报告每个页面读取的行数及其最重的查询：
 
 ```sh
-CLOUDFLARE_READ_BENCH=/path/to/persist-dir CLOUDFLARE_READ_REPORT=reads.json pnpm exec vitest run apps/cloudflare/tests/read-budget.test.ts
+CLOUDFLARE_READ_BENCH=/path/to/persist-dir CLOUDFLARE_READ_REPORT=reads.json pnpm exec vitest run --config vitest.cloudflare.config.ts apps/cloudflare/tests/read-budget.test.ts
 ```
 
 执行计划取决于生产环境的统计信息。比较前先把生产环境 `SELECT tbl, idx, stat FROM sqlite_stat1` 的结果复制到本地副本；只在生产数据下才出问题的计划，要到按查询的分析数据里看。只经迁移建出的数据库是在空表上收集统计信息的，部分索引会显得为空；载入数据后先执行 `ANALYZE`，与 `rotation-history.test.ts` 的做法相同。
@@ -122,7 +124,7 @@ CI 仍会为回退环境构建 NAS 镜像。只有用户要求时才按 [NAS 部
 
 ## 备份
 
-NAS 每晚备份整个 D1 数据库。群晖任务计划中的 `massage-note-d1-backup` 每天 03:15（NAS 时间，纽约）以 DSM 管理员账号运行 [`nas-d1-backup.sh`](../../scripts/nas-d1-backup.sh)。它通过 Worker 的只读接口 `/_mn-backup/` 读取每一张表；该接口只接受带 `BACKUP_EXPORT_TOKEN`（Worker 密钥）的 `Authorization: Bearer`，没有配置该密钥时接口不存在。每页 500 行，让每个请求都在免费 CPU 限制之内，整数保留全部位数。导出期间行数发生变化时会重试一次，保留 30 份归档。
+NAS 每晚备份整个 D1 数据库。群晖任务计划中的 `massage-note-d1-backup` 每天 03:15（NAS 时间，纽约）以 DSM 管理员账号运行 [`nas-d1-backup.sh`](../../scripts/nas-d1-backup.sh)。它通过 Worker 的只读接口 `/_mn-backup/` 读取每一张表；该接口只接受带 `BACKUP_EXPORT_TOKEN`（Worker 密钥）的 `Authorization: Bearer`，没有配置该密钥时接口不存在。每页 500 行，让每个请求都在免费 CPU 限制之内，整数保留全部位数。导出期间行数发生变化时会重试一次，保留 30 份归档。下载失败、表清单为空或分页缺少分页头时，任务直接停止，不保存归档，也不删除旧归档。表清单只用少量查询，在免费版每请求 50 次 D1 查询之内。DSM 任务自带一份脚本，每次运行前都会重写备份目录里的 `nas-d1-backup.sh`，所以只复制文件会在当晚被覆盖。修改 [`nas-d1-backup.sh`](../../scripts/nas-d1-backup.sh) 后运行 `node .local-ai/dsm-update-d1-backup-script.mjs --apply`：它把脚本嵌入 `.local-ai/d1-backup/dsm-task-script.sh`，通过 DSM API 替换任务中的脚本并读回核对。不带 `--apply` 时只比较任务与仓库脚本，并把任务配置保存到 `.local-ai/d1-backup/`。之后用 `dsm-run-task.mjs` 手动运行一次任务。
 
 | 项目 | 位置 |
 | --- | --- |
@@ -130,7 +132,7 @@ NAS 每晚备份整个 D1 数据库。群晖任务计划中的 `massage-note-d1-
 | 脚本、令牌和日志 | 同一目录下的 `nas-d1-backup.sh`、`.export-token`（权限 0600）和 `backup.log` |
 | Mac 上的令牌副本 | `.local-ai/d1-backup/export-token`（被 Git 忽略） |
 | 任务脚本 | `.local-ai/d1-backup/dsm-task-script.sh`（被 Git 忽略，内含令牌）。在 DSM 任务计划中作为用户定义的脚本粘贴，每天 03:15 运行。它通过 `*.workers.dev` 域名读取，不依赖生产路由。DSM 的自适应多重验证会拒绝新设备通过 API 创建任务，所以任务是在 DSM 网页中创建的；API 仍可运行已有任务：`node .local-ai/dsm-run-task.mjs "massage-note-d1-backup"`，它会等待并打印任务历史。 |
-| 验证 | 首次运行 2026-12-16 22:18 EST：退出码 0，生成 `d1-20261217T031831Z.tar.gz`，3 MB |
+| 验证 | 首次运行 2026-12-16 22:18 EST：退出码 0，生成 `d1-20261217T031831Z.tar.gz`，3 MB。2026-12-17 11:44 EST 换上 2.0.11 的脚本：退出码 0，生成 `d1-20261217T164455Z.tar.gz`，28,511 行 |
 
 恢复时，从 NAS 复制一份归档，运行 `python3 scripts/cloudflare_transfer.py restore-nas-backup --inventory INVENTORY.json --backup d1-<UTC>.tar.gz --output restored.sqlite`，再用 `snapshot-d1 --sqlite restored.sqlite` 生成快照，然后用 `import-d1` 导入新的 D1 数据库，或用 `restore-postgres` 恢复到 NAS。一次完整导出约读取 3 万行，不到每日读取额度的 1%，且不写入任何数据。D1 Time Travel 另外可以恢复最近七天内的任意一分钟：`wrangler d1 time-travel restore massage-note --timestamp=...`。
 

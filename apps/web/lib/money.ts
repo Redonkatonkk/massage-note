@@ -36,7 +36,8 @@ const preciseUsdFormatters: Record<MoneyLocale, Intl.NumberFormat> = {
 
 /** 今日看板等概览金额显示为四舍五入后的整美元，底层美分值不变。 */
 export function formatUsd(cents: number, locale: MoneyLocale = "zh-CN"): string {
-  return usdFormatters[locale].format(cents / 100);
+  // Amounts that round to zero dollars show "$0", not "-$0".
+  return usdFormatters[locale].format(Math.abs(cents) < 50 ? 0 : cents / 100);
 }
 
 /** 工资结算等需要对账的位置始终显示到美分，避免把真实小数四舍五入为整美元。 */

@@ -250,7 +250,8 @@ function MassageNotePage() {
       const targetDate = selectedMembership.role === "EMPLOYEE" && requestedDate > day.businessDate
         ? day.businessDate : requestedDate;
       if (!full && targetDate === viewDateRef.current) {
-        await apiRequest(`/stores/${selectedMembership.store.id}/boards/${targetDate}/apply-weekly-dispatch`, { method: "POST", idempotent: true, body: {} });
+        // The full read of this date already applied the weekly dispatch; repeating it on every incremental refresh
+        // ran a nine-query batch per open board for each save on any device.
         const nextBoard = await apiRequest<BoardResponse>(`/stores/${selectedMembership.store.id}/boards/${targetDate}`);
         if (generation !== storeLoadGeneration.current) return;
         viewDateRef.current = targetDate;

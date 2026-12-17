@@ -13,6 +13,7 @@ import {
   type App,
 } from "firebase-admin/app";
 import { getAuth, type DecodedIdToken } from "firebase-admin/auth";
+import { isFirebaseCredentialRejection } from "./firebase-errors.js";
 
 const SESSION_DURATION_MS = 14 * 24 * 60 * 60 * 1_000;
 
@@ -125,6 +126,9 @@ export class FirebaseAdminService {
       return await getAuth(this.app()).verifySessionCookie(cookie, true);
     } catch (error) {
       if (error instanceof ServiceUnavailableException) throw error;
+      if (!isFirebaseCredentialRejection(error)) {
+        throw new ServiceUnavailableException({ code: "AUTH_UNAVAILABLE", messageZh: "登录服务暂时不可用，请稍后重试" });
+      }
       throw new UnauthorizedException({
         code: "INVALID_SESSION",
         messageZh: "登录已过期，请重新登录",

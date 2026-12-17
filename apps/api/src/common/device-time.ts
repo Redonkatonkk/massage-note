@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { BadRequestException } from "@nestjs/common";
 import { businessDateFor as calendarDateFor } from "@massage-note/domain";
 import type { Request, Response, NextFunction } from "express";
+import { trustedDeviceInstant } from "./device-clock.js";
 
 export const deviceTimeContext = new AsyncLocalStorage<{ timezone: string; now: Date }>();
 
@@ -11,10 +12,10 @@ export function deviceTimeMiddleware(request: Request, _response: Response, next
   if (!timezone && !instant) return next();
   try {
     if (!timezone || !instant || !/^\d{4}-\d{2}-\d{2}T/.test(instant)) throw new Error();
-    const now = new Date(instant);
-    if (!Number.isFinite(now.getTime())) throw new Error();
-    new Intl.DateTimeFormat("en", { timeZone: timezone }).format(now);
-    deviceTimeContext.run({ timezone, now }, next);
+    const device = new Date(instant);
+    if (!Number.isFinite(device.getTime())) throw new Error();
+    new Intl.DateTimeFormat("en", { timeZone: timezone }).format(device);
+    deviceTimeContext.run({ timezone, now: trustedDeviceInstant(device) }, next);
   } catch {
     next(new BadRequestException("设备日期或时区无效"));
   }

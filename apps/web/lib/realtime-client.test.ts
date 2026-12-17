@@ -269,3 +269,44 @@ it("reloads after a reconnect to a server that sends no revision confirmation", 
   await vi.advanceTimersByTimeAsync(250);
   expect(refresh).toHaveBeenCalledWith({ full: true, changes: [] });
 });
+
+it("runs a change queued just before the page was hidden once a reconnect confirms the revision", async () => {
+  const { refresh, state } = subscribe(undefined, true);
+  FakeSocket.instances[0]!.emit({ type: "store.changed", data: { reason: "resync", revision: 7 } });
+  await vi.advanceTimersByTimeAsync(250);
+  refresh.mockClear();
+  const first = FakeSocket.instances[0]!;
+  first.emit({ type: "store.changed", data: { entityType: "work_record", businessDate: "2026-09-17", revision: 8 } });
+  // Hidden inside the 250 ms coalescing window, before the change was read.
+  doc.visibilityState = "hidden";
+  doc.dispatchEvent(new Event("visibilitychange"));
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(refresh).not.toHaveBeenCalled();
+  doc.visibilityState = "visible";
+  doc.dispatchEvent(new Event("visibilitychange"));
+  const second = FakeSocket.instances.at(-1)!;
+  expect(second.url).toBe("wss://fixture.test/events?revision=8");
+  second.emit({ type: "store.synced", data: { revision: 8 } });
+  await vi.advanceTimersByTimeAsync(250);
+  expect(refresh).toHaveBeenCalledWith({ full: false, changes: [{ entityType: "work_record", businessDate: "2026-09-17" }] });
+  expect(state).toHaveBeenLastCalledWith("已同步");
+});
+
+it("reconnects a dropped SSE stream with the latest revision instead of the URL it opened with", async () => {
+  const { refresh, source } = subscribe();
+  source.emit("store.changed", { reason: "resync", revision: 3 });
+  await vi.advanceTimersByTimeAsync(250);
+  source.emit("store.changed", { entityType: "work_record", businessDate: "2026-09-17", revision: 4 });
+  await vi.advanceTimersByTimeAsync(250);
+  refresh.mockClear();
+  // The server ends the stream after five minutes.
+  source.onerror?.();
+  expect(source.closed).toBe(true);
+  await vi.advanceTimersByTimeAsync(1_000);
+  const next = FakeSource.instances.at(-1)!;
+  expect(next).not.toBe(source);
+  expect(next.url).toBe("https://fixture.test/events?revision=4");
+  next.emit("store.synced", { revision: 4 });
+  await vi.advanceTimersByTimeAsync(250);
+  expect(refresh).not.toHaveBeenCalled();
+});

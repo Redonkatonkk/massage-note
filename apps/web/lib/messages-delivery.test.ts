@@ -14,6 +14,8 @@ it("polls in-flight tasks quickly and receipts for their first hour, without rev
   // SMS often never confirms delivery; after the first hour the page stops polling.
   expect(messagesPollInterval([{ ...item, createdAt: "2026-10-26T10:59:00Z" }], 15_000)).toBeNull();
   expect(messagesPollInterval([], 15_000)).toBeNull();
+  // A task queued for over an hour waits on an offline Mac: check every five minutes, not every few seconds.
+  expect(messagesPollInterval([{ ...item, status: "QUEUED", createdAt: "2026-10-26T10:00:00Z" }], 15_000)).toBe(300_000);
   expect(messagesReceiptLabel({ ...item, status: "QUEUED", deliveryStatus: "DELIVERED" })).toBeNull();
   expect(messagesReceiptError({ ...item, lastError: "obsolete failure" })).toBeNull();
   const macError = { ...item, deliveryStatus: "FAILED" as const, deliveryErrorCode: 100 };

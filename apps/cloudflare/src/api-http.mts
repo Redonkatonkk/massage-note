@@ -1,5 +1,6 @@
 import { jsonSafeInteger } from "../../api/src/common/json-money.ts";
 import { isD1DailyQuotaError, nextD1QuotaReset } from "./d1-quota.mts";
+import { trustedDeviceInstant } from "../../api/src/common/device-clock.ts";
 
 const bodyLimit = 100 * 1024;
 
@@ -55,11 +56,11 @@ export function readDeviceTime(request: Request) {
   if (!timezone && !instant) return undefined;
   const invalid = () => new ApiHttpError(400, "HTTP_400", "设备日期或时区无效");
   if (!timezone || !instant || !/^\d{4}-\d{2}-\d{2}T/.test(instant)) throw invalid();
-  const now = new Date(instant);
-  if (!Number.isFinite(now.getTime())) throw invalid();
-  try { new Intl.DateTimeFormat("en", { timeZone: timezone }).format(now); }
+  const device = new Date(instant);
+  if (!Number.isFinite(device.getTime())) throw invalid();
+  try { new Intl.DateTimeFormat("en", { timeZone: timezone }).format(device); }
   catch { throw invalid(); }
-  return { timezone, now };
+  return { timezone, now: trustedDeviceInstant(device) };
 }
 
 function paramValues(params: URLSearchParams): Record<string, unknown> {

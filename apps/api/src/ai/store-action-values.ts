@@ -21,7 +21,8 @@ const paymentMethods = {
 const createWork = /记(?:一|单|上|下|工|\s*\d)|开单|新(?:增|建)|补记|入账|\b(?:add|create|record|log)\b/i;
 const editWork = /改|更新|调整|换|标记|高亮|\b(?:edit|change|update|set|mark)\b/i;
 const scheduleWrite = /排班|排工|排位|排序|调[到整至]|套用|派工|上班|下班|打卡|\b(?:schedule|reorder|rank|clock|roster|apply|move)\b/i;
-const ordinaryEditFields = new Set(["version", "customerType", "employeeMembershipId", "businessDate", "startAt", "endAt", "isHighlighted", "isDispatchExcluded", "note"]);
+// Moving a record to another employee is previewed: the model chooses the member id.
+const ordinaryEditFields = new Set(["version", "customerType", "businessDate", "startAt", "endAt", "isHighlighted", "isDispatchExcluded", "note"]);
 
 export const ownerOnlyStoreActions: ReadonlySet<string> = new Set(["store_transfer_owner", "store_delete"]);
 export const alwaysRiskyStoreText = /批量|全部|所有|整店|覆盖|删|移除|撤销|作废|退款|补收|\b(?:all|bulk|delete|remove|refund|void|overwrite)\b/i;
@@ -58,6 +59,37 @@ function statedPayment(payment: unknown, text: string) {
   return charged.every(([field, amount]) => amounts.has(amount as number) &&
     Object.entries(paymentMethods).some(([name, pattern]) => field.startsWith(name) && pattern.test(text)) &&
     (!field.endsWith("TipCents") || /小费|\btip\b/i.test(text)));
+}
+
+function percentagesIn(text: string) {
+  const rates = new Set<number>();
+  for (const match of text.matchAll(/(\d+(?:\.\d{1,2})?)\s*[%％]/g)) rates.add(Math.round(Number(match[1]) * 100));
+  // "八折" / "8折" is 20% off; "八五折" / "8.5折" is 15% off.
+  const digit = (value: string) => /\d/.test(value) ? Number(value) : "零一二三四五六七八九".indexOf(value);
+  for (const match of text.matchAll(/([一二三四五六七八九\d])(?:\.?([一二三四五六七八九\d]))?\s*折/g)) {
+    const tenths = digit(match[1]!) * 10 + (match[2] ? digit(match[2]) : 0);
+    if (tenths > 0 && tenths < 100) rates.add((100 - tenths) * 100);
+  }
+  return rates;
+}
+
+/**
+ * Whether every amount, rate and commission a work write would save appears in the user's own words. Preset add-ons
+ * and discounts also take their amounts from the request, so a figure the model filled in (or took from business
+ * data) goes through a preview instead of straight into the books.
+ */
+function statedWorkFigures(fields: Record<string, unknown>[], handoffSplit: unknown, text: string) {
+  const amounts = amountsIn(text);
+  const rates = percentagesIn(text);
+  const amount = (value: unknown) => value === undefined || value === null || value === 0 || (typeof value === "number" && amounts.has(value));
+  const rate = (value: unknown) => value === undefined || value === null || (typeof value === "number" && rates.has(value));
+  const items = (value: unknown) => Array.isArray(value) ? value.map(item => storeActionObject.parse(item)) : [];
+  return fields.every(field => {
+    const custom = field.customService === undefined ? {} : storeActionObject.parse(field.customService);
+    return amount(custom.amountCents) && amount(field.mainServiceAmountCents) && rate(field.mainServiceCommissionBps) &&
+      items(field.addons).every(addon => amount(addon.amountCents) && rate(addon.commissionBps)) &&
+      items(field.discounts).every(discount => amount(discount.amountCents) && rate(discount.rateBps));
+  }) && (handoffSplit === undefined || handoffSplit === null || amount(storeActionObject.parse(handoffSplit).amountCents));
 }
 
 export function aiScope(member: { id: string; role: string }) {
@@ -98,6 +130,8 @@ export interface RoutineClock {
 
 /** Whether a direct write is routine enough to save without a confirmation preview. */
 export function routineStoreAction(command: StoreActionCommand, text: string, clock: () => RoutineClock) {
+  // Saving the weekly dispatch replaces the whole template; a day the model leaves out would be dropped.
+  if (command.action === "schedule_save_weekly_dispatch") return false;
   if (command.action.startsWith("schedule_")) return scheduleWrite.test(text);
   if (command.action.startsWith("lost_customer_")) return /跑客|\blost customer\b/i.test(text);
   if (!command.action.startsWith("work_")) return false;
@@ -111,8 +145,9 @@ export function routineStoreAction(command: StoreActionCommand, text: string, cl
   const detail = command.action === "work_create_detailed" ? command.data : null;
   const create = detail ? storeActionObject.parse(detail.create) : command.data;
   const requestedDate = detail ? storeActionObject.parse(detail.details).businessDate : undefined;
+  const fields = detail ? [create, storeActionObject.parse(detail.details)] : [create];
   return createWork.test(text) && dateOf(new Date(String(create.startAt))) === today && (requestedDate === undefined || requestedDate === today) &&
-    (!detail?.payment || statedPayment(detail.payment, text));
+    statedWorkFigures(fields, detail?.handoffSplit, text) && (!detail?.payment || statedPayment(detail.payment, text));
 }
 
 export type StoreActionPreviewPayload = {

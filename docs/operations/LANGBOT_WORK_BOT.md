@@ -98,6 +98,14 @@ Each message still reads the current store description. When it is resolved to H
 
 For the plug-in directory, testing and packaging commands, see [Plug-in Development Guide](../../integrations/langbot-plugin/DEVELOPMENT.md). The running version is subject to the installed package and log. Reason: Source file modifications will not automatically update the independent plug-in process; historical imported versions are only traced in CHANGELOG.
 
+<a id="上工开始时间"></a>
+
+## Work start time
+
+The start time comes only from a clock time in the user's own words, never from model output; with no clock time, the message time is used. A clock time within the hour after the message means that upcoming time: `9点上工` sent at 8:50 is 9:00 today, and `0点上工` sent at 23:55 is the coming midnight. Otherwise it is the most recent past occurrence: 12 hours back without `上午`/`下午` (`10点上工` sent at 8:50 is 22:00 last night), 24 hours back with a stated period or a 24-hour time. `今天` limits the match to today's date. Yesterday, tomorrow, explicit dates and "X minutes ago" are not guessed; the bot asks for a plain clock time. Clock times skipped or repeated by daylight saving are not guessed either. Reason: employees often announce a start a few minutes early, and a late report usually names a time that has just passed.
+
+A pending record that starts within the hour counts as busy, so the start reply does not list the employee who just announced a start as free.
+
 <a id="上工回复的人员状态"></a>
 
 ## Personnel status responded to at work
@@ -106,7 +114,7 @@ Add a line after the success content:`空闲: Lily, Anna`. When everyone is busy
 
 The scope is limited to members who have joined our store’s today’s work schedule, whose work schedule has not been hidden/removed, who are employed, participated in work records, and whose associated accounts have not been deactivated. WeChat binding is not required. "Today" is determined based on the local natural date of the store at the time when the reply is generated; employees who are not scheduled for today but are only scheduled for other dates will not appear in the idle or earliest off-duty list. Displayed when there are no qualified schedulers today `今日暂无排工`. Reason: The status reply should be consistent with today's board, and unscheduled personnel cannot be counted as available to pick up customers.
 
-The status is based on the time when the reply is generated, including undeleted work records created by web pages and robots. It follows the web page definition: pending payment, which has been started and the estimated end has not yet arrived (or the end time is unknown) is considered busy; when it is expected to arrive, it is considered idle, which does not mean that payment has been received. Multiple ongoing records for the same person will be calculated based on the last end time. Duplicate messages return the previously saved reply. Reason: Personnel status comes from the current schedule and records in the backend and cannot be estimated based on chat memory.
+The status is based on the time when the reply is generated, including undeleted work records created by web pages and robots. It follows the web page definition: a pending-payment record that has started or starts within the hour, whose estimated end has not yet arrived (or whose end time is unknown), is considered busy; when it is expected to arrive, it is considered idle, which does not mean that payment has been received. Multiple ongoing records for the same person will be calculated based on the last end time. Duplicate messages return the previously saved reply. Reason: Personnel status comes from the current schedule and records in the backend and cannot be estimated based on chat memory.
 
 <a id="最近对话记忆"></a>
 

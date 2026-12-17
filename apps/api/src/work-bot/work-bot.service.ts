@@ -3,7 +3,7 @@ import { dateAtUtc } from "../common/utc-date.js";
 import { automaticDiscounts } from "../common/automatic-discounts.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import { workBotAvailability } from "./work-bot-availability.js";
-import { workBotStartTime } from "./work-bot-start-time.js";
+import { workBotStartTime, workBotUpcomingStartMs } from "./work-bot-start-time.js";
 import { parseRequest } from "../common/zod-request.js";
 import { workBotParsedIntentSchema } from "@massage-note/contracts";
 import { WorkBotAccess } from "./work-bot-access.js";
@@ -925,7 +925,8 @@ export class WorkBotService {
       },
       orderBy: [{ displayName: "asc" }, { id: "asc" }],
       select: { displayName: true, workRecords: {
-        where: { storeId: store.id, deletedAt: null, status: "PENDING_PAYMENT", startAt: { lte: now },
+        // A start announced for the coming hour already takes the employee off the free list.
+        where: { storeId: store.id, deletedAt: null, status: "PENDING_PAYMENT", startAt: { lte: new Date(now.getTime() + workBotUpcomingStartMs) },
           OR: [{ endAt: null }, { endAt: { gt: now } }],
         },
         select: { endAt: true },

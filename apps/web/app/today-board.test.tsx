@@ -14,6 +14,7 @@ import { beginWorkRecordDeleteMotion } from "../lib/work-record-delete-motion";
 
 vi.mock("../lib/api", async (original) => ({ ...await original<typeof import("../lib/api")>(), apiRequest: vi.fn() }));
 vi.mock("../lib/time", async (original) => ({ ...await original<typeof import("../lib/time")>(), currentStoreTime: () => "10:00" }));
+vi.mock("../lib/realtime", async (original) => ({ ...await original<typeof import("../lib/realtime")>(), useStoreRealtime: vi.fn(() => "已同步") }));
 const detached = vi.hoisted(() => ({ complete: vi.fn(async (_id?: string) => {}), cancel: vi.fn(), setWaitingVisible: vi.fn() }));
 vi.mock("../lib/work-record-save-motion", () => ({ beginDetachedWorkRecordSaveMotion: vi.fn(() => detached), absorbWorkRecordDialog: vi.fn(async () => {}), beginWorkRecordSaveMotion: vi.fn(), cancelWorkRecordSaveMotion: vi.fn(), preloadWorkRecordSaveMotion: vi.fn() }));
 vi.mock("../lib/work-record-delete-motion", () => ({ beginWorkRecordDeleteMotion: vi.fn(), preloadWorkRecordDeleteMotion: vi.fn() }));

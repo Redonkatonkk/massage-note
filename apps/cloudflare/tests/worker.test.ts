@@ -137,3 +137,21 @@ describe("Cloudflare auth entry points", () => {
     expect(valid.headers.get("Set-Cookie")).toContain("massage_note_session=; Path=/");
   });
 });
+
+it("uses the server's time when the device clock is more than ten minutes off, keeping the device time zone", async () => {
+  const { readDeviceTime } = await import("../src/api-http.mts");
+  const { deviceClockPolicy } = await import("../../api/src/common/device-clock.ts");
+  const relaxed = deviceClockPolicy.maxSkewMs;
+  deviceClockPolicy.maxSkewMs = 10 * 60_000;
+  try {
+    const at = (offsetMs: number) => readDeviceTime(new Request("https://worker.test/api/v1/me", { headers: {
+      "X-Device-Timezone": "Asia/Tokyo", "X-Device-Time": new Date(Date.now() + offsetMs).toISOString(),
+    } }))!;
+    expect(Math.abs(at(5 * 60_000).now.getTime() - (Date.now() + 5 * 60_000))).toBeLessThan(1_000);
+    const forged = at(-3 * 24 * 60 * 60_000);
+    expect(Math.abs(forged.now.getTime() - Date.now())).toBeLessThan(1_000);
+    expect(forged.timezone).toBe("Asia/Tokyo");
+  } finally {
+    deviceClockPolicy.maxSkewMs = relaxed;
+  }
+});

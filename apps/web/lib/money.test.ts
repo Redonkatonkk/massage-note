@@ -12,6 +12,8 @@ describe("页面金额格式", () => {
   it("中英文概览都不显示美元小数位", () => {
     expect(formatUsd(0)).toBe("$0");
     expect(formatUsd(-12_350)).toBe("-$124");
+    expect(formatUsd(-40)).toBe("$0");
+    expect(formatUsd(-50)).toBe("-$1");
     expect(formatUsd(12_300)).toBe("$123");
     expect(formatUsd(12_345)).toBe("$123");
     expect(formatUsd(12_350)).toBe("$124");

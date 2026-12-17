@@ -6,6 +6,7 @@ import { apiRequest } from "../lib/api";
 import { useClosingDeliveries } from "./use-closing-deliveries";
 
 vi.mock("../lib/api", () => ({ apiRequest: vi.fn() }));
+vi.mock("../lib/realtime", () => ({ useStoreRealtime: vi.fn() }));
 
 it("隔离跨店和跨营业日的短信队列，忽略过期回调，支持失败后重读与停用", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

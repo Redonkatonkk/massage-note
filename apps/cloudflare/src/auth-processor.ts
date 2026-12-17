@@ -1,6 +1,7 @@
 import process from "node:process";
 import { hashPassword, verifyPassword } from "../../api/src/auth/password-digest.ts";
 import { ApiHttpError, apiError, apiResponse } from "./api-http.mts";
+import { isFirebaseCredentialRejection } from "../../api/src/auth/firebase-errors.ts";
 
 export const SESSION_AGE_SECONDS = 14 * 24 * 60 * 60;
 
@@ -57,8 +58,9 @@ export class AuthProcessor {
         catch { throw new ApiHttpError(503, "PASSWORD_LOGIN_UNAVAILABLE", "密码登录暂时不可用，请改用验证码登录"); }
       }
       if (pathname === "/verify-session" || pathname === "/revoke") {
-        const claims = await auth.verifySessionCookie(value, true).catch(() => {
-          throw new ApiHttpError(401, "INVALID_SESSION", "登录已过期，请重新登录");
+        const claims = await auth.verifySessionCookie(value, true).catch((error: unknown) => {
+          if (isFirebaseCredentialRejection(error)) throw new ApiHttpError(401, "INVALID_SESSION", "登录已过期，请重新登录");
+          throw new ApiHttpError(503, "AUTH_UNAVAILABLE", "登录服务暂时不可用，请稍后重试");
         });
         if (pathname === "/revoke") await auth.revokeRefreshTokens(claims.uid);
         return apiResponse({ uid: claims.uid, phone: claims.phone_number, authTime: claims.auth_time, expiresAt: claims.exp }, 200);

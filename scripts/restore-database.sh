@@ -41,5 +41,5 @@ case "$BACKUP_FILE" in
     ;;
 esac
 
-pg_restore --dbname="$DATABASE_URL" --clean --if-exists --no-owner --no-acl --exit-on-error "$restore_file"
+pg_restore --dbname="$DATABASE_URL" --clean --if-exists --no-owner --no-acl --exit-on-error --single-transaction "$restore_file"
 echo "恢复完成。请运行数据库迁移和应用健康检查。"

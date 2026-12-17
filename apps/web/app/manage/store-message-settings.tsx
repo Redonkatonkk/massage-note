@@ -5,6 +5,7 @@ import { displayUsPhone, usPhoneToE164 } from "../../lib/member-closing-delivery
 import type { ClosingDeliveryStatus } from "../../lib/types";
 import { useLanguage } from "../language-provider";
 import { StoreSettingRule } from "./store-setting-rule";
+import { setVisibleInterval } from "../../lib/visible-interval";
 
 const defaultSettings: DispatchSmsSettings = { enabled: false, sendTimeLocal: "21:00", phoneE164: null };
 
@@ -74,7 +75,7 @@ export function DispatchSmsRule({ storeId, timezone, value, disabled, savedEnabl
       }
     };
     void refresh();
-    const timer = window.setInterval(refresh, 30_000);
+    const timer = setVisibleInterval(() => void refresh(), 30_000);
     return () => { active = false; window.clearInterval(timer); };
   }, [savedEnabled, storeId]);
   const note = result?.lastErrorCode ? dispatchResultNotes[result.lastErrorCode] : undefined;
@@ -137,7 +138,7 @@ export function MacMessagesDevice({ storeId, timezone, busy, run }: {
       }
     };
     void refresh();
-    const timer = window.setInterval(refresh, 30_000);
+    const timer = setVisibleInterval(() => void refresh(), 30_000);
     return () => { ++requests.current; window.clearInterval(timer); };
   }, [path]);
 

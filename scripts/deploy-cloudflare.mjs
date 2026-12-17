@@ -57,10 +57,14 @@ function parseDotenv(text) {
   for (const line of text.split(/\r?\n/)) {
     const match = line.match(/^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
     if (!match) continue;
-    let value = match[2];
-    if (/^".*"$/.test(value)) {
-      try { value = JSON.parse(value); } catch { value = value.slice(1, -1); }
-    } else if (/^'.*'$/.test(value)) value = value.slice(1, -1);
+    // Trailing spaces and ` # comments` are not part of the value; a secret uploaded with them would not match.
+    let value = match[2].trim();
+    const double = value.match(/^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/);
+    const single = value.match(/^'([^']*)'\s*(?:#.*)?$/);
+    if (double) {
+      try { value = JSON.parse(`"${double[1]}"`); } catch { value = double[1]; }
+    } else if (single) value = single[1];
+    else value = value.replace(/\s+#.*$/, "");
     values[match[1]] = value;
   }
   return values;

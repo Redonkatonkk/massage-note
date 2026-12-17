@@ -51,3 +51,18 @@ it("lists tables and pages every row with exact values, splitting wide tables", 
   expect(groups.flat()).toContain("+12025550500");
   expect((await (await get("/_mn-backup/schema", token)).json<{ name: string }[]>()).some(entry => entry.name === "work_records")).toBe(true);
 });
+
+it("lists every table within a few D1 queries", async () => {
+  let queries = 0;
+  const counted = new Proxy(db, { get(target, key) {
+    if (key === "prepare") return (sql: string) => { queries += 1; return target.prepare(sql); };
+    const value = Reflect.get(target, key);
+    return typeof value === "function" ? value.bind(target) : value;
+  } });
+  const env = { DB: counted, BACKUP_EXPORT_TOKEN: token } as unknown as Env;
+  const response = await worker.fetch(new Request("https://backup.test/_mn-backup/tables", { headers: { Authorization: `Bearer ${token}` } }), env);
+  const lines = (await response.text()).trim().split("\n");
+  expect(lines.length).toBeGreaterThan(50);
+  expect(lines.every(line => line.split("\t")[2]!.length > 0)).toBe(true);
+  expect(queries).toBeLessThanOrEqual(5);
+});

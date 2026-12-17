@@ -68,8 +68,13 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       };
     }
     publish();
+    kick();
+  }
+
+  // Starts the coalescing window for any queued refresh, including one whose window `close()` cancelled.
+  function kick() {
     // A bounded coalescing window cannot be starved by continuous writes.
-    if (!debounce && enabled()) debounce = setTimeout(() => {
+    if (!debounce && enabled() && [...listeners].some(listener => listener.pending)) debounce = setTimeout(() => {
       debounce = undefined;
       listeners.forEach(listener => { void drain(listener); });
     }, 250);
@@ -111,7 +116,7 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       connected = true;
       return true;
     };
-    connection.onopen = () => { if (source === connection && revision === undefined) schedule(fullResync()); };
+    // Both servers open every connection without a known revision with a resync frame, which schedules the full read.
     const noteRevision = (data: Record<string, unknown> | null) => {
       if (data && typeof data.revision === "number" && Number.isSafeInteger(data.revision)) revision = data.revision;
     };
@@ -130,7 +135,8 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       const matches = typeof data?.revision === "number" && data.revision === revision;
       noteRevision(data);
       awaitingSync = false;
-      if (matches) publish();
+      // A change queued before the reconnect (its window cancelled by `close()`) still runs.
+      if (matches) { publish(); kick(); }
       else schedule(fullResync());
     };
     const heartbeat = () => {
@@ -139,7 +145,13 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       if (awaitingSync) { awaitingSync = false; schedule(fullResync()); }
       publish();
     };
-    connection.onerror = () => { if (source === connection) connectionLost(); };
+    connection.onerror = () => {
+      if (source !== connection) return;
+      // EventSource would reconnect by itself with the URL's original revision and get a needless resync after the
+      // server's five-minute close; the next tick reconnects with the latest revision instead.
+      if (sse) close();
+      connectionLost();
+    };
     if (ws) {
       ws.onclose = () => {
         if (source !== ws) return;
@@ -192,6 +204,7 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       connect();
       lastFallback = Date.now();
       if (revision === undefined) schedule(fullResync());
+      else kick();
     }
   }
   function pageShow(event: PageTransitionEvent) {

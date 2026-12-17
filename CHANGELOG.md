@@ -10,6 +10,27 @@ For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page sav
 - Add migration `0013`: a partial index of visible board rows by employee, so finding a candidate's last board skips the walk for someone with no earlier row.
 - The read-budget report includes the weekly dispatch page.
 
+## 2.0.11 — 2026-12-17
+
+- Fix the nightly NAS backup of D1 saving an empty archive when a download failed. The export ran inside `if`, where `set -e` does not apply, so a failed table list produced an archive with no tables, reported success, and the 30-archive rotation would eventually delete every good backup. Each step now checks itself; a failure saves nothing and removes nothing. The Worker's table list now uses four D1 queries instead of 115, which would have failed on the Free plan's 50 per request. The NAS task runs the new script since 2026-12-17; the DSM task embeds the script, so the Cloudflare manual now says how to replace it.
+- Cap the Monday–Thursday discount at what manual discounts leave. A free or heavily discounted record on those days failed to save with "discount exceeds the amount".
+- Add migration `0012`: the Mac agents' receipt poll reads only the last 30 days instead of every message that never confirmed delivery, and the work bot's unpaid-work and confirmation-code lookups and the gift card ledger no longer read the store's whole history.
+- Open boards no longer reload for message deliveries, receipts, share links, join requests, work-bot bindings or lost customers, and incremental refreshes no longer re-apply the weekly dispatch. The delivery queue refreshes itself from its own events.
+- Fix a realtime change queued just before a page went to the background never loading after the reconnect confirmed the revision (the page stayed "connecting" until the 30-second fallback reloaded everything). Pages that fell back to SSE reconnect with their latest revision instead of reloading in full every five minutes.
+- Status polls pause while the page is hidden, and a message task still queued after an hour is checked every five minutes instead of every 10–15 seconds.
+- A Firebase outage returns 503 `AUTH_UNAVAILABLE` instead of an expired session, so open pages are no longer sent to the login screen.
+- The automatic closing no longer retries a day whose warnings need a person, matching the NAS.
+- The Mac Messages agent completes a job it already sent if the server hands it out again (for example after a database restore) instead of letting it be reclaimed forever, and runs its heartbeats one at a time so they no longer report Messages as unavailable. Reinstall the agent for this to take effect.
+- `restore-database.sh` restores in a single transaction, so a failure leaves the database as it was. `deploy-cloudflare.mjs` drops trailing spaces and inline comments from `.env` values.
+- Overview amounts that round to zero show `$0`, not `-$0`, and add missing English text on the delivery queue, employee subtotal and board.
+- A device clock more than 10 minutes from the server's is replaced with the server's time, keeping the device time zone, on both the Worker and the NAS. Changing a phone's date no longer opens another day's records to employees. Worker tests now run with `vitest.cloudflare.config.ts`, which relaxes the limit for tests that replay fixed dates.
+- The store assistant shows a preview instead of saving directly when a custom amount, add-on or discount amount, discount rate or commission is not in the user's own words, when a record moves to another employee, and for every weekly dispatch template save.
+- The work bot reads a clock time within the next hour as that upcoming time: `9点上工` sent at 8:50 is 9:00 today, not 21:00 yesterday. Later times still mean the most recent one. A start within the hour counts as busy in the reply's free list. The bot manual states the rule.
+
+## 2.0.10 — 2026-12-17
+
+- Record that the Mac quota alert is disabled while the account is on Workers Paid, and how to turn it back on.
+
 ## 2.0.9 — 2026-12-17
 
 - Keep production's recurring D1 reads within the Workers Free plan's 5 million rows a day; the account passed 96% within six hours of the UTC day. Open pages no longer reload the board on every five-minute session reconnect: realtime frames carry the store's revision, and a reconnect for an unchanged store receives `store.synced` and keeps its data. The realtime watchdog reads only the revision instead of re-running the authorization join every 30 seconds.

@@ -58,7 +58,7 @@ jobs:
           pnpm --filter @massage-note/database migrate:deploy
           pnpm --filter @massage-note/database test
           pnpm --filter @massage-note/api exec vitest run --passWithNoTests --maxWorkers=1
-          pnpm exec vitest run apps/cloudflare/tests/*.integration.test.ts --maxWorkers=1
+          pnpm exec vitest run --config vitest.cloudflare.config.ts apps/cloudflare/tests/*.integration.test.ts --maxWorkers=1
         env:
           DATABASE_INTEGRATION_TESTS: "1"
           WRANGLER_SEND_METRICS: "false"

@@ -12,6 +12,7 @@ import { formatCommissionRate } from "../../lib/employee-subtotal";
 import { formatUsdPrecise } from "../../lib/money";
 import type { EmployeeSettlementDelivery, EmployeeSettlementDeliveryList, FinanceSummaryResponse } from "../../lib/types";
 import { messagesDeliveryNotice, messagesNeedsReviewLabel, messagesSubmittedLabel, messagesReceiptLabel, messagesStatusClass, messagesReceiptError, messagesPollInterval } from "../../lib/messages-delivery";
+import { setVisibleInterval } from "../../lib/visible-interval";
 
 type EmployeeSubtotal = FinanceSummaryResponse["employees"][number];
 
@@ -151,7 +152,7 @@ export function EmployeeSubtotalSection({
   useEffect(() => {
     const interval = deliveries ? messagesPollInterval(deliveries.deliveries, 10_000) : null;
     if (interval === null) return;
-    const timer = window.setInterval(() => void loadDeliveries().catch(() => undefined), interval);
+    const timer = setVisibleInterval(() => void loadDeliveries().catch(() => undefined), interval);
     return () => window.clearInterval(timer);
   }, [deliveries, loadDeliveries]);
   useEffect(() => {

@@ -205,9 +205,13 @@ async function reviewChange(session: BotSession, input: WorkBotEventInput, evide
 
 async function resolvePreview(session: BotSession, input: WorkBotEventInput, command: { confirm: boolean; code: string }): Promise<BotReply> {
   const { database } = session;
+  // Previews expire after workBotReviewMs, so older rows cannot match; the bound and the literal outcome let the
+  // work_bot_operations_previews partial index read only the sender's recent previews.
   const previous = await database.prepare(`SELECT id, parsed_json FROM work_bot_operations WHERE platform = ? AND bot_id = ? AND group_id = ?
-    AND sender_id = ? AND outcome = ? AND json_extract(parsed_json, '$.code') = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`)
-    .bind(input.platform, input.botId, input.groupId, input.senderId, previewOutcome, command.code).first<Row>();
+    AND sender_id = ? AND outcome = '${previewOutcome}' AND created_at >= ? AND json_extract(parsed_json, '$.code') = ?
+    ORDER BY created_at DESC, rowid DESC LIMIT 1`)
+    .bind(input.platform, input.botId, input.groupId, input.senderId,
+      new Date(Date.now() - workBotReviewMs - 60_000).toISOString(), command.code).first<Row>();
   const parsed = workBotPreviewSchema.safeParse(previous ? JSON.parse(previous.parsed_json as string) : undefined);
   if (!previous || !parsed.success || parsed.data.expiresAt <= Date.now()) {
     return { outcome: "CONFIRMATION_UNAVAILABLE", reply: "找不到属于你的有效待确认操作，请核对确认码或重新发送指令。" };

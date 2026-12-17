@@ -74,8 +74,11 @@ async function runClosing(database: D1Database, job: ClosingJob, now: number, re
     return true;
   } catch (error) {
     if (error instanceof ApiHttpError) {
-      if (["BUSINESS_DAY_ALREADY_CLOSED", "AUTOMATIC_CLOSING_ALREADY_PROCESSED", "ACTIVE_MEMBERSHIP_REQUIRED", "UPDATE_FENCED"].includes(error.code)) return true;
-      if (error.code === "CLOSING_WARNINGS_REQUIRE_FORCE" || error.code === "SETTLEMENT_DATA_CHANGED") return false;
+      // Warnings (unpaid work, cash discrepancies) need a person, as on the NAS: retrying them only re-read the whole
+      // closing snapshot up to four times a minute.
+      if (["BUSINESS_DAY_ALREADY_CLOSED", "AUTOMATIC_CLOSING_ALREADY_PROCESSED", "ACTIVE_MEMBERSHIP_REQUIRED", "UPDATE_FENCED",
+        "CLOSING_WARNINGS_REQUIRE_FORCE"].includes(error.code)) return true;
+      if (error.code === "SETTLEMENT_DATA_CHANGED") return false;
     }
     throw error;
   }

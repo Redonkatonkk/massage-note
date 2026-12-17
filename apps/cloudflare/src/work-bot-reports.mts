@@ -6,6 +6,7 @@ import { hasStoreCapability, type StoreRole } from "../../../packages/domain/src
 import { centTotal, readCentTotal } from "./d1-values.mts";
 import { botError, type BotInput, type BotReply, type BotSession, type BotStore } from "./work-bot-d1.mts";
 import { requireBoundMember } from "./work-bot-members.mts";
+import { workBotUpcomingStartMs } from "../../api/src/work-bot/work-bot-start-time.ts";
 
 type Row = Record<string, unknown>;
 type QueryIntent = Extract<WorkBotParsedIntent, { kind: "QUERY" }>;
@@ -34,13 +35,15 @@ export async function boardMembers(session: BotSession, store: BotStore, now: Da
   const { database } = session;
   const today = session.businessDate(now, store.timezone);
   const instant = now.toISOString();
+  // A start announced for the coming hour already takes the employee off the free list.
+  const startsBy = new Date(now.getTime() + workBotUpcomingStartMs);
   const [members, records, pendingRow] = await database.batch<Row>([
     database.prepare(`SELECT m.id, m.display_name FROM store_memberships m WHERE ${eligibleMember}
       AND EXISTS (SELECT 1 FROM daily_employee_rows r JOIN daily_boards b ON b.id = r.board_id
         WHERE r.membership_id = m.id AND r.store_id = ? AND r.is_hidden = 0 AND b.store_id = ? AND b.business_date = ?)
       ORDER BY m.display_name, m.id`).bind(store.id, store.id, store.id, today),
     database.prepare(`SELECT employee_membership_id, end_at FROM work_records WHERE store_id = ? AND deleted_at IS NULL
-      AND status = 'PENDING_PAYMENT' AND start_at <= ? AND (end_at IS NULL OR end_at > ?)`).bind(store.id, instant, instant),
+      AND status = 'PENDING_PAYMENT' AND start_at <= ? AND (end_at IS NULL OR end_at > ?)`).bind(store.id, startsBy.toISOString(), instant),
     database.prepare(`SELECT EXISTS (SELECT 1 FROM daily_employee_rows r JOIN daily_boards b ON b.id = r.board_id
         WHERE r.membership_id = m.id AND b.store_id = ? AND b.business_date = ?) AS hasRow
       FROM store_memberships m WHERE ${eligibleMember} AND m.id = ?`).bind(store.id, today, store.id, pending?.membershipId ?? null),
@@ -57,7 +60,7 @@ export async function boardMembers(session: BotSession, store: BotStore, now: Da
   for (const record of records!.results) {
     byId.get(record.employee_membership_id as string)?.workRecords.push({ endAt: record.end_at ? new Date(record.end_at as string) : null });
   }
-  if (pending && pending.startAt <= now && pending.endAt > now) byId.get(pending.membershipId)?.workRecords.push({ endAt: pending.endAt });
+  if (pending && pending.startAt <= startsBy && pending.endAt > now) byId.get(pending.membershipId)?.workRecords.push({ endAt: pending.endAt });
   return list;
 }
 

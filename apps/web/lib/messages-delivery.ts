@@ -43,7 +43,10 @@ const receiptWindowMs = 60 * 60_000;
  * few seconds for 30 days kept idle pages reading D1 all day. Realtime refreshes and actions still reload the list.
  */
 export function messagesPollInterval(items: readonly Delivery[], fastMs: number): number | null {
-  if (items.some(item => item.status === "QUEUED" || item.status === "CLAIMED")) return fastMs;
+  const waiting = items.filter(item => item.status === "QUEUED" || item.status === "CLAIMED");
+  // A task still queued after an hour waits on an offline or sleeping Mac; checking every five minutes instead of every
+  // few seconds keeps an open page from reading D1 all night.
+  if (waiting.length) return waiting.some(item => Date.now() - Date.parse(item.createdAt) <= receiptWindowMs) ? fastMs : 300_000;
   return items.some(item => (item.status === "SENT" || item.status === "FAILED") && item.deliveryStatus !== "DELIVERED"
     && Date.now() - Date.parse(item.createdAt) <= receiptWindowMs) ? 60_000 : null;
 }

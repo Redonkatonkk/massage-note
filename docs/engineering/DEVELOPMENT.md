@@ -93,7 +93,7 @@ Run `pnpm demo:seed` only when the user explicitly requests synthetic demo scena
 | `pnpm demo:seed` | Apply migrations and create or refresh pinned local demo data |
 | `pnpm docker:status` | Check the PostgreSQL/Redis status of this project |
 | `pnpm version:check` | Check version number, image tag and document tag |
-| `pnpm cloudflare:test` | Run the Worker and D1 tests in workerd (`DATABASE_INTEGRATION_TESTS=1` adds the PostgreSQL parity tests) |
+| `pnpm cloudflare:test` | Run the Worker and D1 tests in workerd (`DATABASE_INTEGRATION_TESTS=1` adds the PostgreSQL parity tests). Run a single Worker test file with `pnpm exec vitest run --config vitest.cloudflare.config.ts <file>`, which lets tests replay fixed device dates |
 | `pnpm cloudflare:routes --require-parity` | Fail when a NestJS route is missing from the Worker or still points at a placeholder |
 | `pnpm cloudflare:build` | Build the static Web export for both locales into `apps/cloudflare/dist` |
 | `node scripts/deploy-cloudflare.mjs` | Deploy the Worker, assets and D1 migrations to the signed-in Cloudflare account |

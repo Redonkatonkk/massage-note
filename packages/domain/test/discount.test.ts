@@ -43,6 +43,12 @@ describe("项目时长自动折扣", () => {
     expect(calculateWorkRecordAutomaticDiscounts({ ...input, manualDiscountTotalCents: 10_505n })).toEqual({
       weekdayCents: 1_000n, serviceCents: 500n,
     });
+    expect(calculateWorkRecordAutomaticDiscounts({ ...input, manualDiscountTotalCents: 11_505n })).toEqual({
+      weekdayCents: 500n, serviceCents: 0n,
+    });
+    expect(calculateWorkRecordAutomaticDiscounts({ ...input, manualDiscountTotalCents: 12_005n })).toEqual({
+      weekdayCents: 0n, serviceCents: 0n,
+    });
     expect(calculateWorkRecordAutomaticDiscounts({ ...input, isHighlighted: true })).toEqual({
       weekdayCents: 0n, serviceCents: 1_001n,
     });

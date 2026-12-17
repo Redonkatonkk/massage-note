@@ -22,24 +22,37 @@ log() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
 fetch() { curl -fsS --retry 3 --retry-delay 5 --max-time 120 -H "Authorization: Bearer $token" "$@"; }
 header() { grep -i "^$1:" "$work/headers.txt" | tail -1 | tr -d '\r' | awk '{print $2}'; }
 
+fail() { log "FAILED: $*"; exit 1; }
+is_count() { case $1 in ''|*[!0-9]*) return 1 ;; esac; }
+
+# Returns 0 when every table read back its listed row count and 1 when data changed during the export. Any download
+# or format error exits the script: it is called from `if`, where `set -e` does not apply, so every step checks itself.
 export_once() {
   rm -rf "$work"
-  mkdir -p "$work/$name"
-  fetch "$origin/_mn-backup/schema" > "$work/$name/schema.json"
-  fetch "$origin/_mn-backup/tables" > "$work/$name/tables.tsv"
+  mkdir -p "$work/$name" || fail "cannot create $work"
+  fetch "$origin/_mn-backup/schema" > "$work/$name/schema.json" || fail "schema download"
+  grep -q '"name"' "$work/$name/schema.json" || fail "schema is empty"
+  fetch "$origin/_mn-backup/tables" > "$work/$name/tables.tsv" || fail "table list download"
+  tables=$(grep -c . "$work/$name/tables.tsv" || true)
+  [ "$tables" -gt 0 ] || fail "table list is empty"
   changed=0
   tab=$(printf '\t')
   while IFS="$tab" read -r table rows columns; do
     [ -n "$table" ] || continue
+    is_count "$rows" && [ -n "$columns" ] || fail "malformed table list line for $table"
     out="$work/$name/$table.ndjson"
     : > "$out"
     after=0
     while :; do
-      fetch -D "$work/headers.txt" "$origin/_mn-backup/rows?table=$table&after=$after" >> "$out"
+      fetch -D "$work/headers.txt" -o "$work/page" "$origin/_mn-backup/rows?table=$table&after=$after" || fail "$table rows after $after"
       count=$(header x-backup-rows)
-      after=$(header x-backup-last-rowid)
+      next=$(header x-backup-last-rowid)
       size=$(header x-backup-page-size)
+      is_count "$count" && is_count "$next" && is_count "$size" && [ "$size" -gt 0 ] || fail "$table page after $after has no paging headers"
+      cat "$work/page" >> "$out"
       [ "$count" -lt "$size" ] && break
+      [ "$next" -gt "$after" ] || fail "$table paging did not advance past $after"
+      after=$next
     done
     got=$(wc -l < "$out" | tr -d ' ')
     if [ "$got" -ne "$rows" ]; then
@@ -53,7 +66,7 @@ export_once() {
 if ! export_once; then
   log "retrying once"
   sleep 60
-  export_once || { log "FAILED: data kept changing"; exit 1; }
+  export_once || fail "data kept changing"
 fi
 
 archive="$dir/$name.tar.gz"

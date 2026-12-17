@@ -35,3 +35,9 @@ it("refreshes a closed balance for earlier changes inside its reset period", () 
     expect(boardRefreshScope({ full: false, changes: [{ entityType, businessDate: "2026-11-10" }] }, "2026-11-11", "2026-11-09")).toBe("full");
   }
 });
+
+it("ignores entities the board does not read and keeps the full path for unknown ones", () => {
+  expect(boardRefreshScope({ full: false, changes: [{ entityType: "employee_closing_delivery", businessDate: "2026-09-17" }] }, "2026-09-17")).toBe("none");
+  expect(boardRefreshScope({ full: false, changes: [{ entityType: "lost_customer" }, { entityType: "work_record", businessDate: "2026-09-17" }] }, "2026-09-17")).toBe("board");
+  expect(boardRefreshScope({ full: false, changes: [{ entityType: "work_bot_alias" }, { entityType: "payroll_settlement" }] }, "2026-09-17")).toBe("full");
+});

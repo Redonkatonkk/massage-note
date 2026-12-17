@@ -51,7 +51,16 @@ async function authorizeDispatch(prefix: DeliveryQueue, job: DeliveryJob) {
   return true;
 }
 
-async function heartbeat(lastError: string | null = null) {
+// Heartbeats share the stager's diagnose result file, so they run one at a time: the timer and the error path in the
+// main loop would otherwise delete each other's result and report Messages as not ready.
+let heartbeatChain: Promise<void> = Promise.resolve();
+function heartbeat(lastError: string | null = null) {
+  const run = heartbeatChain.then(() => heartbeatOnce(lastError));
+  heartbeatChain = run.catch(() => undefined);
+  return run;
+}
+
+async function heartbeatOnce(lastError: string | null) {
   let services: string[] = [];
   let stagerReady = false;
   let diagnosticError = lastError;
@@ -87,10 +96,12 @@ if (process.argv.includes("--diagnose")) {
 
 async function processTextJob(prefix: TextQueue, job: Job, journal: Journal) {
   const dispatch = prefix === "dispatch-sms-agent";
-  if (journal.completed.includes(job.id)) return;
-  if (journal.accepted.includes(job.id)) {
+  // A job this Mac already sent that the server hands out again (for example after a database restore) is completed
+  // again rather than skipped, so its lease does not expire and get reclaimed forever.
+  if (journal.completed.includes(job.id) || journal.accepted.includes(job.id)) {
     await request(`/${prefix}/jobs/${job.id}/complete`, { method: "POST", body: JSON.stringify({ leaseToken: job.leaseToken, receipt: journal.submitted?.[job.id]?.observation }) });
-    journal.completed.push(job.id); await saveJournal(journalPath, journal); return;
+    if (!journal.completed.includes(job.id)) { journal.completed.push(job.id); await saveJournal(journalPath, journal); }
+    return;
   }
   const pending = journal.submitted?.[job.id];
   if (!pending && (job.dispatchStarted || journal.started?.includes(job.id))) {

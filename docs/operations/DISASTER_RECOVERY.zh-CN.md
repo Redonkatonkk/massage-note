@@ -4,6 +4,8 @@
 
 ## 目标与当前状态
 
+> **自 Cloudflare 切换（2026-12-16）起暂停。** 生产数据现在位于 Cloudflare D1，每晚备份到 NAS（见 [Cloudflare 备份](CLOUDFLARE.zh-CN.md#备份)），NAS 数据库不再变化，因此 DSM 任务 `Massage Note Cloud Backup` 已停用（未删除）。Drive 只在上传新包时轮换，所以最新三份会一直保留；`mn-recovery-20261217T032152Z-fe3d74ed.tar.gz.age` 保存了切换时 NAS 的最终状态。只有生产环境回到 NAS 时，才用 `node .local-ai/dsm-set-task-enabled.mjs "Massage Note Cloud Backup" true` 重新启用。本文其余部分描述 NAS 时期的流程。
+
 每天 **America/New_York 00:00** 由 NAS 执行备份，只保留最近 **3 次成功的恢复快照**。NAS 丢失后，在当前 Mac 上按需恢复，平时不运行本地备用服务。恢复点为最近一次成功备份，最多可能损失约一天的新记录；不提供自动切换或时间点恢复。保留原因：每日快照不能保存尚未上传的写入，也不能代替常开备用数据库。
 
 **2026-10-18 真实云端恢复演练通过，自动备份已激活。** NAS → Drive 完整上传及读回、包内代码 → ARM Mac 完整恢复、登录与账目查询、隔离写入和清理均通过。专用 OAuth 为正式版，私有目录为 [Massage Note Backups/production](https://drive.google.com/drive/folders/1PUMZ8jsVBRXinEhdV21qxU3CvzaELhqp)；Gmail 测试及 NAS 实际失败通知均已核对收件。NAS 采用 Eastern 夏令时规则，每天 00:00 运行。保留原因：这里记录首次验收与启用事实；最近跨夜执行是否成功，须另行核对任务历史和云端文件。

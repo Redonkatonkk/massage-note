@@ -318,6 +318,12 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
     {error && <p className="form-error floating-ai-error" role="alert">{error}</p>}
     <form className={`chat-composer${floating ? " floating-ai-composer" : ""}`} onSubmit={event => { event.preventDefault(); void send(); }}>
       <textarea ref={composerInput} aria-label={label} disabled={isPortfolioDemo} maxLength={composerMaxLength} rows={floating ? 2 : 3} placeholder={label} value={input} onChange={event => setInput(event.target.value)}
+        enterKeyHint="send" onKeyDown={event => {
+          // Enter sends and Shift+Enter keeps the native newline; Enter that commits an input-method candidate never sends.
+          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || composing.current || event.keyCode === 229) return;
+          event.preventDefault();
+          void send();
+        }}
         onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => {
           composing.current = false;
           const transcripts = voiceDuringComposition.current.splice(0);

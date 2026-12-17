@@ -4,6 +4,14 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.4 — 2026-12-16
+
+- Send AI assistant messages with Enter; Shift+Enter inserts a newline. Enter that commits an input-method candidate never sends, and mobile keyboards show a Send key.
+
+## 2.0.4 — 2026-12-16
+
+- Pause the NAS nightly Drive recovery backup after the Cloudflare cutover: the NAS database no longer changes, and D1 is backed up to the NAS every night. The task is disabled, not deleted, and the final NAS package stays in Drive.
+
 ## 2.0.3 — 2026-12-16
 
 - Restore the AI assistant in production: the Worker reaches the NAS Sub2API gateway at `https://sub2api.waltonjin.com/v1`.

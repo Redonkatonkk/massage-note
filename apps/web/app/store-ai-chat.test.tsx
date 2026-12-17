@@ -65,3 +65,48 @@ it("renders a saved Markdown reply in both floating and full-page chat", async (
     vi.unstubAllGlobals();
   }
 });
+
+it("sends with Enter, keeps Shift+Enter for a newline and ignores Enter that commits an input method", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const path = "/stores/store/ai/conversations";
+  const calls = vi.mocked(apiRequest);
+  calls.mockReset();
+  calls.mockImplementation(async (url, options) => {
+    if (url === path) return [{ id: "shared", assistantType: "STORE", lastMessageAt: "2026-12-02T05:00:00.000Z" }];
+    if (url === path + "/shared") return { turns: [], nextBefore: null };
+    if (url === path + "/shared/messages" && options?.method === "POST") return { id: "reply", text: "第一行\n第二行", answer: "好的", outcome: "SUCCESS" };
+    throw new Error("Unexpected request");
+  });
+  const field = () => host.querySelector<HTMLTextAreaElement>("textarea")!;
+  const press = (init: KeyboardEventInit) => {
+    const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init });
+    field().dispatchEvent(event);
+    return event;
+  };
+  const posts = () => calls.mock.calls.filter(([, options]) => options?.method === "POST");
+  try {
+    await act(async () => root.render(<StoreAiChat storeId="store" timezone="America/New_York" />));
+    expect(field().getAttribute("enterkeyhint")).toBe("send");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(), "第一行\n第二行");
+      field().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    let event!: KeyboardEvent;
+    await act(async () => { event = press({ shiftKey: true }); });
+    expect(event.defaultPrevented).toBe(false);
+    await act(async () => { event = press({ isComposing: true }); });
+    expect(event.defaultPrevented).toBe(false);
+    expect(posts()).toHaveLength(0);
+    await act(async () => { event = press({}); });
+    expect(event.defaultPrevented).toBe(true);
+    expect(posts()).toEqual([[path + "/shared/messages", { method: "POST", body: expect.objectContaining({ text: "第一行\n第二行" }) }]]);
+    expect(field().value).toBe("");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});

@@ -176,7 +176,7 @@ Web 表单
 | 本地开发 | Next.js `:3000` + NestJS `:4000` + Docker PostgreSQL/Redis |
 | 普通生产 Compose | 独立 `web` 与 `api` 容器，端口只绑定 loopback |
 | 群晖（回退） | 一个 `nas` 应用镜像同时启动 Web/API；Next.js 把 `/api/*` 代理到容器内 API |
-| 固定 Mac | LaunchAgent 只向 NAS 发出 HTTPS 请求并复核发送租约；通过 LaunchServices 以同一个 FDA 授权的无界面 App 身份暂存、读取已验证的 PNG/JPEG，并在 App 内执行随包 AppleScript 静默发送附件；App 仅读取精确任务的本机发送状态元数据；本地 started/submitted/accepted 检查点及领取时间保护回执中断、待确认恢复与失败退避，不模拟界面操作 |
+| 固定 Mac | LaunchAgent 只向生产 API 发出 HTTPS 请求并复核发送租约；通过 LaunchServices 以同一个 FDA 授权的无界面 App 身份暂存、读取已验证的 PNG/JPEG，并在 App 内执行随包 AppleScript 静默发送附件；App 仅读取精确任务的本机发送状态元数据；本地 started/submitted/accepted 检查点及领取时间保护回执中断、待确认恢复与失败退避，不模拟界面操作 |
 
 数据库迁移在应用启动前由一次性 `migrate` 服务执行，随后 `harden` 服务收紧应用账号权限。CI 在每次 push/PR 执行版本与本地文档链接检查、工具测试、类型检查、单元测试、数据库/API 集成测试和生产构建；`main` 验证成功后再发布 `linux/amd64` NAS 镜像。
 

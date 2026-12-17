@@ -292,6 +292,34 @@ class TransferTests(unittest.TestCase):
             self.assertEqual(result.getvalue(), latest.read_text())
         self.assertEqual(sorted(transfer.delete_protected_tables()), ["ai_query_logs", "audit_logs", "domain_outbox"])
 
+    def test_restore_nas_backup_rebuilds_rows_and_checks_counts(self):
+        import tarfile
+        schema = [{"type": "table", "name": "ledger", "tableName": "ledger",
+                   "sql": "CREATE TABLE ledger (id TEXT PRIMARY KEY, amount INTEGER, note TEXT) STRICT"},
+                  {"type": "index", "name": "ledger_note", "tableName": "ledger", "sql": "CREATE INDEX ledger_note ON ledger (note)"}]
+        rows = [[1, [["10000000-0000-4000-8000-000000000001", 9007199254740993], ["实际\nnote"]]],
+                [2, [["10000000-0000-4000-8000-000000000002", 5], [None]]]]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def archive(name, listed):
+                folder = root / name / "d1-20261217T081500Z"
+                folder.mkdir(parents=True)
+                (folder / "schema.json").write_text(json.dumps(schema))
+                (folder / "tables.tsv").write_text(f"ledger\t{listed}\tid,amount,note\n")
+                (folder / "ledger.ndjson").write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+                path = root / f"{name}.tar.gz"
+                with tarfile.open(path, "w:gz") as tar:
+                    tar.add(folder, arcname=folder.name)
+                return path
+            output = root / "restored.sqlite"
+            transfer.restore_nas_backup(archive("good", 2), output)
+            with sqlite3.connect(output) as database:
+                self.assertEqual(database.execute("SELECT amount, note FROM ledger ORDER BY id").fetchall(),
+                                 [(9007199254740993, "实际\nnote"), (5, None)])
+            with self.assertRaisesRegex(ValueError, "lists 3 rows but contains 2"):
+                transfer.restore_nas_backup(archive("short", 3), root / "short.sqlite")
+            self.assertFalse((root / "short.sqlite").exists())
+
     def test_d1_delta_moves_a_fenced_copy_to_the_latest_snapshot_once(self):
         first, second, third = (f"10000000-0000-4000-8000-00000000000{digit}" for digit in "123")
         later = [first, "1", "-1.0000000000", ROW[3], '{"a":1}', "changed"]

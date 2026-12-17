@@ -47,7 +47,7 @@ A single service can combine a discount, an add-on, cash, a card payment, a gift
 | Store and employee isolation | API services check active membership, role, store scope, and object ownership. Integration tests exercise access boundaries. |
 | Reliable synchronization | SSE events tell clients to refetch authoritative REST data. Refreshes are coalesced, and stale requests are discarded after store changes or unmounting. |
 | Controlled AI writes | The web assistant produces a server-stored preview. Confirmation rechecks authorization and consumes the preview once; financial totals come from deterministic queries. |
-| Deployment and recovery | Production runs on the Cloudflare Workers Free plan: one Worker serves the static web export and the full API with D1 and Durable Objects, measured within the free CPU and write quotas. Nightly encrypted D1 backups and D1 Time Travel cover recovery; a verified two-way data transfer keeps the NAS image as the rollback target. |
+| Deployment and recovery | Production runs on the Cloudflare Workers Free plan: one Worker serves the static web export and the full API with D1 and Durable Objects, measured within the free CPU and write quotas. Nightly D1 backups to the NAS and D1 Time Travel cover recovery; a verified two-way data transfer keeps the NAS image as the rollback target. |
 
 <a id="系统架构"></a>
 

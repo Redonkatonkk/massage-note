@@ -8,7 +8,7 @@ from decimal import Decimal
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import sqlite3
 import subprocess
@@ -1016,11 +1016,66 @@ def postgres_import(out, inventory, snapshot):
     out.write("COMMIT;\n")
 
 
+def restore_nas_backup(archive, output):
+    """Rebuilds a SQLite database from a nightly NAS backup of D1 (scripts/nas-d1-backup.sh).
+
+    The archive holds schema.json, tables.tsv ("table, rows, columns") and one NDJSON file per table whose lines are
+    [rowid, [[values], ...]]. The result feeds `snapshot-d1 --sqlite`, then `import-d1` or `restore-postgres`.
+    """
+    import tarfile
+    with tarfile.open(archive, "r:gz") as tar:
+        members = {}
+        for member in tar.getmembers():
+            name = PurePosixPath(member.name).name
+            if not member.isfile() or ".." in PurePosixPath(member.name).parts:
+                continue
+            members[name] = tar.extractfile(member).read()
+    if "schema.json" not in members or "tables.tsv" not in members:
+        raise ValueError("Not a NAS D1 backup: schema.json or tables.tsv is missing")
+    schema = json.loads(members["schema.json"])
+    tables = {}
+    for line in members["tables.tsv"].decode().splitlines():
+        name, rows, columns = line.split("\t")
+        tables[name] = (int(rows), columns.split(",") if columns else [])
+    if output.exists():
+        raise ValueError("The output database already exists")
+    database = sqlite3.connect(output)
+    try:
+        for entry in schema:
+            if entry["type"] == "table" and entry["name"] in tables:
+                database.execute(entry["sql"])
+        for name, (expected, columns) in tables.items():
+            placeholders = ", ".join("?" for _ in columns)
+            statement = f"INSERT INTO {ident(name)} ({', '.join(ident(column) for column in columns)}) VALUES ({placeholders})"
+            count = 0
+            for line in members.get(f"{name}.ndjson", b"").decode().splitlines():
+                if not line:
+                    continue
+                _rowid, groups = json.loads(line)
+                values = [value for group in groups for value in group]
+                if len(values) != len(columns):
+                    raise ValueError(f"Column count mismatch in {name}")
+                database.execute(statement, values)
+                count += 1
+            if count != expected:
+                raise ValueError(f"{name}: backup lists {expected} rows but contains {count}")
+        for entry in schema:
+            if entry["type"] == "index" and entry["tableName"] in tables:
+                database.execute(entry["sql"])
+        database.commit()
+    except Exception:
+        database.close()
+        output.unlink(missing_ok=True)
+        raise
+    database.close()
+    print(json.dumps({"tables": len(tables), "rows": sum(rows for rows, _ in tables.values())}))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("schema", "snapshot-postgres", "snapshot-d1", "import-d1", "restore-postgres", "compare", "create-delta", "apply-delta",
-                 "d1-delta"):
+                 "d1-delta", "restore-nas-backup"):
         sub = commands.add_parser(name)
         sub.add_argument("--inventory", type=Path, required=True)
         if name != "compare":
@@ -1045,10 +1100,15 @@ def main():
             sub.add_argument("--report", type=Path)
         if name == "apply-delta":
             sub.add_argument("--delta", type=Path, required=True)
+        if name == "restore-nas-backup":
+            sub.add_argument("--backup", type=Path, required=True)
         if name == "import-d1":
             sub.add_argument("--part", choices=("all", "core", "history-early", "history"), default="all")
             sub.add_argument("--split-at", help="UTC timestamp: history-early takes audit logs created before it, history the rest")
     args = parser.parse_args()
+    if args.command == "restore-nas-backup":
+        restore_nas_backup(args.backup, args.output)
+        return
     inventory = read_inventory(args.inventory)
     if args.command == "compare":
         if args.report:

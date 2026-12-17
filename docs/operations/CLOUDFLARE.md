@@ -82,7 +82,18 @@ The NAS image is still built by CI for the fallback. Update the NAS only when th
 
 ## Backups
 
-[`cloudflare_backup.py`](../../scripts/cloudflare_backup.py) exports D1, verifies the export with the transfer tool, encrypts it to the recovery age recipient and publishes it to the private recovery Drive folder as `d1-snapshot-<UTC>.ndjson.gz.age` with a `.sha256` marker, keeping 14 copies. The NAS retention ignores these names. The Mac LaunchAgent `com.massagenote.d1-backup` runs it at 03:15 local time. To restore, decrypt with the identity in the Mac keychain, gunzip, then use `import-d1` for a new D1 database or `restore-postgres` for the NAS. The job's inventory must match the schema: after a migration, regenerate it from the test PostgreSQL migrated with the current Prisma migrations, which must stay equivalent to the D1 migrations. D1 Time Travel additionally restores any minute of the last seven days: `wrangler d1 time-travel restore massage-note --timestamp=...`.
+The NAS backs up the whole D1 database every night. The Synology Task Scheduler runs [`nas-d1-backup.sh`](../../scripts/nas-d1-backup.sh) as root at 03:15. It reads every table through the Worker's read-only `/_mn-backup/` endpoint, which accepts only `Authorization: Bearer` with the `BACKUP_EXPORT_TOKEN` Worker secret and does not exist without it, in pages of 500 rows so each request stays within the free CPU limit. Integers keep every digit. The job retries once if row counts change during the export, and keeps 30 archives.
+
+| Item | Location |
+| --- | --- |
+| Archives | `/volume1/docker/massage-note-d1-backups/d1-<UTC>.tar.gz` and `.sha256` on the NAS |
+| Script, token and log | `nas-d1-backup.sh`, `.export-token` (mode 0600) and `backup.log` in the same directory |
+| Token copy on the Mac | `.local-ai/d1-backup/export-token` (Git-ignored) |
+| Installer | `.local-ai/dsm-install-d1-backup.mjs` (DSM API, root task, one verified test run) |
+
+To restore, copy an archive from the NAS and run `python3 scripts/cloudflare_transfer.py restore-nas-backup --inventory INVENTORY.json --backup d1-<UTC>.tar.gz --output restored.sqlite`, then `snapshot-d1 --sqlite restored.sqlite` and `import-d1` for a new D1 database or `restore-postgres` for the NAS. A full export reads about 30,000 rows, under 1% of the daily read quota, and writes nothing. D1 Time Travel additionally restores any minute of the last seven days: `wrangler d1 time-travel restore massage-note --timestamp=...`.
+
+[`cloudflare_backup.py`](../../scripts/cloudflare_backup.py) is an optional Mac alternative: it exports D1 with Wrangler, verifies it with the transfer tool, encrypts it to the recovery age recipient and publishes it to the private recovery Drive folder as `d1-snapshot-<UTC>.ndjson.gz.age`, keeping 14 verified copies.
 
 ## Monitoring
 

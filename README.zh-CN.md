@@ -41,7 +41,7 @@
 | 店铺与员工隔离 | API 服务检查有效成员、角色、店铺范围与对象归属，集成测试覆盖访问边界。 |
 | 实时同步 | SSE 通知客户端重新读取权威 REST 数据，合并刷新请求，切店或卸载后丢弃过期响应。 |
 | AI 写入控制 | Web 助手先生成服务端保存的预览，用户确认后重新鉴权并一次性消费；财务金额来自确定性查询。 |
-| 部署与恢复 | 生产运行在 Cloudflare Workers 免费版：一个 Worker 通过 D1 和 Durable Objects 提供静态 Web 和完整 API，经实测处于免费的 CPU 与写入额度之内。每晚加密的 D1 备份和 D1 Time Travel 负责恢复；经过验证的双向数据迁移让 NAS 镜像保留为回退目标。 |
+| 部署与恢复 | 生产运行在 Cloudflare Workers 免费版：一个 Worker 通过 D1 和 Durable Objects 提供静态 Web 和完整 API，经实测处于免费的 CPU 与写入额度之内。每晚备份到 NAS 的 D1 数据和 D1 Time Travel 负责恢复；经过验证的双向数据迁移让 NAS 镜像保留为回退目标。 |
 
 ## 系统架构
 

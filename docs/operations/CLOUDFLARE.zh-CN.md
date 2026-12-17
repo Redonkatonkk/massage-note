@@ -82,7 +82,18 @@ CI 仍会为回退环境构建 NAS 镜像。只有用户要求时才按 [NAS 部
 
 ## 备份
 
-[`cloudflare_backup.py`](../../scripts/cloudflare_backup.py) 导出 D1，用迁移工具校验导出内容，用灾备 age 公钥加密，以 `d1-snapshot-<UTC>.ndjson.gz.age` 加 `.sha256` 标记发布到私有的灾备 Drive 目录，保留 14 份。NAS 的保留清理会忽略这些文件名。Mac 上的 LaunchAgent `com.massagenote.d1-backup` 每天本地时间 03:15 运行它。恢复时用 Mac 钥匙串中的私钥解密、解压，再用 `import-d1` 导入新的 D1 数据库，或用 `restore-postgres` 恢复到 NAS。任务使用的清单必须与结构一致：每次迁移后，从已按当前 Prisma 迁移升级的测试 PostgreSQL 重新生成清单，Prisma 迁移必须与 D1 迁移保持等价。D1 Time Travel 另外可以恢复最近七天内的任意一分钟：`wrangler d1 time-travel restore massage-note --timestamp=...`。
+NAS 每晚备份整个 D1 数据库。群晖任务计划在 03:15 以 root 身份运行 [`nas-d1-backup.sh`](../../scripts/nas-d1-backup.sh)。它通过 Worker 的只读接口 `/_mn-backup/` 读取每一张表；该接口只接受带 `BACKUP_EXPORT_TOKEN`（Worker 密钥）的 `Authorization: Bearer`，没有配置该密钥时接口不存在。每页 500 行，让每个请求都在免费 CPU 限制之内，整数保留全部位数。导出期间行数发生变化时会重试一次，保留 30 份归档。
+
+| 项目 | 位置 |
+| --- | --- |
+| 备份归档 | NAS 上的 `/volume1/docker/massage-note-d1-backups/d1-<UTC>.tar.gz` 及 `.sha256` |
+| 脚本、令牌和日志 | 同一目录下的 `nas-d1-backup.sh`、`.export-token`（权限 0600）和 `backup.log` |
+| Mac 上的令牌副本 | `.local-ai/d1-backup/export-token`（被 Git 忽略） |
+| 安装工具 | `.local-ai/dsm-install-d1-backup.mjs`（DSM API、root 任务、一次经过验证的试运行） |
+
+恢复时，从 NAS 复制一份归档，运行 `python3 scripts/cloudflare_transfer.py restore-nas-backup --inventory INVENTORY.json --backup d1-<UTC>.tar.gz --output restored.sqlite`，再用 `snapshot-d1 --sqlite restored.sqlite` 生成快照，然后用 `import-d1` 导入新的 D1 数据库，或用 `restore-postgres` 恢复到 NAS。一次完整导出约读取 3 万行，不到每日读取额度的 1%，且不写入任何数据。D1 Time Travel 另外可以恢复最近七天内的任意一分钟：`wrangler d1 time-travel restore massage-note --timestamp=...`。
+
+[`cloudflare_backup.py`](../../scripts/cloudflare_backup.py) 是可选的 Mac 方案：用 Wrangler 导出 D1，用迁移工具校验，用灾备 age 公钥加密，以 `d1-snapshot-<UTC>.ndjson.gz.age` 发布到私有的灾备 Drive 目录，保留 14 份经过校验的副本。
 
 ## 监控
 

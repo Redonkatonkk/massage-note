@@ -6,6 +6,7 @@ import { isRateLimited } from "./rate-limit.ts";
 import { scheduleClosings } from "./closing-scheduler.mts";
 import { scheduleDispatchSms } from "./dispatch-scheduler.mts";
 import { notifyRealtime } from "./realtime-routes.mts";
+import { handleBackupExport } from "./backup-export.mts";
 export { ApiRateLimit } from "./rate-limit.ts";
 export { AuthProcessor } from "./auth-processor.ts";
 export { ClosingScheduler } from "./closing-scheduler.mts";
@@ -30,6 +31,7 @@ interface Env {
   MINIMAX_API_KEY?: string;
   MINIMAX_API_BASE_URL?: string;
   LANGBOT_WORK_TOKEN?: string;
+  BACKUP_EXPORT_TOKEN?: string;
 }
 
 function selectedLocale(request: Request): AppLocale {
@@ -119,6 +121,7 @@ export default {
     const url = new URL(request.url);
     const { pathname } = url;
     if (isUnder(pathname, "/api")) return handleApi(request, url, env, execution);
+    if (isUnder(pathname, "/_mn-backup")) return handleBackupExport(request, env.DB, env.BACKUP_EXPORT_TOKEN);
     let decodedPath: string;
     try { decodedPath = decodeURIComponent(pathname); }
     catch { return new Response(null, { status: 400 }); }

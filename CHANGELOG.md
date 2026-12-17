@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.14 — 2026-12-17
+
+- Fix the nightly D1 backup failing with HTTP 500: D1 now keeps an internal `_cf_KV` table whose metadata it refuses to read, and the backup's column listing did not skip internal tables as its other queries do.
+
 ## 2.0.13 — 2026-12-17
 
 - Open the work page faster. "Loading store data…" waited on four requests in a row (profile, business day, weekly dispatch sync, board), each making several sequential D1 calls about 50 ms apart from the Kansas City edge to the database in eastern North America; the queries themselves take under 1 ms. The page now reads the board, catalog, store and members with the device's own business date while the server confirms it, and reads the board alongside the weekly dispatch sync, rereading only when the sync changed it. A wrong guess (a device clock more than 10 minutes off at midnight) reads again with the server's date.
@@ -14,7 +18,6 @@ For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page sav
 - Add migration `0014`: the events of one command advance the realtime revision once, so a save with a payment sends other devices one board update instead of a full resync. Writes that changed nothing (an already-applied weekly dispatch) no longer wake the realtime room.
 - Realtime reads the first change after a quiet period at once instead of after 250 ms, and a page no longer reads twice when its connection opens. Finance, manage, lost-customer and closing views refresh only for changes that affect them.
 - Moving between pages starts the store reads together with the profile read, using a `{storeId, role}` hint kept in the browser session and used only when the profile confirms it. The finance page loads members, catalog and store alongside the business day, monthly comparisons and analytics load in parallel, and settlement confirms and cash saves no longer reread unrelated lists. The manage page loads its sections in parallel, rereads only the section a save changed, and loads deleted records only on the recovery tab. Login fetches its CSRF token while the password is checked, and the AI chat no longer waits for list refreshes. Background refresh reads give up after 15 seconds instead of blocking later refreshes.
-- Fix the nightly D1 backup failing with HTTP 500: D1 now keeps an internal `_cf_KV` table whose metadata it refuses to read, and the backup's column listing did not skip internal tables as its other queries do.
 
 ## 2.0.12 — 2026-12-17
 

@@ -4,6 +4,11 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.1 — 2026-12-16
+
+- Back up the whole D1 database to the NAS every night through a token-protected, read-only Worker endpoint, and restore such archives with `restore-nas-backup`. The DSM task reads through the `workers.dev` hostname, so backups continue during a return to the NAS.
+- Generate the Prisma client before the Cloudflare Worker typecheck in CI.
+
 ## 2.0.0 — 2026-12-16
 
 - Run production on the Cloudflare Workers Free plan. The Worker now implements all 172 API routes on D1, including finance summaries, details, analytics and CSV export, employee-summary delivery queueing, store data export and import, the WeChat work bot and LangBot integration, and the AI assistant with transcription. AI actions and the work bot call the existing routes in-process, so they keep each route's permissions, idempotency and transactions.
@@ -11,7 +16,6 @@ For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page sav
 - Keep warm requests within the free plan's 10 ms CPU budget: the busiest board measured 2.4 ms on real data. Add a CPU benchmark against a local copy of real data.
 - Deploy with `scripts/deploy-cloudflare.mjs`, which creates D1, applies migrations, uploads secrets and attaches or removes the production route without changing DNS.
 - Transfer real data: accept PostgreSQL timestamps with trimmed milliseconds, exclude the unused `service_item_durations` table, omit expired receipts and old outbox notifications, split imports across UTC days for the write quota, write tables parents first, stage values above the D1 statement limit, and generate verified incremental updates for the cutover.
-- Back up the whole D1 database to the NAS every night through a token-protected, read-only Worker endpoint, and restore such archives with `restore-nas-backup`.
 - Serve the recovery tool's Google OAuth information pages at `/backup-info/` from the Worker.
 - Keep the Mac agent within the free write quota: idle claims refresh its last-seen time at most once a minute, and receipt checks back off to every 30 minutes after a message's first hour. Store data export and import refuse stores too large for one free-plan request with `STORE_DATA_TOO_LARGE`.
 - On the Worker, the work bot asks for one message per employee when several employees finish or adjust work in one message, so a failure can never leave part of the batch recorded. Bot confirmations stay confirmed once a work record was written and replay the same record. Dispatch SMS jobs skipped while writes were fenced are planned again; clock-in by a non-provider, weekly schedule saves during board changes and store or member validation errors match NAS.

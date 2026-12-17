@@ -8,6 +8,8 @@
 
 ## Scope and current status
 
+> **Stopped on 2026-12-16.** Production now runs on the Cloudflare Workers Free plan ([Cloudflare production](CLOUDFLARE.md)), so an Oracle instance is no longer needed. The `mn-oracle-monitor` container is stopped (restart policy `unless-stopped`, so it stays stopped after a reboot) and kept with its state; start it with `node .local-ai/dsm-mn-project.mjs start-named mn-oracle-monitor`. The rest of this guide records the earlier setup.
+
 The standalone runner is located at [`scripts/oracle-monitor`](../../scripts/oracle-monitor/), only in `us-ashburn-1` Inquiries and applications **2 OCPU / 12GB** of `VM.Standard.A1.Flex`. It does not update the NAS `mn` applications, databases, backup tasks, or DNS, nor automatically deploy applications to new instances. Reason: Obtaining the cloud host, migrating the business and switching the official entrance are different stages; the old and new databases cannot receive production writes at the same time.
 
 **Enabled, last accepted on 2026-10-19 (America/New_York)**: The NAS container runs `mn-oracle-monitor:1.32.11` with a health check of `healthy`. The corrected background check time is `2026-10-19T15:06:47Z`, status `waiting`, 0 creation attempts, and 0 consecutive errors; the actual precheck only queries three availability zones for 2 OCPU / 12GB, none of which has capacity. The previous NAS test email has been confirmed to be in the inbox, and the one-time update task has been deleted. Reason: Record the actual request specifications and NAS operation evidence to avoid continuing to use the old version of downgrade logic in the background after local correction.

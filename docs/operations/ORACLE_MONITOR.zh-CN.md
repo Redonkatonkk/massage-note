@@ -4,6 +4,8 @@
 
 ## 范围与当前状态
 
+> **已于 2026-12-16 停止。** 生产环境现在运行在 Cloudflare Workers 免费方案上（见 [Cloudflare 生产环境](CLOUDFLARE.zh-CN.md)），不再需要 Oracle 实例。`mn-oracle-monitor` 容器已停止（重启策略为 `unless-stopped`，NAS 重启后仍保持停止），状态数据保留；需要时用 `node .local-ai/dsm-mn-project.mjs start-named mn-oracle-monitor` 启动。本文其余部分记录此前的配置。
+
 独立运行器位于 [`scripts/oracle-monitor`](../../scripts/oracle-monitor/)，只在 `us-ashburn-1` 查询和申请 **2 OCPU / 12GB** 的 `VM.Standard.A1.Flex`。它不更新 NAS 的 `mn` 应用、数据库、备份任务或 DNS，也不自动部署应用到新实例。保留原因：得到云主机、迁移业务和切换正式入口是不同阶段；旧、新数据库不能同时接收生产写入。
 
 **已启用，最后验收于 2026-10-19（America/New_York）**：NAS 容器运行 `mn-oracle-monitor:1.32.11`，健康检查为 `healthy`。更正后的后台检查时间为 `2026-10-19T15:06:47Z`，状态 `waiting`、创建尝试 0 次、连续错误 0 次；实际预检仅向三个可用区查询 2 OCPU / 12GB，均无容量。此前 NAS 测试邮件已确认进入收件箱，一次性更新任务已删除。保留原因：记录实际请求规格与 NAS 运行证据，避免本地修正后后台继续使用旧版降配逻辑。

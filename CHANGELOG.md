@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.6 — 2026-12-16
+
+- Stop the NAS Oracle instance monitor, which Cloudflare hosting makes unnecessary, and the NAS public-info front door, whose `/backup-info/` pages the Worker now serves. Both keep their state and are documented for restart.
+
 ## 2.0.5 — 2026-12-16
 
 - Stop the NAS fallback containers after the Cloudflare cutover, keeping their data, and document how to start them for a return to the NAS.

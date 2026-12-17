@@ -56,6 +56,8 @@ The NAS must remain powered on and connected to the Internet; it cannot proactiv
 
 The Google public help page is provided by the independent `mn-recovery-public-info` project at `127.0.0.1:13100`; DSM forwards the original site entrance to it, only `/backup-info/` provides static content, and other paths continue to forward to the original application `3100`. Use `prepare_public_info.py` and `install-public-info.sh` respectively for generation and installation; the local health check and file readback must be checked before switching, and the public network Web/API and three pages must be checked on the command line after switching. The NAS kernel does not support CFS CPU quotas, the upper limit of container memory usage, and `--cpus` is not set. Reason: Official authorization from Google requires a publicly accessible home page, privacy and terms, and instructions page must be delivered with the complete recovery package.
 
+Since the Cloudflare cutover the Worker serves `/backup-info/` itself, and the `mn-recovery-public-info` container was stopped on 2026-12-16 with the `mn` app. It is the NAS front door on port 13100, so a return to the NAS starts it again: `node .local-ai/dsm-mn-project.mjs start-named mn-recovery-public-info-public-info-1`.
+
 1. Follow [Setup Instructions](../../scripts/recovery/README.md) to complete tool installation, keychain, OAuth, and Gmail configuration. Use Google Cloud's Desktop app and publish it as In production to avoid the seven-day expiration of the Test authorization; Google login must be manually performed by the user.
 2. Run in the Mac project root directory:
 

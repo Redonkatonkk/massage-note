@@ -46,6 +46,8 @@ NAS 必须保持开机联网；NAS 完全断网或遗失时也无法主动发出
 
 Google 公开说明页由独立的 `mn-recovery-public-info` 项目在 `127.0.0.1:13100` 提供；DSM 将原站点入口转给它，只有 `/backup-info/` 提供静态内容，其他路径继续转原应用 `3100`。生成与安装分别使用 `prepare_public_info.py`、`install-public-info.sh`；切换前须核对本机健康检查及文件回读，切换后命令行核对公网 Web/API 和三个页面。NAS 内核不支持 CFS CPU 配额，容器使用内存上限，不设置 `--cpus`。保留原因：Google 正式授权需要可公开访问的首页、隐私及条款，说明页必须随完整恢复包交付。
 
+Cloudflare 切换后，`/backup-info/` 由 Worker 直接提供，`mn-recovery-public-info` 容器已于 2026-12-16 随 `mn` 应用一起停止。它是 NAS 在 13100 端口的入口，回退到 NAS 时需重新启动：`node .local-ai/dsm-mn-project.mjs start-named mn-recovery-public-info-public-info-1`。
+
 1. 按 [设置说明](../../scripts/recovery/README.zh-CN.md) 完成工具安装、钥匙串、OAuth 和 Gmail 配置。使用 Google Cloud 的 Desktop app，发布为 In production，避免 Testing 授权七天失效；Google 登录由用户手动操作。
 2. 在 Mac 项目根目录运行：
 

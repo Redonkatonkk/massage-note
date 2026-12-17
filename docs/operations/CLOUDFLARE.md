@@ -37,6 +37,21 @@ Run the CPU check against a local copy of real data after changing a read path:
 CLOUDFLARE_CPU_BENCH=/path/to/persist-dir pnpm exec vitest run apps/cloudflare/tests/cpu-budget.test.ts
 ```
 
+## When a daily quota runs out
+
+Once the account passes the daily D1 rows read or rows written, Cloudflare rejects every D1 query until 00:00 UTC (19:00 in New York in winter, 20:00 in summer). Nothing can be read or saved during that time, logins included. The limits apply to the whole account, so other D1 databases on it share them. The Worker answers such a failure with HTTP 503 `DATABASE_QUOTA_EXHAUSTED`, a `resumesAt` time and `Retry-After`, and logs a warning instead of an exception ([`d1-quota.mts`](../../apps/cloudflare/src/d1-quota.mts)); `/api/v1/health/ready` returns the same code. The Web keeps one banner at the top with the local reset time until a request succeeds or that time passes ([`service-pause.ts`](../../apps/web/lib/service-pause.ts)).
+
+The fallback is to upgrade the account to Workers Paid ($5 a month) in the Cloudflare dashboard. That removes the daily limits at once and needs no deployment; the monthly allowance (25 billion rows read, 50 million rows written) is far above current use. Only the account owner can upgrade, because it takes a payment method. Returning to the NAS is not a quota fallback: once writes are open, the return path starts with a full D1 export, which reads rows and fails while the quota is exhausted, so only the nightly NAS backup would remain.
+
+[`check-cloudflare-quota.mjs`](../../scripts/check-cloudflare-quota.mjs) warns on the Mac before that happens. It reads today's UTC totals for D1 rows read and written, Worker requests and Durable Object requests from the GraphQL Analytics API, and sends a macOS notification at 60%, 80% and 95% of each limit, once per threshold per UTC day. It also notifies once a day when it cannot read the totals, for example without a token. It needs a read-only API token with **Account Analytics: Read** in the `com.massagenote.cloudflare-analytics` Keychain item (`security add-generic-password -U -s com.massagenote.cloudflare-analytics -a cloudflare -w`) or in `MASSAGE_NOTE_CLOUDFLARE_ANALYTICS_TOKEN`; the same token can also carry the Zone Analytics read permission that `collect-nas-traffic.mjs` uses.
+
+```sh
+node scripts/check-cloudflare-quota.mjs --account ACCOUNT_ID --dry-run
+node scripts/check-cloudflare-quota.mjs --account ACCOUNT_ID --install-launch-agent .local-ai/cloudflare-quota/quota.log
+```
+
+`--dry-run` prints the totals as JSON without notifying. `--install-launch-agent` writes and loads the LaunchAgent `com.massagenote.cloudflare-quota`, which runs every 15 minutes while the Mac is awake and appends each result to the given log; its alert state is kept in `~/Library/Application Support/MassageNote/cloudflare-quota.json`. A sleeping Mac sends no alerts. The LaunchAgent was installed on 2026-12-17; until the token exists, its runs only report the missing token.
+
 ## Local development
 
 ```sh
@@ -98,7 +113,7 @@ To restore, copy an archive from the NAS and run `python3 scripts/cloudflare_tra
 
 ## Monitoring
 
-Workers observability is enabled in the generated configuration; `wrangler tail massage-note --config apps/cloudflare/wrangler.production.jsonc` streams live requests and exceptions. `node scripts/collect-nas-baseline.mjs CONFIG.json` appends an HTTPS sample of `/login`, `/api/v1/health` and `/api/v1/health/ready` with status and elapsed time; the JSON config holds `origin`, `from`, `until` and `output`, and the Mac LaunchAgent `com.massagenote.nas-baseline` runs it every five minutes. Gaps in the timestamps show probe outages, including sleep. `node scripts/collect-nas-traffic.mjs CONFIG.json ZONE_ID OUTPUT.json` reads sampled Cloudflare edge request counts and time to first byte for the same host, grouped by route family, with a read-only Analytics token from the `com.massagenote.cloudflare-analytics` Keychain item or `MASSAGE_NOTE_CLOUDFLARE_ANALYTICS_TOKEN`. Compare daily totals with the free quotas in the Cloudflare dashboard.
+Workers observability is enabled in the generated configuration; `wrangler tail massage-note --config apps/cloudflare/wrangler.production.jsonc` streams live requests and exceptions. `node scripts/collect-nas-baseline.mjs CONFIG.json` appends an HTTPS sample of `/login`, `/api/v1/health` and `/api/v1/health/ready` with status and elapsed time; the JSON config holds `origin`, `from`, `until` and `output`, and the Mac LaunchAgent `com.massagenote.nas-baseline` runs it every five minutes. Gaps in the timestamps show probe outages, including sleep. `node scripts/collect-nas-traffic.mjs CONFIG.json ZONE_ID OUTPUT.json` reads sampled Cloudflare edge request counts and time to first byte for the same host, grouped by route family, with a read-only Analytics token from the `com.massagenote.cloudflare-analytics` Keychain item or `MASSAGE_NOTE_CLOUDFLARE_ANALYTICS_TOKEN`. The [quota alert](#when-a-daily-quota-runs-out) compares daily totals with the free limits; the Cloudflare dashboard shows the same totals.
 
 ## Data transfer
 

@@ -4,6 +4,11 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.8 — 2026-12-17
+
+- Explain an exhausted Workers Free D1 quota instead of failing with a generic error. Cloudflare rejects every D1 query until 00:00 UTC once the account passes the daily rows read or written; the Worker now answers with 503 `DATABASE_QUOTA_EXHAUSTED`, the reset time and `Retry-After`, and logs a warning rather than an exception. The Web shows one banner at the top with the local reset time until a request succeeds or that time passes.
+- Add `scripts/check-cloudflare-quota.mjs`, which reads today's UTC D1 rows read and written, Worker requests and Durable Object requests and sends a macOS notification at 60%, 80% and 95% of each free limit, and installs it as the LaunchAgent `com.massagenote.cloudflare-quota`. The Cloudflare manual describes upgrading to Workers Paid as the fallback when a quota runs out, and why returning to the NAS is not one.
+
 ## 2.0.7 — 2026-12-16
 
 - Keep production within the Workers Free plan's 5 million daily D1 rows read. D1 had never collected index statistics, so SQLite chose wide indexes: on real data one board read scanned about 9,900 rows, and the first day used 4.37 million rows. Migration `0010` runs `ANALYZE`; the board's drawer handoff total keeps to its narrow index, and the 30-day revenue trend reads only those days. Today's board now reads about 1,700 rows, a 14-day-old board about 3,900, closing preview about 430, and an employee's balance about 670.

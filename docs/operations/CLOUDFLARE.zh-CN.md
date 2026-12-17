@@ -37,6 +37,21 @@ AI 店铺操作和微信记工机器人通过 [`invokeApiRoute`](../../apps/clou
 CLOUDFLARE_CPU_BENCH=/path/to/persist-dir pnpm exec vitest run apps/cloudflare/tests/cpu-budget.test.ts
 ```
 
+## 每日额度用完时
+
+账号当天的 D1 读取行数或写入行数超过额度后，Cloudflare 会拒绝所有 D1 查询，直到 00:00 UTC（纽约冬令时 19:00、夏令时 20:00）。在此期间无法读取或保存任何数据，登录也会失败。额度按整个账号计算，同一账号下的其他 D1 数据库共用。Worker 会把这类失败返回为 HTTP 503 `DATABASE_QUOTA_EXHAUSTED`，附带 `resumesAt` 恢复时间和 `Retry-After`，日志中记录为警告而不是异常（[`d1-quota.mts`](../../apps/cloudflare/src/d1-quota.mts)）；`/api/v1/health/ready` 返回同一个错误码。Web 在顶部保留一条横幅，显示本地恢复时间，直到有请求成功或到达该时间（[`service-pause.ts`](../../apps/web/lib/service-pause.ts)）。
+
+兜底办法是在 Cloudflare 控制台把账号升级到 Workers Paid（每月 5 美元）。升级会立即取消每日上限，不需要重新部署；每月包含的用量（250 亿行读取、5,000 万行写入）远高于当前使用量。升级需要付款方式，只能由账号所有者操作。回退到 NAS 不能作为额度兜底：写入开放后，回退流程第一步是完整导出 D1，这一步要读取数据，额度用完时同样会失败，只剩 NAS 每晚的备份可用。
+
+[`check-cloudflare-quota.mjs`](../../scripts/check-cloudflare-quota.mjs) 会在额度用完前在 Mac 上提醒。它通过 GraphQL Analytics API 读取当天（UTC）的 D1 读取行数、写入行数、Worker 请求数和 Durable Object 请求数，每项达到额度的 60%、80%、95% 时各发一次 macOS 通知，同一 UTC 日内每个档位只提醒一次。读不到用量（例如缺少令牌）时，每天也会提醒一次。它需要一个只读 API 令牌，权限为 **Account Analytics: Read**，保存在钥匙串项 `com.massagenote.cloudflare-analytics`（`security add-generic-password -U -s com.massagenote.cloudflare-analytics -a cloudflare -w`）或 `MASSAGE_NOTE_CLOUDFLARE_ANALYTICS_TOKEN` 中；同一个令牌也可以同时带上 `collect-nas-traffic.mjs` 使用的 Zone Analytics 读取权限。
+
+```sh
+node scripts/check-cloudflare-quota.mjs --account ACCOUNT_ID --dry-run
+node scripts/check-cloudflare-quota.mjs --account ACCOUNT_ID --install-launch-agent .local-ai/cloudflare-quota/quota.log
+```
+
+`--dry-run` 以 JSON 输出用量，不发通知。`--install-launch-agent` 写入并加载 LaunchAgent `com.massagenote.cloudflare-quota`，Mac 唤醒时每 15 分钟运行一次，每次结果追加到指定日志；提醒状态保存在 `~/Library/Application Support/MassageNote/cloudflare-quota.json`。Mac 休眠时不会提醒。该 LaunchAgent 已于 2026-12-17 安装；在令牌配置好之前，它每次运行只会报告缺少令牌。
+
 ## 本地开发
 
 ```sh
@@ -98,7 +113,7 @@ NAS 每晚备份整个 D1 数据库。群晖任务计划中的 `massage-note-d1-
 
 ## 监控
 
-生成的配置已开启 Workers 可观测性；`wrangler tail massage-note --config apps/cloudflare/wrangler.production.jsonc` 可以实时查看请求和异常。`node scripts/collect-nas-baseline.mjs CONFIG.json` 追加一次 `/login`、`/api/v1/health`、`/api/v1/health/ready` 的 HTTPS 采样，记录状态和耗时；JSON 配置包含 `origin`、`from`、`until` 和 `output`，Mac 上的 LaunchAgent `com.massagenote.nas-baseline` 每五分钟运行一次。时间戳中的空档表示探测中断（包括电脑休眠）。`node scripts/collect-nas-traffic.mjs CONFIG.json ZONE_ID OUTPUT.json` 读取同一域名的 Cloudflare 边缘请求数和首字节时间抽样，按路由类别汇总，使用钥匙串项 `com.massagenote.cloudflare-analytics` 或 `MASSAGE_NOTE_CLOUDFLARE_ANALYTICS_TOKEN` 中的只读 Analytics 令牌。每日总量请在 Cloudflare 控制台对照免费额度。
+生成的配置已开启 Workers 可观测性；`wrangler tail massage-note --config apps/cloudflare/wrangler.production.jsonc` 可以实时查看请求和异常。`node scripts/collect-nas-baseline.mjs CONFIG.json` 追加一次 `/login`、`/api/v1/health`、`/api/v1/health/ready` 的 HTTPS 采样，记录状态和耗时；JSON 配置包含 `origin`、`from`、`until` 和 `output`，Mac 上的 LaunchAgent `com.massagenote.nas-baseline` 每五分钟运行一次。时间戳中的空档表示探测中断（包括电脑休眠）。`node scripts/collect-nas-traffic.mjs CONFIG.json ZONE_ID OUTPUT.json` 读取同一域名的 Cloudflare 边缘请求数和首字节时间抽样，按路由类别汇总，使用钥匙串项 `com.massagenote.cloudflare-analytics` 或 `MASSAGE_NOTE_CLOUDFLARE_ANALYTICS_TOKEN` 中的只读 Analytics 令牌。[额度预警](#每日额度用完时)会把每日总量与免费额度对照；Cloudflare 控制台显示同样的总量。
 
 ## 数据迁移
 

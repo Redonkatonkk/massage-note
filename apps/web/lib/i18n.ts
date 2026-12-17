@@ -2116,6 +2116,7 @@ Object.assign(ENGLISH_TRANSLATIONS, {
 });
 
 const DYNAMIC_TRANSLATIONS: Array<[RegExp, (...groups: string[]) => string]> = [
+  [/^云端数据库今日免费额度已用完，预计 (\d{2}:\d{2}) 自动恢复。期间不能查看或保存记录；请保留本页，恢复后刷新再提交。$/u, (time) => `Today's free cloud database quota is used up. Service resumes automatically at about ${time}. Records cannot be viewed or saved until then; keep this page open, then refresh and submit after it resumes.`],
   [/^Mac 信息 App 返回错误 (\d+)，请在接收手机上核对。$/u, (code) => `Messages on the Mac reported error ${code}. Check the recipient’s phone.`],
   [/^已接入 (\d+) 个群$/u, (count) => `${count} ${count === "1" ? "group" : "groups"} connected`],
   [/^(\d+) 个群$/u, (count) => `${count} ${count === "1" ? "group" : "groups"}`],
@@ -2556,6 +2557,7 @@ const API_ERROR_ENGLISH: Record<string, string> = {
   CSRF_MISMATCH: "The sign-in page expired. Refresh and try again.",
   CSRF_ORIGIN_REJECTED: "The request origin is not trusted. Refresh the page and try again.",
   DATABASE_NOT_READY: "The database is not ready. Try again later.",
+  DATABASE_QUOTA_EXHAUSTED: "Today's free cloud database quota is used up. Nothing can be loaded or saved until it resets; try again later.",
   DEV_AUTH_DISABLED: "Local test sign-in is not enabled.",
   DEV_AUTH_SECRET_INVALID: "The local test sign-in secret is missing or too short.",
   DISCOUNT_ITEM_NOT_FOUND: "The discount does not exist or is disabled.",

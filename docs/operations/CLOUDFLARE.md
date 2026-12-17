@@ -61,7 +61,7 @@ node scripts/deploy-cloudflare.mjs --build --web-env WEB.env --secrets WORKER.en
 ```
 
 - `WEB.env` holds the four public `NEXT_PUBLIC_FIREBASE_*` values of the production Firebase project (the GitHub repository variables). The local `.env` may target a different project.
-- `WORKER.env` holds `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `LANGBOT_WORK_TOKEN`, `AI_TRANSCRIPTION_PROVIDER`, `MINIMAX_API_KEY`, `MINIMAX_API_BASE_URL`, `DISPATCH_ROTATION_STORE_ID` and, for AI text, `OPENAI_API_KEY` and a public HTTPS `OPENAI_BASE_URL`. A gateway that is reachable only inside the NAS cannot serve the Worker.
+- `WORKER.env` holds `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `LANGBOT_WORK_TOKEN`, `AI_TRANSCRIPTION_PROVIDER`, `MINIMAX_API_KEY`, `MINIMAX_API_BASE_URL`, `DISPATCH_ROTATION_STORE_ID` and, for AI text, `OPENAI_API_KEY` and a public HTTPS `OPENAI_BASE_URL`. A gateway that is reachable only inside the NAS cannot serve the Worker. Production uses the NAS Sub2API through its Cloudflare-proxied hostname, `OPENAI_BASE_URL=https://sub2api.waltonjin.com/v1`, with the same gateway key as the NAS app; the gateway refuses requests without a key.
 - `--origin URL` sets `WEB_ORIGIN` for daily-snapshot links. `--route HOST` attaches the production hostname (see cutover). `--enable-writes` opens the D1 write fence.
 - `--unroute HOST` removes that hostname's Workers route. A later deploy without `--route` keeps an existing route, because Wrangler never deletes routes.
 

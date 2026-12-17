@@ -4,6 +4,10 @@
 
 版本维护规则见 [AGENTS.md](AGENTS.zh-CN.md)。保留原因：本页保存已发生的变化，版本政策在统一维护入口定义。下方条目是历史变化记录。保留原因：版本追溯和回滚需要完整历史，旧版本的行为说明不作为当前规则。
 
+## 2.0.3 — 2026-12-16
+
+- 恢复生产环境的 AI 助手：Worker 通过 `https://sub2api.waltonjin.com/v1` 访问 NAS 上的 Sub2API 网关。
+
 ## 2.0.2 — 2026-12-16
 
 - 生产环境切换到 Cloudflare：Workers 路由接管 `massagenote.waltonjin.com`，D1 包含切换前 NAS 的全部写入，写入已打开。切换指南改为在路由生效后立即运行 NAS 备份，不再等待午夜，并记录本次结果。

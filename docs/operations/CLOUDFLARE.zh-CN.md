@@ -61,7 +61,7 @@ node scripts/deploy-cloudflare.mjs --build --web-env WEB.env --secrets WORKER.en
 ```
 
 - `WEB.env` 存放生产 Firebase 项目的四个公开 `NEXT_PUBLIC_FIREBASE_*` 值（即 GitHub 仓库变量）。本地 `.env` 可能指向另一个项目。
-- `WORKER.env` 存放 `FIREBASE_PROJECT_ID`、`FIREBASE_CLIENT_EMAIL`、`FIREBASE_PRIVATE_KEY`、`LANGBOT_WORK_TOKEN`、`AI_TRANSCRIPTION_PROVIDER`、`MINIMAX_API_KEY`、`MINIMAX_API_BASE_URL`、`DISPATCH_ROTATION_STORE_ID`，AI 文字功能还需要 `OPENAI_API_KEY` 和公网 HTTPS 的 `OPENAI_BASE_URL`。只能在 NAS 内部访问的网关无法服务 Worker。
+- `WORKER.env` 存放 `FIREBASE_PROJECT_ID`、`FIREBASE_CLIENT_EMAIL`、`FIREBASE_PRIVATE_KEY`、`LANGBOT_WORK_TOKEN`、`AI_TRANSCRIPTION_PROVIDER`、`MINIMAX_API_KEY`、`MINIMAX_API_BASE_URL`、`DISPATCH_ROTATION_STORE_ID`，AI 文字功能还需要 `OPENAI_API_KEY` 和公网 HTTPS 的 `OPENAI_BASE_URL`。只能在 NAS 内部访问的网关无法服务 Worker。生产环境通过 Cloudflare 代理的域名使用 NAS 上的 Sub2API：`OPENAI_BASE_URL=https://sub2api.waltonjin.com/v1`，密钥与 NAS 应用使用的网关密钥相同；没有密钥的请求会被网关拒绝。
 - `--origin URL` 设置日报链接使用的 `WEB_ORIGIN`。`--route HOST` 接管生产域名（见切换）。`--enable-writes` 打开 D1 写入闸门。
 - `--unroute HOST` 删除该域名的 Workers 路由。之后不带 `--route` 部署会保留已有路由，因为 Wrangler 从不删除路由。
 

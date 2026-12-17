@@ -4,6 +4,12 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.12 — 2026-12-17
+
+- Bound the full-time rotation history the dispatch ranking reads, on the Worker and the NAS, without changing any ranking. It read every board, visible row and leave audit up to the date, so rows read and CPU grew with each business day. It now reads from the latest manual anchor or missing day before the date, reaching back only as far as that day's v3 head and a returning employee's pending leave need. On a copy of production the weekly dispatch page reads 424 rows instead of 2,349 and a rotation ranking about 470 instead of 2,340. Seeded histories of 240 to 300 days with anchors, closed and missing days, older explanations, hidden rows and leave rank every date as the whole history does.
+- Add migration `0013`: a partial index of visible board rows by employee, so finding a candidate's last board skips the walk for someone with no earlier row.
+- The read-budget report includes the weekly dispatch page.
+
 ## 2.0.9 — 2026-12-17
 
 - Keep production's recurring D1 reads within the Workers Free plan's 5 million rows a day; the account passed 96% within six hours of the UTC day. Open pages no longer reload the board on every five-minute session reconnect: realtime frames carry the store's revision, and a reconnect for an unchanged store receives `store.synced` and keeps its data. The realtime watchdog reads only the revision instead of re-running the authorization join every 30 seconds.

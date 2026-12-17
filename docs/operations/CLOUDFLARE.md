@@ -67,13 +67,15 @@ On 2026-12-17 the account passed 96% of the 5 million daily rows read before the
 
 These indexes are in migration [`0011`](../../apps/cloudflare/migrations/0011_narrow_recurring_reads.sql), which writes about 13,000 rows, mostly the one-day audit index over every audit row (within the 100,000 daily rows written). Estimated from the 2026-12-17 traffic, not yet measured after release: about 20,000 rows an hour while idle (about 0.5 million a day) and about 0.3 million for the 23:30 closing and dispatch. Each save reloads every open board at about 2,400 rows with the delivery queue, so 100 saves with three open boards add about 0.7 million, about 1.5 million a day in all. Confirm with the quota alert after the release. The largest remaining reads are the board's payroll and cash history (about 1,500 rows a reload), the finance summary (about 8,400) and analytics (about 21,700). The 30-day revenue trend (about 2,100 rows) runs only on a closed day's board for managers, and production ran it no times between the cutover and 2026-12-17 06:30 UTC, so it is not worth a separate request mode.
 
+Version 2.0.12 bounds the full-time rotation history the dispatch ranking reads (see [architecture](../engineering/ARCHITECTURE.md)). On a copy of production the weekly dispatch page fell from 2,349 to 424 rows and one rotation ranking on the latest date from about 2,340 to 470. Migration [`0013`](../../apps/cloudflare/migrations/0013_bounded_rotation_history.sql) adds a partial index of visible board rows by employee, about 700 rows written plus statistics. Until a store saves its first manual anchor, the ranking still walks back to the first missing day, as it needs every board to report it.
+
 [`read-budget.test.ts`](../../apps/cloudflare/tests/read-budget.test.ts) reports the rows each page reads on a copy of real data, with its heaviest queries:
 
 ```sh
 CLOUDFLARE_READ_BENCH=/path/to/persist-dir CLOUDFLARE_READ_REPORT=reads.json pnpm exec vitest run apps/cloudflare/tests/read-budget.test.ts
 ```
 
-Production statistics decide the plans. Copy `SELECT tbl, idx, stat FROM sqlite_stat1` from production into the local copy before comparing, and check plans that only misbehave under production data in the per-query analytics.
+Production statistics decide the plans. Copy `SELECT tbl, idx, stat FROM sqlite_stat1` from production into the local copy before comparing, and check plans that only misbehave under production data in the per-query analytics. A database built by the migrations alone took its statistics on empty tables, which makes partial indexes look empty; run `ANALYZE` after loading data, as `rotation-history.test.ts` does.
 
 ## Local development
 

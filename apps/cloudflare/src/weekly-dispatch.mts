@@ -7,7 +7,7 @@ import { businessDateFor } from "../../../packages/domain/src/business-day.ts";
 import { ApiHttpError, apiResponse, readForm, readQuery, validate, type ApiContext } from "./api-http.mts";
 import { auditMutation } from "./audit-d1.mts";
 import { boardImage, requireOpenDay } from "./board-d1.mts";
-import { historyFromResults, rankingVersion, requireRankingVersion, rotationHistoryQueries } from "./dispatch-ranking.mts";
+import { rankingVersion, requireRankingVersion, rotationHistory } from "./dispatch-ranking.mts";
 import { assertOneChanged, executeStoreCommand } from "./store-command.mts";
 import { activeMembershipRequired, confirmStoreScope, requireStoreCapability, type StoreScope } from "./store-scope.mts";
 
@@ -93,7 +93,7 @@ export async function getWeeklyDispatch(context: ApiContext) {
     const orderReadOnly = closed || date < today;
     const savedFullTimeOrder = rotationEnabled && !orderReadOnly && board?.full_time_order_override
       ? orderIds(JSON.parse(board.full_time_order_override)) : null;
-    const history = rotationEnabled ? historyFromResults(await database.batch<Row>(rotationHistoryQueries(database, scope.storeId, date))) : null;
+    const history = rotationEnabled ? await rotationHistory(database, scope.storeId, date) : null;
     const full = history && fullTimeOrderFromHistory(history.roster, history.boards, history.leaves, date);
     const automaticFullTimeOrder = history && savedFullTimeOrder
       ? fullTimeOrderFromHistory(history.roster, history.boards, history.leaves, date, true).order : null;
@@ -142,7 +142,7 @@ export async function saveWeeklyDispatch(context: ApiContext) {
       if ((board?.version ?? 0) !== input.boardVersion) boardChanged();
       const order = input.fullTimeOrder;
       if (order === null) {
-        const history = historyFromResults(await database.batch<Row>(rotationHistoryQueries(database, storeId, date)));
+        const history = await rotationHistory(database, storeId, date);
         const automatic = fullTimeOrderFromHistory(history.roster, history.boards, history.leaves, date, true);
         if (!automatic.order) throw new ApiHttpError(409, "DAILY_RANKING_SETUP_REQUIRED", "历史排工不完整，暂时无法恢复自动轮转");
       } else {

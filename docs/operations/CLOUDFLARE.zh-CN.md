@@ -67,13 +67,15 @@ node scripts/check-cloudflare-quota.mjs --account ACCOUNT_ID --install-launch-ag
 
 这些索引在迁移 [`0011`](../../apps/cloudflare/migrations/0011_narrow_recurring_reads.sql) 中，写入约 13,000 行，主要是覆盖全部审计记录的按日审计索引（在每天 100,000 行写入额度之内）。以下按 2026-12-17 的流量估算，发布后尚未实测：空闲时每小时约 20,000 行（每天约 50 万行），23:30 打烊和派单约 30 万行。每次保存都会让所有开着的营业台连同发送队列各重读约 2,400 行，所以 100 次保存、三个开着的营业台约增加 70 万行，全天合计约 150 万行。发布后用额度预警核对。剩下读取最多的是营业台的工资现金历史（每次刷新约 1,500 行）、财务汇总（约 8,400 行）和经营分析（约 21,700 行）。30 天营收趋势（约 2,100 行）只在店长查看已打烊日期的营业台时计算；从切换到 2026-12-17 06:30 UTC，生产环境一次都没有运行过，不值得为它单独增加请求模式。
 
+2.0.12 限制了派单排位读取的全职轮转历史（见[架构说明](../engineering/ARCHITECTURE.zh-CN.md)）。在生产数据副本上，每周排工页从 2,349 行降到 424 行，最新日期的一次轮转排位从约 2,340 行降到 470 行。迁移 [`0013`](../../apps/cloudflare/migrations/0013_bounded_rotation_history.sql) 新增按员工索引可见营业台行的部分索引，写入约 700 行外加统计信息。门店保存第一个人工基准之前，排位仍要往回走到第一个缺失日期，因为报告它需要每一天的营业台。
+
 [`read-budget.test.ts`](../../apps/cloudflare/tests/read-budget.test.ts) 在真实数据副本上报告每个页面读取的行数及其最重的查询：
 
 ```sh
 CLOUDFLARE_READ_BENCH=/path/to/persist-dir CLOUDFLARE_READ_REPORT=reads.json pnpm exec vitest run apps/cloudflare/tests/read-budget.test.ts
 ```
 
-执行计划取决于生产环境的统计信息。比较前先把生产环境 `SELECT tbl, idx, stat FROM sqlite_stat1` 的结果复制到本地副本；只在生产数据下才出问题的计划，要到按查询的分析数据里看。
+执行计划取决于生产环境的统计信息。比较前先把生产环境 `SELECT tbl, idx, stat FROM sqlite_stat1` 的结果复制到本地副本；只在生产数据下才出问题的计划，要到按查询的分析数据里看。只经迁移建出的数据库是在空表上收集统计信息的，部分索引会显得为空；载入数据后先执行 `ANALYZE`，与 `rotation-history.test.ts` 的做法相同。
 
 ## 本地开发
 

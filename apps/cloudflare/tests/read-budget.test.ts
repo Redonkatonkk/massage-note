@@ -121,6 +121,7 @@ describe.skipIf(!persist)("D1 rows read per request on real data", () => {
       `/audit-logs`,
       `/members`,
       `/catalog`,
+      `/weekly-dispatch?businessDate=${busyDate}`,
     ];
     const results: Record<string, { status: number; rows: number; heaviest: string[] }> = {};
     for (const path of paths) results[path.replaceAll(employeeMembership, ":member")] = await rowsRead(path);

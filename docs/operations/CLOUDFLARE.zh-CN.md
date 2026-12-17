@@ -89,7 +89,7 @@ NAS 每晚备份整个 D1 数据库。群晖任务计划在 03:15 以 root 身�
 | 备份归档 | NAS 上的 `/volume1/docker/massage-note-d1-backups/d1-<UTC>.tar.gz` 及 `.sha256` |
 | 脚本、令牌和日志 | 同一目录下的 `nas-d1-backup.sh`、`.export-token`（权限 0600）和 `backup.log` |
 | Mac 上的令牌副本 | `.local-ai/d1-backup/export-token`（被 Git 忽略） |
-| 安装工具 | `.local-ai/dsm-install-d1-backup.mjs`（DSM API、root 任务、一次经过验证的试运行） |
+| 任务脚本 | `.local-ai/d1-backup/dsm-task-script.sh`（被 Git 忽略，内含令牌）。在 DSM 任务计划中作为用户定义的脚本粘贴，每天 03:15 运行。它通过 `*.workers.dev` 域名读取，不依赖生产路由。DSM 的自适应多重验证会拒绝新设备通过 API 创建任务，所以请在 DSM 网页中创建。 |
 
 恢复时，从 NAS 复制一份归档，运行 `python3 scripts/cloudflare_transfer.py restore-nas-backup --inventory INVENTORY.json --backup d1-<UTC>.tar.gz --output restored.sqlite`，再用 `snapshot-d1 --sqlite restored.sqlite` 生成快照，然后用 `import-d1` 导入新的 D1 数据库，或用 `restore-postgres` 恢复到 NAS。一次完整导出约读取 3 万行，不到每日读取额度的 1%，且不写入任何数据。D1 Time Travel 另外可以恢复最近七天内的任意一分钟：`wrangler d1 time-travel restore massage-note --timestamp=...`。
 

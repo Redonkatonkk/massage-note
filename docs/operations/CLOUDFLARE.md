@@ -89,7 +89,7 @@ The NAS backs up the whole D1 database every night. The Synology Task Scheduler 
 | Archives | `/volume1/docker/massage-note-d1-backups/d1-<UTC>.tar.gz` and `.sha256` on the NAS |
 | Script, token and log | `nas-d1-backup.sh`, `.export-token` (mode 0600) and `backup.log` in the same directory |
 | Token copy on the Mac | `.local-ai/d1-backup/export-token` (Git-ignored) |
-| Installer | `.local-ai/dsm-install-d1-backup.mjs` (DSM API, root task, one verified test run) |
+| Task script | `.local-ai/d1-backup/dsm-task-script.sh` (Git-ignored; holds the token). Paste it as a user-defined script in DSM Task Scheduler, daily 03:15. It reads through the `*.workers.dev` hostname, so it does not depend on the production route. DSM Adaptive MFA refuses API-created tasks from new devices, so create the task in the DSM web UI. |
 
 To restore, copy an archive from the NAS and run `python3 scripts/cloudflare_transfer.py restore-nas-backup --inventory INVENTORY.json --backup d1-<UTC>.tar.gz --output restored.sqlite`, then `snapshot-d1 --sqlite restored.sqlite` and `import-d1` for a new D1 database or `restore-postgres` for the NAS. A full export reads about 30,000 rows, under 1% of the daily read quota, and writes nothing. D1 Time Travel additionally restores any minute of the last seven days: `wrangler d1 time-travel restore massage-note --timestamp=...`.
 

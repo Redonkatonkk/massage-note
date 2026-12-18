@@ -16,8 +16,8 @@ import {
   openAiConversation, selectAiConversation, sendAiConversationMessage,
 } from "./ai-routes.mts";
 import { ApiHttpError, apiResponse, type ApiContext, type ApiHandler } from "./api-http.mts";
-import { accountStatus, clearSession, createSession, developmentSession, issueCsrf, passwordLogin, revokeSessions } from "./auth-routes.mts";
-import { me, updatePassword, updateProfile } from "./user-routes.mts";
+import { accountStatus, clearSession, createAppSession, createSession, developmentSession, issueCsrf, passwordLogin, revokeSessions } from "./auth-routes.mts";
+import { deleteAccount, me, updatePassword, updateProfile } from "./user-routes.mts";
 import { createStore, getStore, listStores, resolveStoreCode } from "./store-routes.mts";
 import { listCatalog } from "./catalog-read.mts";
 import { changeCatalogItemVisibility, createCatalogItem, initializeCatalog, reorderCatalog, updateCatalogItem } from "./catalog-write.mts";
@@ -87,9 +87,13 @@ export const apiRoutes = new Map<string, ApiHandler>([
   ["POST /auth/password", passwordLogin],
   ["POST /auth/session", createSession],
   ["POST /auth/dev-session", developmentSession],
+  ["POST /auth/app-session", createAppSession],
+  // Like dev-session, the local-only App login never runs on Cloudflare.
+  ["POST /auth/app-dev-session", developmentSession],
   ["DELETE /auth/session", clearSession],
   ["DELETE /auth/sessions", revokeSessions],
   ["GET /me", me],
+  ["DELETE /me", deleteAccount],
   ["PATCH /me/profile", updateProfile],
   ["PATCH /me/password", updatePassword],
   ["GET /stores", listStores],

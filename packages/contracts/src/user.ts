@@ -18,3 +18,24 @@ export const updatePasswordSchema = z.object({
 );
 
 export type UpdatePasswordInput = z.input<typeof updatePasswordSchema>;
+
+/** `DELETE /me`: the caller types the fixed word to confirm deleting the account. */
+export const deleteAccountSchema = z.object({
+  confirmation: z.literal("DELETE", "请输入 DELETE 确认删除账号"),
+});
+
+export type DeleteAccountInput = z.input<typeof deleteAccountSchema>;
+
+/** `POST /auth/app-session` (and `POST /auth/app-dev-session` on a local NestJS server): the App's bearer session. */
+export interface AppSessionResponse {
+  authenticated: true;
+  uid?: string;
+  developmentOnly?: true;
+  sessionToken: string;
+  expiresAt: string;
+}
+
+/** 409 ACCOUNT_OWNS_STORE `latestResource`: the active stores the caller still owns. */
+export interface AccountOwnedStores {
+  stores: { id: string; name: string; version: number }[];
+}

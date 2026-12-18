@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](API.zh-CN.md)**
 
-> Applies to version: `2.0.17`
+> Applies to version: `2.0.18`
 > See `packages/contracts/src` for Zod request schemas and shared response types. This guide covers HTTP routes, permissions and client behavior.
 
 The HTTP API of this system is shared by current Chinese and English web applications and future native clients. The default prefix is `/api/v1`, all business amounts use integer cents, dates use `YYYY-MM-DD`, and time points use ISO 8601 strings with time zones.
@@ -15,6 +15,8 @@ The HTTP API of this system is shared by current Chinese and English web applica
 
 - First-time registration verifies the phone number by Firebase Phone Auth and submits both a name and an 8- to 72-character password in `POST /auth/session`; the password is only saved in a randomly salted `scrypt` digest.
 - Old users can exchange their password for Firebase Custom Token, or they can continue to use verification codes. The client eventually submits the Firebase ID Token to `POST /auth/session`, and the server returns the `HttpOnly` session cookie.
+- The native iOS App names itself with `X-Massage-Note-Client: ios/<version>` (exactly `^ios\/\d{1,4}\.\d{1,4}\.\d{1,4}$`, such as `ios/1.0.0`) and sends its session as `Authorization: Bearer <sessionToken>` from `POST /auth/app-session`. A native request skips the `Origin` check and reads its session only from `Authorization`, ignoring cookies; every other request, including one with a malformed client header, keeps the web rules and reads its session only from the cookie, ignoring `Authorization`. The same applies to the realtime WebSocket upgrade. Reason: a browser cannot add a custom header to a cross-site request without a CORS preflight, which neither server approves, and the two session sources never fall back to each other, so web CSRF protection is unchanged ([security](../operations/SECURITY.md#native-app-sessions)).
+- When the optional `IOS_MIN_CLIENT_VERSION` (`x.y.z`) is set on the Worker or the NAS API, a native request with an older version gets `426 CLIENT_UPGRADE_REQUIRED` before any route runs and without a database read; the three numbers are compared in order. Unset means no check, and web requests are never affected. Reason: an incompatible API change must be able to stop old App builds with an update prompt.
 - Browser business requests carry session cookies; LangBot and Mac send proxy interfaces use independent Bearer credentials respectively. Reason: The identity systems of these portals are different, and the integrated interface cannot be mistakenly remembered as the browser session interface.
 - Key writes in existing stores must send the `Idempotency-Key` request header; it is recommended to use UUID. The same key and the same request will return the first result, and the same key with different content will return a conflict. There is no `storeId` when creating a store, so "store owner + self-selected store code + same configuration" is used for semantic deduplication; for joining application, "user + store + pending review status" is used to deduplicate semantics. Reason: Identity, idempotency, and version protection are performed by the current authentication and writing services and cannot be bypassed by clients.
 - The `version` in modify, delete and restore requests is the optimistic locking version. If the resource has been modified by other devices, the interface returns `409` and the latest resource. The client should refresh and let the user recheck.
@@ -37,9 +39,12 @@ The HTTP API of this system is shared by current Chinese and English web applica
 | POST | `/auth/password` | Verify phone number and password and issue Firebase Custom Token |
 | POST | `/auth/session` | Use Firebase ID Token to establish a session; save name/password when registering for the first time or upgrading an old account |
 | POST | `/auth/dev-session` | Local development login used only when non-production and both sides are explicitly enabled |
+| POST | `/auth/app-session` | Native App sign-in: the `/auth/session` body without `csrfToken`; returns `201 { authenticated, uid, sessionToken, expiresAt }` and sets no cookie. Non-native requests get `400 APP_CLIENT_REQUIRED`; other errors match `/auth/session`; counted in the `login` rate limit |
+| POST | `/auth/app-dev-session` | Native local development login with `{ phoneE164 }`, enabled exactly when `/auth/dev-session` is (NAS only; the Worker always returns `404 DEV_AUTH_DISABLED`); returns `{ authenticated, developmentOnly, sessionToken, expiresAt }` |
 | DELETE | `/auth/session`, `/auth/sessions` | Sign out on this device or revoke all sessions |
 | GET | `/me` | Current account, profile status and active store membership |
 | PATCH | `/me/profile`, `/me/password` | Update name information, set or modify password |
+| DELETE | `/me` | Delete the signed-in account with `{ "confirmation": "DELETE" }`; returns `{ deleted: true }`. An owner of an active store gets `409 ACCOUNT_OWNS_STORE` with `latestResource.stores` (`id`, `name`, `version`); see [account deletion](#account-deletion) |
 | GET | `/stores` | List the valid stores of the current user |
 | POST | `/stores` | Create a store with a globally unique six-digit code and optional opening order rule |
 | GET | `/stores/resolve-code/:code` | Parse the store code before joining and display the store name for confirmation |
@@ -320,9 +325,18 @@ The payment request is `{ membershipId, dateFrom, dateTo, paymentScope, amountTy
 - `403`: Insufficient role permissions or cross-store access attempted.
 - `404`: The object does not exist, is disabled, or does not belong to the current store.
 - `409`: Version conflict, duplicate store code, closed date writing or idempotency key conflict.
+- `426`: `CLIENT_UPGRADE_REQUIRED`, the native App is older than `IOS_MIN_CLIENT_VERSION`.
 - `429`: Login, join, AI, export or write frequency is too high.
 
+Native App codes: `APP_CLIENT_REQUIRED` (400, an App-only route called without a valid `X-Massage-Note-Client`), `CLIENT_UPGRADE_REQUIRED` (426), `ACCOUNT_OWNS_STORE` (409, `DELETE /me` by an owner of an active store) and `ACCOUNT_CHANGED` (409, the account or its memberships changed while it was being deleted; retry).
+
 The response header `X-Request-Id` and error body `requestId` can be used to correlate service logs and audits. The Worker adds optional headers the NAS omits, and the Web client falls back when they are absent: `X-Massage-Store-Revision` (the store's realtime revision, read in the same D1 batch as the data) on successful `GET /stores/:storeId`, `/catalog`, `/members`, `/boards/:date` and `/business-days/current`; `X-Massage-Weekly-Dispatch: settled` on a board for which `apply-weekly-dispatch` would change nothing; and `X-Massage-Note-Version` on every `/api` response. The only source of truth for interface fields is the Zod contract in `packages/contracts/src`; modifications to the interface should update the contract tests and this article simultaneously.
+
+<a id="account-deletion"></a>
+
+### Account deletion
+
+`DELETE /me` removes the login identity and personal data; store history stays. In one transaction (one D1 `batch` behind the write fence): every active membership becomes `INACTIVE` as a member removal would (`left_at`, `deleted_by` the account, `delete_reason = ACCOUNT_DELETED`, `version + 1`) with one `membership.deactivated` audit per store; every membership of the account is unlinked (`user_id` empty, personal closing text off and its number cleared, `version + 1`) and stays as an unclaimed employee profile with its name and records; the account's AI change previews, data import previews and pending join requests are deleted; and the `users` row stays as a tombstone (`firebase_uid` and `phone_e164` become `deleted:<id>`, names and password cleared, `DISABLED`) because audits still reference it. AI conversations and their query logs stay and now name only the tombstone: D1 keeps `ai_query_logs` immutable. Afterwards the Firebase user is revoked and deleted; a failure there is only logged, because no account row carries that uid any more. Open pages of the affected stores refresh, and a web caller's session cookie is cleared. The phone number can then register a new account, and an owner who restores the profile lets the same first name claim it again. Work, finance and audit history are unchanged. Reason: App Store review requires in-app account deletion for apps that create accounts.
 
 <a id="记工机器人自然语言说明"></a>
 

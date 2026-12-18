@@ -4,6 +4,15 @@
 
 版本维护规则见 [AGENTS.md](AGENTS.zh-CN.md)。保留原因：本页保存已发生的变化，版本政策在统一维护入口定义。下方条目是历史变化记录。保留原因：版本追溯和回滚需要完整历史，旧版本的行为说明不作为当前规则。
 
+## 2.0.18 — 2026-12-18
+
+- 让营业台和记工写入符合 Workers 免费版每请求 10 ms 的 CPU 限制。2.0.17 上线后，`wrangler tail` 显示营业台 7–36 ms（中位数 15），修改记录 15–28 ms，而本地新 isolate 只有 6–7 ms。用不含数据的探针 Worker 查明了原因：同样的 JavaScript 在 Cloudflare 上是本地的 1.5–3.5 倍，而且小店的请求会分散到很多 isolate，多数请求运行的代码在所在 isolate 里从未执行过。现在 Worker 模块在加载时先跑一遍最常用的请求（新建、修改、保存记工，营业台，营业日），并建好 ICU 排序器（[`startup-warmup.mts`](apps/cloudflare/src/startup-warmup.mts)）；模块加载计入单独的 1 秒启动限制，不计入请求。2026-12-18 数据、本地新 isolate 的第一个请求：营业台 3.1 ms（之前 6.7），修改记录 2.7 ms（7.0），新建记录 2.6 ms（5.5），保存 3.1 ms（7.2），打烊预览 3.9 ms（6.6），现金结算 3.3 ms（5.8），礼品卡销售 3.0 ms（7.3，含全角“。”的序号不再付出 ICU 初始化开销）；本地启动约 74 ms（64）。返回内容不变。整月财务明细每次仍需 6–10 ms（由返回数据量决定）。
+- 全局作用域不允许 I/O，所以预热用 [`startup-warmup-data.json`](apps/cloudflare/src/startup-warmup-data.json) 回答 D1，这是一个合成门店的录制，不含任何真实数据；会话校验和限流在内存中应答，新 id 按序号生成，预热期间响应、请求体和日志都留在内存中。预热失败只会让代码保持冷状态。[`startup-warmup.test.ts`](apps/cloudflare/tests/startup-warmup.test.ts) 从新数据库重新录制，在 Node.js 和 workerd 中回放并确认没有未应答的语句，检查 `crypto.randomUUID` 已恢复；提交的录制过期时测试失败（`UPDATE_STARTUP_WARMUP=1` 可刷新）。
+- `cpu-budget.test.ts` 新增 `CLOUDFLARE_CPU_DATE`、`CLOUDFLARE_CPU_ONLY`、`CLOUDFLARE_CPU_PROFILE_DIR` 和 `CLOUDFLARE_CPU_ENTRY`；运维文档对本地第一个请求的要求从约 8 ms 改为约 4 ms。
+- 为原生 iOS App 准备接口，Worker 与 NAS API 一致。带 `X-Massage-Note-Client: ios/x.y.z` 的请求是原生请求：免 `Origin` 检查（写请求和实时 WebSocket 升级），会话只从 `Authorization: Bearer` 读，不读 Cookie；其他请求（包括请求头格式不对的）仍用 Cookie 会话并忽略 `Authorization`，网页的 CSRF 防护不变（[`native-client.ts`](apps/api/src/auth/native-client.ts)，[安全说明](docs/operations/SECURITY.zh-CN.md#native-app-sessions)）。新增 `POST /auth/app-session`，在返回体而不是 Cookie 里给出 Firebase 会话，不需要 CSRF 令牌；`POST /auth/app-dev-session` 是只在本地 NAS 可用的测试登录（Worker 返回 404）。两者计入 `login` 限流。会话预取使用同一个凭据，任何请求都不会多读 D1。
+- 可选的 `IOS_MIN_CLIENT_VERSION`：版本更低的原生请求在进入路由、读取 D1 之前返回 `426 CLIENT_UPGRADE_REQUIRED`。
+- 新增 `DELETE /me` 删除调用者的账号：有效店铺的店主返回 `409 ACCOUNT_OWNS_STORE`；否则在一个事务里停用并解除所有成员关系（每家店一条 `membership.deactivated` 审计），删除 AI 预览、数据导入预览和待审加入申请，把 `users` 行改为墓碑以释放手机号；之后撤销并删除 Firebase 用户（`AuthProcessor` 调用 `accounts:delete`，NAS 用 `deleteUser`）。店铺历史不变，不需要数据库迁移。AI 对话及其日志保留，因为 D1 规定 `ai_query_logs` 不可修改或删除。网页暂不提供入口。测试：[`native-app.test.ts`](apps/cloudflare/tests/native-app.test.ts)、[`account-deletion-parity.integration.test.ts`](apps/cloudflare/tests/account-deletion-parity.integration.test.ts)、[`request-gates.test.ts`](apps/api/test/request-gates.test.ts)。
+
 ## 2.0.17 — 2026-12-18
 
 - 让登录和会话校验符合 Workers 免费版每请求 10 ms 的 CPU 限制。`wrangler tail` 显示 `AuthProcessor` Durable Object 的 `verify-session` 在 60 秒缓存命中时为 0 ms，否则 p90 35 ms、最高 51 ms：在新 isolate 中它要加载 Firebase Admin SDK（google-auth-library、jsonwebtoken），并用 JavaScript 解析密钥。会话校验、退出登录、验证码登录和密码登录所需的自定义令牌，现在都在 [`firebase-auth.mts`](apps/cloudflare/src/firebase-auth.mts) 中用 WebCrypto 完成，Google 公钥导入后按其 `max-age` 缓存，服务账号访问令牌也在每个 isolate 中缓存。本地新 isolate 上会话校验 2.7 ms（SDK 在签名令牌请求之前就已用掉 17 ms），之后 0.5–1 ms；退出登录 2.6 ms，验证码登录 2.7 ms，自定义令牌 2.1 ms。Worker 不再打包 SDK：体积从 3.27 MB 降到 1.96 MB（gzip 从 641 KB 降到 402 KB）。NAS API 仍使用 SDK。

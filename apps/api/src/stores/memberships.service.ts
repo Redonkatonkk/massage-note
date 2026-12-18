@@ -21,7 +21,7 @@ import { PrismaService } from "../database/prisma.service.js";
 import { normalizeDisplayName } from "./display-name.js";
 import { StoreAccessService } from "./store-access.service.js";
 
-function membershipSnapshot(membership: StoreMembership) {
+export function membershipSnapshot(membership: StoreMembership) {
   return {
     id: membership.id,
     userId: membership.userId,

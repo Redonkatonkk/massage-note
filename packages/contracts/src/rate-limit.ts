@@ -1,7 +1,8 @@
 export type ApiRateLimitRule = { name: string; maximum: number; windowSeconds: number };
 
 export function apiRateLimitRule(method: string, path: string): ApiRateLimitRule | null {
-  if (method === "POST" && (path.endsWith("/auth/session") || path.endsWith("/auth/dev-session") || path.endsWith("/auth/password"))) return { name: "login", maximum: 10, windowSeconds: 600 };
+  if (method === "POST" && (path.endsWith("/auth/session") || path.endsWith("/auth/dev-session") || path.endsWith("/auth/password")
+    || path.endsWith("/auth/app-session") || path.endsWith("/auth/app-dev-session"))) return { name: "login", maximum: 10, windowSeconds: 600 };
   if (method === "POST" && path.endsWith("/auth/account-status")) return { name: "account-status", maximum: 30, windowSeconds: 600 };
   if (path.startsWith("/api/v1/public/employee-settlements/")) return { name: "settlement-share", maximum: 120, windowSeconds: 60 };
   if (path === "/api/v1/public/daily-snapshots" || path.startsWith("/api/v1/public/daily-snapshots/")) return { name: "daily-snapshot-share", maximum: 120, windowSeconds: 60 };

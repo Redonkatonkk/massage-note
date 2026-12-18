@@ -141,6 +141,17 @@ export class FirebaseAdminService {
     await getAuth(this.app()).revokeRefreshTokens(uid);
   }
 
+  /**
+   * After `DELETE /me`: revokes the account's sessions, then deletes the Firebase user (attempted even if the revocation
+   * fails). A local development account has no Firebase user.
+   */
+  async deleteUser(uid: string): Promise<void> {
+    if (uid.startsWith("dev-") && this.developmentAuthEnabled()) return;
+    const auth = getAuth(this.app());
+    await auth.revokeRefreshTokens(uid).catch(() => undefined);
+    await auth.deleteUser(uid);
+  }
+
   private verifyDevelopmentSession(cookie: string): DecodedIdToken {
     if (!this.developmentAuthEnabled()) this.throwInvalidDevelopmentSession();
     const [, payload, signature] = cookie.split(".");

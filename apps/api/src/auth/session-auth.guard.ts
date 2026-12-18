@@ -4,9 +4,9 @@ import {
   Injectable,
   UnauthorizedException,
 } from "@nestjs/common";
-import { parseCookieHeader } from "./cookie.js";
 import { FirebaseAdminService } from "./firebase-admin.service.js";
 import { sessionCookieName } from "./auth.constants.js";
+import { requestSessionCredential } from "../common/request-gates.js";
 import { AuthIdentityService } from "./auth-identity.service.js";
 import type { AuthenticatedRequest } from "./auth.types.js";
 
@@ -19,7 +19,8 @@ export class SessionAuthGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
-    const sessionCookie = parseCookieHeader(request.headers.cookie).get(sessionCookieName);
+    // A native App request reads only Authorization: Bearer, a web request only the cookie (native-client.ts).
+    const sessionCookie = requestSessionCredential(request, sessionCookieName);
     if (!sessionCookie) {
       throw new UnauthorizedException({
         code: "SESSION_REQUIRED",

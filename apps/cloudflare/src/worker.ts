@@ -3,13 +3,15 @@ import { DEFAULT_LOCALE, isAppLocale, LOCALE_COOKIE, type AppLocale } from "../.
 import { shareSecurityHeaders, webSecurityHeaders } from "../../web/lib/security-headers.ts";
 import { findApiRoute } from "./api-routes.mts";
 import { apiRateLimitRule } from "../../../packages/contracts/src/rate-limit.ts";
-import { ApiHttpError, apiError, readDeviceTime, unchangedResponseHeader } from "./api-http.mts";
+import { ApiHttpError, apiError, nativeClient, readDeviceTime, unchangedResponseHeader } from "./api-http.mts";
+import { clientUpgradeRequired, clientUpgradeRequiredError } from "../../api/src/auth/native-client.ts";
 import { prefetchSessionVerification } from "./identity-d1.mts";
 import { isRateLimited } from "./rate-limit.ts";
 import { scheduleClosings } from "./closing-scheduler.mts";
 import { scheduleDispatchSms } from "./dispatch-scheduler.mts";
 import { notifyRealtime } from "./realtime-routes.mts";
 import { handleBackupExport } from "./backup-export.mts";
+import { recordWarmup, warmUp } from "./startup-warmup.mts";
 export { ApiRateLimit } from "./rate-limit.ts";
 export { AuthProcessor } from "./auth-processor.ts";
 export { ClosingScheduler } from "./closing-scheduler.mts";
@@ -35,6 +37,8 @@ interface Env {
   MINIMAX_API_BASE_URL?: string;
   LANGBOT_WORK_TOKEN?: string;
   BACKUP_EXPORT_TOKEN?: string;
+  /** Oldest iOS App version (`x.y.z`) the API still serves; older native requests get 426. Unset: no check. */
+  IOS_MIN_CLIENT_VERSION?: string;
 }
 
 /**
@@ -103,6 +107,11 @@ async function handleApi(request: Request, url: URL, env: Env, execution?: Execu
   };
   let response: Response;
   try {
+    // A native App request (see native-client.ts) is checked against the minimum version before anything else; no D1 read.
+    const native = nativeClient(request);
+    if (clientUpgradeRequired(native, env.IOS_MIN_CLIENT_VERSION)) {
+      throw new ApiHttpError(clientUpgradeRequiredError.status, clientUpgradeRequiredError.code, clientUpgradeRequiredError.messageZh);
+    }
     const route = path.startsWith("/api/v1/") ? findApiRoute(request.method, path.slice("/api/v1".length)) : undefined;
     const agentRequest = ((path.startsWith("/api/v1/closing-delivery-agent/") || path.startsWith("/api/v1/employee-settlement-delivery-agent/")
       || path.startsWith("/api/v1/dispatch-sms-agent/jobs/")) && request.headers.get("Authorization")?.startsWith("Bearer mna_"))
@@ -110,7 +119,9 @@ async function handleApi(request: Request, url: URL, env: Env, execution?: Execu
       || ((path === "/api/v1/integrations/langbot/work-context" || path === "/api/v1/integrations/langbot/work-events")
         && request.headers.get("Authorization")?.startsWith("Bearer "));
     const write = ["POST", "PUT", "PATCH", "DELETE"].includes(request.method);
-    if (route && write && !agentRequest && request.headers.get("Origin") !== url.origin) {
+    // A native request cannot be forged by another site (a custom header needs a preflight no route approves) and reads
+    // its session only from Authorization, never the browser's cookie, so it needs no Origin.
+    if (route && write && !agentRequest && !native && request.headers.get("Origin") !== url.origin) {
       throw new ApiHttpError(403, "CSRF_ORIGIN_REJECTED", "请求来源不受信任，请刷新页面后重试");
     }
     const sessionCookieName = env.SESSION_COOKIE_NAME ?? "massage_note_session";
@@ -146,7 +157,7 @@ async function handleApi(request: Request, url: URL, env: Env, execution?: Execu
   return new Response(response.body, { status: response.status, headers, ...(response.webSocket && { webSocket: response.webSocket }) });
 }
 
-export default {
+const worker = {
   async scheduled(_controller, env) {
     await Promise.all([scheduleClosings(env.CLOSING_SCHEDULER), scheduleDispatchSms(env.DISPATCH_SCHEDULER)]);
   },
@@ -168,3 +179,9 @@ export default {
     return serveDocument(request, pathname, env.ASSETS);
   },
 } satisfies ExportedHandler<Env>;
+
+// Runs the busiest API requests against a synthetic replay while the module loads, so real requests find their code
+// compiled; see startup-warmup.mts. Only in the Workers runtime: Node tests import this module too.
+if (navigator.userAgent === "Cloudflare-Workers") recordWarmup(await warmUp((request, env) => worker.fetch(request, env)));
+
+export default worker;

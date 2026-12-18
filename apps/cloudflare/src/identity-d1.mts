@@ -1,4 +1,4 @@
-import { parseCookieHeader } from "../../api/src/auth/cookie.ts";
+import { nativeClientHeader, sessionCredential as requestSessionCredential } from "../../api/src/auth/native-client.ts";
 import { ApiHttpError, type ApiContext } from "./api-http.mts";
 import { processAuth, type FirebaseIdentity } from "./auth-processor.ts";
 
@@ -95,8 +95,18 @@ function initialPasswordInput(value: unknown): string {
   return password(value.password);
 }
 
+/**
+ * The session string of a request: from `Authorization: Bearer` for a native App request (cookies ignored), otherwise
+ * from the session cookie (`Authorization` ignored). See `native-client.ts`.
+ */
+export function sessionCredential(request: Request, sessionCookieName: string) {
+  return requestSessionCredential({
+    client: request.headers.get(nativeClientHeader), authorization: request.headers.get("Authorization"), cookie: request.headers.get("Cookie"),
+  }, sessionCookieName);
+}
+
 export function sessionCookie(context: ApiContext) {
-  return parseCookieHeader(context.request.headers.get("Cookie") ?? undefined).get(context.sessionCookieName);
+  return sessionCredential(context.request, context.sessionCookieName);
 }
 
 export async function verifiedIdentity(context: ApiContext): Promise<FirebaseIdentity> {
@@ -117,7 +127,7 @@ export async function verifiedIdentity(context: ApiContext): Promise<FirebaseIde
  */
 export function prefetchSessionVerification(request: Request, sessionCookieName: string, authProcessor: DurableObjectNamespace | undefined) {
   if (!authProcessor) return undefined;
-  const cookie = parseCookieHeader(request.headers.get("Cookie") ?? undefined).get(sessionCookieName);
+  const cookie = sessionCredential(request, sessionCookieName);
   if (!cookie) return undefined;
   const identity = processAuth<FirebaseIdentity>(authProcessor, "verify-session", cookie);
   identity.catch(() => undefined);

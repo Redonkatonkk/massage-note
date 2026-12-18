@@ -8,6 +8,7 @@ import { AppModule } from "./app.module.js";
 import { ApiExceptionFilter } from "./common/api-exception.filter.js";
 import { RateLimitService } from "./common/rate-limit.service.js";
 import { jsonRequestBody, requestBodyError, urlencodedRequestBody } from "./common/request-body.js";
+import { clientVersionGate, originGate } from "./common/request-gates.js";
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, {
@@ -35,25 +36,9 @@ async function bootstrap(): Promise<void> {
     next();
   });
 
-  const unsafeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
-  app.use((request: Request, response: Response, next: NextFunction) => {
-    if (!unsafeMethods.has(request.method)) return next();
-    const isSessionBootstrap = request.path === "/api/v1/auth/session" || request.path === "/api/v1/auth/dev-session";
-    const isMessagesAgent = (
-      request.path.startsWith("/api/v1/closing-delivery-agent/")
-      || request.path.startsWith("/api/v1/employee-settlement-delivery-agent/")
-      || request.path.startsWith("/api/v1/dispatch-sms-agent/jobs/")
-    ) && request.header("authorization")?.startsWith("Bearer mna_");
-    const isLangBotWorkRequest = (
-      request.path === "/api/v1/integrations/langbot/work-context"
-      || request.path === "/api/v1/integrations/langbot/work-events"
-    ) && request.header("authorization")?.startsWith("Bearer mnw_");
-    const origin = request.header("origin");
-    if (!isSessionBootstrap && !isMessagesAgent && !isLangBotWorkRequest && origin !== webOrigin) {
-      return response.status(403).json({ code: "CSRF_ORIGIN_REJECTED", messageZh: "请求来源不受信任，请刷新页面后重试", requestId: response.locals.requestId });
-    }
-    next();
-  });
+  // A native App request older than IOS_MIN_CLIENT_VERSION stops here with 426, before any route or database work.
+  app.use(clientVersionGate(() => process.env.IOS_MIN_CLIENT_VERSION));
+  app.use(originGate(webOrigin));
 
   const rateLimit = app.get(RateLimitService);
   app.use((request: Request, _response: Response, next: NextFunction) => {

@@ -18,6 +18,15 @@
 - LangBot 使用独立 `mnw_` 集成令牌，只能调用只读记工上下文和记工事件接口。模型不持有数据库或普通 API 权限；每次只获得当前群绑定店铺的黑话技能数据，员工、标准项目、可用时长、金额、付款方式和消息幂等性由后端再次校验，任何不明确输入都不写账。保留原因：独立令牌只应访问绑定范围，原文与目录证据防止模型虚构财务事实。
 - 应用只在内存中把音频转发给配置的语音识别服务。浏览器在录音期间发送短片段，单段请求最多六秒。旧录音上传最多 8 MB 或 60 秒。应用数据库、磁盘和日志均不保存原始音频。保留原因：录音是临时输入，大小和时长上限限制上传资源。
 
+<a id="native-app-sessions"></a>
+
+## 原生 App 会话
+
+- 只有带着完全匹配 `^ios\/\d{1,4}\.\d{1,4}\.\d{1,4}$` 的 `X-Massage-Note-Client` 的请求才算原生请求。原生请求的会话只从 `Authorization: Bearer` 读，忽略所有 Cookie；其他请求（包括请求头格式不对的）会话只从 Cookie 读，忽略 `Authorization`（LangBot 和 Mac 发送代理的专用路由仍用各自的 Bearer 令牌）。保留原因：两条路互不回退，被盗的 Bearer 无法借浏览器使用，伪造的原生请求头也拿不到浏览器的 Cookie。
+- 原生请求在写请求和实时 WebSocket 升级时免 `Origin` 检查。保留原因：浏览器给跨站请求加自定义请求头必须先通过 CORS 预检，Worker 不对任何预检返回 `Access-Control-Allow-*`，NAS API 只允许网页来源；浏览器的 WebSocket API 根本不能设置请求头。用 Cookie 认证的网页请求仍要求精确的 `Origin`，`POST /auth/session` 仍要求双提交 CSRF 令牌，网页防护没有任何削弱。
+- `POST /auth/app-session` 返回的是与网页 Cookie 相同的 14 天 Firebase 会话字符串；退出登录（`DELETE /auth/session`）和撤销全部会话（`DELETE /auth/sessions`）接受它的方式与接受 Cookie 相同。`POST /auth/app-dev-session` 只在启用了开发登录的本地 NAS 服务上可用，Worker 永远返回 404。
+- `IOS_MIN_CLIENT_VERSION` 在进入任何路由、读取数据库之前用 426 停用旧版 App。`DELETE /me` 拒绝有效店铺的店主，删除个人数据和 Firebase 用户，店铺历史保留在匿名墓碑账号下（[API](../engineering/API.zh-CN.md#account-deletion)）。
+
 ## 租户隔离说明
 
 当前采用“API 服务层强制 `storeId` 作用域 + 对象归属校验 + 非超级用户数据库账号 + 跨店集成测试”。当前没有启用依赖连接会话变量的 PostgreSQL RLS，因为 Prisma 连接池若未把整个请求绑定到同一事务连接，会产生错误隔离语义。不得用“设置一次连接变量”代替请求级租户隔离。保留原因：现有 Prisma 连接池不能保证后续查询仍使用该连接，服务层才是当前隔离边界。

@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`2.0.17`
+> 适用版本：`2.0.18`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -11,6 +11,8 @@
 
 - 首次注册由 Firebase Phone Auth 验证手机号，并在 `POST /auth/session` 中同时提交姓名和 8 至 72 字符的密码；密码仅以随机盐 `scrypt` 摘要保存。
 - 老用户可以用密码换取 Firebase Custom Token，也可以继续使用验证码。客户端最终都把 Firebase ID Token 提交到 `POST /auth/session`，服务端返回 `HttpOnly` 会话 Cookie。
+- 原生 iOS App 用 `X-Massage-Note-Client: ios/<版本号>` 标识自己（必须完全匹配 `^ios\/\d{1,4}\.\d{1,4}\.\d{1,4}$`，如 `ios/1.0.0`），会话放在 `Authorization: Bearer <sessionToken>`，令牌来自 `POST /auth/app-session`。原生请求免 `Origin` 检查，会话只从 `Authorization` 读，完全忽略 Cookie；其他请求（包括客户端标识格式不对的请求）保持网页规则，会话只从 Cookie 读，完全忽略 `Authorization`。实时 WebSocket 升级同样如此。保留原因：浏览器给跨站请求加自定义请求头必须先通过 CORS 预检，而两个服务端都不批准；两种会话来源互不回退，所以网页的 CSRF 防护没有削弱（[安全说明](../operations/SECURITY.zh-CN.md#native-app-sessions)）。
+- Worker 或 NAS API 设置了可选的 `IOS_MIN_CLIENT_VERSION`（`x.y.z`）时，版本低于它的原生请求在进入任何路由之前返回 `426 CLIENT_UPGRADE_REQUIRED`，不读数据库；三段数字逐段比较。未设置时不检查，网页请求不受影响。保留原因：接口出现不兼容变化时，需要能让旧版 App 停用并提示更新。
 - 浏览器业务请求携带会话 Cookie；LangBot 和 Mac 发送代理接口分别使用独立 Bearer 凭据。保留原因：这些入口的身份体系不同，不能将集成接口误记为浏览器会话接口。
 - 已有店铺内的关键写入必须发送 `Idempotency-Key` 请求头；建议使用 UUID。相同键和相同请求会返回首次结果，相同键配不同内容会返回冲突。创建店铺尚无 `storeId`，因此以“店主＋自选店铺代码＋相同配置”做语义去重；加入申请以“用户＋店铺＋待审状态”去重。保留原因：身份、幂等和版本保护由当前认证及写入服务执行，客户端不能绕过。
 - 修改、删除和恢复请求中的 `version` 是乐观锁版本。若资源已被其他设备修改，接口返回 `409` 和最新资源，客户端应刷新后让用户重新核对。
@@ -31,9 +33,12 @@
 | POST | `/auth/password` | 校验手机号码和密码并签发 Firebase Custom Token |
 | POST | `/auth/session` | 使用 Firebase ID Token 建立会话；首次注册或老账号升级时同时保存姓名/密码 |
 | POST | `/auth/dev-session` | 仅非生产且双侧显式开启时使用的本地开发登录 |
+| POST | `/auth/app-session` | 原生 App 登录：请求体与 `/auth/session` 相同但没有 `csrfToken`；返回 `201 { authenticated, uid, sessionToken, expiresAt }`，不设置 Cookie。非原生请求返回 `400 APP_CLIENT_REQUIRED`，其余错误码与 `/auth/session` 相同；计入 `login` 限流 |
+| POST | `/auth/app-dev-session` | 原生本地开发登录，请求体 `{ phoneE164 }`，启用条件与 `/auth/dev-session` 相同（只在 NAS；Worker 永远返回 `404 DEV_AUTH_DISABLED`）；返回 `{ authenticated, developmentOnly, sessionToken, expiresAt }` |
 | DELETE | `/auth/session`、`/auth/sessions` | 退出当前设备、撤销全部设备会话 |
 | GET | `/me` | 当前账号、资料状态和有效店铺成员关系 |
 | PATCH | `/me/profile`、`/me/password` | 更新姓名资料、设置或修改密码 |
+| DELETE | `/me` | 删除当前账号，请求体 `{ "confirmation": "DELETE" }`，返回 `{ deleted: true }`。仍是有效店铺店主时返回 `409 ACCOUNT_OWNS_STORE`，`latestResource.stores` 列出店铺（`id`、`name`、`version`）；见[删除账号](#account-deletion) |
 | GET | `/stores` | 列出当前用户的有效店铺 |
 | POST | `/stores` | 使用全局唯一 6 位代码创建店铺，可指定开门排位规则 |
 | GET | `/stores/resolve-code/:code` | 加入前解析店铺代码并显示店名供确认 |
@@ -306,9 +311,18 @@ Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提�
 - `403`：角色权限不足或试图跨店访问。
 - `404`：对象不存在、已停用或不属于当前店铺。
 - `409`：版本冲突、重复店铺代码、已日结日期写入或幂等键冲突。
+- `426`：`CLIENT_UPGRADE_REQUIRED`，原生 App 版本低于 `IOS_MIN_CLIENT_VERSION`。
 - `429`：登录、加入、AI、导出或写入频率过高。
 
+原生 App 相关错误码：`APP_CLIENT_REQUIRED`（400，没有有效 `X-Massage-Note-Client` 却调用了仅供 App 的接口）、`CLIENT_UPGRADE_REQUIRED`（426）、`ACCOUNT_OWNS_STORE`（409，有效店铺的店主调用 `DELETE /me`）和 `ACCOUNT_CHANGED`（409，删除过程中账号或成员关系被改动，重试即可）。
+
 响应头 `X-Request-Id` 与错误体 `requestId` 可用于关联服务日志和审计。Worker 额外返回 NAS 不提供的可选响应头，Web 客户端在缺少时自动回退：成功的 `GET /stores/:storeId`、`/catalog`、`/members`、`/boards/:date` 和 `/business-days/current` 带 `X-Massage-Store-Revision`（店铺实时修订号，与数据在同一个 D1 批次读取）；应用每周排工不会改变任何内容的营业台带 `X-Massage-Weekly-Dispatch: settled`；每个 `/api` 响应带 `X-Massage-Note-Version`。接口字段的唯一事实来源是 `packages/contracts/src` 中的 Zod 契约；修改接口时应同步更新契约测试和本文。
+
+<a id="account-deletion"></a>
+
+### 删除账号
+
+`DELETE /me` 删除登录身份和个人信息，店铺历史保留。在同一个事务里（D1 为一次带写入围栏的 `batch`）：所有在职成员关系按移除成员的方式改为 `INACTIVE`（`left_at`、`deleted_by` 为该账号、`delete_reason = ACCOUNT_DELETED`、`version + 1`），每家店写一条 `membership.deactivated` 审计；该账号的所有成员关系解除关联（`user_id` 置空、关闭个人日结短信并清空号码、`version + 1`），以未认领员工档案保留名字和记工；删除该账号的 AI 修改预览、数据导入预览和待审加入申请；`users` 行因审计仍引用而保留为墓碑（`firebase_uid` 和 `phone_e164` 改为 `deleted:<id>`，清空姓名和密码，状态 `DISABLED`）。AI 对话及其查询日志保留，之后只指向墓碑：D1 规定 `ai_query_logs` 不可修改或删除。事务提交后撤销并删除 Firebase 用户；这一步失败只记日志，因为已经没有账号行持有该 uid。受影响店铺打开的页面会刷新，网页调用方的会话 Cookie 被清除。之后该手机号可以注册新账号；店主恢复那条员工档案后，相同名字可以按现有规则认领回去。记工、财务和审计历史不变。保留原因：App Store 审核要求能注册账号的应用在应用内提供删除账号。
 
 ### 记工机器人自然语言说明
 

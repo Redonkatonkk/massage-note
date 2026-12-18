@@ -27,6 +27,14 @@ describe("接口频率限制", () => {
     await service.onModuleDestroy();
   });
 
+  it("App 登录接口与网页登录共用 login 限流规则", async () => {
+    const { apiRateLimitRule } = await import("@massage-note/contracts");
+    for (const path of ["/api/v1/auth/app-session", "/api/v1/auth/app-dev-session"]) {
+      expect(apiRateLimitRule("POST", path)).toEqual(apiRateLimitRule("POST", "/api/v1/auth/session"));
+    }
+    expect(apiRateLimitRule("DELETE", "/api/v1/me")).toMatchObject({ name: "mutation" });
+  });
+
   it("只读普通请求不计入写入频率窗口", async () => {
     delete process.env.REDIS_URL;
     const service = new RateLimitService();

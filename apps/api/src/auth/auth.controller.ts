@@ -5,6 +5,7 @@ import {
   Controller,
   Delete,
   Get,
+  NotFoundException,
   Post,
   Req,
   Res,
@@ -14,12 +15,20 @@ import { AuthIdentityService } from "./auth-identity.service.js";
 import { sessionCookieName } from "./auth.constants.js";
 import { parseCookieHeader } from "./cookie.js";
 import { FirebaseAdminService } from "./firebase-admin.service.js";
+import { appClientRequiredError } from "./native-client.js";
+import { requestNativeClient, requestSessionCredential } from "../common/request-gates.js";
 
 const csrfCookieName = "massage_csrf";
 
 interface CreateSessionBody {
   idToken?: unknown;
   csrfToken?: unknown;
+  registration?: unknown;
+  passwordSetup?: unknown;
+}
+
+interface CreateAppSessionBody {
+  idToken?: unknown;
   registration?: unknown;
   passwordSetup?: unknown;
 }
@@ -91,25 +100,7 @@ export class AuthController {
       });
     }
 
-    const session = await this.firebase.createSession(body.idToken);
-    const phoneE164 = session.decodedToken.phone_number;
-    if (!phoneE164) {
-      throw new BadRequestException({
-        code: "PHONE_NUMBER_REQUIRED",
-        messageZh: "此登录账号没有可验证的手机号码",
-      });
-    }
-    const status = await this.identities.accountStatus(phoneE164);
-    if (!status.exists) {
-      const registration = this.validRegistration(body.registration);
-      await this.identities.registerFromFirebase(session.decodedToken, registration);
-    } else {
-      const user = await this.identities.syncFromFirebase(session.decodedToken);
-      if (!status.hasPassword) {
-        const password = this.validPasswordSetup(body.passwordSetup);
-        await this.identities.setInitialPassword(user.id, password);
-      }
-    }
+    const session = await this.openSession(body.idToken, body);
     response.cookie(sessionCookieName, session.cookie, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
@@ -120,6 +111,31 @@ export class AuthController {
     response.clearCookie(csrfCookieName, { path: "/" });
 
     return { authenticated: true, uid: session.decodedToken.uid };
+  }
+
+  /**
+   * The native App's login: the same Firebase session as `POST /auth/session`, returned in the body for the App to send
+   * as `Authorization: Bearer`. No CSRF token (no cookie is read) and no cookie is set.
+   */
+  @Post("app-session")
+  async createAppSession(
+    @Body() body: CreateAppSessionBody,
+    @Req() request: Request,
+  ): Promise<{ authenticated: true; uid: string; sessionToken: string; expiresAt: string }> {
+    this.requireNativeClient(request);
+    if (typeof body?.idToken !== "string") {
+      throw new BadRequestException({
+        code: "INVALID_SESSION_REQUEST",
+        messageZh: "登录请求不完整，请重试",
+      });
+    }
+    const session = await this.openSession(body.idToken, body);
+    return {
+      authenticated: true,
+      uid: session.decodedToken.uid,
+      sessionToken: session.cookie,
+      expiresAt: new Date(Date.now() + session.expiresInMs).toISOString(),
+    };
   }
 
   @Post("dev-session")
@@ -148,6 +164,27 @@ export class AuthController {
     return { authenticated: true, developmentOnly: true };
   }
 
+  /** The native App's local test login, enabled exactly when `dev-session` is; the Worker always answers 404. */
+  @Post("app-dev-session")
+  async createAppDevelopmentSession(
+    @Body() body: CreateDevelopmentSessionBody,
+    @Req() request: Request,
+  ): Promise<{ authenticated: true; developmentOnly: true; sessionToken: string; expiresAt: string }> {
+    const phoneE164 = this.validPhone(body?.phoneE164);
+    if (!this.firebase.developmentAuthEnabled()) {
+      throw new NotFoundException({ code: "DEV_AUTH_DISABLED", messageZh: "本地测试登录未启用" });
+    }
+    this.requireNativeClient(request);
+    const session = this.firebase.createDevelopmentSession(phoneE164);
+    await this.identities.syncFromFirebase(session.decodedToken);
+    return {
+      authenticated: true,
+      developmentOnly: true,
+      sessionToken: session.cookie,
+      expiresAt: new Date(Date.now() + session.expiresInMs).toISOString(),
+    };
+  }
+
   @Delete("session")
   clearSession(@Res({ passthrough: true }) response: Response): { authenticated: false } {
     response.clearCookie(sessionCookieName, { path: "/" });
@@ -159,13 +196,43 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<{ authenticated: false }> {
-    const sessionCookie = parseCookieHeader(request.headers.cookie).get(sessionCookieName);
+    const sessionCookie = requestSessionCredential(request, sessionCookieName);
     if (sessionCookie) {
       const decoded = await this.firebase.verifySession(sessionCookie);
       await this.firebase.revokeAllSessions(decoded.uid);
     }
     response.clearCookie(sessionCookieName, { path: "/" });
     return { authenticated: false };
+  }
+
+  /** The part `POST /auth/session` and `POST /auth/app-session` share: the Firebase session and the synchronized account. */
+  private async openSession(idToken: string, body: { registration?: unknown; passwordSetup?: unknown }) {
+    const session = await this.firebase.createSession(idToken);
+    const phoneE164 = session.decodedToken.phone_number;
+    if (!phoneE164) {
+      throw new BadRequestException({
+        code: "PHONE_NUMBER_REQUIRED",
+        messageZh: "此登录账号没有可验证的手机号码",
+      });
+    }
+    const status = await this.identities.accountStatus(phoneE164);
+    if (!status.exists) {
+      const registration = this.validRegistration(body.registration);
+      await this.identities.registerFromFirebase(session.decodedToken, registration);
+    } else {
+      const user = await this.identities.syncFromFirebase(session.decodedToken);
+      if (!status.hasPassword) {
+        const password = this.validPasswordSetup(body.passwordSetup);
+        await this.identities.setInitialPassword(user.id, password);
+      }
+    }
+    return session;
+  }
+
+  private requireNativeClient(request: Request): void {
+    if (!requestNativeClient(request)) {
+      throw new BadRequestException({ code: appClientRequiredError.code, messageZh: appClientRequiredError.messageZh });
+    }
   }
 
   private matchesToken(left: string, right: string): boolean {

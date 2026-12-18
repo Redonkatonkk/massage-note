@@ -1,5 +1,5 @@
 import { uuidSchema } from "../../../packages/contracts/src/common.ts";
-import { ApiHttpError, validate, type ApiContext } from "./api-http.mts";
+import { ApiHttpError, nativeClient, validate, type ApiContext } from "./api-http.mts";
 import { verifiedIdentity } from "./identity-d1.mts";
 import { currentStoreScope, activeMembershipRequired } from "./store-scope.mts";
 
@@ -14,7 +14,10 @@ export async function storeRealtime(context: ApiContext) {
   const { request } = context;
   const upgrade = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
   const origin = request.headers.get("Origin");
-  if ((upgrade && !origin) || (origin && origin !== new URL(request.url).origin) || request.headers.get("Sec-Fetch-Site") === "cross-site") {
+  // A browser's WebSocket cannot carry custom headers, so only the native App sends X-Massage-Note-Client here; its
+  // session comes from Authorization alone (never a cookie), so it connects without an Origin.
+  if (!nativeClient(request) && ((upgrade && !origin) || (origin && origin !== new URL(request.url).origin)
+    || request.headers.get("Sec-Fetch-Site") === "cross-site")) {
     throw new ApiHttpError(403, "CSRF_ORIGIN_REJECTED", "请求来源不受信任，请刷新页面后重试");
   }
   const identity = await verifiedIdentity(context);

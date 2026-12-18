@@ -116,6 +116,30 @@ it("confirms a page's first reads with store.synced until a commit moves the sto
   current.socket.close();
 }, 12_000);
 
+it("lets the native App upgrade without an Origin and still rejects a web upgrade without one", async () => {
+  const base = `ws://127.0.0.1:${runtime!.port}/fixture/socket/${store}?user=${primaryUser}&origin=none`;
+  const native = new WebSocket(`${base}&native=1`);
+  sockets.push(native);
+  const frames: unknown[] = [];
+  native.addEventListener("message", event => { frames.push(JSON.parse(String(event.data))); });
+  await vi.waitFor(() => expect(frames).toEqual([{ type: "store.changed", data: { reason: "resync", revision: 0 } }]));
+  native.close();
+
+  const web = new WebSocket(base);
+  sockets.push(web);
+  const outcome = await new Promise<string>(resolve => {
+    web.addEventListener("open", () => resolve("open"));
+    web.addEventListener("error", () => resolve("rejected"));
+  });
+  expect(outcome).toBe("rejected");
+  // The web stream's other checks are unchanged: a cross-site request is still refused.
+  const rejected = await runtime!.fetch(`/api/v1/stores/${store}/events`, { headers: {
+    Cookie: `massage_note_session=${primaryUser}`, "Sec-Fetch-Site": "cross-site",
+  } });
+  expect(rejected.status).toBe(403);
+  expect(await rejected.json()).toMatchObject({ code: "CSRF_ORIGIN_REJECTED" });
+});
+
 it("bridges the two transports, publishes committed changes and drops revoked sessions", async () => {
   const owner = subscribe(primaryUser);
   const employee = subscribe(otherUser);

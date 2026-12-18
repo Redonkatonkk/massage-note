@@ -80,6 +80,12 @@ function fakeGoogle(url: string | URL | Request, init?: RequestInit): Promise<Re
     const { localId } = JSON.parse(String(init?.body)) as { localId: string };
     return Promise.resolve(Response.json({ kind: "identitytoolkit#SetAccountInfoResponse", localId }));
   }
+  if (href === `https://identitytoolkit.googleapis.com/v1/projects/${TEST_PROJECT_ID}/accounts:delete`) {
+    const { localId } = JSON.parse(String(init?.body)) as { localId: string };
+    if (!state.users.some(user => user.localId === localId)) return Promise.resolve(Response.json({ error: { code: 400, message: "USER_NOT_FOUND" } }, { status: 400 }));
+    state.users = state.users.filter(user => user.localId !== localId);
+    return Promise.resolve(Response.json({ kind: "identitytoolkit#DeleteAccountResponse" }));
+  }
   return Promise.reject(new Error(`Unexpected request to ${href}`));
 }
 
@@ -331,6 +337,18 @@ describe("auth processor session routes", () => {
     expect(state.calls.filter(call => call.url.endsWith("/accounts:update"))).toHaveLength(1);
     state.users = [{ localId: "firebase-user-1", validSince: String(NOW) }];
     expect((await call(auth, "/verify-session", valid)).status).toBe(401);
+  });
+
+  it("revokes and deletes a Firebase user for DELETE /me, and reports a failed deletion", async () => {
+    const auth = processor();
+    const deleted = await call(auth, "/delete-user", "firebase-user-1");
+    expect(deleted.status).toBe(200);
+    expect(await deleted.json()).toEqual({ deleted: true, revoked: true });
+    const order = state.calls.map(call => call.url).filter(url => url.includes("/accounts:"));
+    expect(order.map(url => url.slice(url.lastIndexOf("/")))).toEqual(["/accounts:update", "/accounts:delete"]);
+    expect(JSON.parse(String(state.calls.find(call => call.url.endsWith("/accounts:delete"))!.init!.body))).toEqual({ localId: "firebase-user-1" });
+    const missing = await call(auth, "/delete-user", "firebase-user-1");
+    expect([missing.status, (await missing.json() as { code: string }).code]).toEqual([503, "FIREBASE_USER_DELETE_FAILED"]);
   });
 
   it("signs in with an ID token or a custom token and answers failures as before", async () => {

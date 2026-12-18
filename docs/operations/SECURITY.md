@@ -22,6 +22,15 @@ The public GitHub repository has secret scanning and push protection enabled. Ke
 - LangBot uses a standalone `mnw_` integration token and can only call the read-only work record context and work record event interface. The model does not hold database or ordinary API permissions; each time it only obtains the idiom skill data of the current group-bound store. Employees, standard projects, available time, amount, payment method and message idempotency are re-verified by the backend, and any unclear input will not be recorded. Reason: Standalone tokens should only have access to bound scope, textual and catalog evidence prevents models from fabricating financial facts.
 - The application forwards audio in memory to the configured speech provider. The browser sends short voice segments during recording, with up to six seconds per request. The legacy upload accepts up to 8 MB or 60 seconds. The application database, disk, and logs do not save the original audio. Reason: Recordings are temporary inputs and limits keep uploads bounded.
 
+<a id="native-app-sessions"></a>
+
+## Native App sessions
+
+- A request is native only when it carries `X-Massage-Note-Client` matching exactly `^ios\/\d{1,4}\.\d{1,4}\.\d{1,4}$`. A native request reads its session only from `Authorization: Bearer` and ignores every cookie; any other request, a malformed header included, reads its session only from the cookie and ignores `Authorization` (the LangBot and Messages agent routes keep their own bearer tokens). Reason: the two paths never fall back to each other, so a stolen bearer cannot ride on a browser and a forged native header gains nothing from the browser's cookie.
+- Native requests skip the `Origin` check on writes and on the realtime WebSocket upgrade. Reason: a browser cannot attach a custom header to a cross-site request without a CORS preflight, the Worker answers no preflight with `Access-Control-Allow-*` and the NAS API allows only the web origin, and a browser's WebSocket API cannot set request headers at all. Cookie-authenticated web requests keep the exact `Origin` check and the double-submit CSRF token on `POST /auth/session`, so web protection is unchanged.
+- `POST /auth/app-session` returns the same 14-day Firebase session string the web cookie holds; logout (`DELETE /auth/session`) and revoking all sessions (`DELETE /auth/sessions`) accept it as they accept the cookie. `POST /auth/app-dev-session` exists only on a local NAS server with development login enabled; the Worker always answers 404.
+- `IOS_MIN_CLIENT_VERSION` stops old App builds with 426 before any route or database read. `DELETE /me` refuses owners of active stores, removes personal data and the Firebase user, and keeps store history under an anonymous tombstone account ([API](../engineering/API.md#account-deletion)).
+
 <a id="租户隔离说明"></a>
 
 ## Tenant isolation instructions

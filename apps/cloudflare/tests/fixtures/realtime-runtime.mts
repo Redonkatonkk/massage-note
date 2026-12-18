@@ -36,8 +36,16 @@ export default {
     const headers = new Headers(request.headers);
     if (path.startsWith("/fixture/socket/")) {
       url.pathname = path.replace("/fixture/socket/", "/api/v1/stores/") + "/events";
-      headers.set("Cookie", `massage_note_session=${url.searchParams.get("user")}`);
-      headers.set("Origin", url.searchParams.get("origin") ?? url.origin);
+      // `native=1` connects as the iOS App: its bearer session and client header instead of the cookie; `origin=none` sends no Origin.
+      if (url.searchParams.get("native") === "1") {
+        headers.set("X-Massage-Note-Client", "ios/1.0.0");
+        headers.set("Authorization", `Bearer ${url.searchParams.get("user")}`);
+      } else {
+        headers.set("Cookie", `massage_note_session=${url.searchParams.get("user")}`);
+      }
+      const origin = url.searchParams.get("origin");
+      if (origin === "none") headers.delete("Origin");
+      else headers.set("Origin", origin ?? url.origin);
       const revision = url.searchParams.get("revision");
       url.search = revision === null ? "" : `?revision=${revision}`;
     }

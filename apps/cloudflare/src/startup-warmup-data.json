@@ -1,0 +1,2119 @@
+{
+ "steps": [
+  {
+   "method": "POST",
+   "path": "/work-records",
+   "body": "{\"employeeMembershipId\":\"00000000-0000-4000-8000-0000000000b1\",\"startAt\":\"1970-01-01T00:00:00.000Z\",\"customService\":{\"name\":\"Warm-up\",\"shortName\":\"WU\",\"amountCents\":5000,\"durationMinutes\":60}}",
+   "status": 201
+  },
+  {
+   "method": "PATCH",
+   "path": "/work-records/00000000-0000-4000-8000-000000000002",
+   "body": "{\"version\":1,\"isHighlighted\":true}",
+   "status": 200
+  },
+  {
+   "method": "POST",
+   "path": "/work-records/00000000-0000-4000-8000-000000000002/save",
+   "body": "{\"details\":{\"version\":2,\"isHighlighted\":false},\"payment\":{\"version\":2,\"cashServiceCents\":5000,\"cashTipCents\":1000}}",
+   "status": 201
+  },
+  {
+   "method": "GET",
+   "path": "/boards/1970-01-01",
+   "status": 200
+  },
+  {
+   "method": "GET",
+   "path": "/business-days/current",
+   "status": 200
+  }
+ ],
+ "calls": [
+  [
+   "batch\n\n    SELECT u.id AS actorId, u.firebase_uid AS firebaseUid, u.status AS userStatus,\n      a.id, a.role, a.isServiceProvider, a.timezone, a.businessCutoffLocal\n    FROM users u LEFT JOIN (\n      SELECT m.user_id AS userId, m.id, m.role, m.is_service_provider AS isServiceProvider,\n        s.timezone, s.business_cutoff_local AS businessCutoffLocal\n      FROM store_memberships m JOIN users u ON u.id = m.user_id JOIN stores s ON s.id = m.store_id\n      WHERE s.id = ?1 AND u.firebase_uid = ?2 AND u.status = 'ACTIVE' AND m.status = 'ACTIVE' AND m.deleted_at IS NULL\n  AND s.status = 'ACTIVE' AND s.deleted_at IS NULL\n    ) a ON a.userId = u.id\n    WHERE u.firebase_uid = ?2\n  \n;\n\n    SELECT request_hash, status, response_code, response_json, expires_at FROM idempotency_requests\n    WHERE store_id = ? AND user_id = (SELECT id FROM users WHERE firebase_uid = ?) AND route = ? AND key = ?\n  \n;\nSELECT epoch FROM application_write_control WHERE id = 1 AND enabled = 1",
+   [
+    {
+     "success": true,
+     "results": [
+      {
+       "actorId": "00000000-0000-4000-8000-0000000000d1",
+       "firebaseUid": "startup-warmup",
+       "userStatus": "ACTIVE",
+       "id": "00000000-0000-4000-8000-0000000000c1",
+       "role": "OWNER",
+       "isServiceProvider": 1,
+       "timezone": "UTC",
+       "businessCutoffLocal": "04:00"
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 3,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 3,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "epoch": 1
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 3,
+      "changed_db": false
+     }
+    }
+   ]
+  ],
+  [
+   "batch\n\n    SELECT 1 FROM store_memberships m JOIN users u ON u.id = m.user_id JOIN stores s ON s.id = m.store_id\n    WHERE s.id = ? AND m.id = ? AND u.id = ? AND u.firebase_uid = ? AND m.role = ? AND u.status = 'ACTIVE' AND m.status = 'ACTIVE' AND m.deleted_at IS NULL\n  AND s.status = 'ACTIVE' AND s.deleted_at IS NULL\n  \n;\nSELECT s.version, s.exclude_highlighted_from_dispatch, s.global_commission_bps, s.monday_thursday_auto_discount_enabled,\n      CAST(s.monday_thursday_auto_discount_threshold_cents AS TEXT) AS __monday_thursday_auto_discount_threshold_cents, CAST(s.monday_thursday_auto_discount_amount_cents AS TEXT) AS __monday_thursday_auto_discount_amount_cents FROM stores s WHERE s.id = ?\n;\nSELECT id, display_name, role, version, default_commission_bps FROM store_memberships WHERE store_id = ? AND id = ? AND status = 'ACTIVE' AND deleted_at IS NULL AND is_service_provider = 1\n;\nSELECT id FROM business_day_closings WHERE store_id = ? AND business_date = ? AND status = 'CLOSED' LIMIT 1\n;\nSELECT COALESCE(id || ':' || commission_bps, '') AS token, commission_bps AS bps\n  FROM employee_default_commissions\n  WHERE store_id = ? AND membership_id = ? AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?) ORDER BY effective_from DESC LIMIT 1\n;\nSELECT id, full_name, short_name, default_commission_bps, version FROM service_items WHERE store_id = ? AND id = ? AND is_enabled = 1 AND deleted_at IS NULL\n;\nSELECT p.id, p.duration_minutes, p.price_option_label, p.automatic_discount_rate_bps,\n      CAST(p.price_cents AS TEXT) AS __price_cents, CAST(p.automatic_discount_amount_cents AS TEXT) AS __automatic_discount_amount_cents\n      FROM service_item_price_options p JOIN service_items i ON i.id = p.service_item_id\n      WHERE i.store_id = ? AND i.id = ? ORDER BY p.position, p.duration_minutes, p.id\n;\nSELECT COALESCE(id || ':' || commission_bps, '') AS token, commission_bps AS bps\n  FROM employee_item_commissions\n  WHERE store_id = ? AND membership_id = ? AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)\n  AND item_id = ? AND item_type = 'SERVICE' ORDER BY effective_from DESC LIMIT 1",
+   [
+    {
+     "success": true,
+     "results": [
+      {
+       "1": 1
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 3,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "version": 1,
+       "exclude_highlighted_from_dispatch": 0,
+       "global_commission_bps": 6000,
+       "monday_thursday_auto_discount_enabled": 0,
+       "__monday_thursday_auto_discount_threshold_cents": "0",
+       "__monday_thursday_auto_discount_amount_cents": "0"
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 3,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-0000000000b1",
+       "display_name": "Therapist",
+       "role": "EMPLOYEE",
+       "version": 1,
+       "default_commission_bps": 6500
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 3,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 3,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 3,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 3,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 3,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 3,
+      "changed_db": false
+     }
+    }
+   ]
+  ],
+  [
+   "batch\n\n    INSERT INTO command_receipts (\n      identity, scope, write_epoch, expected_version, request_hash, response_status, response_json, expires_at\n    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)\n  \n;\n\n    INSERT INTO idempotency_requests (\n      id, store_id, user_id, route, key, request_hash, status, response_code, response_json, expires_at, created_at, updated_at\n    ) VALUES (?, ?, ?, ?, ?, ?, 'COMPLETED', ?, ?, ?, ?, ?)\n  \n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('membership', EXISTS (\n    SELECT 1 FROM store_memberships m JOIN users u ON u.id = m.user_id JOIN stores s ON s.id = m.store_id\n    WHERE s.id = ? AND m.id = ? AND u.id = ? AND u.firebase_uid = ? AND m.role = ? AND u.status = 'ACTIVE' AND m.status = 'ACTIVE' AND m.deleted_at IS NULL\n  AND s.status = 'ACTIVE' AND s.deleted_at IS NULL\n  ))\n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('open-day', NOT EXISTS (\n    SELECT 1 FROM business_day_closings WHERE store_id = ? AND business_date = ? AND status = 'CLOSED'))\n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('version', EXISTS (SELECT 1 FROM stores WHERE id = ? AND version = ? AND timezone = ? AND business_cutoff_local = ?))\n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('version', EXISTS (SELECT 1 FROM store_memberships WHERE store_id = ? AND id = ? AND status = 'ACTIVE' AND deleted_at IS NULL AND is_service_provider = 1 AND version = ?))\n;\n\n    INSERT INTO command_preconditions (kind, ok)\n    VALUES ('version', (SELECT token FROM (SELECT COALESCE(id || ':' || commission_bps, '') AS token, commission_bps AS bps\n  FROM employee_default_commissions\n  WHERE store_id = ? AND membership_id = ? AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?) ORDER BY effective_from DESC LIMIT 1)) IS ?)\n;\nINSERT INTO work_records (id, store_id, employee_membership_id, business_date, store_timezone_snapshot, business_cutoff_snapshot, start_at, end_at, actual_duration_minutes, status, main_service_amount_cents, addon_total_cents, gross_fee_base_cents, discount_total_cents, discounted_fee_performance_cents, cash_service_cents, card_service_cents, cash_tip_cents, card_tip_cents, total_tip_cents, actual_service_collected_cents, customer_total_paid_cents, payment_difference_cents, main_service_wage_cents, addon_wage_cents, total_large_fee_wage_cents, employee_total_income_cents, cash_allocated_service_wage_cents, cash_acquired_service_wage_cents, cash_wage_shortfall_cents, tip_settled_manual_flag, large_fee_settled_manual_flag, note, version, deleted_at, deleted_by, delete_reason, created_by, updated_by, created_at, updated_at, manual_price_flag, automatic_discount_suppressed, gift_card_serial_number, gift_card_service_cents, gift_card_tip_cents, is_highlighted, is_dispatch_excluded, gift_card_is_online, customer_type, handoff_recipient_membership_id, handoff_amount_cents, handoff_paid_business_date, handoff_from_drawer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n;\nINSERT INTO audit_row_changes (store_id, transaction_id, table_name, row_id, before_json, after_json)\n    VALUES (?, ?, ?, ?, ?, ?)\n;\nINSERT INTO work_record_service_snapshots (id, work_record_id, source_service_item_id, is_custom, name, short_name, amount_cents, duration_minutes, commission_bps, commission_source, wage_cents, automatic_discount_amount_cents, automatic_discount_rate_bps, source_service_price_option_id, price_option_label, catalog_price_cents) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n;\nINSERT INTO audit_row_changes (store_id, transaction_id, table_name, row_id, before_json, after_json)\n    VALUES (?, ?, ?, ?, ?, ?)\n;\nINSERT INTO daily_boards (id, store_id, business_date, created_at, updated_at)\n      VALUES (?, ?, ?, ?, ?) ON CONFLICT (store_id, business_date) DO NOTHING\n;\nINSERT INTO daily_employee_rows (id, board_id, store_id, membership_id, position, added_by, created_at, updated_at)\n      SELECT ?, b.id, b.store_id, ?, COALESCE((\n        SELECT printf('%011d', CAST(substr(position, 1, 11) AS INTEGER) + 1) || substr(position, 12)\n        FROM daily_employee_rows WHERE board_id = b.id ORDER BY position DESC LIMIT 1), ?), ?, ?, ?\n      FROM daily_boards b WHERE b.store_id = ? AND b.business_date = ?\n      ON CONFLICT (board_id, membership_id) DO NOTHING\n;\nINSERT INTO audit_row_changes (store_id, transaction_id, table_name, row_id, before_json, after_json)\n      SELECT b.store_id, ?, 'daily_boards', b.id, CASE WHEN b.id = ? THEN NULL ELSE json_object('id', b.id, 'store_id', b.store_id, 'business_date', b.business_date,\n    'version', b.version, 'created_at', b.created_at, 'updated_at', b.updated_at, 'ranked_at', b.ranked_at,\n    'ranking_explanation', json(b.ranking_explanation), 'weekly_dispatch_applied_at', b.weekly_dispatch_applied_at,\n    'full_time_order', json(b.full_time_order), 'full_time_order_override', json(b.full_time_order_override),\n    'ranking_pending', json(CASE b.ranking_pending WHEN 1 THEN 'true' ELSE 'false' END)) END,\n        json_object('id', b.id, 'store_id', b.store_id, 'business_date', b.business_date,\n    'version', b.version + 1, 'created_at', b.created_at, 'updated_at', ?, 'ranked_at', b.ranked_at,\n    'ranking_explanation', json(b.ranking_explanation), 'weekly_dispatch_applied_at', b.weekly_dispatch_applied_at,\n    'full_time_order', json(b.full_time_order), 'full_time_order_override', json(b.full_time_order_override),\n    'ranking_pending', json(CASE b.ranking_pending WHEN 1 THEN 'true' ELSE 'false' END))\n      FROM daily_boards b JOIN daily_employee_rows r ON r.board_id = b.id AND r.id = ?\n;\nINSERT INTO audit_row_changes (store_id, transaction_id, table_name, row_id, after_json)\n      SELECT r.store_id, ?, 'daily_employee_rows', r.id, json_object('id', r.id, 'board_id', r.board_id, 'store_id', r.store_id, 'membership_id', r.membership_id,\n    'position', CASE WHEN r.position < '100000000000000000000' THEN '-' ELSE '' END || CAST(CASE WHEN r.position < '100000000000000000000'\n    THEN 10000000000 - CAST(substr(r.position, 1, 11) AS INTEGER) - CASE WHEN substr(r.position, 12) = '0000000000' THEN 0 ELSE 1 END\n    ELSE CAST(substr(r.position, 1, 11) AS INTEGER) - 10000000000 END AS TEXT) || '.' || CASE WHEN r.position < '100000000000000000000' AND substr(r.position, 12) <> '0000000000' THEN printf('%010d', 10000000000 - CAST(substr(r.position, 12) AS INTEGER))\n    ELSE substr(r.position, 12) END, 'is_hidden', json(CASE r.is_hidden WHEN 1 THEN 'true' ELSE 'false' END),\n    'added_by', r.added_by, 'version', r.version, 'created_at', r.created_at, 'updated_at', r.updated_at)\n      FROM daily_employee_rows r WHERE r.id = ?\n;\nUPDATE daily_boards SET version = version + 1, updated_at = ? WHERE id =\n      (SELECT board_id FROM daily_employee_rows WHERE id = ?)\n;\n\n        INSERT INTO audit_logs (id, store_id, actor_user_id, actor_membership_id, source, action, entity_type, entity_id,\n          business_date, before_json, after_json, reason, request_id, actor_snapshot_json, created_at)\n        SELECT ?, store_id, ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?,\n          json_object('id', id, 'displayName', display_name, 'role', role), ?\n        FROM store_memberships WHERE id = ? AND store_id = ?\n      \n;\nINSERT INTO audit_log_transactions (audit_log_id, transaction_id) SELECT value, ? FROM json_each(?)\n;\nINSERT INTO domain_outbox (store_id, topic, aggregate_type, aggregate_id, payload_json, created_at)\n      SELECT store_id, 'store.changed', entity_type, entity_id,\n        json_object('auditLogId', id, 'action', action, 'entityType', entity_type, 'entityId', entity_id, 'businessDate', CASE WHEN json_valid(before_json) AND json_valid(after_json) AND\n  substr(json_extract(before_json, '$.businessDate'), 1, 10) <> substr(json_extract(after_json, '$.businessDate'), 1, 10) THEN NULL ELSE business_date END,\n          'actorMembershipId', actor_membership_id, 'createdAt', created_at, 'transactionId', CASE WHEN json_valid(before_json) AND json_valid(after_json) AND\n  substr(json_extract(before_json, '$.businessDate'), 1, 10) <> substr(json_extract(after_json, '$.businessDate'), 1, 10) THEN NULL ELSE ? END), created_at\n      FROM audit_logs WHERE id IN (SELECT value FROM json_each(?))",
+   [
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 2,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 3,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 4,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 4,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    }
+   ]
+  ],
+  [
+   "batch\n\n    SELECT u.id AS actorId, u.firebase_uid AS firebaseUid, u.status AS userStatus,\n      a.id, a.role, a.isServiceProvider, a.timezone, a.businessCutoffLocal\n    FROM users u LEFT JOIN (\n      SELECT m.user_id AS userId, m.id, m.role, m.is_service_provider AS isServiceProvider,\n        s.timezone, s.business_cutoff_local AS businessCutoffLocal\n      FROM store_memberships m JOIN users u ON u.id = m.user_id JOIN stores s ON s.id = m.store_id\n      WHERE s.id = ?1 AND u.firebase_uid = ?2 AND u.status = 'ACTIVE' AND m.status = 'ACTIVE' AND m.deleted_at IS NULL\n  AND s.status = 'ACTIVE' AND s.deleted_at IS NULL\n    ) a ON a.userId = u.id\n    WHERE u.firebase_uid = ?2\n  \n;\n\n    SELECT request_hash, status, response_code, response_json, expires_at FROM idempotency_requests\n    WHERE store_id = ? AND user_id = (SELECT id FROM users WHERE firebase_uid = ?) AND route = ? AND key = ?\n  \n;\nSELECT epoch FROM application_write_control WHERE id = 1 AND enabled = 1\n;\nSELECT version FROM command_versions WHERE scope = ?\n;\nWITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND id = ?) SELECT r.*, CAST(r.main_service_amount_cents AS TEXT) AS __main_service_amount_cents, CAST(r.addon_total_cents AS TEXT) AS __addon_total_cents, CAST(r.gross_fee_base_cents AS TEXT) AS __gross_fee_base_cents, CAST(r.discount_total_cents AS TEXT) AS __discount_total_cents, CAST(r.discounted_fee_performance_cents AS TEXT) AS __discounted_fee_performance_cents, CAST(r.cash_service_cents AS TEXT) AS __cash_service_cents, CAST(r.card_service_cents AS TEXT) AS __card_service_cents, CAST(r.gift_card_service_cents AS TEXT) AS __gift_card_service_cents, CAST(r.cash_tip_cents AS TEXT) AS __cash_tip_cents, CAST(r.card_tip_cents AS TEXT) AS __card_tip_cents, CAST(r.gift_card_tip_cents AS TEXT) AS __gift_card_tip_cents, CAST(r.total_tip_cents AS TEXT) AS __total_tip_cents, CAST(r.actual_service_collected_cents AS TEXT) AS __actual_service_collected_cents, CAST(r.customer_total_paid_cents AS TEXT) AS __customer_total_paid_cents, CAST(r.payment_difference_cents AS TEXT) AS __payment_difference_cents, CAST(r.main_service_wage_cents AS TEXT) AS __main_service_wage_cents, CAST(r.addon_wage_cents AS TEXT) AS __addon_wage_cents, CAST(r.total_large_fee_wage_cents AS TEXT) AS __total_large_fee_wage_cents, CAST(r.employee_total_income_cents AS TEXT) AS __employee_total_income_cents, CAST(r.cash_allocated_service_wage_cents AS TEXT) AS __cash_allocated_service_wage_cents, CAST(r.cash_acquired_service_wage_cents AS TEXT) AS __cash_acquired_service_wage_cents, CAST(r.cash_wage_shortfall_cents AS TEXT) AS __cash_wage_shortfall_cents, CAST(r.handoff_amount_cents AS TEXT) AS __handoff_amount_cents, m.role AS employeeRole\n      , m.display_name AS employeeDisplayName, m.is_service_provider AS employeeProvider\n      FROM selected r JOIN store_memberships m ON m.id = r.employee_membership_id ORDER BY r.id\n;\n\n      WITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND id = ?) SELECT p.*, CAST(p.amount_cents AS TEXT) AS __amount_cents, CAST(p.wage_cents AS TEXT) AS __wage_cents, CAST(p.automatic_discount_amount_cents AS TEXT) AS __automatic_discount_amount_cents, CAST(p.catalog_price_cents AS TEXT) AS __catalog_price_cents FROM work_record_service_snapshots p JOIN selected r ON r.id = p.work_record_id\n      \n;\n\n      WITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND id = ?) SELECT p.*, CAST(p.amount_cents AS TEXT) AS __amount_cents, CAST(p.wage_cents AS TEXT) AS __wage_cents FROM work_record_addon_snapshots p JOIN selected r ON r.id = p.work_record_id\n      ORDER BY p.position, p.id\n;\n\n      WITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND id = ?) SELECT p.*, CAST(p.amount_cents AS TEXT) AS __amount_cents FROM work_record_discount_snapshots p JOIN selected r ON r.id = p.work_record_id\n      ORDER BY p.position, p.id\n;\n\n      WITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND id = ?) SELECT p.*, CAST(p.cash_service_cents AS TEXT) AS __cash_service_cents, CAST(p.card_service_cents AS TEXT) AS __card_service_cents, CAST(p.gift_card_service_cents AS TEXT) AS __gift_card_service_cents, CAST(p.cash_tip_cents AS TEXT) AS __cash_tip_cents, CAST(p.card_tip_cents AS TEXT) AS __card_tip_cents, CAST(p.gift_card_tip_cents AS TEXT) AS __gift_card_tip_cents FROM payment_breakdowns p JOIN selected r ON r.id = p.work_record_id\n      ",
+   [
+    {
+     "success": true,
+     "results": [
+      {
+       "actorId": "00000000-0000-4000-8000-0000000000d1",
+       "firebaseUid": "startup-warmup",
+       "userStatus": "ACTIVE",
+       "id": "00000000-0000-4000-8000-0000000000c1",
+       "role": "OWNER",
+       "isServiceProvider": 1,
+       "timezone": "UTC",
+       "businessCutoffLocal": "04:00"
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "epoch": 1
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "version": 1
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-000000000002",
+       "store_id": "00000000-0000-4000-8000-0000000000a1",
+       "employee_membership_id": "00000000-0000-4000-8000-0000000000b1",
+       "business_date": "1970-01-01",
+       "store_timezone_snapshot": "UTC",
+       "business_cutoff_snapshot": "04:00",
+       "start_at": "1970-01-01T00:00:00.000Z",
+       "end_at": "1970-01-01T01:00:00.000Z",
+       "actual_duration_minutes": 60,
+       "status": "PENDING_PAYMENT",
+       "main_service_amount_cents": 5000,
+       "addon_total_cents": 0,
+       "gross_fee_base_cents": 5000,
+       "discount_total_cents": 0,
+       "discounted_fee_performance_cents": 5000,
+       "cash_service_cents": null,
+       "card_service_cents": null,
+       "cash_tip_cents": null,
+       "card_tip_cents": null,
+       "total_tip_cents": null,
+       "actual_service_collected_cents": null,
+       "customer_total_paid_cents": null,
+       "payment_difference_cents": null,
+       "main_service_wage_cents": 3250,
+       "addon_wage_cents": 0,
+       "total_large_fee_wage_cents": 3250,
+       "employee_total_income_cents": null,
+       "cash_allocated_service_wage_cents": null,
+       "cash_acquired_service_wage_cents": null,
+       "cash_wage_shortfall_cents": null,
+       "tip_settled_manual_flag": 0,
+       "large_fee_settled_manual_flag": 0,
+       "note": "",
+       "version": 1,
+       "deleted_at": null,
+       "deleted_by": null,
+       "delete_reason": null,
+       "created_by": "00000000-0000-4000-8000-0000000000d1",
+       "updated_by": "00000000-0000-4000-8000-0000000000d1",
+       "created_at": "1970-01-01T00:00:00.000Z",
+       "updated_at": "1970-01-01T00:00:00.000Z",
+       "manual_price_flag": 0,
+       "automatic_discount_suppressed": 0,
+       "gift_card_serial_number": null,
+       "gift_card_service_cents": null,
+       "gift_card_tip_cents": null,
+       "is_highlighted": 0,
+       "is_dispatch_excluded": 0,
+       "gift_card_is_online": 0,
+       "customer_type": null,
+       "handoff_recipient_membership_id": null,
+       "handoff_amount_cents": null,
+       "handoff_paid_business_date": null,
+       "handoff_from_drawer": null,
+       "__main_service_amount_cents": "5000",
+       "__addon_total_cents": "0",
+       "__gross_fee_base_cents": "5000",
+       "__discount_total_cents": "0",
+       "__discounted_fee_performance_cents": "5000",
+       "__cash_service_cents": null,
+       "__card_service_cents": null,
+       "__gift_card_service_cents": null,
+       "__cash_tip_cents": null,
+       "__card_tip_cents": null,
+       "__gift_card_tip_cents": null,
+       "__total_tip_cents": null,
+       "__actual_service_collected_cents": null,
+       "__customer_total_paid_cents": null,
+       "__payment_difference_cents": null,
+       "__main_service_wage_cents": "3250",
+       "__addon_wage_cents": "0",
+       "__total_large_fee_wage_cents": "3250",
+       "__employee_total_income_cents": null,
+       "__cash_allocated_service_wage_cents": null,
+       "__cash_acquired_service_wage_cents": null,
+       "__cash_wage_shortfall_cents": null,
+       "__handoff_amount_cents": null,
+       "employeeRole": "EMPLOYEE",
+       "employeeDisplayName": "Therapist",
+       "employeeProvider": 1
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-000000000003",
+       "work_record_id": "00000000-0000-4000-8000-000000000002",
+       "source_service_item_id": null,
+       "is_custom": 1,
+       "name": "Warm-up",
+       "short_name": "WU",
+       "amount_cents": 5000,
+       "duration_minutes": 60,
+       "commission_bps": 6500,
+       "commission_source": "EMPLOYEE_DEFAULT",
+       "wage_cents": 3250,
+       "automatic_discount_amount_cents": null,
+       "automatic_discount_rate_bps": null,
+       "source_service_price_option_id": null,
+       "price_option_label": null,
+       "catalog_price_cents": null,
+       "__amount_cents": "5000",
+       "__wage_cents": "3250",
+       "__automatic_discount_amount_cents": null,
+       "__catalog_price_cents": null
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    }
+   ]
+  ],
+  [
+   "batch\n\n    SELECT 1 FROM store_memberships m JOIN users u ON u.id = m.user_id JOIN stores s ON s.id = m.store_id\n    WHERE s.id = ? AND m.id = ? AND u.id = ? AND u.firebase_uid = ? AND m.role = ? AND u.status = 'ACTIVE' AND m.status = 'ACTIVE' AND m.deleted_at IS NULL\n  AND s.status = 'ACTIVE' AND s.deleted_at IS NULL\n  \n;\nSELECT s.*, CAST(s.monday_thursday_auto_discount_threshold_cents AS TEXT) AS __monday_thursday_auto_discount_threshold_cents, CAST(s.monday_thursday_auto_discount_amount_cents AS TEXT) AS __monday_thursday_auto_discount_amount_cents, CAST(s.gift_card_auto_discount_threshold_cents AS TEXT) AS __gift_card_auto_discount_threshold_cents, CAST(s.cash_reset_amount_cents AS TEXT) AS __cash_reset_amount_cents FROM stores s WHERE s.id = ?\n;\nSELECT * FROM store_memberships WHERE id = ? AND store_id = ? AND status = 'ACTIVE' AND deleted_at IS NULL AND is_service_provider = 1\n;\nSELECT * FROM store_memberships WHERE id = ? AND store_id = ? AND status = 'ACTIVE' AND deleted_at IS NULL AND is_service_provider = 1\n;\nSELECT commission_bps FROM employee_default_commissions WHERE store_id = ? AND membership_id = ?\n      AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?) ORDER BY effective_from DESC, id LIMIT 1\n;\nSELECT item_type, item_id, commission_bps FROM employee_item_commissions WHERE store_id = ? AND membership_id = ?\n      AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)\n      AND ((item_type = 'SERVICE' AND item_id IN (SELECT value FROM json_each(?)))\n        OR (item_type = 'ADDON' AND item_id IN (SELECT value FROM json_each(?)))) ORDER BY effective_from, id\n;\nSELECT p.*, CAST(p.price_cents AS TEXT) AS __price_cents, CAST(p.automatic_discount_amount_cents AS TEXT) AS __automatic_discount_amount_cents\n      FROM service_item_price_options p JOIN service_items i ON i.id = p.service_item_id WHERE i.store_id = ?\n      AND i.id IN (SELECT value FROM json_each(?)) ORDER BY p.position, p.duration_minutes, p.id\n;\nSELECT id, version, deleted_at, is_enabled,\n      full_name, short_name, default_commission_bps\n      FROM service_items WHERE store_id = ? AND id IN (SELECT value FROM json_each(?))\n;\nSELECT id, version, deleted_at, is_enabled,\n      name, short_name, duration_minutes, default_commission_bps\n      FROM addon_items WHERE store_id = ? AND id IN (SELECT value FROM json_each(?))\n;\nSELECT id, version, deleted_at, is_enabled,\n      name\n      FROM discount_items WHERE store_id = ? AND id IN (SELECT value FROM json_each(?))\n;\nSELECT business_date FROM business_day_closings\n  WHERE store_id = ? AND status = 'CLOSED' AND business_date IN (SELECT value FROM json_each(?))",
+   [
+    {
+     "success": true,
+     "results": [
+      {
+       "1": 1
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-0000000000a1",
+       "store_code": "000000",
+       "name": "Warm-up",
+       "timezone": "UTC",
+       "business_cutoff_local": "04:00",
+       "global_commission_bps": 6000,
+       "owner_membership_id": "00000000-0000-4000-8000-0000000000c1",
+       "status": "ACTIVE",
+       "version": 1,
+       "deleted_at": null,
+       "deleted_by": null,
+       "delete_reason": null,
+       "created_at": "1970-01-01T00:00:00.000Z",
+       "updated_at": "1970-01-01T00:00:00.000Z",
+       "monday_thursday_auto_discount_enabled": 0,
+       "monday_thursday_auto_discount_threshold_cents": 0,
+       "monday_thursday_auto_discount_amount_cents": 0,
+       "gift_card_next_serial_number": 1001,
+       "gift_card_auto_discount_enabled": 0,
+       "gift_card_auto_discount_threshold_cents": 0,
+       "gift_card_auto_discount_bps": 0,
+       "closing_default_locale": "zh_CN",
+       "automatic_dispatch_enabled": 1,
+       "work_bot_instructions": "",
+       "work_bot_instructions_version": 1,
+       "weekly_dispatch_json": null,
+       "weekly_dispatch_effective_from": null,
+       "cash_settlement_enabled": 1,
+       "cash_settlement_cycle": "WEEKLY",
+       "cash_reset_weekday": 1,
+       "cash_reset_month_day": 1,
+       "cash_reset_amount_cents": 0,
+       "dispatch_rule_id": "FULL_TIME_PART_TIME_ROTATION",
+       "payroll_payout_rules": "[{\"effectiveFrom\":\"1970-01-01\",\"rules\":{\"CASH_SERVICE\":{\"cashTiming\":\"DAILY\",\"checkBps\":0},\"CASH_TIP\":{\"cashTiming\":\"DIRECT\",\"checkBps\":0},\"NON_CASH_SERVICE\":{\"cashTiming\":\"PERIOD\",\"checkBps\":10000},\"NON_CASH_TIP\":{\"cashTiming\":\"PERIOD\",\"checkBps\":10000}}}]",
+       "exclude_highlighted_from_dispatch": 0,
+       "__monday_thursday_auto_discount_threshold_cents": "0",
+       "__monday_thursday_auto_discount_amount_cents": "0",
+       "__gift_card_auto_discount_threshold_cents": "0",
+       "__cash_reset_amount_cents": "0"
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-0000000000b1",
+       "store_id": "00000000-0000-4000-8000-0000000000a1",
+       "user_id": "00000000-0000-4000-8000-0000000000d2",
+       "role": "EMPLOYEE",
+       "display_name": "Therapist",
+       "display_name_normalized": "therapist",
+       "is_service_provider": 1,
+       "default_commission_bps": 6500,
+       "status": "ACTIVE",
+       "joined_at": "1970-01-01T00:00:00.000Z",
+       "left_at": null,
+       "version": 1,
+       "deleted_at": null,
+       "deleted_by": null,
+       "delete_reason": null,
+       "created_at": "1970-01-01T00:00:00.000Z",
+       "updated_at": "1970-01-01T00:00:00.000Z",
+       "closing_delivery_enabled": 0,
+       "closing_delivery_phone_e164": null,
+       "closing_image_locale": null,
+       "employment_type": "FULL_TIME",
+       "daily_settlement_enabled": 0
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 1,
+      "changed_db": false
+     }
+    }
+   ]
+  ],
+  [
+   "batch\n\n    INSERT INTO command_receipts (\n      identity, scope, write_epoch, expected_version, request_hash, response_status, response_json, expires_at\n    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)\n  \n;\n\n    INSERT INTO idempotency_requests (\n      id, store_id, user_id, route, key, request_hash, status, response_code, response_json, expires_at, created_at, updated_at\n    ) VALUES (?, ?, ?, ?, ?, ?, 'COMPLETED', ?, ?, ?, ?, ?)\n  \n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('membership', EXISTS (\n    SELECT 1 FROM store_memberships m JOIN users u ON u.id = m.user_id JOIN stores s ON s.id = m.store_id\n    WHERE s.id = ? AND m.id = ? AND u.id = ? AND u.firebase_uid = ? AND m.role = ? AND u.status = 'ACTIVE' AND m.status = 'ACTIVE' AND m.deleted_at IS NULL\n  AND s.status = 'ACTIVE' AND s.deleted_at IS NULL\n  ))\n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('open-day', NOT EXISTS (\n    SELECT 1 FROM business_day_closings WHERE store_id = ? AND business_date = ? AND status = 'CLOSED'))\n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('version',\n      EXISTS (SELECT 1 FROM stores WHERE id = ? AND version = ?))\n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('version', EXISTS (SELECT * FROM store_memberships WHERE id = ? AND store_id = ? AND status = 'ACTIVE' AND deleted_at IS NULL AND is_service_provider = 1 AND version = ?))\n;\nUPDATE work_records SET version = ?, is_highlighted = ?\n              WHERE store_id = ? AND id = ? AND version = ? AND deleted_at IS NULL\n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('version', changes() = 1)\n;\nINSERT INTO audit_row_changes (store_id, transaction_id, table_name, row_id, before_json, after_json)\n    VALUES (?, ?, ?, ?, ?, ?)\n;\nDELETE FROM work_record_service_snapshots WHERE work_record_id = ?\n;\nINSERT INTO work_record_service_snapshots (source_service_item_id, source_service_price_option_id, price_option_label, catalog_price_cents, is_custom, name, short_name, amount_cents, duration_minutes, automatic_discount_amount_cents, automatic_discount_rate_bps, commission_bps, commission_source, wage_cents, id, work_record_id)\n      SELECT json_extract(value, '$.source_service_item_id'), json_extract(value, '$.source_service_price_option_id'), json_extract(value, '$.price_option_label'), json_extract(value, '$.catalog_price_cents'), json_extract(value, '$.is_custom'), json_extract(value, '$.name'), json_extract(value, '$.short_name'), json_extract(value, '$.amount_cents'), json_extract(value, '$.duration_minutes'), json_extract(value, '$.automatic_discount_amount_cents'), json_extract(value, '$.automatic_discount_rate_bps'), json_extract(value, '$.commission_bps'), json_extract(value, '$.commission_source'), json_extract(value, '$.wage_cents'), json_extract(value, '$.id'), json_extract(value, '$.work_record_id') FROM json_each(?)\n;\nINSERT INTO audit_row_changes (store_id, transaction_id, table_name, row_id, before_json, after_json)\n      SELECT ?, ?, ?, json_extract(value, '$.id'), json_extract(value, '$.before'), json_extract(value, '$.after')\n      FROM json_each(?)\n;\nINSERT INTO daily_boards (id, store_id, business_date, created_at, updated_at)\n      VALUES (?, ?, ?, ?, ?) ON CONFLICT (store_id, business_date) DO NOTHING\n;\nINSERT INTO daily_employee_rows (id, board_id, store_id, membership_id, position, added_by, created_at, updated_at)\n      SELECT ?, b.id, b.store_id, ?, COALESCE((\n        SELECT printf('%011d', CAST(substr(position, 1, 11) AS INTEGER) + 1) || substr(position, 12)\n        FROM daily_employee_rows WHERE board_id = b.id ORDER BY position DESC LIMIT 1), ?), ?, ?, ?\n      FROM daily_boards b WHERE b.store_id = ? AND b.business_date = ?\n      ON CONFLICT (board_id, membership_id) DO NOTHING\n;\nINSERT INTO audit_row_changes (store_id, transaction_id, table_name, row_id, before_json, after_json)\n      SELECT b.store_id, ?, 'daily_boards', b.id, CASE WHEN b.id = ? THEN NULL ELSE json_object('id', b.id, 'store_id', b.store_id, 'business_date', b.business_date,\n    'version', b.version, 'created_at', b.created_at, 'updated_at', b.updated_at, 'ranked_at', b.ranked_at,\n    'ranking_explanation', json(b.ranking_explanation), 'weekly_dispatch_applied_at', b.weekly_dispatch_applied_at,\n    'full_time_order', json(b.full_time_order), 'full_time_order_override', json(b.full_time_order_override),\n    'ranking_pending', json(CASE b.ranking_pending WHEN 1 THEN 'true' ELSE 'false' END)) END,\n        json_object('id', b.id, 'store_id', b.store_id, 'business_date', b.business_date,\n    'version', b.version + 1, 'created_at', b.created_at, 'updated_at', ?, 'ranked_at', b.ranked_at,\n    'ranking_explanation', json(b.ranking_explanation), 'weekly_dispatch_applied_at', b.weekly_dispatch_applied_at,\n    'full_time_order', json(b.full_time_order), 'full_time_order_override', json(b.full_time_order_override),\n    'ranking_pending', json(CASE b.ranking_pending WHEN 1 THEN 'true' ELSE 'false' END))\n      FROM daily_boards b JOIN daily_employee_rows r ON r.board_id = b.id AND r.id = ?\n;\nINSERT INTO audit_row_changes (store_id, transaction_id, table_name, row_id, after_json)\n      SELECT r.store_id, ?, 'daily_employee_rows', r.id, json_object('id', r.id, 'board_id', r.board_id, 'store_id', r.store_id, 'membership_id', r.membership_id,\n    'position', CASE WHEN r.position < '100000000000000000000' THEN '-' ELSE '' END || CAST(CASE WHEN r.position < '100000000000000000000'\n    THEN 10000000000 - CAST(substr(r.position, 1, 11) AS INTEGER) - CASE WHEN substr(r.position, 12) = '0000000000' THEN 0 ELSE 1 END\n    ELSE CAST(substr(r.position, 1, 11) AS INTEGER) - 10000000000 END AS TEXT) || '.' || CASE WHEN r.position < '100000000000000000000' AND substr(r.position, 12) <> '0000000000' THEN printf('%010d', 10000000000 - CAST(substr(r.position, 12) AS INTEGER))\n    ELSE substr(r.position, 12) END, 'is_hidden', json(CASE r.is_hidden WHEN 1 THEN 'true' ELSE 'false' END),\n    'added_by', r.added_by, 'version', r.version, 'created_at', r.created_at, 'updated_at', r.updated_at)\n      FROM daily_employee_rows r WHERE r.id = ?\n;\nUPDATE daily_boards SET version = version + 1, updated_at = ? WHERE id =\n      (SELECT board_id FROM daily_employee_rows WHERE id = ?)\n;\n\n        INSERT INTO audit_logs (id, store_id, actor_user_id, actor_membership_id, source, action, entity_type, entity_id,\n          business_date, before_json, after_json, reason, request_id, actor_snapshot_json, created_at)\n        SELECT ?, store_id, ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?,\n          json_object('id', id, 'displayName', display_name, 'role', role), ?\n        FROM store_memberships WHERE id = ? AND store_id = ?\n      \n;\nINSERT INTO audit_log_transactions (audit_log_id, transaction_id) SELECT value, ? FROM json_each(?)\n;\nINSERT INTO domain_outbox (store_id, topic, aggregate_type, aggregate_id, payload_json, created_at)\n      SELECT store_id, 'store.changed', entity_type, entity_id,\n        json_object('auditLogId', id, 'action', action, 'entityType', entity_type, 'entityId', entity_id, 'businessDate', CASE WHEN json_valid(before_json) AND json_valid(after_json) AND\n  substr(json_extract(before_json, '$.businessDate'), 1, 10) <> substr(json_extract(after_json, '$.businessDate'), 1, 10) THEN NULL ELSE business_date END,\n          'actorMembershipId', actor_membership_id, 'createdAt', created_at, 'transactionId', CASE WHEN json_valid(before_json) AND json_valid(after_json) AND\n  substr(json_extract(before_json, '$.businessDate'), 1, 10) <> substr(json_extract(after_json, '$.businessDate'), 1, 10) THEN NULL ELSE ? END), created_at\n      FROM audit_logs WHERE id IN (SELECT value FROM json_each(?))",
+   [
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 2,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 2,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 5,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 5,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 6,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 6,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 6,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 6,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 6,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 6,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 2,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 2,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 2,
+      "changed_db": true
+     }
+    }
+   ]
+  ],
+  [
+   "batch\n\n    SELECT u.id AS actorId, u.firebase_uid AS firebaseUid, u.status AS userStatus,\n      a.id, a.role, a.isServiceProvider, a.timezone, a.businessCutoffLocal\n    FROM users u LEFT JOIN (\n      SELECT m.user_id AS userId, m.id, m.role, m.is_service_provider AS isServiceProvider,\n        s.timezone, s.business_cutoff_local AS businessCutoffLocal\n      FROM store_memberships m JOIN users u ON u.id = m.user_id JOIN stores s ON s.id = m.store_id\n      WHERE s.id = ?1 AND u.firebase_uid = ?2 AND u.status = 'ACTIVE' AND m.status = 'ACTIVE' AND m.deleted_at IS NULL\n  AND s.status = 'ACTIVE' AND s.deleted_at IS NULL\n    ) a ON a.userId = u.id\n    WHERE u.firebase_uid = ?2\n  \n;\n\n    SELECT request_hash, status, response_code, response_json, expires_at FROM idempotency_requests\n    WHERE store_id = ? AND user_id = (SELECT id FROM users WHERE firebase_uid = ?) AND route = ? AND key = ?\n  \n;\nSELECT epoch FROM application_write_control WHERE id = 1 AND enabled = 1\n;\nSELECT version FROM command_versions WHERE scope = ?\n;\nWITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND id = ?) SELECT r.*, CAST(r.main_service_amount_cents AS TEXT) AS __main_service_amount_cents, CAST(r.addon_total_cents AS TEXT) AS __addon_total_cents, CAST(r.gross_fee_base_cents AS TEXT) AS __gross_fee_base_cents, CAST(r.discount_total_cents AS TEXT) AS __discount_total_cents, CAST(r.discounted_fee_performance_cents AS TEXT) AS __discounted_fee_performance_cents, CAST(r.cash_service_cents AS TEXT) AS __cash_service_cents, CAST(r.card_service_cents AS TEXT) AS __card_service_cents, CAST(r.gift_card_service_cents AS TEXT) AS __gift_card_service_cents, CAST(r.cash_tip_cents AS TEXT) AS __cash_tip_cents, CAST(r.card_tip_cents AS TEXT) AS __card_tip_cents, CAST(r.gift_card_tip_cents AS TEXT) AS __gift_card_tip_cents, CAST(r.total_tip_cents AS TEXT) AS __total_tip_cents, CAST(r.actual_service_collected_cents AS TEXT) AS __actual_service_collected_cents, CAST(r.customer_total_paid_cents AS TEXT) AS __customer_total_paid_cents, CAST(r.payment_difference_cents AS TEXT) AS __payment_difference_cents, CAST(r.main_service_wage_cents AS TEXT) AS __main_service_wage_cents, CAST(r.addon_wage_cents AS TEXT) AS __addon_wage_cents, CAST(r.total_large_fee_wage_cents AS TEXT) AS __total_large_fee_wage_cents, CAST(r.employee_total_income_cents AS TEXT) AS __employee_total_income_cents, CAST(r.cash_allocated_service_wage_cents AS TEXT) AS __cash_allocated_service_wage_cents, CAST(r.cash_acquired_service_wage_cents AS TEXT) AS __cash_acquired_service_wage_cents, CAST(r.cash_wage_shortfall_cents AS TEXT) AS __cash_wage_shortfall_cents, CAST(r.handoff_amount_cents AS TEXT) AS __handoff_amount_cents, m.role AS employeeRole\n      , m.display_name AS employeeDisplayName, m.is_service_provider AS employeeProvider\n      FROM selected r JOIN store_memberships m ON m.id = r.employee_membership_id ORDER BY r.id\n;\n\n      WITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND id = ?) SELECT p.*, CAST(p.amount_cents AS TEXT) AS __amount_cents, CAST(p.wage_cents AS TEXT) AS __wage_cents, CAST(p.automatic_discount_amount_cents AS TEXT) AS __automatic_discount_amount_cents, CAST(p.catalog_price_cents AS TEXT) AS __catalog_price_cents FROM work_record_service_snapshots p JOIN selected r ON r.id = p.work_record_id\n      \n;\n\n      WITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND id = ?) SELECT p.*, CAST(p.amount_cents AS TEXT) AS __amount_cents, CAST(p.wage_cents AS TEXT) AS __wage_cents FROM work_record_addon_snapshots p JOIN selected r ON r.id = p.work_record_id\n      ORDER BY p.position, p.id\n;\n\n      WITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND id = ?) SELECT p.*, CAST(p.amount_cents AS TEXT) AS __amount_cents FROM work_record_discount_snapshots p JOIN selected r ON r.id = p.work_record_id\n      ORDER BY p.position, p.id\n;\n\n      WITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND id = ?) SELECT p.*, CAST(p.cash_service_cents AS TEXT) AS __cash_service_cents, CAST(p.card_service_cents AS TEXT) AS __card_service_cents, CAST(p.gift_card_service_cents AS TEXT) AS __gift_card_service_cents, CAST(p.cash_tip_cents AS TEXT) AS __cash_tip_cents, CAST(p.card_tip_cents AS TEXT) AS __card_tip_cents, CAST(p.gift_card_tip_cents AS TEXT) AS __gift_card_tip_cents FROM payment_breakdowns p JOIN selected r ON r.id = p.work_record_id\n      ",
+   [
+    {
+     "success": true,
+     "results": [
+      {
+       "actorId": "00000000-0000-4000-8000-0000000000d1",
+       "firebaseUid": "startup-warmup",
+       "userStatus": "ACTIVE",
+       "id": "00000000-0000-4000-8000-0000000000c1",
+       "role": "OWNER",
+       "isServiceProvider": 1,
+       "timezone": "UTC",
+       "businessCutoffLocal": "04:00"
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "epoch": 1
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "version": 2
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-000000000002",
+       "store_id": "00000000-0000-4000-8000-0000000000a1",
+       "employee_membership_id": "00000000-0000-4000-8000-0000000000b1",
+       "business_date": "1970-01-01",
+       "store_timezone_snapshot": "UTC",
+       "business_cutoff_snapshot": "04:00",
+       "start_at": "1970-01-01T00:00:00.000Z",
+       "end_at": "1970-01-01T01:00:00.000Z",
+       "actual_duration_minutes": 60,
+       "status": "PENDING_PAYMENT",
+       "main_service_amount_cents": 5000,
+       "addon_total_cents": 0,
+       "gross_fee_base_cents": 5000,
+       "discount_total_cents": 0,
+       "discounted_fee_performance_cents": 5000,
+       "cash_service_cents": null,
+       "card_service_cents": null,
+       "cash_tip_cents": null,
+       "card_tip_cents": null,
+       "total_tip_cents": null,
+       "actual_service_collected_cents": null,
+       "customer_total_paid_cents": null,
+       "payment_difference_cents": null,
+       "main_service_wage_cents": 3250,
+       "addon_wage_cents": 0,
+       "total_large_fee_wage_cents": 3250,
+       "employee_total_income_cents": null,
+       "cash_allocated_service_wage_cents": null,
+       "cash_acquired_service_wage_cents": null,
+       "cash_wage_shortfall_cents": null,
+       "tip_settled_manual_flag": 0,
+       "large_fee_settled_manual_flag": 0,
+       "note": "",
+       "version": 2,
+       "deleted_at": null,
+       "deleted_by": null,
+       "delete_reason": null,
+       "created_by": "00000000-0000-4000-8000-0000000000d1",
+       "updated_by": "00000000-0000-4000-8000-0000000000d1",
+       "created_at": "1970-01-01T00:00:00.000Z",
+       "updated_at": "1970-01-01T00:00:00.000Z",
+       "manual_price_flag": 0,
+       "automatic_discount_suppressed": 0,
+       "gift_card_serial_number": null,
+       "gift_card_service_cents": null,
+       "gift_card_tip_cents": null,
+       "is_highlighted": 1,
+       "is_dispatch_excluded": 0,
+       "gift_card_is_online": 0,
+       "customer_type": null,
+       "handoff_recipient_membership_id": null,
+       "handoff_amount_cents": null,
+       "handoff_paid_business_date": null,
+       "handoff_from_drawer": null,
+       "__main_service_amount_cents": "5000",
+       "__addon_total_cents": "0",
+       "__gross_fee_base_cents": "5000",
+       "__discount_total_cents": "0",
+       "__discounted_fee_performance_cents": "5000",
+       "__cash_service_cents": null,
+       "__card_service_cents": null,
+       "__gift_card_service_cents": null,
+       "__cash_tip_cents": null,
+       "__card_tip_cents": null,
+       "__gift_card_tip_cents": null,
+       "__total_tip_cents": null,
+       "__actual_service_collected_cents": null,
+       "__customer_total_paid_cents": null,
+       "__payment_difference_cents": null,
+       "__main_service_wage_cents": "3250",
+       "__addon_wage_cents": "0",
+       "__total_large_fee_wage_cents": "3250",
+       "__employee_total_income_cents": null,
+       "__cash_allocated_service_wage_cents": null,
+       "__cash_acquired_service_wage_cents": null,
+       "__cash_wage_shortfall_cents": null,
+       "__handoff_amount_cents": null,
+       "employeeRole": "EMPLOYEE",
+       "employeeDisplayName": "Therapist",
+       "employeeProvider": 1
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-000000000003",
+       "work_record_id": "00000000-0000-4000-8000-000000000002",
+       "source_service_item_id": null,
+       "is_custom": 1,
+       "name": "Warm-up",
+       "short_name": "WU",
+       "amount_cents": 5000,
+       "duration_minutes": 60,
+       "commission_bps": 6500,
+       "commission_source": "EMPLOYEE_DEFAULT",
+       "wage_cents": 3250,
+       "automatic_discount_amount_cents": null,
+       "automatic_discount_rate_bps": null,
+       "source_service_price_option_id": null,
+       "price_option_label": null,
+       "catalog_price_cents": null,
+       "__amount_cents": "5000",
+       "__wage_cents": "3250",
+       "__automatic_discount_amount_cents": null,
+       "__catalog_price_cents": null
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    }
+   ]
+  ],
+  [
+   "batch\n\n    SELECT 1 FROM store_memberships m JOIN users u ON u.id = m.user_id JOIN stores s ON s.id = m.store_id\n    WHERE s.id = ? AND m.id = ? AND u.id = ? AND u.firebase_uid = ? AND m.role = ? AND u.status = 'ACTIVE' AND m.status = 'ACTIVE' AND m.deleted_at IS NULL\n  AND s.status = 'ACTIVE' AND s.deleted_at IS NULL\n  \n;\nSELECT s.*, CAST(s.monday_thursday_auto_discount_threshold_cents AS TEXT) AS __monday_thursday_auto_discount_threshold_cents, CAST(s.monday_thursday_auto_discount_amount_cents AS TEXT) AS __monday_thursday_auto_discount_amount_cents, CAST(s.gift_card_auto_discount_threshold_cents AS TEXT) AS __gift_card_auto_discount_threshold_cents, CAST(s.cash_reset_amount_cents AS TEXT) AS __cash_reset_amount_cents FROM stores s WHERE s.id = ?\n;\nSELECT * FROM store_memberships WHERE id = ? AND store_id = ? AND status = 'ACTIVE' AND deleted_at IS NULL AND is_service_provider = 1\n;\nSELECT * FROM store_memberships WHERE id = ? AND store_id = ? AND status = 'ACTIVE' AND deleted_at IS NULL AND is_service_provider = 1\n;\nSELECT commission_bps FROM employee_default_commissions WHERE store_id = ? AND membership_id = ?\n      AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?) ORDER BY effective_from DESC, id LIMIT 1\n;\nSELECT item_type, item_id, commission_bps FROM employee_item_commissions WHERE store_id = ? AND membership_id = ?\n      AND effective_from <= ? AND (effective_to IS NULL OR effective_to > ?)\n      AND ((item_type = 'SERVICE' AND item_id IN (SELECT value FROM json_each(?)))\n        OR (item_type = 'ADDON' AND item_id IN (SELECT value FROM json_each(?)))) ORDER BY effective_from, id\n;\nSELECT p.*, CAST(p.price_cents AS TEXT) AS __price_cents, CAST(p.automatic_discount_amount_cents AS TEXT) AS __automatic_discount_amount_cents\n      FROM service_item_price_options p JOIN service_items i ON i.id = p.service_item_id WHERE i.store_id = ?\n      AND i.id IN (SELECT value FROM json_each(?)) ORDER BY p.position, p.duration_minutes, p.id\n;\nSELECT id, version, deleted_at, is_enabled,\n      full_name, short_name, default_commission_bps\n      FROM service_items WHERE store_id = ? AND id IN (SELECT value FROM json_each(?))\n;\nSELECT id, version, deleted_at, is_enabled,\n      name, short_name, duration_minutes, default_commission_bps\n      FROM addon_items WHERE store_id = ? AND id IN (SELECT value FROM json_each(?))\n;\nSELECT id, version, deleted_at, is_enabled,\n      name\n      FROM discount_items WHERE store_id = ? AND id IN (SELECT value FROM json_each(?))\n;\nSELECT business_date FROM business_day_closings\n  WHERE store_id = ? AND status = 'CLOSED' AND business_date IN (SELECT value FROM json_each(?))\n;\nSELECT c.*, CAST(c.cash_service_cents AS TEXT) AS __cash_service_cents, CAST(c.cash_tip_cents AS TEXT) AS __cash_tip_cents, CAST(c.cash_received_cents AS TEXT) AS __cash_received_cents, CAST(c.cash_allocated_service_wage_cents AS TEXT) AS __cash_allocated_service_wage_cents, CAST(c.cash_acquired_service_wage_cents AS TEXT) AS __cash_acquired_service_wage_cents, CAST(c.cash_wage_shortfall_cents AS TEXT) AS __cash_wage_shortfall_cents, CAST(c.cash_retained_cents AS TEXT) AS __cash_retained_cents, CAST(c.cash_to_submit_to_store_cents AS TEXT) AS __cash_to_submit_to_store_cents, CAST(c.additional_service_wage_paid_cents AS TEXT) AS __additional_service_wage_paid_cents, CAST(c.non_cash_tip_paid_cents AS TEXT) AS __non_cash_tip_paid_cents FROM daily_cash_settlements c\n  WHERE c.store_id = ? AND c.business_date = ? AND c.membership_id = ? AND c.status = 'SETTLED' AND c.deleted_at IS NULL",
+   [
+    {
+     "success": true,
+     "results": [
+      {
+       "1": 1
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-0000000000a1",
+       "store_code": "000000",
+       "name": "Warm-up",
+       "timezone": "UTC",
+       "business_cutoff_local": "04:00",
+       "global_commission_bps": 6000,
+       "owner_membership_id": "00000000-0000-4000-8000-0000000000c1",
+       "status": "ACTIVE",
+       "version": 1,
+       "deleted_at": null,
+       "deleted_by": null,
+       "delete_reason": null,
+       "created_at": "1970-01-01T00:00:00.000Z",
+       "updated_at": "1970-01-01T00:00:00.000Z",
+       "monday_thursday_auto_discount_enabled": 0,
+       "monday_thursday_auto_discount_threshold_cents": 0,
+       "monday_thursday_auto_discount_amount_cents": 0,
+       "gift_card_next_serial_number": 1001,
+       "gift_card_auto_discount_enabled": 0,
+       "gift_card_auto_discount_threshold_cents": 0,
+       "gift_card_auto_discount_bps": 0,
+       "closing_default_locale": "zh_CN",
+       "automatic_dispatch_enabled": 1,
+       "work_bot_instructions": "",
+       "work_bot_instructions_version": 1,
+       "weekly_dispatch_json": null,
+       "weekly_dispatch_effective_from": null,
+       "cash_settlement_enabled": 1,
+       "cash_settlement_cycle": "WEEKLY",
+       "cash_reset_weekday": 1,
+       "cash_reset_month_day": 1,
+       "cash_reset_amount_cents": 0,
+       "dispatch_rule_id": "FULL_TIME_PART_TIME_ROTATION",
+       "payroll_payout_rules": "[{\"effectiveFrom\":\"1970-01-01\",\"rules\":{\"CASH_SERVICE\":{\"cashTiming\":\"DAILY\",\"checkBps\":0},\"CASH_TIP\":{\"cashTiming\":\"DIRECT\",\"checkBps\":0},\"NON_CASH_SERVICE\":{\"cashTiming\":\"PERIOD\",\"checkBps\":10000},\"NON_CASH_TIP\":{\"cashTiming\":\"PERIOD\",\"checkBps\":10000}}}]",
+       "exclude_highlighted_from_dispatch": 0,
+       "__monday_thursday_auto_discount_threshold_cents": "0",
+       "__monday_thursday_auto_discount_amount_cents": "0",
+       "__gift_card_auto_discount_threshold_cents": "0",
+       "__cash_reset_amount_cents": "0"
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-0000000000b1",
+       "store_id": "00000000-0000-4000-8000-0000000000a1",
+       "user_id": "00000000-0000-4000-8000-0000000000d2",
+       "role": "EMPLOYEE",
+       "display_name": "Therapist",
+       "display_name_normalized": "therapist",
+       "is_service_provider": 1,
+       "default_commission_bps": 6500,
+       "status": "ACTIVE",
+       "joined_at": "1970-01-01T00:00:00.000Z",
+       "left_at": null,
+       "version": 1,
+       "deleted_at": null,
+       "deleted_by": null,
+       "delete_reason": null,
+       "created_at": "1970-01-01T00:00:00.000Z",
+       "updated_at": "1970-01-01T00:00:00.000Z",
+       "closing_delivery_enabled": 0,
+       "closing_delivery_phone_e164": null,
+       "closing_image_locale": null,
+       "employment_type": "FULL_TIME",
+       "daily_settlement_enabled": 0
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 2,
+      "changed_db": false
+     }
+    }
+   ]
+  ],
+  [
+   "batch\n\n    INSERT INTO command_receipts (\n      identity, scope, write_epoch, expected_version, request_hash, response_status, response_json, expires_at\n    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)\n  \n;\n\n    INSERT INTO idempotency_requests (\n      id, store_id, user_id, route, key, request_hash, status, response_code, response_json, expires_at, created_at, updated_at\n    ) VALUES (?, ?, ?, ?, ?, ?, 'COMPLETED', ?, ?, ?, ?, ?)\n  \n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('membership', EXISTS (\n    SELECT 1 FROM store_memberships m JOIN users u ON u.id = m.user_id JOIN stores s ON s.id = m.store_id\n    WHERE s.id = ? AND m.id = ? AND u.id = ? AND u.firebase_uid = ? AND m.role = ? AND u.status = 'ACTIVE' AND m.status = 'ACTIVE' AND m.deleted_at IS NULL\n  AND s.status = 'ACTIVE' AND s.deleted_at IS NULL\n  ))\n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('open-day', NOT EXISTS (\n    SELECT 1 FROM business_day_closings WHERE store_id = ? AND business_date = ? AND status = 'CLOSED'))\n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('version',\n      EXISTS (SELECT 1 FROM stores WHERE id = ? AND version = ?))\n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('version', EXISTS (SELECT * FROM store_memberships WHERE id = ? AND store_id = ? AND status = 'ACTIVE' AND deleted_at IS NULL AND is_service_provider = 1 AND version = ?))\n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('version', EXISTS (\n    SELECT 1 FROM stores WHERE id = ? AND payroll_payout_rules IS ?))\n;\nUPDATE work_records SET status = ?, cash_service_cents = ?, card_service_cents = ?, cash_tip_cents = ?, card_tip_cents = ?, total_tip_cents = ?, actual_service_collected_cents = ?, customer_total_paid_cents = ?, payment_difference_cents = ?, employee_total_income_cents = ?, cash_allocated_service_wage_cents = ?, cash_acquired_service_wage_cents = ?, cash_wage_shortfall_cents = ?, version = ?, gift_card_service_cents = ?, gift_card_tip_cents = ?, is_highlighted = ?\n              WHERE store_id = ? AND id = ? AND version = ? AND deleted_at IS NULL\n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('version', changes() = 1)\n;\nINSERT INTO audit_row_changes (store_id, transaction_id, table_name, row_id, before_json, after_json)\n    VALUES (?, ?, ?, ?, ?, ?)\n;\nDELETE FROM work_record_service_snapshots WHERE work_record_id = ?\n;\nINSERT INTO work_record_service_snapshots (source_service_item_id, source_service_price_option_id, price_option_label, catalog_price_cents, is_custom, name, short_name, amount_cents, duration_minutes, automatic_discount_amount_cents, automatic_discount_rate_bps, commission_bps, commission_source, wage_cents, id, work_record_id)\n      SELECT json_extract(value, '$.source_service_item_id'), json_extract(value, '$.source_service_price_option_id'), json_extract(value, '$.price_option_label'), json_extract(value, '$.catalog_price_cents'), json_extract(value, '$.is_custom'), json_extract(value, '$.name'), json_extract(value, '$.short_name'), json_extract(value, '$.amount_cents'), json_extract(value, '$.duration_minutes'), json_extract(value, '$.automatic_discount_amount_cents'), json_extract(value, '$.automatic_discount_rate_bps'), json_extract(value, '$.commission_bps'), json_extract(value, '$.commission_source'), json_extract(value, '$.wage_cents'), json_extract(value, '$.id'), json_extract(value, '$.work_record_id') FROM json_each(?)\n;\nINSERT INTO audit_row_changes (store_id, transaction_id, table_name, row_id, before_json, after_json)\n      SELECT ?, ?, ?, json_extract(value, '$.id'), json_extract(value, '$.before'), json_extract(value, '$.after')\n      FROM json_each(?)\n;\nINSERT INTO payment_breakdowns (id, work_record_id, cash_service_cents, card_service_cents, gift_card_service_cents, cash_tip_cents, card_tip_cents, gift_card_tip_cents, gift_card_serial_number, gift_card_is_online, confirmed_by, confirmed_at, updated_at, created_at, version)\n      SELECT json_extract(value, '$.id'), json_extract(value, '$.work_record_id'), json_extract(value, '$.cash_service_cents'), json_extract(value, '$.card_service_cents'), json_extract(value, '$.gift_card_service_cents'), json_extract(value, '$.cash_tip_cents'), json_extract(value, '$.card_tip_cents'), json_extract(value, '$.gift_card_tip_cents'), json_extract(value, '$.gift_card_serial_number'), json_extract(value, '$.gift_card_is_online'), json_extract(value, '$.confirmed_by'), json_extract(value, '$.confirmed_at'), json_extract(value, '$.updated_at'), json_extract(value, '$.created_at'), json_extract(value, '$.version') FROM json_each(?)\n;\nINSERT INTO audit_row_changes (store_id, transaction_id, table_name, row_id, before_json, after_json)\n      SELECT ?, ?, ?, json_extract(value, '$.id'), json_extract(value, '$.before'), json_extract(value, '$.after')\n      FROM json_each(?)\n;\nINSERT INTO audit_row_changes (store_id, transaction_id, table_name, row_id, before_json, after_json)\n      SELECT ?, ?, 'work_bot_member_bindings', id, json_object('id', id, 'group_binding_id', group_binding_id, 'sender_id', sender_id, 'membership_id', membership_id, 'active_work_record_id', active_work_record_id, 'version', version, 'created_at', created_at, 'updated_at', updated_at, 'verified_at', verified_at), json_object('id', id, 'group_binding_id', group_binding_id, 'sender_id', sender_id, 'membership_id', membership_id, 'active_work_record_id', NULL, 'version', version + 1, 'created_at', created_at, 'updated_at', ?, 'verified_at', verified_at)\n      FROM work_bot_member_bindings WHERE active_work_record_id = ?\n;\nUPDATE work_bot_member_bindings SET active_work_record_id = NULL, version = version + 1, updated_at = ?\n      WHERE active_work_record_id = ?\n;\nINSERT INTO daily_boards (id, store_id, business_date, created_at, updated_at)\n      VALUES (?, ?, ?, ?, ?) ON CONFLICT (store_id, business_date) DO NOTHING\n;\nINSERT INTO daily_employee_rows (id, board_id, store_id, membership_id, position, added_by, created_at, updated_at)\n      SELECT ?, b.id, b.store_id, ?, COALESCE((\n        SELECT printf('%011d', CAST(substr(position, 1, 11) AS INTEGER) + 1) || substr(position, 12)\n        FROM daily_employee_rows WHERE board_id = b.id ORDER BY position DESC LIMIT 1), ?), ?, ?, ?\n      FROM daily_boards b WHERE b.store_id = ? AND b.business_date = ?\n      ON CONFLICT (board_id, membership_id) DO NOTHING\n;\nINSERT INTO audit_row_changes (store_id, transaction_id, table_name, row_id, before_json, after_json)\n      SELECT b.store_id, ?, 'daily_boards', b.id, CASE WHEN b.id = ? THEN NULL ELSE json_object('id', b.id, 'store_id', b.store_id, 'business_date', b.business_date,\n    'version', b.version, 'created_at', b.created_at, 'updated_at', b.updated_at, 'ranked_at', b.ranked_at,\n    'ranking_explanation', json(b.ranking_explanation), 'weekly_dispatch_applied_at', b.weekly_dispatch_applied_at,\n    'full_time_order', json(b.full_time_order), 'full_time_order_override', json(b.full_time_order_override),\n    'ranking_pending', json(CASE b.ranking_pending WHEN 1 THEN 'true' ELSE 'false' END)) END,\n        json_object('id', b.id, 'store_id', b.store_id, 'business_date', b.business_date,\n    'version', b.version + 1, 'created_at', b.created_at, 'updated_at', ?, 'ranked_at', b.ranked_at,\n    'ranking_explanation', json(b.ranking_explanation), 'weekly_dispatch_applied_at', b.weekly_dispatch_applied_at,\n    'full_time_order', json(b.full_time_order), 'full_time_order_override', json(b.full_time_order_override),\n    'ranking_pending', json(CASE b.ranking_pending WHEN 1 THEN 'true' ELSE 'false' END))\n      FROM daily_boards b JOIN daily_employee_rows r ON r.board_id = b.id AND r.id = ?\n;\nINSERT INTO audit_row_changes (store_id, transaction_id, table_name, row_id, after_json)\n      SELECT r.store_id, ?, 'daily_employee_rows', r.id, json_object('id', r.id, 'board_id', r.board_id, 'store_id', r.store_id, 'membership_id', r.membership_id,\n    'position', CASE WHEN r.position < '100000000000000000000' THEN '-' ELSE '' END || CAST(CASE WHEN r.position < '100000000000000000000'\n    THEN 10000000000 - CAST(substr(r.position, 1, 11) AS INTEGER) - CASE WHEN substr(r.position, 12) = '0000000000' THEN 0 ELSE 1 END\n    ELSE CAST(substr(r.position, 1, 11) AS INTEGER) - 10000000000 END AS TEXT) || '.' || CASE WHEN r.position < '100000000000000000000' AND substr(r.position, 12) <> '0000000000' THEN printf('%010d', 10000000000 - CAST(substr(r.position, 12) AS INTEGER))\n    ELSE substr(r.position, 12) END, 'is_hidden', json(CASE r.is_hidden WHEN 1 THEN 'true' ELSE 'false' END),\n    'added_by', r.added_by, 'version', r.version, 'created_at', r.created_at, 'updated_at', r.updated_at)\n      FROM daily_employee_rows r WHERE r.id = ?\n;\nUPDATE daily_boards SET version = version + 1, updated_at = ? WHERE id =\n      (SELECT board_id FROM daily_employee_rows WHERE id = ?)\n;\n\n        INSERT INTO audit_logs (id, store_id, actor_user_id, actor_membership_id, source, action, entity_type, entity_id,\n          business_date, before_json, after_json, reason, request_id, actor_snapshot_json, created_at)\n        SELECT ?, store_id, ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?,\n          json_object('id', id, 'displayName', display_name, 'role', role), ?\n        FROM store_memberships WHERE id = ? AND store_id = ?\n      \n;\nINSERT INTO audit_log_transactions (audit_log_id, transaction_id) SELECT value, ? FROM json_each(?)\n;\nINSERT INTO domain_outbox (store_id, topic, aggregate_type, aggregate_id, payload_json, created_at)\n      SELECT store_id, 'store.changed', entity_type, entity_id,\n        json_object('auditLogId', id, 'action', action, 'entityType', entity_type, 'entityId', entity_id, 'businessDate', CASE WHEN json_valid(before_json) AND json_valid(after_json) AND\n  substr(json_extract(before_json, '$.businessDate'), 1, 10) <> substr(json_extract(after_json, '$.businessDate'), 1, 10) THEN NULL ELSE business_date END,\n          'actorMembershipId', actor_membership_id, 'createdAt', created_at, 'transactionId', CASE WHEN json_valid(before_json) AND json_valid(after_json) AND\n  substr(json_extract(before_json, '$.businessDate'), 1, 10) <> substr(json_extract(after_json, '$.businessDate'), 1, 10) THEN NULL ELSE ? END), created_at\n      FROM audit_logs WHERE id IN (SELECT value FROM json_each(?))\n;\nINSERT INTO command_preconditions (kind, ok) VALUES ('version', NOT EXISTS (\n    SELECT 1 FROM daily_cash_settlements WHERE store_id = ? AND business_date = ? AND membership_id = ?\n    AND status = 'SETTLED' AND deleted_at IS NULL ))\n;\n\n        INSERT INTO audit_logs (id, store_id, actor_user_id, actor_membership_id, source, action, entity_type, entity_id,\n          business_date, before_json, after_json, reason, request_id, actor_snapshot_json, created_at)\n        SELECT ?, store_id, ?, id, ?, ?, ?, ?, ?, ?, ?, ?, ?,\n          json_object('id', id, 'displayName', display_name, 'role', role), ?\n        FROM store_memberships WHERE id = ? AND store_id = ?\n      \n;\nINSERT INTO audit_log_transactions (audit_log_id, transaction_id) SELECT value, ? FROM json_each(?)\n;\nINSERT INTO domain_outbox (store_id, topic, aggregate_type, aggregate_id, payload_json, created_at)\n      SELECT store_id, 'store.changed', entity_type, entity_id,\n        json_object('auditLogId', id, 'action', action, 'entityType', entity_type, 'entityId', entity_id, 'businessDate', CASE WHEN json_valid(before_json) AND json_valid(after_json) AND\n  substr(json_extract(before_json, '$.businessDate'), 1, 10) <> substr(json_extract(after_json, '$.businessDate'), 1, 10) THEN NULL ELSE business_date END,\n          'actorMembershipId', actor_membership_id, 'createdAt', created_at, 'transactionId', CASE WHEN json_valid(before_json) AND json_valid(after_json) AND\n  substr(json_extract(before_json, '$.businessDate'), 1, 10) <> substr(json_extract(after_json, '$.businessDate'), 1, 10) THEN NULL ELSE ? END), created_at\n      FROM audit_logs WHERE id IN (SELECT value FROM json_each(?))",
+   [
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 3,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 3,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 7,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 7,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 8,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 9,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 9,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 9,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 9,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 9,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 9,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 9,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 9,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 3,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 3,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 3,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 1,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 4,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 1,
+      "last_row_id": 4,
+      "changed_db": true
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 2,
+      "last_row_id": 4,
+      "changed_db": true
+     }
+    }
+   ]
+  ],
+  [
+   "first\nSELECT s.id, s.version, s.timezone, s.automatic_dispatch_enabled, s.dispatch_rule_id,\n      s.gift_card_next_serial_number AS next_gift_card_serial_number, s.payroll_payout_rules,\n      s.cash_settlement_enabled, s.cash_settlement_cycle, s.cash_reset_weekday, s.cash_reset_month_day, s.weekly_dispatch_effective_from,\n      CAST(s.cash_reset_amount_cents AS TEXT) AS __cash_reset_amount_cents,\n      (SELECT c.id FROM business_day_closings c WHERE c.store_id = s.id AND c.business_date = ? AND c.status = 'CLOSED' ORDER BY c.cycle_no DESC LIMIT 1) AS closing_id\n    FROM stores s WHERE s.id = ?",
+   {
+    "id": "00000000-0000-4000-8000-0000000000a1",
+    "version": 1,
+    "timezone": "UTC",
+    "automatic_dispatch_enabled": 1,
+    "dispatch_rule_id": "FULL_TIME_PART_TIME_ROTATION",
+    "next_gift_card_serial_number": 1001,
+    "payroll_payout_rules": "[{\"effectiveFrom\":\"1970-01-01\",\"rules\":{\"CASH_SERVICE\":{\"cashTiming\":\"DAILY\",\"checkBps\":0},\"CASH_TIP\":{\"cashTiming\":\"DIRECT\",\"checkBps\":0},\"NON_CASH_SERVICE\":{\"cashTiming\":\"PERIOD\",\"checkBps\":10000},\"NON_CASH_TIP\":{\"cashTiming\":\"PERIOD\",\"checkBps\":10000}}}]",
+    "cash_settlement_enabled": 1,
+    "cash_settlement_cycle": "WEEKLY",
+    "cash_reset_weekday": 1,
+    "cash_reset_month_day": 1,
+    "weekly_dispatch_effective_from": null,
+    "__cash_reset_amount_cents": "0",
+    "closing_id": null
+   }
+  ],
+  [
+   "first\n\n    SELECT u.id AS actorId, u.firebase_uid AS firebaseUid, u.status AS userStatus,\n      a.id, a.role, a.isServiceProvider, a.timezone, a.businessCutoffLocal\n    FROM users u LEFT JOIN (\n      SELECT m.user_id AS userId, m.id, m.role, m.is_service_provider AS isServiceProvider,\n        s.timezone, s.business_cutoff_local AS businessCutoffLocal\n      FROM store_memberships m JOIN users u ON u.id = m.user_id JOIN stores s ON s.id = m.store_id\n      WHERE s.id = ?1 AND u.firebase_uid = ?2 AND u.status = 'ACTIVE' AND m.status = 'ACTIVE' AND m.deleted_at IS NULL\n  AND s.status = 'ACTIVE' AND s.deleted_at IS NULL\n    ) a ON a.userId = u.id\n    WHERE u.firebase_uid = ?2\n  ",
+   {
+    "actorId": "00000000-0000-4000-8000-0000000000d1",
+    "firebaseUid": "startup-warmup",
+    "userStatus": "ACTIVE",
+    "id": "00000000-0000-4000-8000-0000000000c1",
+    "role": "OWNER",
+    "isServiceProvider": 1,
+    "timezone": "UTC",
+    "businessCutoffLocal": "04:00"
+   }
+  ],
+  [
+   "batch\n\n    SELECT 1 FROM store_memberships m JOIN users u ON u.id = m.user_id JOIN stores s ON s.id = m.store_id\n    WHERE s.id = ? AND m.id = ? AND u.id = ? AND u.firebase_uid = ? AND m.role = ? AND u.status = 'ACTIVE' AND m.status = 'ACTIVE' AND m.deleted_at IS NULL\n  AND s.status = 'ACTIVE' AND s.deleted_at IS NULL\n  \n;\nSELECT s.id, s.version, s.timezone, s.automatic_dispatch_enabled, s.dispatch_rule_id,\n      s.gift_card_next_serial_number AS next_gift_card_serial_number, s.payroll_payout_rules,\n      s.cash_settlement_enabled, s.cash_settlement_cycle, s.cash_reset_weekday, s.cash_reset_month_day, s.weekly_dispatch_effective_from,\n      CAST(s.cash_reset_amount_cents AS TEXT) AS __cash_reset_amount_cents,\n      (SELECT c.id FROM business_day_closings c WHERE c.store_id = s.id AND c.business_date = ? AND c.status = 'CLOSED' ORDER BY c.cycle_no DESC LIMIT 1) AS closing_id\n    FROM stores s WHERE s.id = ?\n;\nSELECT NULL AS id\n;\nSELECT id, version, ranked_at, ranking_explanation, weekly_dispatch_applied_at FROM daily_boards WHERE store_id = ? AND business_date = ?\n;\nSELECT r.*, m.display_name AS memberName, m.role AS memberRole, m.is_service_provider AS memberProvider,\n        m.employment_type AS memberEmploymentType, m.status AS memberStatus, m.daily_settlement_enabled AS memberDailyMode\n        FROM daily_boards b JOIN daily_employee_rows r ON r.board_id = b.id AND r.store_id = b.store_id\n        JOIN store_memberships m ON m.id = r.membership_id AND m.store_id = b.store_id\n        WHERE b.store_id = ? AND b.business_date = ? \n        ORDER BY r.position, r.created_at, r.id\n;\nSELECT * FROM shifts WHERE store_id = ? AND business_date = ? \n        ORDER BY clock_in_at, id\n;\n\n        SELECT g.*, CAST(g.cash_cents AS TEXT) AS __cash_cents, CAST(g.card_cents AS TEXT) AS __card_cents, CAST(g.amount_cents AS TEXT) AS __amount_cents, CAST(g.face_value_cents AS TEXT) AS __face_value_cents, CAST(g.discount_threshold_cents AS TEXT) AS __discount_threshold_cents, CAST(g.discount_cents AS TEXT) AS __discount_cents, m.display_name AS operatorName,\n  m.role AS operatorRole, m.status AS operatorStatus FROM gift_card_sales g JOIN store_memberships m ON m.id = g.operator_membership_id AND m.store_id = g.store_id\n        WHERE g.store_id = ? AND g.business_date = ? AND g.deleted_at IS NULL ORDER BY g.created_at, g.id\n;\nSELECT * FROM business_day_closings WHERE store_id = ? AND business_date = ? AND status = 'CLOSED' ORDER BY cycle_no DESC LIMIT 1\n;\nSELECT c.membership_id, c.daily_settlement_enabled FROM daily_cash_settlements c JOIN daily_boards b ON b.store_id = c.store_id\n        AND b.business_date = c.business_date JOIN daily_employee_rows r ON r.board_id = b.id AND r.membership_id = c.membership_id\n        WHERE c.store_id = ? AND c.business_date = ? AND c.status = 'SETTLED' AND c.deleted_at IS NULL\n        \n;\nSELECT 1 WHERE 0\n;\nSELECT CAST(SUM(handoff_amount_cents / 4294967296) AS TEXT) AS paidHigh, CAST(SUM(handoff_amount_cents % 4294967296) AS TEXT) AS paidLow FROM work_records\n        WHERE store_id = ? AND handoff_paid_business_date = ? AND handoff_from_drawer = 1 AND +status = 'CONFIRMED' AND deleted_at IS NULL\n;\nSELECT COALESCE((SELECT revision FROM realtime_store_heads WHERE store_id = ?), 0) AS revision\n;\nWITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND business_date = ? AND deleted_at IS NULL ) SELECT r.*, CAST(r.main_service_amount_cents AS TEXT) AS __main_service_amount_cents, CAST(r.addon_total_cents AS TEXT) AS __addon_total_cents, CAST(r.gross_fee_base_cents AS TEXT) AS __gross_fee_base_cents, CAST(r.discount_total_cents AS TEXT) AS __discount_total_cents, CAST(r.discounted_fee_performance_cents AS TEXT) AS __discounted_fee_performance_cents, CAST(r.cash_service_cents AS TEXT) AS __cash_service_cents, CAST(r.card_service_cents AS TEXT) AS __card_service_cents, CAST(r.gift_card_service_cents AS TEXT) AS __gift_card_service_cents, CAST(r.cash_tip_cents AS TEXT) AS __cash_tip_cents, CAST(r.card_tip_cents AS TEXT) AS __card_tip_cents, CAST(r.gift_card_tip_cents AS TEXT) AS __gift_card_tip_cents, CAST(r.total_tip_cents AS TEXT) AS __total_tip_cents, CAST(r.actual_service_collected_cents AS TEXT) AS __actual_service_collected_cents, CAST(r.customer_total_paid_cents AS TEXT) AS __customer_total_paid_cents, CAST(r.payment_difference_cents AS TEXT) AS __payment_difference_cents, CAST(r.main_service_wage_cents AS TEXT) AS __main_service_wage_cents, CAST(r.addon_wage_cents AS TEXT) AS __addon_wage_cents, CAST(r.total_large_fee_wage_cents AS TEXT) AS __total_large_fee_wage_cents, CAST(r.employee_total_income_cents AS TEXT) AS __employee_total_income_cents, CAST(r.cash_allocated_service_wage_cents AS TEXT) AS __cash_allocated_service_wage_cents, CAST(r.cash_acquired_service_wage_cents AS TEXT) AS __cash_acquired_service_wage_cents, CAST(r.cash_wage_shortfall_cents AS TEXT) AS __cash_wage_shortfall_cents, CAST(r.handoff_amount_cents AS TEXT) AS __handoff_amount_cents, m.role AS employeeRole\n      \n      FROM selected r JOIN store_memberships m ON m.id = r.employee_membership_id ORDER BY r.start_at, r.id\n;\n\n      WITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND business_date = ? AND deleted_at IS NULL ) SELECT p.*, CAST(p.amount_cents AS TEXT) AS __amount_cents, CAST(p.wage_cents AS TEXT) AS __wage_cents, CAST(p.automatic_discount_amount_cents AS TEXT) AS __automatic_discount_amount_cents, CAST(p.catalog_price_cents AS TEXT) AS __catalog_price_cents FROM work_record_service_snapshots p JOIN selected r ON r.id = p.work_record_id\n      \n;\n\n      WITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND business_date = ? AND deleted_at IS NULL ) SELECT p.*, CAST(p.amount_cents AS TEXT) AS __amount_cents, CAST(p.wage_cents AS TEXT) AS __wage_cents FROM work_record_addon_snapshots p JOIN selected r ON r.id = p.work_record_id\n      ORDER BY p.position, p.id\n;\n\n      WITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND business_date = ? AND deleted_at IS NULL ) SELECT p.*, CAST(p.amount_cents AS TEXT) AS __amount_cents FROM work_record_discount_snapshots p JOIN selected r ON r.id = p.work_record_id\n      ORDER BY p.position, p.id\n;\n\n      WITH selected AS (SELECT * FROM work_records WHERE store_id = ? AND business_date = ? AND deleted_at IS NULL ) SELECT p.*, CAST(p.cash_service_cents AS TEXT) AS __cash_service_cents, CAST(p.card_service_cents AS TEXT) AS __card_service_cents, CAST(p.gift_card_service_cents AS TEXT) AS __gift_card_service_cents, CAST(p.cash_tip_cents AS TEXT) AS __cash_tip_cents, CAST(p.card_tip_cents AS TEXT) AS __card_tip_cents, CAST(p.gift_card_tip_cents AS TEXT) AS __gift_card_tip_cents FROM payment_breakdowns p JOIN selected r ON r.id = p.work_record_id\n      \n;\nWITH params(store_id, date_from, date_to, drawer_reset, personal_id) AS (VALUES (?, ?, ?, ?, ?)),\nprior AS (\n  SELECT p.membership_id, MIN(p.period_start) AS from_date\n  FROM params a JOIN payroll_settlements p ON p.store_id = a.store_id\n  JOIN payroll_settlement_confirmations c ON c.payroll_settlement_id = p.id AND c.payout_channel = 'CASH'\n  WHERE p.deleted_at IS NULL AND p.total_paid_cents <> 0 AND p.settlement_date BETWEEN a.drawer_reset AND a.date_to\n    AND p.period_start < a.drawer_reset GROUP BY p.membership_id\n), members AS (\n  SELECT m.id, MIN(a.date_from, COALESCE(prior.from_date, a.date_from)) AS from_date, a.date_to\n  FROM params a JOIN store_memberships m ON m.store_id = a.store_id LEFT JOIN prior ON prior.membership_id = m.id\n  WHERE m.role <> 'OWNER' AND (a.personal_id IS NULL OR m.id = a.personal_id) AND EXISTS (\n    SELECT 1 FROM work_records w WHERE w.store_id = a.store_id AND w.employee_membership_id = m.id\n      AND w.status = 'CONFIRMED' AND w.deleted_at IS NULL\n      AND w.business_date BETWEEN MIN(a.date_from, COALESCE(prior.from_date, a.date_from)) AND a.date_to\n  )\n), periods AS (\n  SELECT p.membership_id, p.period_start, p.period_end, p.id,\n    MAX(p.period_end) OVER (PARTITION BY p.membership_id ORDER BY p.period_start, p.period_end, p.id\n      ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS earlier_end\n  FROM members m JOIN payroll_settlements p ON p.membership_id = m.id\n  JOIN payroll_settlement_confirmations c ON c.payroll_settlement_id = p.id AND c.amount_based = 1\n  JOIN params a ON a.store_id = p.store_id WHERE p.deleted_at IS NULL \n), islands AS (\n  SELECT membership_id, period_start, period_end,\n    SUM(CASE WHEN earlier_end >= period_start THEN 0 ELSE 1 END)\n      OVER (PARTITION BY membership_id ORDER BY period_start, period_end, id ROWS UNBOUNDED PRECEDING) AS group_no\n  FROM periods\n), connected AS (\n  SELECT membership_id, MIN(period_start) AS from_date, MAX(period_end) AS to_date FROM islands GROUP BY membership_id, group_no\n), ranges AS (\n  SELECT m.id, MIN(m.from_date, COALESCE(MIN(c.from_date), m.from_date)) AS from_date,\n    MAX(m.date_to, COALESCE(MAX(c.to_date), m.date_to)) AS to_date\n  FROM members m LEFT JOIN connected c ON c.membership_id = m.id AND c.to_date >= m.from_date AND c.from_date <= m.date_to\n  GROUP BY m.id, m.from_date, m.date_to\n)\n      SELECT w.employee_membership_id AS membershipId, w.id, w.updated_at, w.business_date, m.display_name AS displayName, m.role,\n        m.daily_settlement_enabled AS memberDailyMode, CAST(w.cash_allocated_service_wage_cents AS TEXT) AS __cash_allocated_service_wage_cents, CAST(w.total_large_fee_wage_cents AS TEXT) AS __total_large_fee_wage_cents, CAST(w.cash_service_cents AS TEXT) AS __cash_service_cents, CAST(w.card_service_cents AS TEXT) AS __card_service_cents, CAST(w.gift_card_service_cents AS TEXT) AS __gift_card_service_cents, CAST(w.cash_tip_cents AS TEXT) AS __cash_tip_cents, CAST(w.card_tip_cents AS TEXT) AS __card_tip_cents, CAST(w.gift_card_tip_cents AS TEXT) AS __gift_card_tip_cents\n      FROM params a JOIN work_records w ON w.store_id = a.store_id JOIN ranges r ON r.id = w.employee_membership_id\n      JOIN store_memberships m ON m.id = r.id\n      WHERE w.status = 'CONFIRMED' AND w.deleted_at IS NULL AND w.business_date BETWEEN r.from_date AND r.to_date ORDER BY w.id\n;\nWITH params(store_id, date_from, date_to, drawer_reset, personal_id) AS (VALUES (?, ?, ?, ?, ?)),\nprior AS (\n  SELECT p.membership_id, MIN(p.period_start) AS from_date\n  FROM params a JOIN payroll_settlements p ON p.store_id = a.store_id\n  JOIN payroll_settlement_confirmations c ON c.payroll_settlement_id = p.id AND c.payout_channel = 'CASH'\n  WHERE p.deleted_at IS NULL AND p.total_paid_cents <> 0 AND p.settlement_date BETWEEN a.drawer_reset AND a.date_to\n    AND p.period_start < a.drawer_reset GROUP BY p.membership_id\n), members AS (\n  SELECT m.id, MIN(a.date_from, COALESCE(prior.from_date, a.date_from)) AS from_date, a.date_to\n  FROM params a JOIN store_memberships m ON m.store_id = a.store_id LEFT JOIN prior ON prior.membership_id = m.id\n  WHERE m.role <> 'OWNER' AND (a.personal_id IS NULL OR m.id = a.personal_id) AND EXISTS (\n    SELECT 1 FROM work_records w WHERE w.store_id = a.store_id AND w.employee_membership_id = m.id\n      AND w.status = 'CONFIRMED' AND w.deleted_at IS NULL\n      AND w.business_date BETWEEN MIN(a.date_from, COALESCE(prior.from_date, a.date_from)) AND a.date_to\n  )\n), periods AS (\n  SELECT p.membership_id, p.period_start, p.period_end, p.id,\n    MAX(p.period_end) OVER (PARTITION BY p.membership_id ORDER BY p.period_start, p.period_end, p.id\n      ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS earlier_end\n  FROM members m JOIN payroll_settlements p ON p.membership_id = m.id\n  JOIN payroll_settlement_confirmations c ON c.payroll_settlement_id = p.id AND c.amount_based = 1\n  JOIN params a ON a.store_id = p.store_id WHERE p.deleted_at IS NULL \n), islands AS (\n  SELECT membership_id, period_start, period_end,\n    SUM(CASE WHEN earlier_end >= period_start THEN 0 ELSE 1 END)\n      OVER (PARTITION BY membership_id ORDER BY period_start, period_end, id ROWS UNBOUNDED PRECEDING) AS group_no\n  FROM periods\n), connected AS (\n  SELECT membership_id, MIN(period_start) AS from_date, MAX(period_end) AS to_date FROM islands GROUP BY membership_id, group_no\n), ranges AS (\n  SELECT m.id, MIN(m.from_date, COALESCE(MIN(c.from_date), m.from_date)) AS from_date,\n    MAX(m.date_to, COALESCE(MAX(c.to_date), m.date_to)) AS to_date\n  FROM members m LEFT JOIN connected c ON c.membership_id = m.id AND c.to_date >= m.from_date AND c.from_date <= m.date_to\n  GROUP BY m.id, m.from_date, m.date_to\n)\n      SELECT c.membership_id AS membershipId, c.business_date, c.daily_settlement_enabled, c.version,\n        CAST(c.cash_retained_cents AS TEXT) AS __cash_retained_cents, CAST(c.cash_tip_cents AS TEXT) AS __cash_tip_cents\n      FROM params a JOIN daily_cash_settlements c ON c.store_id = a.store_id JOIN ranges r ON r.id = c.membership_id\n      WHERE c.status = 'SETTLED' AND c.deleted_at IS NULL AND c.business_date BETWEEN r.from_date AND r.to_date\n      ORDER BY c.business_date\n;\nWITH params(store_id, date_from, date_to, drawer_reset, personal_id) AS (VALUES (?, ?, ?, ?, ?)),\nprior AS (\n  SELECT p.membership_id, MIN(p.period_start) AS from_date\n  FROM params a JOIN payroll_settlements p ON p.store_id = a.store_id\n  JOIN payroll_settlement_confirmations c ON c.payroll_settlement_id = p.id AND c.payout_channel = 'CASH'\n  WHERE p.deleted_at IS NULL AND p.total_paid_cents <> 0 AND p.settlement_date BETWEEN a.drawer_reset AND a.date_to\n    AND p.period_start < a.drawer_reset GROUP BY p.membership_id\n), members AS (\n  SELECT m.id, MIN(a.date_from, COALESCE(prior.from_date, a.date_from)) AS from_date, a.date_to\n  FROM params a JOIN store_memberships m ON m.store_id = a.store_id LEFT JOIN prior ON prior.membership_id = m.id\n  WHERE m.role <> 'OWNER' AND (a.personal_id IS NULL OR m.id = a.personal_id) AND EXISTS (\n    SELECT 1 FROM work_records w WHERE w.store_id = a.store_id AND w.employee_membership_id = m.id\n      AND w.status = 'CONFIRMED' AND w.deleted_at IS NULL\n      AND w.business_date BETWEEN MIN(a.date_from, COALESCE(prior.from_date, a.date_from)) AND a.date_to\n  )\n), periods AS (\n  SELECT p.membership_id, p.period_start, p.period_end, p.id,\n    MAX(p.period_end) OVER (PARTITION BY p.membership_id ORDER BY p.period_start, p.period_end, p.id\n      ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS earlier_end\n  FROM members m JOIN payroll_settlements p ON p.membership_id = m.id\n  JOIN payroll_settlement_confirmations c ON c.payroll_settlement_id = p.id AND c.amount_based = 1\n  JOIN params a ON a.store_id = p.store_id WHERE p.deleted_at IS NULL \n), islands AS (\n  SELECT membership_id, period_start, period_end,\n    SUM(CASE WHEN earlier_end >= period_start THEN 0 ELSE 1 END)\n      OVER (PARTITION BY membership_id ORDER BY period_start, period_end, id ROWS UNBOUNDED PRECEDING) AS group_no\n  FROM periods\n), connected AS (\n  SELECT membership_id, MIN(period_start) AS from_date, MAX(period_end) AS to_date FROM islands GROUP BY membership_id, group_no\n), ranges AS (\n  SELECT m.id, MIN(m.from_date, COALESCE(MIN(c.from_date), m.from_date)) AS from_date,\n    MAX(m.date_to, COALESCE(MAX(c.to_date), m.date_to)) AS to_date\n  FROM members m LEFT JOIN connected c ON c.membership_id = m.id AND c.to_date >= m.from_date AND c.from_date <= m.date_to\n  GROUP BY m.id, m.from_date, m.date_to\n)\n      SELECT p.membership_id AS membershipId, p.id, p.version, p.period_start, p.period_end, p.payment_scope, p.amount_type, p.settlement_date,\n        c.payroll_settlement_id, c.created_at AS confirmation_created_at, c.payout_channel, c.amount_based, c.daily_cash_only, c.from_cash_handoff,\n        CAST(p.total_paid_cents AS TEXT) AS __total_paid_cents, CAST(c.deduction_cents AS TEXT) AS __deduction_cents, CAST(c.unsettled_cents AS TEXT) AS __unsettled_cents\n      FROM params a JOIN payroll_settlements p ON p.store_id = a.store_id JOIN ranges r ON r.id = p.membership_id\n      LEFT JOIN payroll_settlement_confirmations c ON c.payroll_settlement_id = p.id\n      WHERE p.deleted_at IS NULL AND p.period_start <= r.to_date AND p.period_end >= r.from_date \n      ORDER BY p.created_at, p.id\n;\nSELECT CAST(SUM(cash_service_cents / 4294967296) AS TEXT) AS receiptsHigh, CAST(SUM(cash_service_cents % 4294967296) AS TEXT) AS receiptsLow FROM work_records\n      WHERE store_id = ? AND business_date BETWEEN ? AND ? AND status = 'CONFIRMED' AND deleted_at IS NULL\n;\nSELECT CAST(SUM(cash_cents / 4294967296) AS TEXT) AS receiptsHigh, CAST(SUM(cash_cents % 4294967296) AS TEXT) AS receiptsLow FROM gift_card_sales\n      WHERE store_id = ? AND business_date BETWEEN ? AND ? AND deleted_at IS NULL\n;\nSELECT r.business_date, CAST(SUM(r.cash_tip_cents / 4294967296) AS TEXT) AS tipsHigh, CAST(SUM(r.cash_tip_cents % 4294967296) AS TEXT) AS tipsLow FROM work_records r\n      JOIN store_memberships m ON m.id = r.employee_membership_id\n      WHERE r.store_id = ? AND r.business_date BETWEEN ? AND ? AND r.status = 'CONFIRMED' AND r.deleted_at IS NULL\n        AND r.cash_tip_cents > 0 AND m.role <> 'OWNER' GROUP BY r.business_date, r.employee_membership_id\n;\nSELECT c.id, c.membership_id, c.business_date, c.settled_at, c.daily_settlement_enabled,\n        m.display_name, CAST(c.cash_acquired_service_wage_cents AS TEXT) AS __cash_acquired_service_wage_cents, CAST(c.additional_service_wage_paid_cents AS TEXT) AS __additional_service_wage_paid_cents, CAST(c.non_cash_tip_paid_cents AS TEXT) AS __non_cash_tip_paid_cents\n      FROM daily_cash_settlements c JOIN store_memberships m ON m.id = c.membership_id\n      WHERE c.store_id = ? AND c.business_date BETWEEN ? AND ? AND c.status = 'SETTLED' AND c.deleted_at IS NULL AND m.role = 'EMPLOYEE'\n;\nSELECT p.id, p.membership_id, p.settlement_date, p.period_start, p.period_end, m.display_name,\n        CAST(p.total_paid_cents AS TEXT) AS __total_paid_cents\n      FROM payroll_settlements p JOIN payroll_settlement_confirmations c ON c.payroll_settlement_id = p.id\n      JOIN store_memberships m ON m.id = p.membership_id\n      WHERE p.store_id = ? AND p.settlement_date BETWEEN ? AND ? AND p.deleted_at IS NULL AND c.payout_channel = 'CASH' AND ?\n;\nSELECT r.id, r.business_date, r.handoff_paid_business_date, r.handoff_recipient_membership_id, m.display_name,\n        CAST(r.handoff_amount_cents AS TEXT) AS __handoff_amount_cents\n      FROM work_records r LEFT JOIN store_memberships m ON m.id = r.handoff_recipient_membership_id\n      WHERE r.store_id = ? AND r.handoff_from_drawer = 1 AND r.status = 'CONFIRMED' AND r.deleted_at IS NULL\n        AND r.handoff_paid_business_date IS NOT NULL AND\n        (r.handoff_paid_business_date BETWEEN ? AND ? OR r.business_date BETWEEN ? AND ?)",
+   [
+    {
+     "success": true,
+     "results": [
+      {
+       "1": 1
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-0000000000a1",
+       "version": 1,
+       "timezone": "UTC",
+       "automatic_dispatch_enabled": 1,
+       "dispatch_rule_id": "FULL_TIME_PART_TIME_ROTATION",
+       "next_gift_card_serial_number": 1001,
+       "payroll_payout_rules": "[{\"effectiveFrom\":\"1970-01-01\",\"rules\":{\"CASH_SERVICE\":{\"cashTiming\":\"DAILY\",\"checkBps\":0},\"CASH_TIP\":{\"cashTiming\":\"DIRECT\",\"checkBps\":0},\"NON_CASH_SERVICE\":{\"cashTiming\":\"PERIOD\",\"checkBps\":10000},\"NON_CASH_TIP\":{\"cashTiming\":\"PERIOD\",\"checkBps\":10000}}}]",
+       "cash_settlement_enabled": 1,
+       "cash_settlement_cycle": "WEEKLY",
+       "cash_reset_weekday": 1,
+       "cash_reset_month_day": 1,
+       "weekly_dispatch_effective_from": null,
+       "__cash_reset_amount_cents": "0",
+       "closing_id": null
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": null
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-000000000005",
+       "version": 2,
+       "ranked_at": null,
+       "ranking_explanation": null,
+       "weekly_dispatch_applied_at": null
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-000000000006",
+       "board_id": "00000000-0000-4000-8000-000000000005",
+       "store_id": "00000000-0000-4000-8000-0000000000a1",
+       "membership_id": "00000000-0000-4000-8000-0000000000b1",
+       "position": "100000000010000000000",
+       "is_hidden": 0,
+       "added_by": "00000000-0000-4000-8000-0000000000d1",
+       "version": 1,
+       "created_at": "1970-01-01T00:00:00.000Z",
+       "updated_at": "1970-01-01T00:00:00.000Z",
+       "memberName": "Therapist",
+       "memberRole": "EMPLOYEE",
+       "memberProvider": 1,
+       "memberEmploymentType": "FULL_TIME",
+       "memberStatus": "ACTIVE",
+       "memberDailyMode": 0
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "paidHigh": null,
+       "paidLow": null
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "revision": 3
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-000000000002",
+       "store_id": "00000000-0000-4000-8000-0000000000a1",
+       "employee_membership_id": "00000000-0000-4000-8000-0000000000b1",
+       "business_date": "1970-01-01",
+       "store_timezone_snapshot": "UTC",
+       "business_cutoff_snapshot": "04:00",
+       "start_at": "1970-01-01T00:00:00.000Z",
+       "end_at": "1970-01-01T01:00:00.000Z",
+       "actual_duration_minutes": 60,
+       "status": "CONFIRMED",
+       "main_service_amount_cents": 5000,
+       "addon_total_cents": 0,
+       "gross_fee_base_cents": 5000,
+       "discount_total_cents": 0,
+       "discounted_fee_performance_cents": 5000,
+       "cash_service_cents": 5000,
+       "card_service_cents": 0,
+       "cash_tip_cents": 1000,
+       "card_tip_cents": 0,
+       "total_tip_cents": 1000,
+       "actual_service_collected_cents": 5000,
+       "customer_total_paid_cents": 6000,
+       "payment_difference_cents": 0,
+       "main_service_wage_cents": 3250,
+       "addon_wage_cents": 0,
+       "total_large_fee_wage_cents": 3250,
+       "employee_total_income_cents": 4250,
+       "cash_allocated_service_wage_cents": 3250,
+       "cash_acquired_service_wage_cents": 3250,
+       "cash_wage_shortfall_cents": 0,
+       "tip_settled_manual_flag": 0,
+       "large_fee_settled_manual_flag": 0,
+       "note": "",
+       "version": 4,
+       "deleted_at": null,
+       "deleted_by": null,
+       "delete_reason": null,
+       "created_by": "00000000-0000-4000-8000-0000000000d1",
+       "updated_by": "00000000-0000-4000-8000-0000000000d1",
+       "created_at": "1970-01-01T00:00:00.000Z",
+       "updated_at": "1970-01-01T00:00:00.000Z",
+       "manual_price_flag": 0,
+       "automatic_discount_suppressed": 0,
+       "gift_card_serial_number": null,
+       "gift_card_service_cents": 0,
+       "gift_card_tip_cents": 0,
+       "is_highlighted": 0,
+       "is_dispatch_excluded": 0,
+       "gift_card_is_online": 0,
+       "customer_type": null,
+       "handoff_recipient_membership_id": null,
+       "handoff_amount_cents": null,
+       "handoff_paid_business_date": null,
+       "handoff_from_drawer": null,
+       "__main_service_amount_cents": "5000",
+       "__addon_total_cents": "0",
+       "__gross_fee_base_cents": "5000",
+       "__discount_total_cents": "0",
+       "__discounted_fee_performance_cents": "5000",
+       "__cash_service_cents": "5000",
+       "__card_service_cents": "0",
+       "__gift_card_service_cents": "0",
+       "__cash_tip_cents": "1000",
+       "__card_tip_cents": "0",
+       "__gift_card_tip_cents": "0",
+       "__total_tip_cents": "1000",
+       "__actual_service_collected_cents": "5000",
+       "__customer_total_paid_cents": "6000",
+       "__payment_difference_cents": "0",
+       "__main_service_wage_cents": "3250",
+       "__addon_wage_cents": "0",
+       "__total_large_fee_wage_cents": "3250",
+       "__employee_total_income_cents": "4250",
+       "__cash_allocated_service_wage_cents": "3250",
+       "__cash_acquired_service_wage_cents": "3250",
+       "__cash_wage_shortfall_cents": "0",
+       "__handoff_amount_cents": null,
+       "employeeRole": "EMPLOYEE"
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-000000000003",
+       "work_record_id": "00000000-0000-4000-8000-000000000002",
+       "source_service_item_id": null,
+       "is_custom": 1,
+       "name": "Warm-up",
+       "short_name": "WU",
+       "amount_cents": 5000,
+       "duration_minutes": 60,
+       "commission_bps": 6500,
+       "commission_source": "EMPLOYEE_DEFAULT",
+       "wage_cents": 3250,
+       "automatic_discount_amount_cents": null,
+       "automatic_discount_rate_bps": null,
+       "source_service_price_option_id": null,
+       "price_option_label": null,
+       "catalog_price_cents": null,
+       "__amount_cents": "5000",
+       "__wage_cents": "3250",
+       "__automatic_discount_amount_cents": null,
+       "__catalog_price_cents": null
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "id": "00000000-0000-4000-8000-000000000010",
+       "work_record_id": "00000000-0000-4000-8000-000000000002",
+       "cash_service_cents": 5000,
+       "card_service_cents": 0,
+       "cash_tip_cents": 1000,
+       "card_tip_cents": 0,
+       "confirmed_at": "1970-01-01T00:00:00.000Z",
+       "confirmed_by": "00000000-0000-4000-8000-0000000000d1",
+       "version": 1,
+       "created_at": "1970-01-01T00:00:00.000Z",
+       "updated_at": "1970-01-01T00:00:00.000Z",
+       "gift_card_serial_number": null,
+       "gift_card_service_cents": 0,
+       "gift_card_tip_cents": 0,
+       "gift_card_is_online": 0,
+       "__cash_service_cents": "5000",
+       "__card_service_cents": "0",
+       "__gift_card_service_cents": "0",
+       "__cash_tip_cents": "1000",
+       "__card_tip_cents": "0",
+       "__gift_card_tip_cents": "0"
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "membershipId": "00000000-0000-4000-8000-0000000000b1",
+       "id": "00000000-0000-4000-8000-000000000002",
+       "updated_at": "1970-01-01T00:00:00.000Z",
+       "business_date": "1970-01-01",
+       "displayName": "Therapist",
+       "role": "EMPLOYEE",
+       "memberDailyMode": 0,
+       "__cash_allocated_service_wage_cents": "3250",
+       "__total_large_fee_wage_cents": "3250",
+       "__cash_service_cents": "5000",
+       "__card_service_cents": "0",
+       "__gift_card_service_cents": "0",
+       "__cash_tip_cents": "1000",
+       "__card_tip_cents": "0",
+       "__gift_card_tip_cents": "0"
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "receiptsHigh": "0",
+       "receiptsLow": "5000"
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "receiptsHigh": null,
+       "receiptsLow": null
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "business_date": "1970-01-01",
+       "tipsHigh": "0",
+       "tipsLow": "1000"
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    }
+   ]
+  ],
+  [
+   "batch\n\n    SELECT u.id AS actorId, u.firebase_uid AS firebaseUid, u.status AS userStatus,\n      a.id, a.role, a.isServiceProvider, a.timezone, a.businessCutoffLocal\n    FROM users u LEFT JOIN (\n      SELECT m.user_id AS userId, m.id, m.role, m.is_service_provider AS isServiceProvider,\n        s.timezone, s.business_cutoff_local AS businessCutoffLocal\n      FROM store_memberships m JOIN users u ON u.id = m.user_id JOIN stores s ON s.id = m.store_id\n      WHERE s.id = ?1 AND u.firebase_uid = ?2 AND u.status = 'ACTIVE' AND m.status = 'ACTIVE' AND m.deleted_at IS NULL\n  AND s.status = 'ACTIVE' AND s.deleted_at IS NULL\n    ) a ON a.userId = u.id\n    WHERE u.firebase_uid = ?2\n  \n;\nSELECT COALESCE((SELECT revision FROM realtime_store_heads WHERE store_id = ?), 0) AS revision",
+   [
+    {
+     "success": true,
+     "results": [
+      {
+       "actorId": "00000000-0000-4000-8000-0000000000d1",
+       "firebaseUid": "startup-warmup",
+       "userStatus": "ACTIVE",
+       "id": "00000000-0000-4000-8000-0000000000c1",
+       "role": "OWNER",
+       "isServiceProvider": 1,
+       "timezone": "UTC",
+       "businessCutoffLocal": "04:00"
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    },
+    {
+     "success": true,
+     "results": [
+      {
+       "revision": 3
+      }
+     ],
+     "meta": {
+      "changes": 0,
+      "last_row_id": 4,
+      "changed_db": false
+     }
+    }
+   ]
+  ]
+ ]
+}

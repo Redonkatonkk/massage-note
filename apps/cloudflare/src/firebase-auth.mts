@@ -137,6 +137,12 @@ export async function revokeRefreshTokens(uid: string, account: ServiceAccount):
   if (!result.localId) throw new Error("Revoking refresh tokens returned no user");
 }
 
+/** `deleteUser(uid)`: removes the Firebase account, so its sessions fail verification and the phone number signs up afresh. */
+export async function deleteUser(uid: string, account: ServiceAccount): Promise<void> {
+  const response = await identityToolkit("/accounts:delete", { localId: uid }, account);
+  if (!response.ok) throw new Error(`Deleting the Firebase user failed with HTTP ${response.status}`);
+}
+
 /** The JWT part of the check: what firebase-admin's FirebaseTokenVerifier and jsonwebtoken verify. */
 export async function verifyFirebaseJwt(token: string, projectId: string, kind: FirebaseJwtKind): Promise<FirebaseClaims> {
   const { name, certificates: certificateUrl, issuer, expired } = FIREBASE_JWT[kind];

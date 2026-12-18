@@ -2,6 +2,7 @@ import { jsonSafeInteger } from "../../api/src/common/json-money.ts";
 import { isD1DailyQuotaError, nextD1QuotaReset } from "./d1-quota.mts";
 import { trustedDeviceInstant } from "../../api/src/common/device-clock.ts";
 import { isTimeZone } from "../../../packages/domain/src/zoned-time.ts";
+import { nativeClientHeader, parseNativeClient, type NativeClient } from "../../api/src/auth/native-client.ts";
 import type { FirebaseIdentity } from "./auth-processor.ts";
 
 const bodyLimit = 100 * 1024;
@@ -62,6 +63,11 @@ export interface TrustedWorkBot {
 }
 
 export type ApiHandler = (context: ApiContext) => Response | Promise<Response>;
+
+/** The native App a request names with `X-Massage-Note-Client: ios/x.y.z`; `undefined` (a web request) when missing or malformed. */
+export function nativeClient(request: Request): NativeClient | undefined {
+  return parseNativeClient(request.headers.get(nativeClientHeader));
+}
 
 export function readDeviceTime(request: Request) {
   const timezone = request.headers.get("X-Device-Timezone");

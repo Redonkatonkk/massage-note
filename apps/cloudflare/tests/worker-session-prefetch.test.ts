@@ -112,6 +112,26 @@ describe("session verification overlaps the rate limiter", () => {
   });
 });
 
+describe("native App sessions", () => {
+  it("prefetch the bearer session, never the cookie, with one verification and no D1 read", async () => {
+    handled.verify = true;
+    const verified: string[] = [];
+    const env = {
+      DB: new Proxy({}, { get: () => { throw new Error("D1 must not be read"); } }),
+      RATE_LIMIT: { getByName: () => ({ fetch: async () => new Response(null, { status: 204 }) }) },
+      AUTH_PROCESSOR: { getByName: () => ({ fetch: async (_url: string, init: { body: string }) => {
+        verified.push((JSON.parse(init.body) as { value: string }).value);
+        return Response.json({ uid: "owner" });
+      } }) },
+    } as unknown as Env;
+    const response = await worker.fetch(new Request(`${origin}/api/v1/stores/${store}/work-records`, { method: "POST", headers: {
+      "X-Massage-Note-Client": "ios/1.0.0", Authorization: "Bearer app-session", Cookie: "massage_note_session=session-cookie",
+    } }), env);
+    expect(response.status).toBe(200);
+    expect(verified).toEqual(["app-session"]);
+  });
+});
+
 describe("the internal unchanged marker", () => {
   it("skips the realtime wake-up and never reaches the client", async () => {
     handled.verify = true;

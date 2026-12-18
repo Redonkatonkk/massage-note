@@ -2,7 +2,9 @@ import process from "node:process";
 import { hashPassword, verifyPassword } from "../../api/src/auth/password-digest.ts";
 import { ApiHttpError, apiError, apiResponse } from "./api-http.mts";
 import { isFirebaseCredentialRejection } from "../../api/src/auth/firebase-errors.ts";
-import { createCustomToken, createSessionCookie, revokeRefreshTokens, verifyIdToken, verifySessionCookie, type ServiceAccount } from "./firebase-auth.mts";
+import {
+  createCustomToken, createSessionCookie, deleteUser, revokeRefreshTokens, verifyIdToken, verifySessionCookie, type ServiceAccount,
+} from "./firebase-auth.mts";
 
 export const SESSION_AGE_SECONDS = 14 * 24 * 60 * 60;
 /**
@@ -77,7 +79,8 @@ export class AuthProcessor {
       const { value, digest } = await request.json<{ value: string; digest?: string }>();
       if (pathname === "/hash") return apiResponse({ digest: await hashPassword(value) }, 200);
       if (pathname === "/compare") return apiResponse({ valid: await verifyPassword(value, digest ?? "") }, 200);
-      if (pathname !== "/verify-session" && pathname !== "/revoke" && pathname !== "/create-session" && pathname !== "/custom-token") {
+      if (pathname !== "/verify-session" && pathname !== "/revoke" && pathname !== "/create-session" && pathname !== "/custom-token"
+        && pathname !== "/delete-user") {
         throw new ApiHttpError(404, "HTTP_404", "没有找到请求的内容");
       }
       // WebCrypto (firebase-auth.mts) instead of the Firebase Admin SDK, whose loading alone took more than the Workers
@@ -95,6 +98,14 @@ export class AuthProcessor {
       if (pathname === "/custom-token") {
         try { return apiResponse({ customToken: await createCustomToken(value, account) }, 200); }
         catch { throw new ApiHttpError(503, "PASSWORD_LOGIN_UNAVAILABLE", "密码登录暂时不可用，请改用验证码登录"); }
+      }
+      if (pathname === "/delete-user") {
+        // `value` is the Firebase uid of an account `DELETE /me` already removed from D1. Revoke first so an old session
+        // stops even if the deletion fails; the deletion is still attempted when the revocation fails.
+        const revoked = await revokeRefreshTokens(value, account).then(() => true, () => false);
+        try { await deleteUser(value, account); }
+        catch { throw new ApiHttpError(503, "FIREBASE_USER_DELETE_FAILED", "登录账号暂时无法删除"); }
+        return apiResponse({ deleted: true, revoked }, 200);
       }
       const verify = async (): Promise<FirebaseIdentity> => {
         const claims = await verifySessionCookie(value, account).catch((error: unknown) => {

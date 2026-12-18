@@ -175,7 +175,8 @@ describe("scoped GETs read the scope and the data in one round trip", () => {
     expect(list.hops).toEqual(["batch(2)"]);
     const detail = call("owner");
     expect(await outcome(getStore(detail.context))).toMatchObject({ status: 200, body: { id: store, ownerMembership: { id: ownerMember } } });
-    expect(detail.hops).toEqual(["batch(2)"]);
+    // The account, the details and the store's realtime revision.
+    expect(detail.hops).toEqual(["batch(3)"]);
     expect(await outcome(getStore(call("nobody", { params: { storeId: "bad" } }).context))).toEqual({ status: 401, code: "ACCOUNT_NOT_INITIALIZED" });
     expect(await outcome(getStore(call("outsider", { params: { storeId: "bad" } }).context))).toMatchObject({ status: 400 });
     expect(await outcome(getStore(call("outsider").context))).toEqual({ status: 403, code: "ACTIVE_MEMBERSHIP_REQUIRED" });

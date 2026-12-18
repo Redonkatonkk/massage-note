@@ -11,8 +11,8 @@ import { auditMutation, auditRowChange } from "./audit-d1.mts";
 import { ensureBoardMembership, requireOpenDay } from "./board-d1.mts";
 import { cashSettlementMoney } from "./cash-settlement-values.mts";
 import { camelize, moneyProjection } from "./d1-values.mts";
-import { assertOneChanged, commandVersionFrom, commandVersionStatement, executeStoreCommand } from "./store-command.mts";
-import { activeMembershipRequired, confirmStoreScope, currentStoreScope, type StoreScope } from "./store-scope.mts";
+import { assertOneChanged, executeScopedStoreCommand } from "./store-command.mts";
+import { activeMembershipRequired, confirmStoreScope, type StoreScope } from "./store-scope.mts";
 import { closedWorkDay, insertWorkRow, prepareWorkRecordCreate } from "./work-record-create.mts";
 import { catalogIds, guardProvider, priceEditedRecord, readEditPricing, requireProvider } from "./work-record-edit-pricing.mts";
 import {
@@ -185,18 +185,25 @@ export async function createDetailedWorkRecord(context: ApiContext) {
 }
 
 async function editWorkRecord(context: ApiContext, id: string, command: EditCommand, kind: "update" | "save" | "detailed", payload: object) {
-  const scope = await currentStoreScope(context);
   const { database } = context;
   const { details, payment } = command;
   const route = kind === "detailed" ? "work-records/detailed" : kind === "save" ? "work-records/:recordId/save" : "work-records/:recordId";
-  const selection = { sql: "SELECT * FROM work_records WHERE store_id = ? AND id = ?", args: [scope.storeId, id], order: "r.id" };
+  const selection = (storeId: string) => ({ sql: "SELECT * FROM work_records WHERE store_id = ? AND id = ?", args: [storeId, id], order: "r.id" });
   const transactionId = crypto.randomUUID();
   const versionScope = `work-record:${id}`;
   let workDates: string[] = [];
   let postingDate: string | null = null;
 
-  return executeStoreCommand(context, scope, route, kind === "detailed" ? payload : { recordId: id, input: payload },
-    kind === "detailed" ? 201 : 200, async now => {
+  return executeScopedStoreCommand(context, {
+    route, status: kind === "detailed" ? 201 : 200, httpStatus: kind === "update" ? 200 : 201,
+    payload: () => kind === "detailed" ? payload : { recordId: id, input: payload },
+    // An edit reads its record and command version in the scope's own batch: every commit under work-record:<id> also
+    // moves the record version that the UPDATE below guards. A detailed create's scope holds the UUID generated for this
+    // request, so its version is 0 and it reads nothing ahead.
+    ...(command.create ? {} : {
+      versionScope: () => versionScope, reads: (storeId: string) => workRecordQueries(database, selection(storeId)),
+    }),
+    prepare: async (scope, _input, now, reads) => {
       // A detailed create's pricing reads depend only on its input, so they run alongside the create's own reads. They are
       // used only when the created record asks for exactly the same reads, and their errors surface where they always did.
       let ahead: { key: string; result: Promise<Settled<EditPricing>> } | null = null;
@@ -210,15 +217,8 @@ async function editWorkRecord(context: ApiContext, id: string, command: EditComm
         }
       }
       const created = command.create ? await prepareWorkRecordCreate(context, scope, command.create, id, now, transactionId) : null;
-      // The command version is read with the record: every commit under work-record:<id> also moves the record version
-      // that the UPDATE below guards. A detailed create's scope holds the UUID generated for this request, so it is 0.
-      const results = created ? null : await database.batch<Row>([
-        confirmStoreScope(database, scope), ...workRecordQueries(database, selection), commandVersionStatement(database, versionScope),
-      ]);
-      if (results && !results[0]?.results.length) activeMembershipRequired();
-      const expectedVersion = results ? commandVersionFrom(results[6]!) : 0;
-      const flat = created?.record ?? results?.[1]?.results[0];
-      const record = (created?.body ?? (results && workRecordsFromResults(results.slice(1, 6))[0])) as WorkRecordBody | undefined;
+      const flat = created?.record ?? reads[0]?.results[0];
+      const record = (created?.body ?? (created ? undefined : workRecordsFromResults(reads)[0])) as WorkRecordBody | undefined;
       if (!flat || !record || flat.deleted_at !== null) workRecordNotFound();
       const original = workRecordImage(flat);
       if (original.status === "PLACEHOLDER") throw new ApiHttpError(400, "PLACEHOLDER_READ_ONLY", "占位不包含记工或付款信息，只能删除或恢复");
@@ -344,7 +344,7 @@ async function editWorkRecord(context: ApiContext, id: string, command: EditComm
       ];
       const nextRelations = [serviceRow ? [serviceRow] : [], addonsRows, discountsRows, nextPayment ? [nextPayment] : []];
       return {
-        versionScope, expectedVersion, body,
+        versionScope, ...(created && { expectedVersion: 0 }), body,
         statements: [
           ...(created?.guards ?? []), ...workDates.map(date => requireOpenDay(database, scope.storeId, date)),
           ...inputs.guards, ...extraGuards, ...(targets.length ? [guardPayoutHistory(database, scope.storeId, rules)] : []),
@@ -367,10 +367,11 @@ async function editWorkRecord(context: ApiContext, id: string, command: EditComm
           ...paymentAudit,
         ],
       };
-    }, async code => {
+    },
+    onConflict: async (scope, _input, code) => {
       const allDates = postingDate && !workDates.includes(postingDate) ? [...workDates, postingDate] : workDates;
       const [permission, ...result] = await database.batch<Row>([
-        confirmStoreScope(database, scope), ...workRecordQueries(database, selection),
+        confirmStoreScope(database, scope), ...workRecordQueries(database, selection(scope.storeId)),
         database.prepare(`SELECT business_date FROM business_day_closings WHERE store_id = ? AND status = 'CLOSED'
           AND business_date IN (SELECT value FROM json_each(?))`).bind(scope.storeId, JSON.stringify(allDates)),
       ]);
@@ -384,5 +385,6 @@ async function editWorkRecord(context: ApiContext, id: string, command: EditComm
       if (latest) workVersionConflict(latest);
       if (command.create) throw new ApiHttpError(409, "WORK_RECORD_VERSION_CONFLICT", "店铺、员工或项目设置已经变化，请刷新后重试");
       workRecordNotFound();
-    }, kind === "update" ? 200 : 201);
+    },
+  });
 }

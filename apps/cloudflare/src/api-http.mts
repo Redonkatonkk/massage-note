@@ -1,6 +1,7 @@
 import { jsonSafeInteger } from "../../api/src/common/json-money.ts";
 import { isD1DailyQuotaError, nextD1QuotaReset } from "./d1-quota.mts";
 import { trustedDeviceInstant } from "../../api/src/common/device-clock.ts";
+import { isTimeZone } from "../../../packages/domain/src/zoned-time.ts";
 import type { FirebaseIdentity } from "./auth-processor.ts";
 
 const bodyLimit = 100 * 1024;
@@ -70,8 +71,7 @@ export function readDeviceTime(request: Request) {
   if (!timezone || !instant || !/^\d{4}-\d{2}-\d{2}T/.test(instant)) throw invalid();
   const device = new Date(instant);
   if (!Number.isFinite(device.getTime())) throw invalid();
-  try { new Intl.DateTimeFormat("en", { timeZone: timezone }).format(device); }
-  catch { throw invalid(); }
+  if (!isTimeZone(timezone)) throw invalid();
   return { timezone, now: trustedDeviceInstant(device) };
 }
 

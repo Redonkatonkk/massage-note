@@ -75,6 +75,13 @@ export function createRefreshQueue(refresh: () => Promise<RefreshOutcome>) {
         start().catch(() => undefined);
       });
     },
+    /**
+     * Resolves, never rejects, once the reads running or queued now (and trailing reads requested meanwhile) have
+     * finished; at once when the queue is idle. It requests no read itself.
+     */
+    settled(): Promise<void> {
+      return running ? running.then(() => undefined, () => undefined) : Promise.resolve();
+    },
     dispose() {
       disposed = true; pending = false;
       const waiters = [...reading, ...queued];

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStoreChannel } from "./realtime-client";
 
 class FakeSource extends EventTarget {
@@ -300,7 +300,7 @@ it("runs a change queued just before the page was hidden once a reconnect confir
   expect(second.url).toBe("wss://fixture.test/events?revision=8");
   second.emit({ type: "store.synced", data: { revision: 8 } });
   await vi.advanceTimersByTimeAsync(250);
-  expect(refresh).toHaveBeenCalledWith({ full: false, changes: [{ entityType: "work_record", businessDate: "2026-09-17" }] });
+  expect(refresh).toHaveBeenCalledWith({ full: false, changes: [{ entityType: "work_record", businessDate: "2026-09-17", revision: 8 }] });
   expect(state).toHaveBeenLastCalledWith("已同步");
 });
 
@@ -362,7 +362,7 @@ it("does not seed a client resync for a listener that made its own first read", 
   const source = FakeSource.instances.at(-1)!;
   await vi.advanceTimersByTimeAsync(5_000);
   expect(selfLoaded).not.toHaveBeenCalled();
-  // The server's opening resync still reaches it: the page's own read may predate the head the server read.
+  // Without a baseline the server's opening resync still reaches it: the page's own read may predate the head the server read.
   source.emit("store.changed", { reason: "resync", revision: 1 });
   await vi.advanceTimersByTimeAsync(0);
   expect(selfLoaded).toHaveBeenCalledOnce();
@@ -378,7 +378,7 @@ it("does not seed a client resync for a listener that made its own first read", 
   expect(panelState).toHaveBeenLastCalledWith("已同步");
   source.emit("store.changed", { entityType: "lost_customer", businessDate: "2026-09-17", revision: 2 });
   await vi.advanceTimersByTimeAsync(0);
-  expect(panel).toHaveBeenCalledWith({ full: false, changes: [{ entityType: "lost_customer", businessDate: "2026-09-17" }] });
+  expect(panel).toHaveBeenCalledWith({ full: false, changes: [{ entityType: "lost_customer", businessDate: "2026-09-17", revision: 2 }] });
 
   // Connection loss, the reconnect's verdict and the fallback still apply to it.
   panel.mockClear();
@@ -410,4 +410,171 @@ it("reads the first change after a quiet window at once and starts at most one r
   expect(refresh).toHaveBeenCalledTimes(2);
   await vi.advanceTimersByTimeAsync(250);
   expect(refresh).toHaveBeenCalledTimes(3);
+});
+
+it("does not treat a read that is still running as failed: no 30-second fallback resync for it", async () => {
+  // A board read on a phone (including the wait behind the save's own read) takes well over the one-second tick.
+  const page = vi.fn((_change: { full: boolean }) => new Promise<void>(resolve => setTimeout(resolve, 400)));
+  const lost = vi.fn().mockResolvedValue(undefined);
+  const channel = createStoreChannel("/events", true);
+  cleanups.push(channel.subscribe(page, vi.fn(), { initialRead: false }));
+  cleanups.push(channel.subscribe(lost, vi.fn(), { initialRead: false }));
+  const socket = FakeSocket.instances[0]!;
+  socket.emit({ type: "store.changed", data: { reason: "resync", revision: 10 } });
+  await vi.advanceTimersByTimeAsync(1_000);
+  page.mockClear(); lost.mockClear();
+  for (let i = 0; i < 40; i++) { socket.emit("pong"); await vi.advanceTimersByTimeAsync(1_000); }
+  // More than 30 s after the last fallback mark, a change whose read spans the next tick.
+  await vi.advanceTimersByTimeAsync(800);
+  socket.emit("pong");
+  socket.emit({ type: "store.changed", data: { entityType: "work_record", businessDate: "2026-12-17", revision: 11 } });
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(page.mock.calls.map(([change]) => change.full)).toEqual([false]);
+  expect(lost.mock.calls.map(([change]) => (change as { full: boolean }).full)).toEqual([false]);
+});
+
+it("still runs the 30-second fallback for a listener whose last read failed while the socket stays healthy", async () => {
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  const channel = createStoreChannel("/events", true);
+  cleanups.push(channel.subscribe(refresh, vi.fn(), { initialRead: false }));
+  const socket = FakeSocket.instances[0]!;
+  socket.emit({ type: "store.changed", data: { reason: "resync", revision: 10 } });
+  await vi.advanceTimersByTimeAsync(1_000);
+  refresh.mockClear().mockRejectedValueOnce(new Error("offline"));
+  socket.emit({ type: "store.changed", data: { entityType: "work_record", businessDate: "2026-12-17", revision: 11 } });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(refresh).toHaveBeenCalledOnce();
+  for (let i = 0; i < 31; i++) { socket.emit("pong"); await vi.advanceTimersByTimeAsync(1_000); }
+  expect(refresh).toHaveBeenCalledTimes(2);
+  expect(refresh).toHaveBeenLastCalledWith({ full: true, changes: [] });
+});
+
+describe("opening baseline", () => {
+  function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
+  /** The room's verdict on connect: `store.synced` when the known revision is the head, a resync otherwise. */
+  function roomAnswer(socket: FakeSocket, head: number) {
+    const known = new URL(socket.url).searchParams.get("revision");
+    socket.emit(known !== null && Number(known) === head ? { type: "store.synced", data: { revision: head } }
+      : { type: "store.changed", data: { reason: "resync", revision: head } });
+  }
+  function page(baseline: Promise<number | undefined>) {
+    const channel = createStoreChannel("/events", true);
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    const state = vi.fn();
+    cleanups.push(channel.subscribe(refresh, state, { initialRead: false, baseline }));
+    return { channel, refresh, state };
+  }
+
+  it("connects with the revision the page's first read covers, and an unchanged store is confirmed without a read", async () => {
+    const first = deferred<number | undefined>();
+    const { channel, refresh, state } = page(first.promise);
+    // A list that subscribes while the page's read runs does not connect early.
+    const child = vi.fn().mockResolvedValue(undefined);
+    cleanups.push(channel.subscribe(child, vi.fn(), { initialRead: false }));
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(FakeSocket.instances).toHaveLength(0);
+    first.resolve(41);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeSocket.instances[0]!.url).toBe("wss://fixture.test/events?revision=41");
+    roomAnswer(FakeSocket.instances[0]!, 41);
+    for (let i = 0; i < 35; i++) { FakeSocket.instances[0]!.emit("pong"); await vi.advanceTimersByTimeAsync(1_000); }
+    expect(refresh).not.toHaveBeenCalled();
+    expect(child).not.toHaveBeenCalled();
+    expect(state).toHaveBeenLastCalledWith("已同步");
+    FakeSocket.instances[0]!.emit({ type: "store.changed", data: { entityType: "work_record", businessDate: "2026-12-17", revision: 42 } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refresh).toHaveBeenCalledWith({ full: false, changes: [{ entityType: "work_record", businessDate: "2026-12-17", revision: 42 }] });
+  });
+
+  it("never misses a commit made after the page's read: the newer head is answered with a resync", async () => {
+    const { refresh } = page(Promise.resolve(41));
+    await vi.advanceTimersByTimeAsync(0);
+    roomAnswer(FakeSocket.instances[0]!, 42);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refresh).toHaveBeenCalledWith({ full: true, changes: [] });
+  });
+
+  it.each([
+    ["no revision (the NAS)", () => Promise.resolve(undefined)],
+    ["a failed read", () => Promise.reject(new Error("offline"))],
+  ])("connects without a revision after %s and reads on the server's resync, as before", async (_label, baseline) => {
+    const { refresh } = page(baseline());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeSocket.instances[0]!.url).toBe("wss://fixture.test/events");
+    roomAnswer(FakeSocket.instances[0]!, 7);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refresh).toHaveBeenCalledWith({ full: true, changes: [] });
+  });
+
+  it("connects without a revision once the wait is over, and visibility changes do not connect early", async () => {
+    const { refresh } = page(new Promise(() => undefined));
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(FakeSocket.instances).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1_100);
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(FakeSocket.instances[0]!.url).toBe("wss://fixture.test/events");
+    roomAnswer(FakeSocket.instances[0]!, 3);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refresh).toHaveBeenCalledWith({ full: true, changes: [] });
+  });
+
+  it("still gives a subscriber that wants its own initial read that read while the connection waits", async () => {
+    const first = deferred<number | undefined>();
+    const { channel } = page(first.promise);
+    const panel = vi.fn().mockResolvedValue(undefined);
+    cleanups.push(channel.subscribe(panel, vi.fn()));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(panel).toHaveBeenCalledWith({ full: true, changes: [] });
+    expect(FakeSocket.instances).toHaveLength(0);
+    first.resolve(3);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeSocket.instances[0]!.url).toBe("wss://fixture.test/events?revision=3");
+  });
+
+  it("keeps the baseline for a page that is hidden while it loads, and resyncs if the store changed meanwhile", async () => {
+    doc.visibilityState = "hidden";
+    const { refresh, state } = page(Promise.resolve(7));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(FakeSocket.instances).toHaveLength(0);
+    doc.visibilityState = "visible";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    expect(FakeSocket.instances[0]!.url).toBe("wss://fixture.test/events?revision=7");
+    roomAnswer(FakeSocket.instances[0]!, 7);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(state).toHaveBeenLastCalledWith("已同步");
+    cleanups.splice(0).forEach(fn => fn());
+
+    doc.visibilityState = "hidden";
+    const changed = page(Promise.resolve(7));
+    await vi.advanceTimersByTimeAsync(60_000);
+    doc.visibilityState = "visible";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    roomAnswer(FakeSocket.instances.at(-1)!, 9);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(changed.refresh).toHaveBeenCalledWith({ full: true, changes: [] });
+  });
+
+  it("falls back to SSE with the same baseline and is still confirmed", async () => {
+    const { refresh } = page(Promise.resolve(41));
+    await vi.advanceTimersByTimeAsync(0);
+    FakeSocket.instances[0]!.close();
+    await vi.advanceTimersByTimeAsync(1_000);
+    const sse = FakeSource.instances.at(-1)!;
+    expect(sse.url).toBe("https://fixture.test/events?revision=41");
+    sse.emit("store.synced", { revision: 41 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it("is ignored when the subscriber does not open the channel", async () => {
+    const opener = subscribe(undefined, true);
+    const socket = FakeSocket.instances[0]!;
+    expect(socket.url).toBe("wss://fixture.test/events");
+    const late = vi.fn().mockResolvedValue(undefined);
+    cleanups.push(opener.channel.subscribe(late, vi.fn(), { initialRead: false, baseline: Promise.resolve(99) }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
 });

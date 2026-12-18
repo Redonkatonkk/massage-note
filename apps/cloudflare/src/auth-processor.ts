@@ -2,6 +2,7 @@ import process from "node:process";
 import { hashPassword, verifyPassword } from "../../api/src/auth/password-digest.ts";
 import { ApiHttpError, apiError, apiResponse } from "./api-http.mts";
 import { isFirebaseCredentialRejection } from "../../api/src/auth/firebase-errors.ts";
+import { createCustomToken, createSessionCookie, revokeRefreshTokens, verifyIdToken, verifySessionCookie, type ServiceAccount } from "./firebase-auth.mts";
 
 export const SESSION_AGE_SECONDS = 14 * 24 * 60 * 60;
 /**
@@ -41,15 +42,13 @@ export class AuthProcessor {
     this.env = env;
   }
 
-  private async admin() {
+  private serviceAccount(): ServiceAccount {
     const { FIREBASE_PROJECT_ID: projectId, FIREBASE_CLIENT_EMAIL: clientEmail, FIREBASE_PRIVATE_KEY: key } = this.env;
-    // The Firebase Admin SDK lets its emulator accept unsigned credentials.
-    // This class is used for production sessions and never enables that mode.
+    // The Firebase Auth emulator accepts unsigned credentials; production sessions never use it.
     if (!projectId || !clientEmail || !key || this.env.FIREBASE_AUTH_EMULATOR_HOST || process.env.FIREBASE_AUTH_EMULATOR_HOST) {
       throw new ApiHttpError(503, "FIREBASE_NOT_CONFIGURED", "手机登录尚未配置，请联系系统管理员");
     }
-    const { serviceAccountAuth } = await import("../../api/src/auth/firebase-credential.ts");
-    return serviceAccountAuth({ projectId, clientEmail, privateKey: key.replace(/\\n/g, "\n") }, "massage-note-worker-auth");
+    return { projectId, clientEmail, privateKey: key.replace(/\\n/g, "\n") };
   }
 
   private verifiedSession(cookie: string, verify: () => Promise<FirebaseIdentity>): Promise<FirebaseIdentity> {
@@ -78,39 +77,41 @@ export class AuthProcessor {
       const { value, digest } = await request.json<{ value: string; digest?: string }>();
       if (pathname === "/hash") return apiResponse({ digest: await hashPassword(value) }, 200);
       if (pathname === "/compare") return apiResponse({ valid: await verifyPassword(value, digest ?? "") }, 200);
-      const auth = await this.admin();
+      if (pathname !== "/verify-session" && pathname !== "/revoke" && pathname !== "/create-session" && pathname !== "/custom-token") {
+        throw new ApiHttpError(404, "HTTP_404", "没有找到请求的内容");
+      }
+      // WebCrypto (firebase-auth.mts) instead of the Firebase Admin SDK, whose loading alone took more than the Workers
+      // Free plan's 10 ms of CPU on a fresh isolate.
+      const account = this.serviceAccount();
       if (pathname === "/create-session") {
         try {
-          const claims = await auth.verifyIdToken(value, true);
-          const cookie = await auth.createSessionCookie(value, { expiresIn: SESSION_AGE_SECONDS * 1000 });
+          const claims = await verifyIdToken(value, account);
+          const cookie = await createSessionCookie(value, SESSION_AGE_SECONDS * 1000, account);
           return apiResponse({ cookie, identity: { uid: claims.uid, phone: claims.phone_number } }, 200);
         } catch {
           throw new ApiHttpError(401, "INVALID_FIREBASE_TOKEN", "验证码登录已失效，请重新登录");
         }
       }
       if (pathname === "/custom-token") {
-        try { return apiResponse({ customToken: await auth.createCustomToken(value) }, 200); }
+        try { return apiResponse({ customToken: await createCustomToken(value, account) }, 200); }
         catch { throw new ApiHttpError(503, "PASSWORD_LOGIN_UNAVAILABLE", "密码登录暂时不可用，请改用验证码登录"); }
       }
-      if (pathname === "/verify-session" || pathname === "/revoke") {
-        const verify = async (): Promise<FirebaseIdentity> => {
-          const claims = await auth.verifySessionCookie(value, true).catch((error: unknown) => {
-            if (isFirebaseCredentialRejection(error)) throw new ApiHttpError(401, "INVALID_SESSION", "登录已过期，请重新登录");
-            throw new ApiHttpError(503, "AUTH_UNAVAILABLE", "登录服务暂时不可用，请稍后重试");
-          });
-          return { uid: claims.uid, phone: claims.phone_number, authTime: claims.auth_time, expiresAt: claims.exp };
-        };
-        if (pathname === "/revoke") {
-          this.sessions.delete(value);
-          const identity = await verify();
-          await auth.revokeRefreshTokens(identity.uid);
-          // A verification that started before the revocation must not stay cached after it.
-          this.sessions.delete(value);
-          return apiResponse(identity, 200);
-        }
-        return apiResponse(await this.verifiedSession(value, verify), 200);
+      const verify = async (): Promise<FirebaseIdentity> => {
+        const claims = await verifySessionCookie(value, account).catch((error: unknown) => {
+          if (isFirebaseCredentialRejection(error)) throw new ApiHttpError(401, "INVALID_SESSION", "登录已过期，请重新登录");
+          throw new ApiHttpError(503, "AUTH_UNAVAILABLE", "登录服务暂时不可用，请稍后重试");
+        });
+        return { uid: claims.uid, phone: claims.phone_number, authTime: claims.auth_time, expiresAt: claims.exp };
+      };
+      if (pathname === "/revoke") {
+        this.sessions.delete(value);
+        const identity = await verify();
+        await revokeRefreshTokens(identity.uid, account);
+        // A verification that started before the revocation must not stay cached after it.
+        this.sessions.delete(value);
+        return apiResponse(identity, 200);
       }
-      throw new ApiHttpError(404, "HTTP_404", "没有找到请求的内容");
+      return apiResponse(await this.verifiedSession(value, verify), 200);
     } catch (error) {
       return apiError(error, "auth-processor");
     }

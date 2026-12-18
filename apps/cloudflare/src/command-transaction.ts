@@ -45,6 +45,20 @@ export function receiptStatement(db: D1Database, identity: CommandIdentity) {
 }
 
 /**
+ * `receiptStatement` for a signed-in account known only by its Firebase UID, so it can join the account and membership
+ * read in one `db.batch` before `users.id` is known. `users.firebase_uid` is unique, so it reads the same row
+ * `receiptStatement` reads for that account's `users.id`, and nothing when the account does not exist. Judge the row
+ * only after the session and the membership were confirmed from the same batch.
+ */
+export function accountReceiptStatement(db: D1Database, identity: Omit<CommandIdentity, "actorId"> & { firebaseUid: string }) {
+  const { storeId, firebaseUid, route, key } = identity;
+  return db.prepare(`
+    SELECT request_hash, status, response_code, response_json, expires_at FROM idempotency_requests
+    WHERE store_id = ? AND user_id = (SELECT id FROM users WHERE firebase_uid = ?) AND route = ? AND key = ?
+  `).bind(storeId, firebaseUid, route, key);
+}
+
+/**
  * Judges a receipt row read by `receiptStatement`: null when there is none, the stored response when the same request
  * completed, and otherwise the same `CommandConflict` (KEY_REUSED, KEY_EXPIRED, REQUEST_IN_PROGRESS, in that order).
  */

@@ -121,6 +121,7 @@ describe("the internal unchanged marker", () => {
       const response = await send(`/stores/${store}/boards/2026-12-16/apply-weekly-dispatch`, write);
       expect(response.status).toBe(200);
       expect(response.headers.has(unchangedResponseHeader)).toBe(false);
+      expect(response.headers.get("X-Massage-Note-Version")).toMatch(/^\d+\.\d+\.\d+$/);
       expect(events.some(event => event.startsWith("notify:"))).toBe(false);
     } finally {
       handled.unchanged = false;

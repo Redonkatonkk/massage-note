@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { workBotParsedIntentSchema } from "@massage-note/contracts";
+import { compareText } from "@massage-note/domain";
 
 export const workBotReviewMs = 10 * 60_000;
 export const previewOutcome = "CONFIRMATION_REQUIRED";
@@ -33,7 +34,7 @@ export function workBotFingerprint(value: unknown): string {
   const canonical = JSON.stringify(value, (_key, field) => {
     if (typeof field === "bigint") return field.toString();
     if (field !== null && typeof field === "object" && !Array.isArray(field)) {
-      return Object.fromEntries(Object.entries(field).sort(([a], [b]) => a.localeCompare(b)));
+      return Object.fromEntries(Object.entries(field).sort(([a], [b]) => compareText(a, b)));
     }
     return field;
   });

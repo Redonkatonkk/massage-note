@@ -10,8 +10,8 @@ Massage Note runs on the Cloudflare Workers Free plan. One Worker serves the bil
 | --- | --- |
 | `apps/cloudflare/src/worker.ts` | Serves `/_mn-pages/<locale>` documents and `/_mn-assets` from Workers Static Assets, applies security headers, CSRF origin checks and rate limits, and dispatches every `/api/v1` route from [`api-routes.mts`](../../apps/cloudflare/src/api-routes.mts). |
 | D1 `massage-note` | All 48 business tables from the Prisma schema plus the command tables in `apps/cloudflare/migrations`. Each write is one `db.batch()`, which D1 commits as a single transaction: business rows, audit, outbox, idempotency receipt and version checks commit or roll back together. |
-| `AuthProcessor` | scrypt password digests compatible with NAS, Firebase ID token verification, session cookies and revocation. A session cookie always reaches the same one of eight instances, which reuses its verification for up to 60 seconds and clears it on logout. |
-| `ApiRateLimit` | Fixed-window limits shared with the NAS rules in `packages/contracts`. |
+| `AuthProcessor` | scrypt password digests compatible with NAS, Firebase ID token verification, session cookies and revocation. A session cookie always reaches the same one of eight instances, which reuses its verification for up to 60 seconds and clears it on logout. Firebase work uses WebCrypto in [`firebase-auth.mts`](../../apps/cloudflare/src/firebase-auth.mts), with the same checks and output as firebase-admin 13.10 (`verifySessionCookie`/`verifyIdToken` with the revocation check, `createSessionCookie`, `createCustomToken`, `revokeRefreshTokens`); the Worker does not bundle the Firebase Admin SDK. |
+| `ApiRateLimit` | Fixed-window limits shared with the NAS rules in `packages/contracts`. The `mutation` and `events` rules count in memory (no storage write per request, about 24,000 fewer Durable Object writes a day from the Mac agents alone); the others stay in durable storage. |
 | `StoreRealtime` | Hibernating WebSockets with an SSE bridge on `/api/v1/stores/:storeId/events`. Every frame carries the store's D1 revision; a reconnect that sends `?revision=` for an unchanged store receives `store.synced` instead of a resync, and a 30-second watchdog reads the revision to catch missed wake-ups. |
 | `ClosingScheduler`, `DispatchScheduler` | The five-minute Cron Trigger persists each store's 23:30 closing and dispatch SMS schedule in an alarm. |
 
@@ -27,16 +27,24 @@ The production Worker uses [Smart Placement](https://developers.cloudflare.com/w
 
 | Limit (Workers Free) | Design response | Measured |
 | --- | --- | --- |
-| 10 ms CPU per request (I/O excluded) | Batched D1 reads, SQL aggregation, cached column-name conversion. scrypt runs in `AuthProcessor`. | Busiest real day: board 2.4 ms, finance details 3.6 ms, full-history analytics 0.7 ms, other reads below 1.3 ms ([`cpu-budget.test.ts`](../../apps/cloudflare/tests/cpu-budget.test.ts)). Password checks complete on the deployed Worker. |
+| 10 ms CPU per request (I/O excluded) | Batched D1 reads, SQL aggregation, cached column-name conversion. scrypt runs in `AuthProcessor`. | Most production requests run in a new or rarely used isolate, so the first call cost counts. In such an isolate the first `Intl.DateTimeFormat` costs about 6 ms and the first `localeCompare` about 5 ms. Up to 2.0.15, production `wrangler tail` showed the board at 15–31 ms. Since 2.0.16, Worker paths read local time with `Temporal` and sort text with [`text-order.ts`](../../packages/domain/src/text-order.ts). Busiest real day, first request in a fresh local isolate: board 7.4–8.3 ms, closing preview 7.2–7.6 ms, saving a record 7.2 ms; the next requests up to 3.6 ms. Finance details is 6–9 ms: about 1 MB of rows to decode and send. Gift card sales is about 8 ms: an old serial with a full-width character still sorts through ICU. `AuthProcessor` session checks reached 33–51 ms on 2026-12-18 (p90 35 ms): loading the Firebase Admin SDK on a fresh isolate. Since 2.0.17 `AuthProcessor` uses WebCrypto and keeps the imported keys and access token per isolate. On a fresh local isolate a session check takes 2.7 ms (the SDK took 17 ms before even signing its token request), 0.5–1 ms afterwards; logout 2.6 ms, verification-code sign-in 2.7 ms, password sign-in's custom token 2.1 ms. Password checks complete on the deployed Worker. |
 | 50 D1 queries per request (a batch counts as one) | Reads and writes are a few batches each. AI tool loops are capped per request. | — |
 | 100,000 D1 rows written per UTC day (index entries count) | Steady use is a few thousand rows a day. Large imports are split across UTC days. | The initial business import wrote 47,819 rows. |
 | 5 million D1 rows read per day, 500 MB per database | Indexed reads. Migration `0010` collects index statistics with `ANALYZE`; without them SQLite picks wide indexes. Check read paths with `d1 insights` after a change. | The first production day read 4.37 million rows before statistics. Real data after the fix: today's board about 1,700 rows, a 14-day-old board about 3,900, closing preview about 430, an employee's balance about 670. Finance analytics (about 21,600) and summaries (about 8,400) are the heaviest reads. About 10 MB after the import. Recurring reads: see [Daily read budget](#daily-read-budget). |
 | 100,000 requests per day | One request per page view or action; static assets are served without invoking the Worker. | Idle production after the cutover: about 32 Worker requests a minute (about 46,000 a day), mostly the messages agent polling its three claim endpoints every 10 seconds. |
 
-Run the CPU check against a local copy of real data after changing a read path:
+Run the CPU check against a local copy of real data after changing a read or write path:
 
 ```sh
 CLOUDFLARE_CPU_BENCH=/path/to/persist-dir pnpm exec vitest run --config vitest.cloudflare.config.ts apps/cloudflare/tests/cpu-budget.test.ts
+```
+
+The check copies the persist directory to a temporary folder and runs the Worker in local `workerd`. Each round starts a fresh isolate and profiles it with the V8 CPU profiler. It requests the board, closing, finance, settlement and catalog reads three times each, then saves, creates and edits a record. It fails when the median of any request reaches `CLOUDFLARE_CPU_BUDGET_MS` (default 10). `CLOUDFLARE_CPU_ROUNDS` sets the number of rounds (default 3). Production measured 1.0–1.3 times the local cost, so keep each request under about 8 ms. Run it on an idle machine: other heavy processes raise the numbers. Do not use `Intl` formatters or `localeCompare` on Worker paths; use the domain `zoned-time` and `text-order` helpers.
+
+`AuthProcessor` has its own CPU check, which needs no data. Google's key, token and user endpoints are answered in-process, and the check fails when the median of a session check, logout or sign-in reaches `CLOUDFLARE_CPU_BUDGET_MS` (default 8 here):
+
+```sh
+CLOUDFLARE_CPU_AUTH=1 pnpm exec vitest run --config vitest.cloudflare.config.ts --reporter=default apps/cloudflare/tests/auth-cpu-budget.test.ts
 ```
 
 ## When a daily quota runs out

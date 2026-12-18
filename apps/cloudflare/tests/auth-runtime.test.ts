@@ -54,7 +54,7 @@ describe("auth processor in workerd", () => {
     expect(checksum).toBe(scryptSync(value, Buffer.from(freshSalt!, "base64url"), 64).toString("base64url"));
   });
 
-  it("initializes the official Firebase SDK and signs a valid RS256 custom token", async () => {
+  it("signs a valid RS256 custom token with the service account key", async () => {
     const response = await request("/custom-token", "fixture-uid");
     const result = await response.json() as { customToken?: string; code?: string };
     expect(result.code).toBeUndefined();

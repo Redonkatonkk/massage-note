@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { compareText } from "@massage-note/domain";
 
 function canonicalValue(value: unknown): unknown {
   if (typeof value === "bigint") return value.toString();
@@ -8,7 +9,7 @@ function canonicalValue(value: unknown): unknown {
     return Object.fromEntries(
       Object.entries(value)
         .filter(([, entry]) => entry !== undefined)
-        .sort(([left], [right]) => left.localeCompare(right))
+        .sort(([left], [right]) => compareText(left, right))
         .map(([key, entry]) => [key, canonicalValue(entry)]),
     );
   }

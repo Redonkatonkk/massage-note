@@ -1,7 +1,7 @@
 import { uuidSchema } from "../../../packages/contracts/src/common.ts";
 import { ApiHttpError, apiResponse, validate, type ApiContext } from "./api-http.mts";
 import { camelize, serializeMembership } from "./d1-values.mts";
-import { readInStoreScope } from "./store-scope.mts";
+import { readInStoreScope, storeRevisionHeaders } from "./store-scope.mts";
 
 interface MemberUserRow extends Record<string, unknown> {
   userProfileId: string | null;
@@ -20,14 +20,15 @@ function attachUser(
 }
 
 // Each list reads the scope and its rows in one D1 batch (one round trip after the session check); the rows are
-// returned only after the membership and capability checks pass.
+// returned only after the membership and capability checks pass. The member list also reads the store's realtime
+// revision in that batch for `X-Massage-Store-Revision`.
 export async function listMembers(context: ApiContext) {
   const { database } = context;
-  const { results: [members] } = await readInStoreScope(context, { capability: "MEMBERSHIP_MANAGE" }, ({ storeId }) => [
+  const { results: [members], revision } = await readInStoreScope(context, { capability: "MEMBERSHIP_MANAGE", revision: true }, ({ storeId }) => [
     database.prepare(`SELECT m.*, ${profileProjection} FROM store_memberships m LEFT JOIN users u ON u.id = m.user_id
       WHERE m.store_id = ? ORDER BY CASE m.status WHEN 'ACTIVE' THEN 0 WHEN 'INACTIVE' THEN 1 ELSE 2 END, m.joined_at, m.id`).bind(storeId),
   ]);
-  return apiResponse((members!.results as MemberUserRow[]).map(row => attachUser(row, serializeMembership)), 200);
+  return apiResponse((members!.results as MemberUserRow[]).map(row => attachUser(row, serializeMembership)), 200, storeRevisionHeaders(revision));
 }
 
 export async function listJoinRequests(context: ApiContext) {

@@ -14,6 +14,7 @@ import { useLanguage } from "./language-provider";
 import { DataOperationsPanel } from "./manage/data-operations-panel";
 import { scrollConversationToEnd } from "./ui/interaction-motion";
 import { useAiVoiceInput } from "./use-ai-voice-input";
+import { registerVersionReloadBlocker } from "../lib/version-reload";
 
 const composerMaxLength = 4_000;
 
@@ -166,6 +167,11 @@ export function StoreAiChat({ storeId, timezone, floating = false, entry = "work
   const processing = turns.some(turn => turn.outcome === "PROCESSING");
   const disabled = isPortfolioDemo || busy || loading || processing;
   const voiceActive = voice.status !== "idle";
+  // A reload for a new deployment waits for an unsent draft and a recording in progress. Voice transcripts and example
+  // prompts fill the composer without an input event, so the page-wide edit tracking does not see them.
+  const reloadHold = useRef(false);
+  reloadHold.current = input.trim() !== "" || voiceActive;
+  useEffect(() => registerVersionReloadBlocker(() => reloadHold.current), []);
 
   function appendTranscript(text: string) {
     if (composing.current) {

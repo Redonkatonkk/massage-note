@@ -9,7 +9,7 @@ import { ApiHttpError, apiResponse, readForm, validate, type ApiContext } from "
 import { assertWriteEpoch, verifiedIdentity, writeFence } from "./identity-d1.mts";
 import { accountFrom, accountStatement, currentUserForWrite } from "./user-routes.mts";
 import { camelize, moneyProjection, prismaDate, restoreMoneyColumns, serializeMembership } from "./d1-values.mts";
-import { activeMembership, activeMembershipRequired } from "./store-scope.mts";
+import { activeMembership, activeMembershipRequired, storeRevisionFrom, storeRevisionHeaders, storeRevisionStatement } from "./store-scope.mts";
 
 const storeMoney = ["monday_thursday_auto_discount_threshold_cents", "monday_thursday_auto_discount_amount_cents",
   "gift_card_auto_discount_threshold_cents", "cash_reset_amount_cents"] as const;
@@ -79,12 +79,13 @@ interface StoreDetailRow extends Record<string, unknown> {
   smsPhoneE164: string | null;
 }
 
-// One batch as in listStores. With an invalid store ID only the account is read, so 401/403 still win over the 400.
+// One batch as in listStores. With an invalid store ID only the account is read, so 401/403 still win over the 400. The
+// store's realtime revision is read in the same batch as the details (`X-Massage-Store-Revision`, sent only with the 200).
 export async function getStore(context: ApiContext) {
   const identity = await verifiedIdentity(context);
   const { database } = context;
   const requested = uuidSchema.safeParse(context.params.storeId);
-  const [account, details] = await database.batch<Record<string, unknown>>([
+  const [account, details, revision] = await database.batch<Record<string, unknown>>([
     accountStatement(database, identity.uid),
     ...(requested.success ? [database.prepare(`
       SELECT ${storeProjection}, m.role AS memberRole, owner.id AS ownerId, owner.display_name AS ownerDisplayName, owner.user_id AS ownerUserId,
@@ -93,7 +94,7 @@ export async function getStore(context: ApiContext) {
       LEFT JOIN store_memberships owner ON owner.id = s.owner_membership_id
       LEFT JOIN dispatch_sms_settings sms ON sms.store_id = s.id AND m.role IN ('OWNER', 'MANAGER')
       WHERE s.id = ? AND u.firebase_uid = ? AND ${activeMembership}
-    `).bind(requested.data, identity.uid)] : []),
+    `).bind(requested.data, identity.uid), storeRevisionStatement(database, requested.data)] : []),
   ]);
   accountFrom(account);
   validate(requested);
@@ -108,8 +109,9 @@ export async function getStore(context: ApiContext) {
     payrollPayoutSettings: payrollPayoutRules == null ? null : payrollPayoutHistorySchema.parse(payrollPayoutRules).at(-1) ?? null,
     ownerMembership: ownerId && { id: ownerId, displayName: ownerDisplayName, userId: ownerUserId },
   };
-  if (!hasStoreCapability(memberRole, "STORE_SETTINGS_MANAGE")) return apiResponse(result, 200);
-  return apiResponse({ ...result, dispatchSms: smsStoreId && { enabled: enabled && Boolean(smsEnabled), sendTimeLocal: smsSendTimeLocal, phoneE164: smsPhoneE164 } }, 200);
+  const headers = storeRevisionHeaders(storeRevisionFrom(revision));
+  if (!hasStoreCapability(memberRole, "STORE_SETTINGS_MANAGE")) return apiResponse(result, 200, headers);
+  return apiResponse({ ...result, dispatchSms: smsStoreId && { enabled: enabled && Boolean(smsEnabled), sendTimeLocal: smsSendTimeLocal, phoneE164: smsPhoneE164 } }, 200, headers);
 }
 
 export async function createStore(context: ApiContext) {

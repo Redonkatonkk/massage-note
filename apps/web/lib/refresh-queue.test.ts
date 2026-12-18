@@ -154,3 +154,27 @@ describe("own-read requests", () => {
     expect(applied).toEqual([...applied].sort());
   });
 });
+
+it("settled() waits for the reads in flight, including trailing ones, never rejects and requests nothing", async () => {
+  const releases: Array<(failure?: Error) => void> = [];
+  let calls = 0;
+  const queue = createRefreshQueue(() => {
+    calls += 1;
+    return new Promise<void>((resolve, reject) => releases.push(failure => failure ? reject(failure) : resolve()));
+  });
+  await queue.settled();
+  expect(calls).toBe(0);
+  queue.request().catch(() => undefined);
+  await Promise.resolve();
+  queue.request().catch(() => undefined);
+  let settled = false;
+  void queue.settled().then(() => { settled = true; });
+  releases.shift()!(new Error("offline"));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(settled).toBe(false);
+  expect(calls).toBe(2);
+  releases.shift()!();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(settled).toBe(true);
+  expect(calls).toBe(2);
+});

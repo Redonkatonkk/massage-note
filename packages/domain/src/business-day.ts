@@ -1,4 +1,5 @@
 import { DomainError } from "./errors.js";
+import { zonedParts } from "./zoned-time.js";
 
 export interface BusinessDayInput {
   startAt: Date | string;
@@ -14,35 +15,11 @@ interface LocalDateTimeParts {
 }
 
 function localParts(date: Date, timezone: string): LocalDateTimeParts {
-  let formatter: Intl.DateTimeFormat;
   try {
-    formatter = new Intl.DateTimeFormat("en-CA", {
-      timeZone: timezone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    });
+    return zonedParts(date.getTime(), timezone);
   } catch {
     throw new DomainError("INVALID_TIMEZONE", "店铺时区无效");
   }
-
-  const values = new Map(
-    formatter
-      .formatToParts(date)
-      .filter((part) => part.type !== "literal")
-      .map((part) => [part.type, Number(part.value)]),
-  );
-
-  return {
-    year: values.get("year") ?? 0,
-    month: values.get("month") ?? 0,
-    day: values.get("day") ?? 0,
-    hour: values.get("hour") ?? 0,
-    minute: values.get("minute") ?? 0,
-  };
 }
 
 function formatDate(year: number, month: number, day: number): string {

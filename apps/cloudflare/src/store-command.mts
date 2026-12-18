@@ -1,9 +1,13 @@
 import { idempotencyRequestHash } from "../../api/src/common/idempotency-hash.ts";
 import { idempotencyKeySchema } from "../../../packages/contracts/src/common.ts";
 import { ApiHttpError, apiJsonResponse, serializeApiJson, validate, type ApiContext } from "./api-http.mts";
-import { CommandConflict, commitCommand, evaluateReceipt, findCommandReceipt, receiptStatement, type Receipt } from "./command-transaction.ts";
+import {
+  accountReceiptStatement, CommandConflict, commitCommand, evaluateReceipt, findCommandReceipt, receiptStatement, type CommandIdentity, type Receipt,
+} from "./command-transaction.ts";
 import { epochFrom, epochPrecondition, epochStatement } from "./identity-d1.mts";
-import { activeMembershipRequired, assertStoreScope, type StoreScope } from "./store-scope.mts";
+import {
+  activeMembershipRequired, assertStoreScope, confirmStoreScope, currentStoreScope, readInStoreScope, type StoreScope,
+} from "./store-scope.mts";
 
 export type PreparedCommand = {
   versionScope: string;
@@ -44,30 +48,42 @@ const idempotencyMessages = {
   IDEMPOTENCY_REQUEST_IN_PROGRESS: "相同操作正在处理中，请稍后重试",
 };
 
-export async function executeStoreCommand(
-  context: ApiContext, scope: StoreScope, route: string | { storedRoute: string }, payload: unknown, status: number,
-  prepare: (now: string) => Promise<PreparedCommand>, onConflict: (code: "VERSION_CHANGED" | "CLOSING_CHANGED") => never | Promise<never>,
-  httpStatus = status, options: StoreCommandOptions = {},
+type Row = Record<string, unknown>;
+type ConflictHandler = (code: "VERSION_CHANGED" | "CLOSING_CHANGED") => never | Promise<never>;
+
+/** The first read batch of a command, already run: the receipt, the epoch, the hoisted version and the route's reads. */
+interface FirstReads {
+  receipt: D1Result;
+  epoch: D1Result;
+  version: D1Result | undefined;
+  reads: D1Result<Row>[];
+}
+
+function storedRouteOf(route: string | { storedRoute: string }) {
+  return typeof route === "string" ? `/api/v1/stores/:storeId/${route}` : route.storedRoute;
+}
+
+function idempotencyKey(context: ApiContext) {
+  return validate(idempotencyKeySchema.safeParse(context.request.headers.get("Idempotency-Key") ?? undefined));
+}
+
+/**
+ * The part of a command after its first read batch. The receipt is judged first, so a completed request replays even
+ * while writes are fenced, and its conflicts win over UPDATE_FENCED; the epoch is still read before prepare's domain reads.
+ */
+async function finishStoreCommand(
+  context: ApiContext, scope: StoreScope, identity: CommandIdentity, requestHash: string, now: Date, first: FirstReads,
+  hoisted: string | undefined, status: number, httpStatus: number,
+  prepare: (now: string, reads: D1Result<Row>[]) => Promise<PreparedCommand>, onConflict: ConflictHandler,
 ) {
-  const { database, request } = context;
-  const key = validate(idempotencyKeySchema.safeParse(request.headers.get("Idempotency-Key") ?? undefined));
-  const storedRoute = typeof route === "string" ? `/api/v1/stores/:storeId/${route}` : route.storedRoute;
-  const identity = { storeId: scope.storeId, actorId: scope.actorId, route: storedRoute, key };
-  const now = new Date();
-  const requestHash = idempotencyRequestHash(payload);
+  const { database } = context;
   try {
-    // One round trip and one transaction. The receipt is judged first, so a completed request replays even while writes
-    // are fenced, and its conflicts win over UPDATE_FENCED; the epoch is still read before prepare's domain reads.
-    const hoisted = options.versionScope;
-    const [receiptRows, epochRows, versionRows] = await database.batch([
-      receiptStatement(database, identity), epochStatement(database), ...(hoisted ? [commandVersionStatement(database, hoisted)] : []),
-    ]);
-    const previous = evaluateReceipt(receiptRows!.results[0] as Receipt | undefined, requestHash, now);
+    const previous = evaluateReceipt(first.receipt.results[0] as Receipt | undefined, requestHash, now);
     if (previous) return apiJsonResponse(previous.responseJson, httpStatus);
-    const epoch = epochFrom(epochRows!);
+    const epoch = epochFrom(first.epoch);
     let command: PreparedCommand;
     try {
-      command = await prepare(now.toISOString());
+      command = await prepare(now.toISOString(), first.reads);
     } catch (error) {
       // A previous attempt may finish after our receipt read and before our domain reads.
       const completed = await findCommandReceipt(database, identity, requestHash, now);
@@ -75,7 +91,7 @@ export async function executeStoreCommand(
       throw error;
     }
     const expectedVersion = command.expectedVersion
-      ?? (versionRows && command.versionScope === hoisted ? commandVersionFrom(versionRows)
+      ?? (first.version && command.versionScope === hoisted ? commandVersionFrom(first.version)
         : await database.prepare(commandVersionSql).bind(command.versionScope).first<number>("version") ?? 0);
     const result = await commitCommand(database, {
       identity, requestHash, status, scope: command.versionScope, expectedVersion, writeEpoch: epoch,
@@ -91,6 +107,95 @@ export async function executeStoreCommand(
     if (error.code === "UPDATE_FENCED") throw new ApiHttpError(503, error.code, "系统正在暂停写入，请稍后重试");
     throw new ApiHttpError(409, error.code, idempotencyMessages[error.code]);
   }
+}
+
+/** Runs a command for a scope the route already read: the receipt, the epoch and the hoisted version in one batch, then prepare. */
+export async function executeStoreCommand(
+  context: ApiContext, scope: StoreScope, route: string | { storedRoute: string }, payload: unknown, status: number,
+  prepare: (now: string) => Promise<PreparedCommand>, onConflict: ConflictHandler, httpStatus = status, options: StoreCommandOptions = {},
+) {
+  const { database } = context;
+  const key = idempotencyKey(context);
+  const identity = { storeId: scope.storeId, actorId: scope.actorId, route: storedRouteOf(route), key };
+  const now = new Date();
+  const requestHash = idempotencyRequestHash(payload);
+  const hoisted = options.versionScope;
+  const [receipt, epoch, version] = await database.batch<Row>([
+    receiptStatement(database, identity), epochStatement(database), ...(hoisted ? [commandVersionStatement(database, hoisted)] : []),
+  ]);
+  return finishStoreCommand(context, scope, identity, requestHash, now, { receipt: receipt!, epoch: epoch!, version, reads: [] },
+    hoisted, status, httpStatus, now => prepare(now), onConflict);
+}
+
+export interface ScopedStoreCommand<T> {
+  route: string | { storedRoute: string };
+  status: number;
+  /** The HTTP status of the response; `status` by default. */
+  httpStatus?: number;
+  /**
+   * Parses route parameters and the request body that NAS validates after the membership and before the Idempotency-Key.
+   * Pure (no I/O): read the body before. Its error is raised after every scope check and before the key's.
+   */
+  input?: () => T;
+  /** The idempotency payload (hashed into the receipt), from the parsed input. */
+  payload: (input: T) => unknown;
+  /** As `StoreCommandOptions.versionScope`; its version read joins the first batch. */
+  versionScope?: (input: T) => string | undefined;
+  /** The route's first domain reads, bound to the validated store ID; they join the first batch. */
+  reads?: (storeId: string, input: T) => D1PreparedStatement[];
+  prepare: (scope: StoreScope, input: T, now: string, reads: D1Result<Row>[]) => Promise<PreparedCommand>;
+  onConflict: (scope: StoreScope, input: T, code: "VERSION_CHANGED" | "CLOSING_CHANGED") => never | Promise<never>;
+}
+
+/**
+ * `executeStoreCommand` without a separate scope read: after the session check, ONE `db.batch` holds the account and
+ * membership statement, the idempotency receipt (bound through the Firebase UID), the write epoch, the hoisted command
+ * version and the route's own first reads. Nothing from it is used before every check passed, in the same order as
+ * `currentStoreScope` + `executeStoreCommand`: session, 401 ACCOUNT_NOT_INITIALIZED, 403 ACCOUNT_DISABLED, 400 store ID,
+ * 403 ACTIVE_MEMBERSHIP_REQUIRED, then the `input` error, then the Idempotency-Key error, and only then is the receipt
+ * judged (replay or 409), the epoch (503) and prepare run. When the store ID, the input or the key is invalid, only the
+ * account statement runs. The membership row comes from the same transaction as the receipt and the reads, and the
+ * commit batch asserts it again. The work bot keeps its own scope read followed by `executeStoreCommand`.
+ */
+export async function executeScopedStoreCommand<T = undefined>(context: ApiContext, command: ScopedStoreCommand<T>) {
+  const { database } = context;
+  const httpStatus = command.httpStatus ?? command.status;
+  const parse = () => command.input ? command.input() : undefined as T;
+  if (context.trustedWorkBot) {
+    // The work bot's own scope read, then the route's reads behind a `confirmStoreScope` at the start of prepare, as
+    // before: the same queries `workBotRouteQueries` budgets.
+    const scope = await currentStoreScope(context);
+    const input = parse();
+    const versionScope = command.versionScope?.(input);
+    const reads = command.reads?.(scope.storeId, input) ?? [];
+    return executeStoreCommand(context, scope, command.route, command.payload(input), command.status, async now => {
+      if (!reads.length) return command.prepare(scope, input, now, []);
+      const [confirmed, ...results] = await database.batch<Row>([confirmStoreScope(database, scope), ...reads]);
+      if (!confirmed?.results.length) activeMembershipRequired();
+      return command.prepare(scope, input, now, results);
+    }, code => command.onConflict(scope, input, code), httpStatus, versionScope ? { versionScope } : {});
+  }
+  const route = storedRouteOf(command.route);
+  const now = new Date();
+  let hoisted: string | undefined;
+  const { scope, input: { value, key }, results } = await readInStoreScope(context, {
+    input: () => {
+      const value = parse();
+      return { value, key: idempotencyKey(context) };
+    },
+  }, ({ storeId, firebaseUid }, { value, key }) => {
+    hoisted = command.versionScope?.(value);
+    return [
+      accountReceiptStatement(database, { storeId, firebaseUid, route, key }), epochStatement(database),
+      ...(hoisted ? [commandVersionStatement(database, hoisted)] : []), ...(command.reads?.(storeId, value) ?? []),
+    ];
+  });
+  const [receipt, epoch, ...rest] = results;
+  const version = hoisted ? rest.shift() : undefined;
+  const identity = { storeId: scope.storeId, actorId: scope.actorId, route, key };
+  return finishStoreCommand(context, scope, identity, idempotencyRequestHash(command.payload(value)), now,
+    { receipt: receipt!, epoch: epoch!, version, reads: rest }, hoisted, command.status, httpStatus,
+    (iso, reads) => command.prepare(scope, value, iso, reads), code => command.onConflict(scope, value, code));
 }
 
 class StoreVersionMoved extends Error {}

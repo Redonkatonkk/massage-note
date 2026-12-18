@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { getPlatformProxy } from "wrangler";
+import type { ApiContext } from "../src/api-http.mts";
+import { invokeApiRoute } from "../src/internal-invoke.mts";
 import { workBotRouteQueries } from "../src/work-bot-work.mts";
 import worker from "../src/worker.ts";
 import { applyD1Migrations } from "./fixtures/d1-migrations.ts";
@@ -92,13 +94,21 @@ async function send(senderId: string, messageId: string, rawText: string, parsed
   return { status: response.status, body: await response.json() as Record<string, unknown>, queries: counter.queries };
 }
 
-async function route(method: string, path: string, body: object, key: string) {
+/** Runs a work-record route the way the bot does: `invokeApiRoute` acting as Ann's verified binding. */
+async function route(method: "POST" | "PATCH" | "DELETE", path: string, body: object, key: string) {
+  const bindingId = await db.prepare("SELECT id FROM work_bot_member_bindings WHERE membership_id = ?").bind(members.get("Ann")!).first<string>("id");
   counter.queries = 0;
-  const response = await worker.fetch(new Request(`${origin}/api/v1/stores/${storeId}${path}`, {
-    method, body: JSON.stringify(body),
-    headers: { Origin: origin, Cookie: "massage_note_session=budget", "Content-Type": "application/json", "Idempotency-Key": `budget-${key}-0123456789abcdef` },
-  }), environment());
-  return { status: response.status, queries: counter.queries, body: await response.json() as Record<string, unknown> };
+  const context = {
+    request: new Request(`${origin}/api/v1/integrations/langbot/work-events`, { method: "POST" }), requestId: randomUUID(), params: {},
+    database: environment().DB as unknown as D1Database, sessionCookieName: "massage_note_session",
+  } satisfies ApiContext;
+  try {
+    const result = await invokeApiRoute(context, { method, path: `/stores/${storeId}${path}`, body, idempotencyKey: `budget-${key}-0123456789abcdef`,
+      actingWorkBot: { bindingId: bindingId!, membershipId: members.get("Ann")!, storeId } });
+    return { status: result.status, queries: counter.queries, body: result.body as Record<string, unknown> };
+  } catch (error) {
+    return { status: (error as { status?: number }).status ?? 500, queries: counter.queries, body: { error: String(error) } };
+  }
 }
 
 const pending = () => db.prepare("SELECT COUNT(*) AS rows FROM work_records WHERE store_id = ? AND status = 'PENDING_PAYMENT'").bind(storeId).first<number>("rows");
@@ -138,6 +148,8 @@ it("keeps the largest accepted batches within 50 D1 queries and refuses larger o
 });
 
 it("budgets each work-record route at no less than the queries it uses", async () => {
+  // Ann's binding acts with her own role (OWNER) once a manager verified it.
+  await db.prepare("UPDATE work_bot_member_bindings SET verified_at = ? WHERE membership_id = ?").bind(startAt.toISOString(), members.get("Ann")!).run();
   const records = (await db.prepare(`SELECT r.id, r.version FROM work_records r WHERE r.store_id = ? AND r.status = 'PENDING_PAYMENT'`)
     .bind(storeId).all<Record<string, unknown>>()).results;
   const [first, second] = records;

@@ -1,3 +1,5 @@
+import { compareText } from "./text-order.js";
+
 /** Store operating expenses are independent of payroll, revenue and daily closings. */
 export interface ExpenseRule {
   id: string; startDate: string; endExclusive: string | null;
@@ -68,7 +70,7 @@ export function calculateExpenseMonth(month: string, items: ExpenseItem[]) {
       }
     }
   }
-  lines.sort((a, b) => a.periodStart.localeCompare(b.periodStart) || a.name.localeCompare(b.name) || a.itemId.localeCompare(b.itemId));
+  lines.sort((a, b) => compareText(a.periodStart, b.periodStart) || compareText(a.name, b.name) || compareText(a.itemId, b.itemId));
   const total = recurring + oneTime;
   return {
     month, daysInMonth, totalCents: total.toString(), recurringCents: recurring.toString(), oneTimeCents: oneTime.toString(),

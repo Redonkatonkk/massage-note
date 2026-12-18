@@ -11,7 +11,7 @@ import { agentStatusFields, serializeAgentStatus } from "./delivery-agent-settin
 import { epochFrom, epochStatement, writeEpoch } from "./identity-d1.mts";
 import { readPriorSnapshotEarnings } from "./snapshot-month.mts";
 import { assertOneChanged, writeAsStoreMember } from "./store-command.mts";
-import { activeMembershipRequired, confirmStoreScope, requireStoreCapability, type StoreScope } from "./store-scope.mts";
+import { readInStoreScope, requireStoreCapability, type StoreScope } from "./store-scope.mts";
 
 const statementEntity = "employee_closing_delivery";
 
@@ -55,22 +55,23 @@ async function closingScope(context: ApiContext) {
   return { scope, date };
 }
 
+// One D1 round trip after the session check: the scope and the deliveries in one batch, with the errors in the order of
+// `closingScope` (scope, capability, then the date).
 export async function listClosingDeliveries(context: ApiContext) {
-  const { scope, date } = await closingScope(context);
   const { database } = context;
-  const [permission, deliveries, agent, closing] = await database.batch<Record<string, unknown>>([
-    confirmStoreScope(database, scope),
+  const { results: [deliveries, agent, closing] } = await readInStoreScope(context, {
+    capability: "DAY_CLOSE_MANAGE", input: () => validate(businessDateSchema.safeParse(context.params.businessDate)),
+  }, ({ storeId }, date) => [
     database.prepare(`SELECT d.id, d.closing_id, d.membership_id, d.kind, d.status, d.recipient_phone_e164, d.locale, d.attempt_count,
       d.last_error_code, d.last_error, d.sent_at, d.created_at, d.delivery_status, d.delivery_message_guid, d.delivery_error_code,
       d.delivery_service, d.delivery_checked_at, d.next_attempt_at, d.updated_at, c.cycle_no AS closingCycle, c.status AS closingStatus,
       m.display_name AS memberName FROM employee_closing_deliveries d
       JOIN store_memberships m ON m.id = d.membership_id AND m.store_id = d.store_id
       LEFT JOIN business_day_closings c ON c.id = d.closing_id AND c.store_id = d.store_id
-      WHERE d.store_id = ? AND d.business_date = ? ORDER BY d.created_at DESC, d.id DESC`).bind(scope.storeId, date),
-    database.prepare(`SELECT ${agentStatusFields} FROM closing_delivery_agents WHERE store_id = ?`).bind(scope.storeId),
-    database.prepare(`SELECT id FROM business_day_closings WHERE store_id = ? AND business_date = ? AND status = 'CLOSED'`).bind(scope.storeId, date),
+      WHERE d.store_id = ? AND d.business_date = ? ORDER BY d.created_at DESC, d.id DESC`).bind(storeId, date),
+    database.prepare(`SELECT ${agentStatusFields} FROM closing_delivery_agents WHERE store_id = ?`).bind(storeId),
+    database.prepare(`SELECT id FROM business_day_closings WHERE store_id = ? AND business_date = ? AND status = 'CLOSED'`).bind(storeId, date),
   ]);
-  if (!permission?.results.length) activeMembershipRequired();
   const active = closing!.results[0];
   const rows = deliveries!.results;
   const previousCycleSent = Boolean(active && rows.some(row => row.kind === "INITIAL" && row.status === "SENT" && row.closing_id !== active.id));

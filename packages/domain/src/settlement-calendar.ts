@@ -1,4 +1,5 @@
 import { payrollPayoutItems, splitPayrollPayout, type PayrollPayoutChannel, type PayrollPayoutRules } from "./payroll-payout.js";
+import { compareText } from "./text-order.js";
 
 export type SettlementScope = "CASH" | "NON_CASH" | "ALL";
 export type SettlementAmountType = "SERVICE" | "TIP" | "ALL";
@@ -48,7 +49,7 @@ export function calculateSettlementDays(
 ) {
   const cashByDate = new Map(cashSettlements.map((item) => [item.businessDate, item]));
   const remaining = (income: bigint, acquired: bigint) => income > acquired ? income - acquired : 0n;
-  const balances = [...incomes].sort((a, b) => a.businessDate.localeCompare(b.businessDate)).map(day => {
+  const balances = [...incomes].sort((a, b) => compareText(a.businessDate, b.businessDate)).map(day => {
     const dailyCash = cashByDate.get(day.businessDate);
     const full = dailyCash?.dailySettlementEnabled ?? false;
     const cashTips = day.cashTipCents ?? 0n;

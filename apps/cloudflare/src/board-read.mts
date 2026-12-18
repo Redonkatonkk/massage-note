@@ -16,8 +16,12 @@ import { boardPayrollQueries, calculateBoardPayroll } from "./board-payroll.mts"
 import { serializeClosing } from "./closing-value.mts";
 import { camelize, centTotal, moneyProjection, prismaDate, readCentTotal, restoreMoneyColumns } from "./d1-values.mts";
 import { giftCardJoin, giftCardProjection, serializeGiftSale } from "./gift-card-read.mts";
-import { activeMembershipRequired, confirmStoreScope, currentStoreScope, type StoreScope } from "./store-scope.mts";
+import {
+  activeMembershipRequired, confirmStoreScope, currentStoreScope, storeRevisionFrom, storeRevisionHeaders, storeRevisionStatement, type StoreScope,
+} from "./store-scope.mts";
+import { dispatchToday } from "./weekly-dispatch.mts";
 import { workRecordQueries, workRecordsFromResults } from "./work-record-read.mts";
+import { compareSerialNumbers } from "../../../packages/domain/src/text-order.ts";
 
 interface BoardStore extends CashSettlementSettings {
   id: string;
@@ -39,7 +43,7 @@ const cashSettingsAudit = `WHERE store_id = ? AND entity_id = ? AND entity_type 
 function storeQuery(database: D1Database, storeId: string, date: string) {
   return database.prepare(`SELECT s.id, s.version, s.timezone, s.automatic_dispatch_enabled, s.dispatch_rule_id,
       s.gift_card_next_serial_number AS next_gift_card_serial_number, s.payroll_payout_rules,
-      s.cash_settlement_enabled, s.cash_settlement_cycle, s.cash_reset_weekday, s.cash_reset_month_day,
+      s.cash_settlement_enabled, s.cash_settlement_cycle, s.cash_reset_weekday, s.cash_reset_month_day, s.weekly_dispatch_effective_from,
       ${moneyProjection("s", ["cash_reset_amount_cents"])},
       (SELECT c.id FROM business_day_closings c WHERE c.store_id = s.id AND c.business_date = ? AND c.status = 'CLOSED' ORDER BY c.cycle_no DESC LIMIT 1) AS closing_id
     FROM stores s WHERE s.id = ?`).bind(date, storeId);
@@ -67,6 +71,30 @@ function recentRevenueQuery(database: D1Database, storeId: string, date: string)
     SELECT work.feesHigh, work.feesLow, work.redemptionHigh, work.redemptionLow, gift.salesHigh, gift.salesLow
     FROM dates d LEFT JOIN work ON work.business_date = d.business_date LEFT JOIN gift ON gift.business_date = d.business_date`)
     .bind(storeId, date);
+}
+
+/**
+ * Optional board response header: `settled` when POST .../apply-weekly-dispatch for this store and date would certainly
+ * change nothing, so the client may skip it. NAS never sends it and the client then applies as before.
+ */
+export const weeklyDispatchHeader = "X-Massage-Weekly-Dispatch";
+
+/**
+ * Whether `prepareWeeklyDispatch` (weekly-dispatch-apply.mts) would return `unchanged()` through one of its early
+ * returns, judged on the board batch's snapshot with the same rules in the same order: a past day; then (where an
+ * employee's future apply would be refused with 403 instead, so it is not judged) no weekly dispatch, a day before
+ * its effective date or a closed day; then today's board already applied. Later commits only make an apply that was
+ * settled here stay settled until a write changes one of these values, and every such write moves the realtime revision.
+ */
+function weeklyDispatchSettled(context: ApiContext, scope: StoreScope, date: string, timezone: string,
+  store: Record<string, unknown>, board: Record<string, unknown> | undefined) {
+  const current = dispatchToday(context, timezone);
+  if (date < current) return true;
+  const future = date > current;
+  if (future && scope.role === "EMPLOYEE") return false;
+  const effectiveFrom = store.weekly_dispatch_effective_from as string | null;
+  if (!effectiveFrom || date < effectiveFrom || store.closing_id !== null) return true;
+  return !future && Boolean(board?.weekly_dispatch_applied_at);
 }
 
 function valuesByMember<T>(rows: T[], memberId: (row: T) => string) {
@@ -116,14 +144,14 @@ async function readBoard(context: ApiContext, scope: StoreScope, date: string, p
   });
   const payrollQueries = reset || rules ? boardPayrollQueries(database, storeId, reset ?? date, date, reset, personal) : [];
   const drawerQueries = reset ? boardDrawerQueries(database, storeId, reset, date, history.length > 0) : [];
-  const [permission, snapshot, fingerprint, day, memberRows, shifts, salesRows, closingRows, cash, historical, handoff, ...financial] =
+  const [permission, snapshot, fingerprint, day, memberRows, shifts, salesRows, closingRows, cash, historical, handoff, revision, ...financial] =
     await database.batch<Record<string, unknown>>([
       confirmStoreScope(database, scope),
       storeQuery(database, storeId, date),
       historicalSettings
         ? database.prepare(`SELECT id FROM audit_logs ${cashSettingsAudit} LIMIT 1`).bind(storeId, storeId)
         : database.prepare("SELECT NULL AS id"),
-      database.prepare("SELECT id, version, ranked_at, ranking_explanation FROM daily_boards WHERE store_id = ? AND business_date = ?").bind(...key),
+      database.prepare("SELECT id, version, ranked_at, ranking_explanation, weekly_dispatch_applied_at FROM daily_boards WHERE store_id = ? AND business_date = ?").bind(...key),
       database.prepare(`SELECT r.*, m.display_name AS memberName, m.role AS memberRole, m.is_service_provider AS memberProvider,
         m.employment_type AS memberEmploymentType, m.status AS memberStatus, m.daily_settlement_enabled AS memberDailyMode
         FROM daily_boards b JOIN daily_employee_rows r ON r.board_id = b.id AND r.store_id = b.store_id
@@ -146,6 +174,8 @@ async function readBoard(context: ApiContext, scope: StoreScope, date: string, p
       manager ? database.prepare(`SELECT ${centTotal("handoff_amount_cents", "paid")} FROM work_records
         WHERE store_id = ? AND handoff_paid_business_date = ? AND handoff_from_drawer = 1 AND +status = 'CONFIRMED' AND deleted_at IS NULL`).bind(...key)
         : database.prepare("SELECT 1 WHERE 0"),
+      // The realtime revision of this very snapshot (one batch is one transaction) for `X-Massage-Store-Revision`.
+      storeRevisionStatement(database, storeId),
       ...workQueries, ...payrollQueries, ...drawerQueries,
     ]);
   if (!permission?.results.length) activeMembershipRequired();
@@ -194,11 +224,13 @@ async function readBoard(context: ApiContext, scope: StoreScope, date: string, p
       statistics: boardStatistics(records),
     };
   });
-  return {
+  const headers: Record<string, string> = { ...storeRevisionHeaders(storeRevisionFrom(revision)) };
+  if (weeklyDispatchSettled(context, scope, date, latest.timezone as string, latest, board)) headers[weeklyDispatchHeader] = "settled";
+  return { headers, body: {
     id: board?.id ?? null, storeId, businessDate: date, version: board?.version ?? 0, isClosed: config.closingId !== null,
     closing: closing ? serializeClosing(closing) : null,
     rows,
-    giftCardSales: giftCardSales.sort((left, right) => left.serialNumber.localeCompare(right.serialNumber, "zh-CN", { numeric: true, sensitivity: "base" })),
+    giftCardSales: giftCardSales.sort((left, right) => compareSerialNumbers(left.serialNumber, right.serialNumber)),
     nextGiftCardSerialNumber: nextSerial <= 9999 ? String(nextSerial) : "",
     statistics: { ...income, recentClosedRevenue, cashBalance: drawer,
       cashChangeCents: closing ? savedCashChange(JSON.parse(closing.totals_snapshot_json as string)) : null },
@@ -208,7 +240,7 @@ async function readBoard(context: ApiContext, scope: StoreScope, date: string, p
       explanation: manageRows && typeof board?.ranking_explanation === "string"
         ? rankingExplanationSchema.safeParse(JSON.parse(board.ranking_explanation)).data ?? null : null,
     },
-  };
+  } };
 }
 
 export async function getBoard(context: ApiContext) {
@@ -222,5 +254,6 @@ export async function getBoard(context: ApiContext) {
   const response = await readBoard(context, scope, date, scope.storeId === storeId ? prefetched : undefined)
     ?? await readBoard(context, scope, date);
   if (!response) throw new ApiHttpError(409, "BOARD_REFRESH_REQUIRED", "营业台正在更新，请刷新后重试");
-  return apiResponse(response, 200);
+  // The headers come from the batch whose body is returned (the retry's, when the first snapshot changed under it).
+  return apiResponse(response.body, 200, response.headers);
 }

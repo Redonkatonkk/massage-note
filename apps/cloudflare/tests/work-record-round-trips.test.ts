@@ -77,7 +77,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await dispose?.(); });
 
-async function send(method: string, path: string, body?: object, key = randomUUID()) {
+async function send(method: string, path: string, body?: object, key: string | null = randomUUID()) {
   Object.assign(counter, { queries: 0, rounds: 0, inFlight: 0, sql: [] });
   const env = {
     DB: countingDatabase(), WEB_ORIGIN: origin,
@@ -85,8 +85,8 @@ async function send(method: string, path: string, body?: object, key = randomUUI
     AUTH_PROCESSOR: { getByName: () => ({ fetch: async () => Response.json({ uid: sessionUid }) }) },
   } as unknown as Env;
   const response = await worker.fetch(new Request(`${origin}/api/v1/stores/${storeId}/work-records${path}`, {
-    method, headers: { Origin: origin, Cookie: "massage_note_session=round-trips", "Idempotency-Key": key, "Content-Type": "application/json",
-      "X-Device-Timezone": "UTC", "X-Device-Time": now },
+    method, headers: { Origin: origin, Cookie: "massage_note_session=round-trips", ...(key !== null && { "Idempotency-Key": key }),
+      "Content-Type": "application/json", "X-Device-Timezone": "UTC", "X-Device-Time": now },
     ...(body && { body: JSON.stringify(body) }),
   }), env);
   const json = await response.json() as Record<string, unknown> & { id: string; version: number; code?: string };
@@ -94,6 +94,8 @@ async function send(method: string, path: string, body?: object, key = randomUUI
 }
 
 const separateVersionRead = (sql: string[]) => sql.some(text => text.trim() === "SELECT version FROM command_versions WHERE scope = ?");
+/** A query that reads the account and membership on its own, instead of inside the command's first batch. */
+const separateScopeRead = (sql: string[]) => sql.some(text => text.includes("u.status AS userStatus") && !text.includes("\n;\n"));
 const separateRulesRead = (sql: string[]) => sql.some(text => text.trim() === "SELECT payroll_payout_rules FROM stores WHERE id = ?");
 const payment = (version: number) => ({ version, cashServiceCents: 10000, cardServiceCents: 0, cashTipCents: 500, cardTipCents: 0 });
 const settle = (date: string, membership: string) => db.prepare(`INSERT INTO daily_cash_settlements (id, store_id, business_date, membership_id,
@@ -103,30 +105,32 @@ const settle = (date: string, membership: string) => db.prepare(`INSERT INTO dai
 const cashStatus = (date: string, membership: string) => db.prepare(`SELECT status FROM daily_cash_settlements
   WHERE store_id = ? AND business_date = ? AND membership_id = ?`).bind(storeId, date, membership).first<string>("status");
 
-it("creates, saves, confirms, deletes and restores a work record in at most five D1 round trips", async () => {
+it("creates, saves, confirms, deletes and restores a work record in at most four D1 round trips", async () => {
   const created = await send("POST", "", { employeeMembershipId: owner, startAt: `${day}T16:00:00.000Z`, serviceItemId: serviceId });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
-  // Store scope, receipt + epoch, the create reads, commit. The new record's version scope is known to be empty.
-  expect(created.rounds).toBe(4);
-  expect(separateVersionRead(created.sql)).toBe(false);
+  // Store scope with the receipt and epoch, the create reads, commit. The new record's version scope is known to be empty.
+  expect(created.rounds).toBe(3);
+  expect(separateVersionRead(created.sql) || separateScopeRead(created.sql)).toBe(false);
 
-  // A paid save reads the record (with its command version), then pricing, closings and cash in one batch.
+  // A paid save reads the scope, receipt, epoch, record and its command version in one batch, then pricing, closings and
+  // cash in one batch, then commits.
   const saved = await send("POST", `/${created.body.id}/save`, { details: { version: created.body.version, note: "Paid" }, payment: payment(created.body.version) });
   expect(saved.status, JSON.stringify(saved.body)).toBe(201);
   expect(saved.body).toMatchObject({ status: "CONFIRMED", version: created.body.version + 2, note: "Paid" });
-  expect(saved.rounds).toBe(5);
-  expect(saved.queries).toBe(5);
-  expect(separateVersionRead(saved.sql) || separateRulesRead(saved.sql)).toBe(false);
+  expect(saved.rounds).toBe(3);
+  expect(saved.queries).toBe(3);
+  expect(separateVersionRead(saved.sql) || separateRulesRead(saved.sql) || separateScopeRead(saved.sql)).toBe(false);
 
   const patched = await send("PATCH", `/${created.body.id}`, { version: saved.body.version, isHighlighted: true });
   expect(patched.status, JSON.stringify(patched.body)).toBe(200);
-  expect(patched.rounds).toBe(5);
+  expect(patched.rounds).toBe(3);
 
+  // The confirmation reads everything it needs in the scope's own batch, then commits.
   const confirmed = await send("POST", `/${created.body.id}/confirm-payment`, { ...payment(patched.body.version), cashTipCents: 700 });
   expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(201);
   expect(confirmed.body).toMatchObject({ totalTipCents: 700 });
-  expect(confirmed.rounds).toBe(4);
-  expect(separateVersionRead(confirmed.sql)).toBe(false);
+  expect(confirmed.rounds).toBe(2);
+  expect(separateVersionRead(confirmed.sql) || separateScopeRead(confirmed.sql)).toBe(false);
 
   const removed = await send("DELETE", `/${created.body.id}`, { version: confirmed.body.version });
   expect(removed.status, JSON.stringify(removed.body)).toBe(200);
@@ -144,6 +148,8 @@ it("creates, saves, confirms, deletes and restores a work record in at most five
   const replay = await send("PATCH", `/${created.body.id}`, { version: restored.body.version, note: "Once" }, key);
   expect(first.status).toBe(200);
   expect(replay.body).toEqual(first.body);
+  // The replay is answered from the scope's own batch.
+  expect(replay.rounds).toBe(1);
   const concurrent = await Promise.all(["A", "B"].map(note => send("PATCH", `/${created.body.id}`, { version: first.body.version, note })));
   expect(concurrent.map(result => result.status).sort()).toEqual([200, 409]);
 });
@@ -158,7 +164,7 @@ it("reopens both read-ahead cash settlements when a paid record moves to another
   });
   expect(moved.status, JSON.stringify(moved.body)).toBe(201);
   expect(moved.body).toMatchObject({ employeeMembershipId: helper, businessDate: `${day}T00:00:00.000Z`, status: "CONFIRMED" });
-  expect(moved.rounds).toBe(5);
+  expect(moved.rounds).toBe(3);
   expect([await cashStatus(earlier, owner), await cashStatus(day, helper)]).toEqual(["UNSETTLED", "UNSETTLED"]);
 });
 
@@ -172,9 +178,9 @@ it("reads a detailed create's pricing alongside the create and keeps the create'
   expect(created.status, JSON.stringify(created.body)).toBe(201);
   expect(created.body).toMatchObject({ status: "CONFIRMED", version: 3, note: "Detailed", handoffAmountCents: 300,
     handoffPaidBusinessDate: `${day}T00:00:00.000Z` });
-  // Store scope, receipt + epoch, then the create and pricing reads together, then commit.
-  expect(created.rounds).toBe(4);
-  expect(created.queries).toBe(5);
+  // Store scope with the receipt and epoch, then the create and pricing reads together, then commit.
+  expect(created.rounds).toBe(3);
+  expect(created.queries).toBe(4);
   expect(separateVersionRead(created.sql) || separateRulesRead(created.sql)).toBe(false);
 
   const missing = await send("POST", "/detailed", { ...detailed, create: { ...detailed.create, employeeMembershipId: randomUUID() } });
@@ -204,15 +210,16 @@ it("does not read a detailed create's pricing ahead when an employee writes anot
   try {
     const refused = await send("POST", "/detailed", detailed);
     expect(refused).toMatchObject({ status: 403, body: { code: "WORK_RECORD_WRITE_FORBIDDEN" } });
-    // Store scope, receipt + epoch, the create's own reads, then the failed receipt's re-read: the pricing batch never runs.
+    // Store scope with the receipt and epoch, the create's own reads, then the failed receipt's re-read: the pricing batch
+    // never runs.
     expect(refused.sql.some(text => text.includes("business_date IN (SELECT value FROM json_each(?))"))).toBe(false);
-    expect(refused.queries).toBe(4);
+    expect(refused.queries).toBe(3);
 
     const today = await send("POST", "/detailed", { ...detailed, create: { ...detailed.create, startAt: `${day}T12:00:00.000Z` } });
     expect(today.status, JSON.stringify(today.body)).toBe(201);
     expect(today.body).toMatchObject({ status: "CONFIRMED", note: "Yesterday" });
-    expect(today.rounds).toBe(4);
-    expect(today.queries).toBe(5);
+    expect(today.rounds).toBe(3);
+    expect(today.queries).toBe(4);
   } finally {
     sessionUid = "round-owner";
   }
@@ -228,9 +235,65 @@ it("checks a closed handoff posting day from the merged closings read", async ()
     const blocked = await send("POST", `/${created.body.id}/save`, { details: { version: created.body.version },
       payment: payment(created.body.version), handoffSplit: { recipientMembershipId: helper, amountCents: 200 } });
     expect(blocked).toMatchObject({ status: 409, body: { code: "BUSINESS_DAY_CLOSED", latestResource: { businessDate: day } } });
-    // Store scope, receipt + epoch, the record, the merged pricing/closings read, then the receipt re-check after the error.
-    expect(blocked.rounds).toBe(5);
+    // Store scope with the receipt, epoch and record, the merged pricing/closings read, then the receipt re-check after the error.
+    expect(blocked.rounds).toBe(3);
   } finally {
     await db.prepare("UPDATE business_day_closings SET status = 'CANCELLED' WHERE id = ?").bind(closing).run();
   }
+});
+
+it("keeps scope errors before the Idempotency-Key and the record, and never replays a receipt before the membership", async () => {
+  const created = await send("POST", "", { employeeMembershipId: owner, startAt: `${day}T10:00:00.000Z`, serviceItemId: serviceId });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const save = (version: number, note: string) => ({ details: { version, note }, payment: payment(version) });
+  const missingRecord = `/${randomUUID()}/save`;
+  const outsiderUser = randomUUID();
+  await db.prepare("INSERT INTO users (id, firebase_uid, phone_e164, updated_at) VALUES (?, 'round-outsider', '+12025550304', ?)")
+    .bind(outsiderUser, now).run();
+  try {
+    sessionUid = "round-nobody";
+    // No account: 401, before the missing key and the missing record; only the account statement runs.
+    const nobody = await send("POST", missingRecord, save(1, "x"), null);
+    expect(nobody).toMatchObject({ status: 401, body: { code: "ACCOUNT_NOT_INITIALIZED" }, rounds: 1, queries: 1 });
+    expect(nobody.sql[0]!.includes("\n;\n")).toBe(false);
+    sessionUid = "round-outsider";
+    // An account without a membership: 403, before the missing key, the missing record, a create's body and confirm's ID.
+    for (const [method, path, body] of [["POST", missingRecord, save(1, "x")], ["PATCH", `/${created.body.id}`, { version: 1 }],
+      ["POST", "", { startAt: "not a date" }], ["POST", "/not-a-uuid/confirm-payment", {}]] as const) {
+      expect(await send(method, path, body, null), `${method} ${path}`).toMatchObject({ status: 403, body: { code: "ACTIVE_MEMBERSHIP_REQUIRED" }, queries: 1 });
+    }
+  } finally {
+    sessionUid = "round-owner";
+  }
+  // A member: the body of a create and confirm's record ID come before the key, the key before the record.
+  expect(await send("POST", "", { startAt: "not a date" }, null)).toMatchObject({ status: 400, body: { fieldErrors: { employeeMembershipId: expect.any(Array) } } });
+  expect(await send("POST", "/not-a-uuid/confirm-payment", {}, null)).toMatchObject({ status: 400, body: { code: "VALIDATION_FAILED" } });
+  const noKey = await send("POST", missingRecord, save(1, "x"), null);
+  expect(noKey).toMatchObject({ status: 400, body: { code: "VALIDATION_FAILED", fieldErrors: { _form: expect.any(Array) } }, queries: 1 });
+  expect(await send("POST", missingRecord, save(1, "x"))).toMatchObject({ status: 404, body: { code: "WORK_RECORD_NOT_FOUND" } });
+
+  // The receipt belongs to the account that wrote it: another member's identical request with the same key is not a replay.
+  const key = randomUUID();
+  const mine = await send("POST", `/${created.body.id}/save`, save(created.body.version, "Mine"), key);
+  expect(mine.status, JSON.stringify(mine.body)).toBe(201);
+  sessionUid = "round-helper";
+  try {
+    const theirs = await send("POST", `/${created.body.id}/save`, save(created.body.version, "Mine"), key);
+    expect(theirs).toMatchObject({ status: 409, body: { code: "WORK_RECORD_VERSION_CONFLICT" } });
+  } finally {
+    sessionUid = "round-owner";
+  }
+  // A completed request replays for its own member only while the membership is active.
+  await db.prepare("UPDATE store_memberships SET deleted_at = ? WHERE id = ?").bind(now, owner).run();
+  try {
+    expect(await send("POST", `/${created.body.id}/save`, save(created.body.version, "Mine"), key))
+      .toMatchObject({ status: 403, body: { code: "ACTIVE_MEMBERSHIP_REQUIRED" } });
+  } finally {
+    await db.prepare("UPDATE store_memberships SET deleted_at = NULL WHERE id = ?").bind(owner).run();
+  }
+  const replay = await send("POST", `/${created.body.id}/save`, save(created.body.version, "Mine"), key);
+  expect(replay).toMatchObject({ status: 201, body: mine.body, rounds: 1 });
+  // A different request under the same key is refused from the same batch.
+  expect(await send("POST", `/${created.body.id}/save`, save(created.body.version, "Other"), key))
+    .toMatchObject({ status: 409, body: { code: "IDEMPOTENCY_KEY_REUSED" }, rounds: 1 });
 });

@@ -1,7 +1,7 @@
 import { catalogListQuerySchema } from "../../../packages/contracts/src/catalog.ts";
 import { apiResponse, readQuery, validate, type ApiContext } from "./api-http.mts";
 import { camelize, moneyProjection, restoreMoneyColumns } from "./d1-values.mts";
-import { readInStoreScope } from "./store-scope.mts";
+import { readInStoreScope, storeRevisionHeaders } from "./store-scope.mts";
 
 export function serializeCatalogFields(row: Record<string, unknown>) {
   const result = restoreMoneyColumns(row);
@@ -9,13 +9,13 @@ export function serializeCatalogFields(row: Record<string, unknown>) {
   return camelize(result);
 }
 
-// One D1 round trip after the session check: the scope and the catalog are read in one batch (NAS order: scope, then
-// the query string).
+// One D1 round trip after the session check: the scope, the catalog and the store's realtime revision are read in one
+// batch (NAS order: scope, then the query string).
 export async function listCatalog(context: ApiContext) {
   const order = "ORDER BY i.deleted_at ASC NULLS LAST, i.position, i.id";
   const { database } = context;
-  const { results: result } = await readInStoreScope(context,
-    { input: () => validate(catalogListQuerySchema.safeParse(readQuery(context.request))) },
+  const { results: result, revision } = await readInStoreScope(context,
+    { input: () => validate(catalogListQuerySchema.safeParse(readQuery(context.request))), revision: true },
     ({ storeId }, { includeDeleted }) => {
       const onlyActive = includeDeleted ? "" : "AND i.deleted_at IS NULL";
       return [
@@ -38,5 +38,5 @@ export async function listCatalog(context: ApiContext) {
     serviceItems: result[0]!.results.map(row => ({ ...serializeCatalogFields(row), priceOptions: priceOptions.get(row.id) ?? [] })),
     addonItems: result[2]!.results.map(serializeCatalogFields),
     discountItems: result[3]!.results.map(serializeCatalogFields),
-  }, 200);
+  }, 200, storeRevisionHeaders(revision));
 }

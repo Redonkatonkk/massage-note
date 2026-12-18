@@ -6,7 +6,7 @@
 
 > Production runs on Cloudflare ([Cloudflare production](CLOUDFLARE.md)). This guide maintains the NAS fallback, which CI still builds; update it only when asked, and transfer D1 data back before routing traffic to it.
 
-> Current version: `2.0.14` · Mirror: `ghcr.io/redonkatonkk/massage-note`
+> Current version: `2.0.17` · Mirror: `ghcr.io/redonkatonkk/massage-note`
 > Historical version changes can be viewed in a unified manner [`CHANGELOG.md`](../../CHANGELOG.md) and will not be accumulated repeatedly in this manual.
 
 Standard release link:

@@ -6,6 +6,7 @@ import {
 } from "./i18n";
 import { isPortfolioDemo } from "./demo-mode";
 import { reportDatabaseQuotaExhausted, reportServiceAvailable } from "./service-pause";
+import { noteServerVersion, serverVersionHeader, trackPendingWrite } from "./version-reload";
 
 export const apiBase =
   isPortfolioDemo ? "/__demo_api_disabled__" : process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
@@ -42,6 +43,11 @@ interface ApiRequestOptions extends Omit<RequestInit, "body"> {
    * unset so an uncertain write is never reported as failed by the client.
    */
   timeoutMs?: number;
+  /**
+   * Receives the headers of a successful response before it resolves. Opt-in for reads that use optional headers
+   * (store revision, weekly dispatch state). The NAS, older Workers and the portfolio demo send none or never call it.
+   */
+  responseHeaders?: (headers: Headers) => void;
 }
 
 /** Default limit for background refresh reads, so one stalled fetch cannot freeze a serialized refresh queue. */
@@ -90,7 +96,7 @@ export async function apiRequest<T>(
       throw error;
     }
   }
-  const { body, idempotent, timeoutMs, ...requestOptions } = options;
+  const { body, idempotent, timeoutMs, responseHeaders, ...requestOptions } = options;
   const headers = new Headers(requestOptions.headers);
   if (body !== undefined) headers.set("Content-Type", "application/json");
   if (typeof document !== "undefined" && isAppLocale(document.documentElement.lang)) {
@@ -102,6 +108,9 @@ export async function apiRequest<T>(
   }
   if (idempotent && !headers.has("Idempotency-Key")) headers.set("Idempotency-Key", crypto.randomUUID());
   const timeout = timeoutSignal(timeoutMs, requestOptions.signal);
+  // A version reload waits for every write to settle, so its outcome is always shown.
+  const method = (requestOptions.method ?? "GET").toUpperCase();
+  const writeSettled = method === "GET" || method === "HEAD" ? undefined : trackPendingWrite();
   let response: Response;
   let payload: unknown;
   try {
@@ -120,12 +129,15 @@ export async function apiRequest<T>(
     throw error;
   } finally {
     timeout?.dispose();
+    writeSettled?.();
   }
   // An abort while reading the body leaves no payload; it must not resolve as an empty success.
   if (timeout?.signal.aborted) throw timeout.timedOut() ? new RequestTimeoutError() : new DOMException("Aborted", "AbortError");
+  noteServerVersion(response.headers?.get(serverVersionHeader) ?? null);
   if (!response.ok) throw new ApiError(response.status, payload);
   reportServiceAvailable();
   registerCatalogNamesFromPayload(payload, path);
+  if (responseHeaders && response.headers) responseHeaders(response.headers);
   return payload as T;
 }
 

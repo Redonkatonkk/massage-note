@@ -290,8 +290,10 @@ describe("refreshes after writes", () => {
     await act(async () => boardReads.shift()!.reject(new Error("offline")));
     request.mockClear();
     await click("Board action");
-    expect(paths()).toEqual(expect.arrayContaining([`GET /stores/${firstStore}/catalog`, `POST ${boardPath}/apply-weekly-dispatch`]));
+    expect(paths()).toEqual(expect.arrayContaining([`GET /stores/${firstStore}/catalog`, `GET ${boardPath}`]));
+    // A board that does not report its weekly dispatch settled (no header here) is followed by the apply.
     await act(async () => boardReads.forEach(read => read.resolve(demoBoard())));
+    expect(paths()).toContain(`POST ${boardPath}/apply-weekly-dispatch`);
   });
 
   it("re-applies the weekly dispatch after board actions on a future business day only", async () => {
@@ -309,8 +311,8 @@ describe("refreshes after writes", () => {
 
   it("skips the weekly dispatch apply for a past business day, and still applies today's", async () => {
     await click("Full reload");
-    expect(paths()).toContain(`POST ${boardPath}/apply-weekly-dispatch`);
     await act(async () => boardReads.forEach(read => read.resolve(demoBoard())));
+    expect(paths()).toContain(`POST ${boardPath}/apply-weekly-dispatch`);
     await click("Earlier date");
     expect(container.querySelector('[data-date="2026-10-21"]')).not.toBeNull();
     request.mockClear();

@@ -10,8 +10,8 @@ import { auditMutation, auditRowChange } from "./audit-d1.mts";
 import { affectedCashQueries, clearBotBindings, guardCashSettlement, guardPayoutHistory, reopenCashSettlement, type CashSettlementAmounts } from "./work-record-effects.mts";
 import { requireOpenDay } from "./board-d1.mts";
 import { camelize } from "./d1-values.mts";
-import { assertOneChanged, commandVersionFrom, commandVersionStatement, executeStoreCommand } from "./store-command.mts";
-import { activeMembershipRequired, confirmStoreScope, currentStoreScope } from "./store-scope.mts";
+import { assertOneChanged, executeScopedStoreCommand } from "./store-command.mts";
+import { activeMembershipRequired, confirmStoreScope } from "./store-scope.mts";
 import { serializeMoneyFields, workRecordImage, workRecordMoney, workRecordNotFound, workRecordQueries, workRecordsFromResults } from "./work-record-read.mts";
 
 export const workPaymentAmounts = ["cash_service_cents", "card_service_cents", "gift_card_service_cents", "cash_tip_cents", "card_tip_cents", "gift_card_tip_cents"];
@@ -73,93 +73,100 @@ export function computeWorkPayment(record: ReturnType<typeof workRecordsFromResu
 }
 
 export async function confirmWorkPayment(context: ApiContext) {
-  const scope = await currentStoreScope(context);
-  const id = validate(uuidSchema.safeParse(context.params.recordId));
-  const parsed = validate(confirmPaymentSchema.safeParse(await readForm(context.request)));
-  const input = { ...parsed, giftCardSerialNumber: parsed.giftCardSerialNumber?.trim() || null,
-    giftCardIsOnline: isGiftCardUsername(parsed.giftCardSerialNumber) };
+  // NAS validates the record ID and then the body after the membership: the body is read now and judged by `input`.
+  const form = await readForm(context.request).then(value => ({ value }), (error: unknown) => ({ error }));
   const { database } = context;
-  const selection = { sql: "SELECT * FROM work_records WHERE store_id = ? AND id = ?", args: [scope.storeId, id], order: "r.id" };
-  const versionScope = `work-record:${id}`;
+  const selection = (storeId: string, id: string) => ({ sql: "SELECT * FROM work_records WHERE store_id = ? AND id = ?", args: [storeId, id], order: "r.id" });
   let attemptedDate = "";
 
-  return executeStoreCommand(context, scope, "work-records/:recordId/confirm-payment", { recordId: id, input }, 200, async now => {
-    const [permission, ...results] = await database.batch<Record<string, unknown>>([
-      confirmStoreScope(database, scope),
-      ...workRecordQueries(database, selection),
+  return executeScopedStoreCommand(context, {
+    route: "work-records/:recordId/confirm-payment", status: 200, httpStatus: 201,
+    input: () => {
+      const id = validate(uuidSchema.safeParse(context.params.recordId));
+      if ("error" in form) throw form.error;
+      const parsed = validate(confirmPaymentSchema.safeParse(form.value));
+      return { id, input: { ...parsed, giftCardSerialNumber: parsed.giftCardSerialNumber?.trim() || null,
+        giftCardIsOnline: isGiftCardUsername(parsed.giftCardSerialNumber) } };
+    },
+    payload: ({ id, input }) => ({ recordId: id, input }),
+    // Read with the record: every commit under work-record:<id> also moves the record version the UPDATE below guards.
+    versionScope: ({ id }) => `work-record:${id}`,
+    // The record and everything the confirmation reads join the scope's own batch.
+    reads: (storeId, { id }) => [
+      ...workRecordQueries(database, selection(storeId, id)),
       database.prepare(`SELECT c.id FROM business_day_closings c JOIN work_records r ON r.store_id = c.store_id AND r.business_date = c.business_date
-        WHERE r.store_id = ? AND r.id = ? AND c.status = 'CLOSED' LIMIT 1`).bind(scope.storeId, id),
-      ...affectedCashQueries(database, scope.storeId, id),
-      // Read with the record: every commit under work-record:<id> also moves the record version the UPDATE below guards.
-      commandVersionStatement(database, versionScope),
-    ]);
-    if (!permission?.results.length) activeMembershipRequired();
-    const expectedVersion = commandVersionFrom(results[8]!);
-    const record = workRecordsFromResults(results)[0];
-    const raw = results[0]?.results[0];
-    if (!record || !raw || raw.deleted_at !== null) workRecordNotFound();
-    if (raw.status === "PLACEHOLDER") throw new ApiHttpError(400, "PLACEHOLDER_READ_ONLY", "占位不包含记工或付款信息，只能删除或恢复");
-    const date = record.businessDate.slice(0, 10);
-    attemptedDate = date;
-    if (results[5]?.results.length) closedDay(date);
-    const today = businessDateFor({ startAt: context.deviceTime?.now ?? new Date(), timezone: context.deviceTime?.timezone ?? record.storeTimezoneSnapshot });
-    if (!canWriteWorkRecord({ role: scope.role, isCurrentBusinessDay: date === today, isDayClosed: false })) {
-      throw new ApiHttpError(403, "WORK_RECORD_WRITE_FORBIDDEN", "普通员工只能修改当前营业日的记工");
-    }
-    const finance = computeWorkPayment(record, input);
-    if (raw.version !== input.version) workVersionConflict(record);
-    const previous = workRecordImage(raw);
-    const cents = financeValues(finance);
-    const payment = Object.fromEntries(workPaymentAmounts.map(column => [column, cents[column]!]));
-    const update = {
-      ...cents, status: "CONFIRMED", gift_card_serial_number: input.giftCardSerialNumber, gift_card_is_online: input.giftCardIsOnline,
-      updated_by: scope.actorId, updated_at: now, version: input.version + 1,
-    };
-    const paymentUpdate = { ...payment, gift_card_serial_number: input.giftCardSerialNumber, gift_card_is_online: input.giftCardIsOnline,
-      confirmed_by: scope.actorId, confirmed_at: now, updated_at: now, version: Number(record.payment?.version ?? 0) + 1 };
-    const oldPayment = results[4]?.results[0];
-    const paymentImage = oldPayment ? serializeMoneyFields(oldPayment, ["gift_card_is_online"]) : null;
-    const paymentId = oldPayment ? oldPayment.id as string : crypto.randomUUID();
-    const nextPayment = { id: paymentId, work_record_id: id, created_at: oldPayment?.created_at ?? now, ...paymentUpdate };
-    const columns = Object.keys(nextPayment);
-    const paymentAudit = auditMutation(context, scope, {
-      action: "work_record.payment_confirmed", entityType: "work_record", entityId: id, businessDate: date, now,
-      before: { status: raw.status, customerType: raw.customer_type, version: raw.version },
-      after: { status: update.status, version: update.version, ...camelize(payment),
-        giftCardSerialNumber: input.giftCardSerialNumber, giftCardIsOnline: input.giftCardIsOnline,
-        actualServiceCollectedCents: finance.actualServiceCollectedCents, totalTipCents: finance.totalTipCents,
-        employeeTotalIncomeCents: finance.employeeTotalIncomeCents, paymentDifferenceCents: finance.paymentDifferenceCents },
-    });
-    const settled = results[6]?.results[0] ?? null;
-    const rules = results[7]?.results[0]?.payroll_payout_rules as string | null;
-    const statements = [
-      requireOpenDay(database, scope.storeId, date),
-      guardCashSettlement(context, scope, date, record.employeeMembershipId, settled),
-      guardPayoutHistory(database, scope.storeId, rules),
-      database.prepare(`UPDATE work_records SET ${workAssignments(Object.keys(update))}
-        WHERE id = ? AND store_id = ? AND version = ? AND deleted_at IS NULL`).bind(...workSqlValues(update), id, scope.storeId, input.version),
-      assertOneChanged(database),
-      oldPayment
-        ? database.prepare(`UPDATE payment_breakdowns SET ${workAssignments(Object.keys(paymentUpdate))} WHERE work_record_id = ? AND version = ?`)
-          .bind(...workSqlValues(paymentUpdate), id, oldPayment.version)
-        : database.prepare(`INSERT INTO payment_breakdowns (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).bind(...workSqlValues(nextPayment)),
-      assertOneChanged(database),
-      auditRowChange(database, scope.storeId, paymentAudit.transactionId, "work_records", id, previous, { ...previous, ...update }),
-      auditRowChange(database, scope.storeId, paymentAudit.transactionId, "payment_breakdowns", paymentId, paymentImage, nextPayment),
-      ...clearBotBindings(database, scope.storeId, id, now, paymentAudit.transactionId),
-      ...(settled ? reopenCashSettlement(context, scope, settled, raw.status === "CONFIRMED" ? record as unknown as CashSettlementAmounts : null,
-        finance, rules, now, paymentAudit.transactionId) : []),
-      ...paymentAudit.statements,
-    ];
-    return { versionScope, expectedVersion, statements, body: { ...record, ...camelize(update), payment: camelize(nextPayment) } };
-  }, async code => {
-    if (code === "CLOSING_CHANGED") closedDay(attemptedDate);
-    const [permission, ...results] = await database.batch<Record<string, unknown>>([
-      confirmStoreScope(database, scope), ...workRecordQueries(database, selection),
-    ]);
-    if (!permission?.results.length) activeMembershipRequired();
-    const latest = workRecordsFromResults(results)[0];
-    if (!latest) workRecordNotFound();
-    return workVersionConflict(latest);
-  }, 201);
+        WHERE r.store_id = ? AND r.id = ? AND c.status = 'CLOSED' LIMIT 1`).bind(storeId, id),
+      ...affectedCashQueries(database, storeId, id),
+    ],
+    prepare: async (scope, { id, input }, now, results) => {
+      const versionScope = `work-record:${id}`;
+      const record = workRecordsFromResults(results)[0];
+      const raw = results[0]?.results[0];
+      if (!record || !raw || raw.deleted_at !== null) workRecordNotFound();
+      if (raw.status === "PLACEHOLDER") throw new ApiHttpError(400, "PLACEHOLDER_READ_ONLY", "占位不包含记工或付款信息，只能删除或恢复");
+      const date = record.businessDate.slice(0, 10);
+      attemptedDate = date;
+      if (results[5]?.results.length) closedDay(date);
+      const today = businessDateFor({ startAt: context.deviceTime?.now ?? new Date(), timezone: context.deviceTime?.timezone ?? record.storeTimezoneSnapshot });
+      if (!canWriteWorkRecord({ role: scope.role, isCurrentBusinessDay: date === today, isDayClosed: false })) {
+        throw new ApiHttpError(403, "WORK_RECORD_WRITE_FORBIDDEN", "普通员工只能修改当前营业日的记工");
+      }
+      const finance = computeWorkPayment(record, input);
+      if (raw.version !== input.version) workVersionConflict(record);
+      const previous = workRecordImage(raw);
+      const cents = financeValues(finance);
+      const payment = Object.fromEntries(workPaymentAmounts.map(column => [column, cents[column]!]));
+      const update = {
+        ...cents, status: "CONFIRMED", gift_card_serial_number: input.giftCardSerialNumber, gift_card_is_online: input.giftCardIsOnline,
+        updated_by: scope.actorId, updated_at: now, version: input.version + 1,
+      };
+      const paymentUpdate = { ...payment, gift_card_serial_number: input.giftCardSerialNumber, gift_card_is_online: input.giftCardIsOnline,
+        confirmed_by: scope.actorId, confirmed_at: now, updated_at: now, version: Number(record.payment?.version ?? 0) + 1 };
+      const oldPayment = results[4]?.results[0];
+      const paymentImage = oldPayment ? serializeMoneyFields(oldPayment, ["gift_card_is_online"]) : null;
+      const paymentId = oldPayment ? oldPayment.id as string : crypto.randomUUID();
+      const nextPayment = { id: paymentId, work_record_id: id, created_at: oldPayment?.created_at ?? now, ...paymentUpdate };
+      const columns = Object.keys(nextPayment);
+      const paymentAudit = auditMutation(context, scope, {
+        action: "work_record.payment_confirmed", entityType: "work_record", entityId: id, businessDate: date, now,
+        before: { status: raw.status, customerType: raw.customer_type, version: raw.version },
+        after: { status: update.status, version: update.version, ...camelize(payment),
+          giftCardSerialNumber: input.giftCardSerialNumber, giftCardIsOnline: input.giftCardIsOnline,
+          actualServiceCollectedCents: finance.actualServiceCollectedCents, totalTipCents: finance.totalTipCents,
+          employeeTotalIncomeCents: finance.employeeTotalIncomeCents, paymentDifferenceCents: finance.paymentDifferenceCents },
+      });
+      const settled = results[6]?.results[0] ?? null;
+      const rules = results[7]?.results[0]?.payroll_payout_rules as string | null;
+      const statements = [
+        requireOpenDay(database, scope.storeId, date),
+        guardCashSettlement(context, scope, date, record.employeeMembershipId, settled),
+        guardPayoutHistory(database, scope.storeId, rules),
+        database.prepare(`UPDATE work_records SET ${workAssignments(Object.keys(update))}
+          WHERE id = ? AND store_id = ? AND version = ? AND deleted_at IS NULL`).bind(...workSqlValues(update), id, scope.storeId, input.version),
+        assertOneChanged(database),
+        oldPayment
+          ? database.prepare(`UPDATE payment_breakdowns SET ${workAssignments(Object.keys(paymentUpdate))} WHERE work_record_id = ? AND version = ?`)
+            .bind(...workSqlValues(paymentUpdate), id, oldPayment.version)
+          : database.prepare(`INSERT INTO payment_breakdowns (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).bind(...workSqlValues(nextPayment)),
+        assertOneChanged(database),
+        auditRowChange(database, scope.storeId, paymentAudit.transactionId, "work_records", id, previous, { ...previous, ...update }),
+        auditRowChange(database, scope.storeId, paymentAudit.transactionId, "payment_breakdowns", paymentId, paymentImage, nextPayment),
+        ...clearBotBindings(database, scope.storeId, id, now, paymentAudit.transactionId),
+        ...(settled ? reopenCashSettlement(context, scope, settled, raw.status === "CONFIRMED" ? record as unknown as CashSettlementAmounts : null,
+          finance, rules, now, paymentAudit.transactionId) : []),
+        ...paymentAudit.statements,
+      ];
+      return { versionScope, statements, body: { ...record, ...camelize(update), payment: camelize(nextPayment) } };
+    },
+    onConflict: async (scope, { id }, code) => {
+      if (code === "CLOSING_CHANGED") closedDay(attemptedDate);
+      const [permission, ...results] = await database.batch<Record<string, unknown>>([
+        confirmStoreScope(database, scope), ...workRecordQueries(database, selection(scope.storeId, id)),
+      ]);
+      if (!permission?.results.length) activeMembershipRequired();
+      const latest = workRecordsFromResults(results)[0];
+      if (!latest) workRecordNotFound();
+      return workVersionConflict(latest);
+    },
+  });
 }

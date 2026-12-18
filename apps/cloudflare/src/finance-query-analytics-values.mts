@@ -1,6 +1,7 @@
 import { calculateAverageRevenue, calculateRevenue, calculateStoreIncome, calculateStoreSettlement } from "../../../packages/domain/src/finance.ts";
 import { shiftAnalyticsDate } from "../../../packages/domain/src/finance-analytics.ts";
 import { roundSignedHalfUp } from "../../../packages/domain/src/money.ts";
+import { zoneOffsetMinutes } from "../../../packages/domain/src/zoned-time.ts";
 
 /*
  * Aggregated equivalents of `calculateFinanceAnalytics` and `calculateFinanceTrends`.
@@ -46,13 +47,7 @@ export interface TimezoneSegment {
  * segments are open-ended so that every start time in the zone finds an offset.
  */
 export function timezoneSegments(timezone: string, first: string, last: string): TimezoneSegment[] {
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: timezone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
-  });
-  const offset = (time: number) => {
-    const [month, date, year, hour, minutes, seconds] = formatter.format(time).split(/\D+/).map(Number) as number[];
-    return Math.round((Date.UTC(year!, month! - 1, date, hour, minutes, seconds) - time) / minute);
-  };
+  const offset = (time: number) => zoneOffsetMinutes(time, timezone);
   const start = Math.floor(Date.parse(first) / day) * day - day;
   const end = Math.floor(Date.parse(last) / day) * day + 2 * day;
   const segments: { from: number; to: number; offset: number }[] = [];

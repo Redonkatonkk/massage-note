@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](API.zh-CN.md)**
 
-> Applies to version: `2.0.14`
+> Applies to version: `2.0.17`
 > See `packages/contracts/src` for Zod request schemas and shared response types. This guide covers HTTP routes, permissions and client behavior.
 
 The HTTP API of this system is shared by current Chinese and English web applications and future native clients. The default prefix is `/api/v1`, all business amounts use integer cents, dates use `YYYY-MM-DD`, and time points use ISO 8601 strings with time zones.
@@ -322,7 +322,7 @@ The payment request is `{ membershipId, dateFrom, dateTo, paymentScope, amountTy
 - `409`: Version conflict, duplicate store code, closed date writing or idempotency key conflict.
 - `429`: Login, join, AI, export or write frequency is too high.
 
-The response header `X-Request-Id` and error body `requestId` can be used to correlate service logs and audits. The only source of truth for interface fields is the Zod contract in `packages/contracts/src`; modifications to the interface should update the contract tests and this article simultaneously.
+The response header `X-Request-Id` and error body `requestId` can be used to correlate service logs and audits. The Worker adds optional headers the NAS omits, and the Web client falls back when they are absent: `X-Massage-Store-Revision` (the store's realtime revision, read in the same D1 batch as the data) on successful `GET /stores/:storeId`, `/catalog`, `/members`, `/boards/:date` and `/business-days/current`; `X-Massage-Weekly-Dispatch: settled` on a board for which `apply-weekly-dispatch` would change nothing; and `X-Massage-Note-Version` on every `/api` response. The only source of truth for interface fields is the Zod contract in `packages/contracts/src`; modifications to the interface should update the contract tests and this article simultaneously.
 
 <a id="记工机器人自然语言说明"></a>
 

@@ -182,9 +182,18 @@ describe("board actions use as few sequential round trips as their checks allow"
     expect(again.json).toEqual({ applied: false });
     expect(again.response.headers.has("X-Massage-Note-Unchanged")).toBe(false);
     expect(again.notified).toEqual([]);
-    // Session, scope, the plan batch with the epoch, the chosen members, then the two rotation history batches of the
-    // ranking it compares with; no separate write epoch read.
-    expect(again.waves).toBe(6);
+    // Session, then the scope with the plan batch and the epoch in one batch, the chosen members, then the two rotation
+    // history batches of the ranking it compares with; no separate scope or write epoch read.
+    expect(again.waves).toBe(5);
+  });
+
+  it("answers an apply that cannot change anything after the session and one scoped plan batch", async () => {
+    // A past day returns before any further read: the scope, the plan reads and the epoch share one batch.
+    const past = await measured("POST", "/boards/2026-12-01/apply-weekly-dispatch");
+    expect(past.response.status, JSON.stringify(past.json)).toBe(201);
+    expect(past.json).toEqual({ applied: false });
+    expect(past.notified).toEqual([]);
+    expect(past.waves).toBe(2);
   });
 
   it("answers a fenced apply with 503 before any permission or plan error", async () => {

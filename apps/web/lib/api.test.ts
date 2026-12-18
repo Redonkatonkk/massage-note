@@ -73,3 +73,27 @@ it("does not report a body read cut off by the timeout as an empty success", asy
     expect(await outcome).toBe("RequestTimeoutError");
   } finally { vi.useRealTimers(); }
 });
+
+it("hands the headers of a successful response to an opted-in caller, and never those of an error", async () => {
+  const headers = vi.fn();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 200, headers: { "X-Massage-Store-Revision": "41" } })));
+  await apiRequest("/stores/s/catalog", { responseHeaders: headers });
+  expect(headers.mock.calls[0]![0].get("X-Massage-Store-Revision")).toBe("41");
+  expect("responseHeaders" in vi.mocked(fetch).mock.calls[0]![1]!).toBe(false);
+  headers.mockClear();
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: "STORE_NOT_FOUND" }), { status: 404, headers: { "X-Massage-Store-Revision": "41" } })));
+  await expect(apiRequest("/stores/s/catalog", { responseHeaders: headers })).rejects.toMatchObject({ status: 404 });
+  expect(headers).not.toHaveBeenCalled();
+});
+
+it("reports the server version of every response, errors included", async () => {
+  const versions = await import("./version-reload");
+  const note = vi.spyOn(versions, "noteServerVersion");
+  try {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 401, headers: { "X-Massage-Note-Version": "9.9.9" } })));
+    await expect(apiRequest("/me")).rejects.toMatchObject({ status: 401 });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 200 })));
+    await apiRequest("/me");
+    expect(note.mock.calls).toEqual([["9.9.9"], [null]]);
+  } finally { note.mockRestore(); }
+});

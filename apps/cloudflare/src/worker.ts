@@ -1,3 +1,4 @@
+import apiPackage from "../../api/package.json" with { type: "json" };
 import { DEFAULT_LOCALE, isAppLocale, LOCALE_COOKIE, type AppLocale } from "../../web/lib/locale.ts";
 import { shareSecurityHeaders, webSecurityHeaders } from "../../web/lib/security-headers.ts";
 import { findApiRoute } from "./api-routes.mts";
@@ -35,6 +36,13 @@ interface Env {
   LANGBOT_WORK_TOKEN?: string;
   BACKUP_EXPORT_TOKEN?: string;
 }
+
+/**
+ * Every API response names the deployed release (the version `store-data.mts` writes into backups), so a client can
+ * notice it runs an older bundle. The NAS server does not send it; clients treat a missing header as unknown.
+ */
+const appVersionHeader = "X-Massage-Note-Version";
+const appVersion = apiPackage.version;
 
 function selectedLocale(request: Request): AppLocale {
   for (const cookie of request.headers.get("Cookie")?.split(";") ?? []) {
@@ -125,6 +133,7 @@ async function handleApi(request: Request, url: URL, env: Env, execution?: Execu
   const headers = new Headers(response.headers);
   headers.delete(unchangedResponseHeader);
   headers.set("X-Request-Id", requestId);
+  headers.set(appVersionHeader, appVersion);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("X-Frame-Options", "DENY");
   headers.set("Referrer-Policy", "no-referrer");

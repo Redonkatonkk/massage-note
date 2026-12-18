@@ -3,10 +3,12 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { apiRequest } from "../lib/api";
+import { noteServerVersion, resetVersionReload } from "../lib/version-reload";
 import { StoreAiChat } from "./store-ai-chat";
 
 vi.mock("../lib/api", () => ({ apiRequest: vi.fn(), errorMessage: (error: Error) => error.message }));
-vi.mock("./use-ai-voice-input", () => ({ useAiVoiceInput: () => ({ status: "idle" }) }));
+const voice = vi.hoisted(() => ({ status: "idle" }));
+vi.mock("./use-ai-voice-input", () => ({ useAiVoiceInput: () => ({ status: voice.status }) }));
 
 it("renders a saved Markdown reply in both floating and full-page chat", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -259,4 +261,61 @@ it("always reads the history again after a confirm, even when the page reload fa
     expect(chat.host.querySelector(".ai-preview em")?.textContent).toBe("已执行");
     expect(chat.host.querySelector('[role="alert"]')?.textContent).toBe("页面刷新失败");
   } finally { await chat.cleanup(); }
+});
+
+it("holds a reload for a new deployment over a draft filled without typing and over a recording", async () => {
+  const calls = vi.mocked(apiRequest);
+  calls.mockReset();
+  window.localStorage.clear();
+  calls.mockImplementation(async url => {
+    if (url === chatPath) return [];
+    throw new Error("Unexpected request");
+  });
+  vi.stubEnv("NEXT_PUBLIC_APP_VERSION", "2.0.15");
+  const reload = vi.fn<() => void>();
+  let visibility: DocumentVisibilityState = "visible";
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+  const returnToPage = () => (["hidden", "visible"] as const).forEach(state => {
+    visibility = state;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  try {
+    // An example prompt fills the composer with no input event (as a voice transcript does); focus then moves away.
+    resetVersionReload(reload);
+    const floating = await mountChat(<StoreAiChat storeId="store" timezone="America/New_York" entry="work" floating />);
+    try {
+      const example = floating.host.querySelector<HTMLButtonElement>(".floating-ai-examples button")!;
+      await act(async () => example.click());
+      expect(floating.host.querySelector("textarea")!.value).toBe(example.textContent);
+      (document.activeElement as HTMLElement | null)?.blur();
+      noteServerVersion("2.0.16");
+      returnToPage();
+      expect(reload).not.toHaveBeenCalled();
+    } finally { await floating.cleanup(); }
+    // Once the chat (and its draft) is gone, the next return reloads.
+    returnToPage();
+    expect(reload).toHaveBeenCalledOnce();
+
+    // A recording in progress holds it with an empty composer, until it ends.
+    reload.mockClear();
+    resetVersionReload(reload);
+    window.sessionStorage.clear();
+    voice.status = "recording";
+    const page = await mountChat(<StoreAiChat storeId="store" timezone="America/New_York" />);
+    try {
+      noteServerVersion("2.0.16");
+      returnToPage();
+      expect(reload).not.toHaveBeenCalled();
+      voice.status = "idle";
+      await page.rerender(<StoreAiChat storeId="store" timezone="America/New_York" />);
+      returnToPage();
+      expect(reload).toHaveBeenCalledOnce();
+    } finally { await page.cleanup(); }
+  } finally {
+    voice.status = "idle";
+    resetVersionReload();
+    vi.unstubAllEnvs();
+    Reflect.deleteProperty(document, "visibilityState");
+    window.sessionStorage.clear();
+  }
 });

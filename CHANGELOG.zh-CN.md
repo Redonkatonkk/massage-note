@@ -4,6 +4,26 @@
 
 版本维护规则见 [AGENTS.md](AGENTS.zh-CN.md)。保留原因：本页保存已发生的变化，版本政策在统一维护入口定义。下方条目是历史变化记录。保留原因：版本追溯和回滚需要完整历史，旧版本的行为说明不作为当前规则。
 
+## 2.0.17 — 2026-12-18
+
+- 让登录和会话校验符合 Workers 免费版每请求 10 ms 的 CPU 限制。`wrangler tail` 显示 `AuthProcessor` Durable Object 的 `verify-session` 在 60 秒缓存命中时为 0 ms，否则 p90 35 ms、最高 51 ms：在新 isolate 中它要加载 Firebase Admin SDK（google-auth-library、jsonwebtoken），并用 JavaScript 解析密钥。会话校验、退出登录、验证码登录和密码登录所需的自定义令牌，现在都在 [`firebase-auth.mts`](apps/cloudflare/src/firebase-auth.mts) 中用 WebCrypto 完成，Google 公钥导入后按其 `max-age` 缓存，服务账号访问令牌也在每个 isolate 中缓存。本地新 isolate 上会话校验 2.7 ms（SDK 在签名令牌请求之前就已用掉 17 ms），之后 0.5–1 ms；退出登录 2.6 ms，验证码登录 2.7 ms，自定义令牌 2.1 ms。Worker 不再打包 SDK：体积从 3.27 MB 降到 1.96 MB（gzip 从 641 KB 降到 402 KB）。NAS API 仍使用 SDK。
+- 接受和拒绝的凭证不变：会话 Cookie 和 ID 令牌的 `kid`、`alg`、`aud`、`iss`、`sub`、`nbf`、`exp` 与签名检查相同，通过 `accounts:lookup` 检查停用用户和吊销的方式相同，`createSessionCookie` 和 `accounts:update` 调用相同，自定义令牌与 SDK 生成的逐字节一致。测试用 firebase-admin 13.10 自己的校验器检查两类各 38 个有效、过期、伪造和格式错误的令牌，并用它自己的令牌生成器对比，要求结果一致。会话校验的两个边界情况现在按安全方式处理，不再把用户登出：Google 的密钥、令牌或用户接口失败或返回错误时，返回 503 `AUTH_UNAVAILABLE`（SDK 会把其中一部分当作无效 Cookie）；载荷不是 JSON 的伪造 Cookie 返回 401（SDK 会崩溃成 503）。
+- `auth-cpu-budget.test.ts`（设置 `CLOUDFLARE_CPU_AUTH=1` 才运行）在全新 workerd isolate 上测量会话校验、退出登录和登录；它与 `cpu-budget.test.ts` 共用的采样工具在 `tests/fixtures/cpu-profile.ts`。只供 Worker 使用的 `firebase-credential.ts` 已删除。
+
+## 2.0.16 — 2026-12-18
+
+- 降低 Worker 每个请求的 CPU，以满足 Workers 免费版每请求 10 ms 的限制。`wrangler tail` 显示生产环境营业台读取耗用 15–21 ms CPU，而旧基准只报告 2.4 ms：生产环境频繁启动新 isolate，新 isolate 中第一次 `Intl.DateTimeFormat` 约耗 6 ms、第一次 `localeCompare` 约耗 5 ms（ICU 初始化），这还没算任何其他工作。设备时间校验、营业日和经营分析的时区偏移，现在在有 `Temporal` 的运行时（workerd）用它读取当地时间，其他运行时（NAS）使用缓存的 `Intl.DateTimeFormat`。日期、ID、对象键、姓名和礼物卡编号的排序，对可打印 ASCII 按默认排序规则的顺序直接比较，其余文本仍交给 `localeCompare`（[`zoned-time.ts`](packages/domain/src/zoned-time.ts)、[`text-order.ts`](packages/domain/src/text-order.ts)）。所有结果保持不变：在 workerd 中，463 个时区 × 372,022 个时刻（含夏令时切换）以及 2.1 亿对字符串与 ICU 结果完全一致，因此响应内容和 NAS 一致性不变。
+- 在生产数据副本上、全新 isolate 的第一个请求现在耗时：营业台 7.4–8.3 ms（原 14.3），打烊预览 7.2–7.6 ms（原 16.4），单个员工打烊预览 6.1 ms（原 12.9），现金结算 6.7 ms，保存记工 7.2 ms，成员、项目目录和营业日 2–3 ms（原 9–10）。之后的请求为 1–3.6 ms。当月财务明细（1.1 MB 响应）每次仍需 6–9 ms；礼物卡台账在旧编号含非 ASCII 字符时约 8 ms。
+- `cpu-budget.test.ts` 改为测量生产环境实际计费的部分：在 workerd 中运行打包后的 Worker，每轮启动新 isolate，通过 V8 inspector 采样，按开始时间归属报告前三个请求，包含 D1 结果解码、垃圾回收和编译；还会在数据的临时副本上测量保存、新建和修改记工。
+
+## 2.0.15 — 2026-12-17
+
+- 打开店铺页面只读一轮数据，不再读两轮。实时连接从页面自身读取所覆盖的修订号开始，店铺没有变化时服务器直接确认，不再发送 resync 导致营业台、项目、店铺、成员、营业日、每周排工、流失顾客和日结发送被再读一遍。
+- 部分保存后不再重读整个店铺：实时连接的 30 秒兜底曾把仍在进行中的读取当成失败。保存产生的实时回声在刚读取的营业台已包含该保存时，不再重复读取营业台。
+- 营业台表明当天每周排工已处理完毕时，页面加载不再发送应用每周排工的请求。
+- 保存记工、确认付款和新建记工的串行数据库调用更少（保存从 5 次降到 3 次）；日历和日结发送队列读取从两次降到一次。写入不再等待限流器写存储。
+- 跨版本一直开着的页面会在安全时机自动重载一次（页面可见、没有未保存或正在写入的内容、没有打开的对话框，并且是从后台返回或空闲两分钟后），打开的标签页不再一直运行旧代码。
+
 ## 2.0.14 — 2026-12-17
 
 - 修复每晚 D1 备份返回 HTTP 500：D1 现在有一张内部表 `_cf_KV`，拒绝读取其元数据，而备份列出列的查询没有像其他查询那样跳过内部表。

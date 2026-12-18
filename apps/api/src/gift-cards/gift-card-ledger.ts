@@ -1,9 +1,11 @@
+import { compareSerialNumbers } from "@massage-note/domain";
+
 export function normalizeGiftCardSerial(value: string): string {
   return value.normalize("NFKC").trim().replace(/\s+/g, " ").toUpperCase();
 }
 
 export function compareGiftCardSerials(left: string, right: string): number {
-  return left.localeCompare(right, "zh-CN", { numeric: true, sensitivity: "base" });
+  return compareSerialNumbers(left, right);
 }
 
 interface GiftCardUsage {

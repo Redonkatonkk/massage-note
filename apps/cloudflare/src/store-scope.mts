@@ -153,6 +153,40 @@ export interface ScopedReadBinding {
    * bot's `actorId` (a membership ID) to `user_id` matched nothing before.
    */
   firebaseUid: string;
+  /**
+   * A subquery (with its bind values) that yields the scope's own membership as at most one row `(id, role, store_id)`,
+   * read in the batch's snapshot, for data statements that depend on the role or the member before the scope is known.
+   * For a session it applies exactly the membership condition of the scope statement, so the row it yields is the
+   * membership `scope()` returns from the same transaction; under the work bot it is the bound member, which the
+   * batch's `confirmStoreScope` checks.
+   */
+  membership: { sql: string; args: unknown[] };
+}
+
+const sessionMembershipSql = `SELECT m.id, m.role, m.store_id FROM store_memberships m JOIN users u ON u.id = m.user_id
+      JOIN stores s ON s.id = m.store_id WHERE s.id = ? AND u.firebase_uid = ? AND ${activeMembership}`;
+
+/**
+ * Optional response header: the store's realtime revision (`realtime_store_heads`, 0 before its first event) read in
+ * the same D1 transaction as the response data, or before it, so it is never ahead of what the body reflects. Sent only
+ * on 2xx store reads by the Worker; NAS omits it and the client then falls back to its full resync.
+ */
+export const storeRevisionHeader = "X-Massage-Store-Revision";
+
+/** The realtime revision statement behind `storeRevisionHeader`; bind it only to a store ID already validated. */
+export function storeRevisionStatement(database: D1Database, storeId: string) {
+  return database.prepare("SELECT COALESCE((SELECT revision FROM realtime_store_heads WHERE store_id = ?), 0) AS revision").bind(storeId);
+}
+
+export function storeRevisionFrom(result: D1Result<Record<string, unknown>> | undefined): number {
+  const revision = result?.results[0]?.revision;
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) throw new Error("Unreadable store revision");
+  return revision;
+}
+
+/** The response headers for a revision read with the data; none when no revision was read. */
+export function storeRevisionHeaders(revision: number | undefined): Record<string, string> | undefined {
+  return revision === undefined ? undefined : { [storeRevisionHeader]: String(revision) };
 }
 
 /** `users.id` of the account in `ScopedReadBinding.firebaseUid`, for statements built before the scope is known. */
@@ -168,6 +202,11 @@ export interface ScopedReadOptions<T> {
   input?: () => T;
   /** An identity the caller already verified; as for `currentStoreScope`, it also bypasses the work-bot path. */
   verified?: FirebaseIdentity;
+  /**
+   * Also reads the store's realtime revision (`storeRevisionStatement`) in the same batch as the data, returned as
+   * `revision` for `storeRevisionHeaders`. Only with a valid store ID and input, like the data statements.
+   */
+  revision?: boolean;
 }
 
 /**
@@ -185,17 +224,23 @@ export interface ScopedReadOptions<T> {
 export async function readInStoreScope<T = undefined>(
   context: ApiContext, options: ScopedReadOptions<T>,
   statements: (binding: ScopedReadBinding, input: T) => D1PreparedStatement[],
-): Promise<{ scope: StoreScope; input: T; results: D1Result<Record<string, unknown>>[] }> {
+): Promise<{ scope: StoreScope; input: T; results: D1Result<Record<string, unknown>>[]; revision: number | undefined }> {
   const { database } = context;
+  // The revision statement goes last, so `results` keeps the data statements' order.
+  const withRevision = (storeId: string, data: D1PreparedStatement[]) =>
+    options.revision ? [...data, storeRevisionStatement(database, storeId)] : data;
+  const split = (results: D1Result<Record<string, unknown>>[]) => options.revision
+    ? { results: results.slice(0, -1), revision: storeRevisionFrom(results.at(-1)) } : { results, revision: undefined };
   if (context.trustedWorkBot && !options.verified) {
     const scope = await workBotScope(context);
     requireCapability(scope, options.capability);
     const input = options.input ? options.input() : undefined as T;
+    const membership = { sql: "SELECT ? AS id, ? AS role, ? AS store_id", args: [scope.id, scope.role, scope.storeId] };
     const [confirmed, ...results] = await database.batch<Record<string, unknown>>([
-      confirmStoreScope(database, scope), ...statements({ storeId: scope.storeId, firebaseUid: "" }, input),
+      confirmStoreScope(database, scope), ...withRevision(scope.storeId, statements({ storeId: scope.storeId, firebaseUid: "", membership }, input)),
     ]);
     if (!confirmed?.results.length) activeMembershipRequired();
-    return { scope, input, results };
+    return { scope, input, ...split(results) };
   }
   const identity = options.verified ?? await verifiedIdentity(context);
   const storeId = context.params.storeId ?? "";
@@ -205,13 +250,14 @@ export async function readInStoreScope<T = undefined>(
   } catch (error) {
     parsed = { error };
   }
+  const membership = { sql: sessionMembershipSql, args: [storeId, identity.uid] };
   const data = "input" in parsed && uuidSchema.safeParse(storeId).success
-    ? statements({ storeId, firebaseUid: identity.uid }, parsed.input) : [];
+    ? withRevision(storeId, statements({ storeId, firebaseUid: identity.uid, membership }, parsed.input)) : [];
   const [account, ...results] = await database.batch<Record<string, unknown>>([storeActorStatement(database, storeId, identity.uid), ...data]);
   const scope = storeActorFrom(context, account?.results[0] as StoreActorRow | undefined).scope();
   requireCapability(scope, options.capability);
   if ("error" in parsed) throw parsed.error;
-  return { scope, input: parsed.input, results };
+  return { scope, input: parsed.input, ...split(results) };
 }
 
 const confirmStoreScopeSql = `

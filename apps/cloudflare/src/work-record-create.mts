@@ -9,8 +9,8 @@ import { ApiHttpError, readForm, validate, type ApiContext } from "./api-http.mt
 import { auditMutation, auditRowChange } from "./audit-d1.mts";
 import { ensureBoardMembership, requireOpenDay } from "./board-d1.mts";
 import { camelize, moneyProjection, restoreMoneyColumns } from "./d1-values.mts";
-import { executeStoreCommand } from "./store-command.mts";
-import { activeMembershipRequired, confirmStoreScope, currentStoreScope, type StoreScope } from "./store-scope.mts";
+import { executeScopedStoreCommand } from "./store-command.mts";
+import { activeMembershipRequired, confirmStoreScope, type StoreScope } from "./store-scope.mts";
 import { serializeWorkRecordFields } from "./work-record-read.mts";
 
 interface PricingStore {
@@ -111,27 +111,37 @@ export function closedWorkDay(date: string): never {
 }
 
 export async function createWorkRecord(context: ApiContext) {
-  const scope = await currentStoreScope(context);
-  const input = validate(createWorkRecordSchema.safeParse(await readForm(context.request)));
+  // NAS validates the body after the membership: the body is read now, and judged by `input` after the scope checks.
+  const form = await readForm(context.request).then(value => ({ value }), (error: unknown) => ({ error }));
   const recordId = crypto.randomUUID();
-  const date = businessDateFor({ startAt: input.startAt, timezone: context.deviceTime?.timezone ?? scope.timezone });
-  return executeStoreCommand(context, scope, "work-records", input, 201, async now => {
-    const plan = await prepareWorkRecordCreate(context, scope, input, recordId, now);
-    // The scope holds the UUID generated for this request above, so no other request can have committed under it.
-    return { versionScope: `work-record:${recordId}`, expectedVersion: 0, statements: [
-      ...plan.guards,
-      insertWorkRow(context.database, "work_records", plan.record),
-      auditRowChange(context.database, scope.storeId, plan.audit.transactionId, "work_records", recordId, null, plan.record),
-      ...(plan.service ? [insertWorkRow(context.database, "work_record_service_snapshots", plan.service),
-        auditRowChange(context.database, scope.storeId, plan.audit.transactionId, "work_record_service_snapshots", plan.service.id, null, plan.service)] : []),
-      ...plan.discounts.flatMap(row => [insertWorkRow(context.database, "work_record_discount_snapshots", row),
-        auditRowChange(context.database, scope.storeId, plan.audit.transactionId, "work_record_discount_snapshots", row.id, null, row)]),
-      ...plan.board,
-      ...plan.audit.statements,
-    ], body: plan.body };
-  }, code => {
-    if (code === "CLOSING_CHANGED") closedWorkDay(date);
-    throw new ApiHttpError(409, "WORK_RECORD_VERSION_CONFLICT", "店铺、员工或项目设置已经变化，请刷新后重试");
+  const createDate = (scope: StoreScope, input: CreateWorkRecordInput) =>
+    businessDateFor({ startAt: input.startAt, timezone: context.deviceTime?.timezone ?? scope.timezone });
+  return executeScopedStoreCommand(context, {
+    route: "work-records", status: 201,
+    input: () => {
+      if ("error" in form) throw form.error;
+      return validate(createWorkRecordSchema.safeParse(form.value));
+    },
+    payload: input => input,
+    prepare: async (scope, input, now) => {
+      const plan = await prepareWorkRecordCreate(context, scope, input, recordId, now);
+      // The scope holds the UUID generated for this request above, so no other request can have committed under it.
+      return { versionScope: `work-record:${recordId}`, expectedVersion: 0, statements: [
+        ...plan.guards,
+        insertWorkRow(context.database, "work_records", plan.record),
+        auditRowChange(context.database, scope.storeId, plan.audit.transactionId, "work_records", recordId, null, plan.record),
+        ...(plan.service ? [insertWorkRow(context.database, "work_record_service_snapshots", plan.service),
+          auditRowChange(context.database, scope.storeId, plan.audit.transactionId, "work_record_service_snapshots", plan.service.id, null, plan.service)] : []),
+        ...plan.discounts.flatMap(row => [insertWorkRow(context.database, "work_record_discount_snapshots", row),
+          auditRowChange(context.database, scope.storeId, plan.audit.transactionId, "work_record_discount_snapshots", row.id, null, row)]),
+        ...plan.board,
+        ...plan.audit.statements,
+      ], body: plan.body };
+    },
+    onConflict: (scope, input, code) => {
+      if (code === "CLOSING_CHANGED") closedWorkDay(createDate(scope, input));
+      throw new ApiHttpError(409, "WORK_RECORD_VERSION_CONFLICT", "店铺、员工或项目设置已经变化，请刷新后重试");
+    },
   });
 }
 

@@ -9,7 +9,7 @@ import { boardImage, boardRowImage, boardRowOrder, requireOpenDay, writeBoardPos
 import { dispatchRanking, notUndone, rankingVersion, requireRankingVersion } from "./dispatch-ranking.mts";
 import { epochFrom, epochStatement } from "./identity-d1.mts";
 import { assertOneChanged, writeAsStoreMember } from "./store-command.mts";
-import { activeMembershipRequired, confirmStoreScope, currentStoreScope, type StoreScope } from "./store-scope.mts";
+import { activeMembershipRequired, confirmStoreScope, currentStoreScope, readInStoreScope, type StoreScope } from "./store-scope.mts";
 import { dispatchClosingQuery, dispatchStoreQuery, dispatchToday, savedWeeklySchedule, storeDispatchRule, type DispatchStore } from "./weekly-dispatch.mts";
 
 type Row = Record<string, unknown>;
@@ -44,10 +44,21 @@ function member(row: Row): RankingEmployee["membership"] {
 
 export async function applyWeeklyDispatch(context: ApiContext) {
   const date = validate(boardDateSchema.safeParse(context.params.businessDate));
-  const scope = await currentStoreScope(context);
+  const { database } = context;
+  let scope: StoreScope;
+  let first: WeeklyDispatchPlan | null = null;
+  if (context.trustedWorkBot) {
+    scope = await currentStoreScope(context);
+  } else {
+    // The first attempt's plan reads join the account and membership read: one round trip, one transaction. The epoch's
+    // 503 comes right after the scope errors, as when the plan batch followed the scope read.
+    const read = await readInStoreScope(context, {}, ({ storeId }) => [...weeklyDispatchReads(database, storeId, date), epochStatement(database)]);
+    scope = read.scope;
+    first = await planWeeklyDispatch(context, scope, date, new Date().toISOString(), false, read.results, epochFrom(read.results[readCount]!));
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     // Each attempt reads the write epoch in the plan's own read batch, and its 503 still comes before any other error.
-    const plan = await prepareWeeklyDispatch(context, scope, date, new Date().toISOString(), false, true);
+    const plan = attempt === 0 && first ? first : await prepareWeeklyDispatch(context, scope, date, new Date().toISOString(), false, true);
     // Nothing was written (an earlier attempt's batch failed atomically), so the realtime room need not be woken.
     if (!plan.statements.length) return apiResponse(plan.response, 201, { [unchangedResponseHeader]: "1" });
     if (await writeAsStoreMember(context.database, scope, plan.epoch!, plan.statements)) return apiResponse(plan.response, 201);
@@ -62,9 +73,21 @@ export async function applyWeeklyDispatch(context: ApiContext) {
 export async function prepareWeeklyDispatch(context: ApiContext, scope: StoreScope, date: string, now: string, scheduled = false,
   readEpoch = false) {
   const { database } = context;
-  const { storeId } = scope;
-  const [permission, settings, closing, revision, boardRows, attendance, manual, applications, orders, epochRows] = await database.batch<Row>([
-    confirmStoreScope(database, scope),
+  const [permission, ...results] = await database.batch<Row>([
+    confirmStoreScope(database, scope), ...weeklyDispatchReads(database, scope.storeId, date), ...(readEpoch ? [epochStatement(database)] : []),
+  ]);
+  const epoch = readEpoch ? epochFrom(results[readCount]!) : null;
+  if (!permission?.results.length) activeMembershipRequired();
+  return planWeeklyDispatch(context, scope, date, now, scheduled, results, epoch);
+}
+
+type WeeklyDispatchPlan = Awaited<ReturnType<typeof planWeeklyDispatch>>;
+/** The number of statements `weeklyDispatchReads` returns. */
+const readCount = 8;
+
+/** The reads a weekly dispatch plan needs, in the order `planWeeklyDispatch` expects them. */
+function weeklyDispatchReads(database: D1Database, storeId: string, date: string) {
+  return [
     database.prepare(dispatchStoreQuery).bind(storeId),
     database.prepare(dispatchClosingQuery).bind(storeId, date),
     rankingVersion(database, storeId),
@@ -84,10 +107,15 @@ export async function prepareWeeklyDispatch(context: ApiContext, scope: StoreSco
       AND a.entity_id = (SELECT id FROM daily_boards WHERE store_id = ? AND business_date = ?)
       ORDER BY CAST(json_extract(a.after_json, '$.version') AS INTEGER) DESC, a.id DESC LIMIT 1`)
       .bind(storeId, date, storeId, date),
-    ...(readEpoch ? [epochStatement(database)] : []),
-  ]);
-  const epoch = readEpoch ? epochFrom(epochRows!) : null;
-  if (!permission?.results.length) activeMembershipRequired();
+  ];
+}
+
+/** Plans from the results of `weeklyDispatchReads` (extra results after them are ignored), read after the membership check. */
+async function planWeeklyDispatch(context: ApiContext, scope: StoreScope, date: string, now: string, scheduled: boolean,
+  results: D1Result<Row>[], epoch: number | null) {
+  const { database } = context;
+  const { storeId } = scope;
+  const [settings, closing, revision, boardRows, attendance, manual, applications, orders] = results;
   const store = settings!.results[0] as DispatchStore;
   const current = dispatchToday(context, store.timezone, new Date(now));
   const unchanged = (rankingReady?: boolean) => ({

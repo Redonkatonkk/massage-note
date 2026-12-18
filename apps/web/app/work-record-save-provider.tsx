@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createWorkRecordSaveManager, type WorkRecordSaveManager } from "../lib/work-record-saves";
+import { registerVersionReloadBlocker } from "../lib/version-reload";
 import { useLanguage } from "./language-provider";
 import { useWorkRecordFeedback } from "./work-record-feedback";
 
@@ -21,6 +22,9 @@ export function WorkRecordSaveProvider({ children }: { children: ReactNode }) {
       queueMicrotask(() => { if (lifecycle.get(manager) === token) manager.dispose(); });
     };
   }, [manager]);
+  // Save tasks live only in memory: a reload for a new deployment waits until none is saving, syncing, uncertain or
+  // failed (awaiting recovery or a retry).
+  useEffect(() => registerVersionReloadBlocker(() => manager.getSnapshot().tasks.some(task => task.status !== "saved")), [manager]);
   return <SaveContext.Provider value={manager}>{children}<WorkRecordSaveStatus manager={manager} /></SaveContext.Provider>;
 }
 const lifecycle = new WeakMap<WorkRecordSaveManager, object>();

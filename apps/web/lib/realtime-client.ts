@@ -2,11 +2,14 @@
  * One connection per store per browser page. No account-level deduplication.
  * Each frame from the Worker carries the store's committed revision. Reconnects send the last one seen, and an unchanged
  * store answers `store.synced`, so routine reconnects (the five-minute session check, a page returning to the
- * foreground) keep the page's data instead of reloading it. A server without revisions (the NAS) answers every connect
- * with a resync, which reloads as before.
+ * foreground) keep the page's data instead of reloading it. The first connection sends the revision the first
+ * subscriber's own first read covers (`SubscribeOptions.baseline`) when it has one, so a page load whose data is
+ * still current is confirmed with `store.synced` instead of being read a second time. A server without revisions (the
+ * NAS), or a first connection without a baseline, gets a resync, which reloads as before.
  */
 export type RealtimeState = "连接中" | "已同步" | "网络已断开";
-export interface StoreChange { entityType: string; businessDate?: string | null }
+/** `revision` is the store revision the server committed this change at (absent on servers that send none). */
+export interface StoreChange { entityType: string; businessDate?: string | null; revision?: number }
 export interface RealtimeChange { full: boolean; changes: StoreChange[] }
 export const fullResync = (): RealtimeChange => ({ full: true, changes: [] });
 export interface SubscribeOptions {
@@ -16,9 +19,20 @@ export interface SubscribeOptions {
    * resync frames, `store.synced` mismatches, connection loss, later resumes and the 30-second fallback still reach it.
    */
   initialRead?: boolean;
+  /**
+   * Honoured for the subscriber that opens the channel: a lower bound of the store revision its own first read
+   * reflects (read with, or before, that read's data), or undefined when a response carried none (the NAS, the demo)
+   * or the read failed. The first connection waits for it (at most `baselineTimeoutMs`) and sends it as `?revision=`,
+   * so an unchanged store answers `store.synced` and nothing is read again; any commit after that read makes the head
+   * newer and the server resyncs as before. Without a value the channel connects without a revision, exactly as
+   * without this option. Other subscribers that join while it waits still get their own initial read.
+   */
+  baseline?: Promise<number | undefined> | undefined;
 }
 /** Reads start at most once per window per channel; the first change after a quiet window is read at once. */
 const coalescingWindowMs = 250;
+/** The longest the first connection waits for the opening subscriber's baseline. */
+export const baselineTimeoutMs = 10_000;
 
 type Listener = {
   refresh: (change: RealtimeChange) => void | Promise<void>;
@@ -44,6 +58,8 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
   let generation = 0;
   let revision: number | undefined;
   let awaitingSync = false;
+  // Set while the first connection waits for the opening subscriber's baseline.
+  let baselineWait: Promise<unknown> | undefined;
   const enabled = () => navigator.onLine && document.visibilityState !== "hidden";
   const publish = () => listeners.forEach(listener => listener.state(
     !navigator.onLine ? "网络已断开" : healthy && listener.loaded && !listener.pending ? "已同步" : "连接中",
@@ -113,7 +129,7 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
   }
 
   function connect() {
-    if (source || !enabled()) return;
+    if (source || baselineWait || !enabled()) return;
     lastMessage = Date.now();
     const target = new URL(url, window.location.href);
     if (revision !== undefined) target.searchParams.set("revision", String(revision));
@@ -136,7 +152,8 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       connected = true;
       return true;
     };
-    // Both servers open every connection without a known revision with a resync frame, which schedules the full read.
+    // Both servers open every connection without a known revision (or with a stale one) with a resync frame, which
+    // schedules the full read.
     const noteRevision = (data: Record<string, unknown> | null) => {
       if (data && typeof data.revision === "number" && Number.isSafeInteger(data.revision)) revision = data.revision;
     };
@@ -146,7 +163,11 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       noteRevision(data);
       schedule(data && typeof data.entityType === "string" && !data.reason ? {
         full: false,
-        changes: [{ entityType: data.entityType, businessDate: typeof data.businessDate === "string" ? data.businessDate : null }],
+        changes: [{
+          entityType: data.entityType,
+          businessDate: typeof data.businessDate === "string" ? data.businessDate : null,
+          ...(typeof data.revision === "number" && Number.isSafeInteger(data.revision) ? { revision: data.revision } : {}),
+        }],
       } : fullResync());
     };
     const synced = (data: Record<string, unknown> | null) => {
@@ -216,12 +237,15 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
     publish();
   }
 
-  // `initial` is the call made by the first subscription. Its listener already queues the first read, and both
-  // servers open every connection without a known revision with a resync frame, so that frame (which follows the
-  // server's head read) starts the single initial read. Connection loss, the ten-second stall check and the
-  // 30-second fallback still read if no frame ever arrives.
+  // `initial` is the call made by the first subscription (and by the end of its baseline wait). Its listener either
+  // queues the first read, and both servers open every connection without a known revision with a resync frame, so
+  // that frame (which follows the server's head read) starts the single initial read; or its caller made its own first
+  // read, and a baseline covering that read lets the server answer `store.synced` instead. Connection loss, the
+  // ten-second stall check and the 30-second fallback still read if no frame ever arrives.
   function resume(initial = false) {
     if (!enabled()) { close(); return; }
+    // The first connection waits for the baseline; the fallback clock starts now, as for a connect.
+    if (!source && baselineWait) { lastFallback = Date.now(); return; }
     if (!source) {
       // A page that fell back to SSE after one failed WebSocket tries the socket again when it returns to the foreground.
       tryWebSocket = preferWebSocket;
@@ -230,6 +254,22 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       if (revision !== undefined) kick();
       else if (!initial) schedule(fullResync());
     }
+  }
+  function waitForBaseline(baseline: Promise<number | undefined>) {
+    let expire: ReturnType<typeof setTimeout> | undefined;
+    const wait = Promise.race([
+      baseline.catch(() => undefined),
+      new Promise<undefined>(resolve => { expire = setTimeout(() => resolve(undefined), baselineTimeoutMs); }),
+    ]);
+    baselineWait = wait;
+    void wait.then(known => {
+      clearTimeout(expire);
+      if (baselineWait !== wait) return;
+      baselineWait = undefined;
+      // The server confirms this revision with `store.synced` (a match) or answers a newer head with a resync.
+      if (typeof known === "number" && Number.isSafeInteger(known) && known >= 0 && revision === undefined) revision = known;
+      if (listeners.size) resume(true);
+    });
   }
   const resumeListener = () => resume();
   function pageShow(event: PageTransitionEvent) {
@@ -248,14 +288,17 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       lastPing = Date.now();
       socket.send("ping");
     }
-    if (Date.now() - lastFallback >= 30_000 && (!healthy || [...listeners].some(listener => !listener.loaded))) {
+    // Only a listener whose last read failed (or was cut off) and that has nothing running or about to run: a read that
+    // is merely in flight or queued for the coalescing window is not a failure and must not become a full resync.
+    if (Date.now() - lastFallback >= 30_000
+      && (!healthy || [...listeners].some(listener => !listener.loaded && !listener.running && !(listener.pending && debounce)))) {
       lastFallback = Date.now();
       schedule(fullResync());
     }
   }
 
   return {
-    subscribe(refresh: Listener["refresh"], state: Listener["state"], { initialRead = true }: SubscribeOptions = {}) {
+    subscribe(refresh: Listener["refresh"], state: Listener["state"], { initialRead = true, baseline }: SubscribeOptions = {}) {
       const listener: Listener = {
         refresh, state, running: false, loaded: !initialRead, pending: initialRead ? fullResync() : undefined,
       };
@@ -266,6 +309,7 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
         window.addEventListener("pageshow", pageShow);
         document.addEventListener("visibilitychange", resumeListener);
         timer = setInterval(tick, 1_000);
+        if (baseline && revision === undefined) waitForBaseline(baseline);
         resume(true);
       } else if (initialRead) {
         // A remounted date panel needs its own initial read, not a page-wide resync.
@@ -275,6 +319,7 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       return () => {
         listeners.delete(listener);
         if (!listeners.size) {
+          baselineWait = undefined;
           close();
           clearInterval(timer);
           window.removeEventListener("online", resumeListener);

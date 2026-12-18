@@ -13,7 +13,7 @@ import { createRefreshQueue, type RefreshOutcome } from "../lib/refresh-queue";
 import { browserStorage } from "../lib/browser-storage";
 import { createBusinessDateCalendarCache } from "../lib/business-date-calendar-cache";
 
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { apiRequest, errorMessage } from "../lib/api";
 import { deduplicateMembershipRows } from "../lib/board";
 import { businessDateFor } from "@massage-note/domain";
@@ -28,7 +28,8 @@ import type {
   WorkRecord,
 } from "../lib/types";
 import { TodayBoard } from "./today-board";
-import { useStoreRealtime } from "../lib/realtime";
+import { useStoreRealtime, type RealtimeChange } from "../lib/realtime";
+import { loadBoardFor, loadCurrentDayFor, loadDetailsFor, minRevision, type BoardRead, type Revisioned } from "../lib/store-reads";
 import { boardRefreshScope } from "../lib/realtime-scope";
 import { bootHintMatches, readStoreBootHint, saveStoreBootHint, type StoreBootHint } from "../lib/store-boot-hint";
 import { Workspace } from "./app-nav";
@@ -56,22 +57,19 @@ function employeeBoardMembers(board: BoardResponse): StoreMember[] {
   return board.rows.map(row => ({ ...row.membership, version: 1, defaultCommissionBps: null, closingDeliveryEnabled: false, closingDeliveryPhoneE164: null, closingImageLocale: null, deletedAt: null }));
 }
 
-const boardPathFor = (storeId: string, date: string) => `/stores/${storeId}/boards/${date}`;
-async function loadBoardFor(storeId: string, date: string, apply: boolean) {
-  if (!apply) return apiRequest<BoardResponse>(boardPathFor(storeId, date));
-  // Reading alongside the roster synchronization saves a round trip; a board it changed is read again.
-  const [result, board] = await Promise.all([
-    apiRequest<{ applied?: boolean } | null>(`${boardPathFor(storeId, date)}/apply-weekly-dispatch`, { method: "POST", idempotent: true, body: {} }),
-    apiRequest<BoardResponse>(boardPathFor(storeId, date)),
-  ]);
-  return result?.applied ? apiRequest<BoardResponse>(boardPathFor(storeId, date)) : board;
-}
-function loadDetailsFor(storeId: string, role: MembershipSummary["role"]) {
-  return Promise.all([
-    apiRequest<CatalogResponse>(`/stores/${storeId}/catalog`),
-    apiRequest<StoreDetails>(`/stores/${storeId}`),
-    role !== "EMPLOYEE" ? apiRequest<StoreMember[]>(`/stores/${storeId}/members`) : Promise.resolve(null),
-  ]);
+/**
+ * The store revision the first applied full read of one store covers, for that store's first realtime connection
+ * (`SubscribeOptions.baseline`). Settled once: with the read's revision, or undefined when it failed.
+ */
+function createOpeningBaseline() {
+  let resolve!: (revision: number | undefined) => void;
+  const promise = new Promise<number | undefined>(done => { resolve = done; });
+  let settled = false;
+  return {
+    promise,
+    get settled() { return settled; },
+    settle(revision: number | undefined) { if (!settled) { settled = true; resolve(revision); } },
+  };
 }
 const deviceBusinessDate = () => businessDateFor({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, startAt: new Date() });
 const requestedDateParam = (params: URLSearchParams) => {
@@ -83,9 +81,9 @@ const requestedDateParam = (params: URLSearchParams) => {
 interface BootReads {
   hint: StoreBootHint;
   date: string;
-  board: Promise<BoardResponse>;
+  board: Promise<BoardRead>;
   details: ReturnType<typeof loadDetailsFor>;
-  day: Promise<CurrentBusinessDay>;
+  day: Promise<Revisioned<CurrentBusinessDay>>;
 }
 function startBootReads(): BootReads | null {
   const params = new URL(window.location.href).searchParams;
@@ -103,7 +101,7 @@ function startBootReads(): BootReads | null {
     hint, date,
     board: loadBoardFor(hint.storeId, date, true),
     details: loadDetailsFor(hint.storeId, hint.role),
-    day: apiRequest<CurrentBusinessDay>(`/stores/${hint.storeId}/business-days/current`),
+    day: loadCurrentDayFor(hint.storeId),
   };
   // Results are used only after `/me` confirms the store and role; a failed guess is read again normally.
   for (const read of [reads.board, reads.details, reads.day]) read.catch(() => undefined);
@@ -312,9 +310,16 @@ function MassageNotePage() {
   const [fullReadRevision, setFullReadRevision] = useState(0);
   // A merged record is on the board but its statistics come with the next applied read.
   const [statisticsSyncing, setStatisticsSyncing] = useState(false);
+  // The board read applied last, with the store revision its response carried (a lower bound of what it shows).
+  const lastBoardRead = useRef<{ storeId: string; date: string; revision: number | undefined } | null>(null);
+  // One per store selection: a new promise when the store changes, so a store opened again gets a fresh baseline.
+  const selectedStoreId = membership?.store.id;
+  const openingBaseline = useMemo(() => selectedStoreId ? createOpeningBaseline() : null, [selectedStoreId]);
   const readStore = useCallback(async (): Promise<RefreshOutcome> => {
     if (!membership) return;
     const generation = ++storeLoadGeneration.current;
+    // Only this store's first applied full read sets the baseline of its first realtime connection.
+    const opening = openingBaseline && !openingBaseline.settled ? openingBaseline : null;
     const full = fullRefreshPending.current;
     const applyRequested = applyPending.current;
     fullRefreshPending.current = false;
@@ -356,10 +361,14 @@ function MassageNotePage() {
     const guessedDetails = booted ? booted.details.catch(() => loadDetails()) : guessedFull ? loadDetails() : null;
     guessedBoard.catch(() => undefined);
     guessedDetails?.catch(() => undefined);
-    const applyBoard = (nextBoard: BoardResponse) => {
-      showBoard(deduplicateBoardRows(nextBoard));
+    const noteBoardRead = (date: string, nextBoard: BoardRead) => {
+      lastBoardRead.current = { storeId, date, revision: nextBoard.revision };
+    };
+    const applyBoard = (date: string, nextBoard: BoardRead) => {
+      showBoard(deduplicateBoardRows(nextBoard.value));
+      noteBoardRead(date, nextBoard);
       setStatisticsSyncing(false);
-      if (selectedMembership.role === "EMPLOYEE") setMembers(employeeBoardMembers(nextBoard));
+      if (selectedMembership.role === "EMPLOYEE") setMembers(employeeBoardMembers(nextBoard.value));
     };
     try {
       if (deviceTrusted && !guessedFull && !guessedApply && guessedDate === currentDayRef.current) {
@@ -367,11 +376,12 @@ function MassageNotePage() {
         // for it would only return the same date. A rollover changes the device date and takes the path below.
         const nextBoard = await guessedBoard;
         if (generation !== storeLoadGeneration.current) return superseded();
-        applyBoard(nextBoard);
+        applyBoard(guessedDate, nextBoard);
         return;
       }
-      const dayRequest = () => apiRequest<CurrentBusinessDay>(`/stores/${storeId}/business-days/current`);
-      const day = await (booted ? booted.day.catch(dayRequest) : dayRequest());
+      const dayRequest = () => loadCurrentDayFor(storeId);
+      const dayRead = await (booted ? booted.day.catch(dayRequest) : dayRequest());
+      const day = dayRead.value;
       // Trusted again once the device date changes (or the server agrees).
       distrustedDeviceDate.current = deviceDate !== day.businessDate ? deviceDate : "";
       const targetDate = targetFor(day.businessDate);
@@ -389,32 +399,39 @@ function MassageNotePage() {
         setViewDate(targetDate);
         currentDayRef.current = day.businessDate;
         setCurrentDay(day);
-        applyBoard(nextBoard);
+        applyBoard(targetDate, nextBoard);
         return;
       }
       const [nextBoard, [nextCatalog, nextStoreDetails, fetchedMembers]] = await Promise.all([boardRequest, guessedDetails ?? loadDetails()]);
       let nextMembers: StoreMember[];
       if (selectedMembership.role !== "EMPLOYEE") {
-        nextMembers = fetchedMembers!;
+        nextMembers = fetchedMembers!.value;
       } else {
-        nextMembers = employeeBoardMembers(nextBoard);
+        nextMembers = employeeBoardMembers(nextBoard.value);
       }
       // A date change must not drop a pending catalog/membership refresh.
       if (generation !== storeLoadGeneration.current) return superseded();
       viewDateRef.current = targetDate;
       setViewDate(targetDate);
       currentDayRef.current = day.businessDate;
-      setCurrentDay(day); showBoard(deduplicateBoardRows(nextBoard)); setStatisticsSyncing(false);
-      setCatalog(nextCatalog); setStoreDetails({ ...nextStoreDetails, timezone: day.timezone }); setMembers(nextMembers);
+      setCurrentDay(day); showBoard(deduplicateBoardRows(nextBoard.value)); noteBoardRead(targetDate, nextBoard); setStatisticsSyncing(false);
+      setCatalog(nextCatalog.value); setStoreDetails({ ...nextStoreDetails.value, timezone: day.timezone }); setMembers(nextMembers);
       setFullReadRevision(current => current + 1);
+      // Every response this read applied; an employee's members come from the board.
+      opening?.settle(minRevision([
+        nextBoard.revision, nextCatalog.revision, nextStoreDetails.revision, dayRead.revision,
+        ...selectedMembership.role !== "EMPLOYEE" ? [fetchedMembers!.revision] : [],
+      ]));
     } catch (caught) {
       if (generation !== storeLoadGeneration.current) return superseded();
+      // The first connection then opens without a revision, as before, and the server's resync reads again.
+      opening?.settle(undefined);
       // A failed full read stays pending, so a later board-only refresh upgrades to the full read it still owes.
       rearm();
       lastReadError.current = caught; setError(errorMessage(caught));
       throw caught;
     }
-  }, [membership, showBoard]);
+  }, [membership, openingBaseline, showBoard]);
 
   useEffect(() => {
     const queue = createRefreshQueue(readStore);
@@ -534,15 +551,34 @@ function MassageNotePage() {
     window.addEventListener("focus", refreshDate);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", refreshDate); };
   }, [membership, loadStore]);
-  // The page starts its own first read (loadStore once the membership is set), so subscribing queues none.
+  /**
+   * Whether the board on screen already includes a board-only change: true only when every change carries the
+   * revision it was committed at, nothing else is owed, and the board read applied last (after the reads in flight
+   * finish) is of this store and date and covers each of them. The board read's revision is read with its data, so
+   * any commit at or below it is in that board, whoever wrote it. That is the usual echo of this page's own save,
+   * whose board read already ran. Servers without revisions (the NAS) never match.
+   */
+  const boardReadCovers = useCallback(async (change: RealtimeChange) => {
+    const revisions = change.changes.map(item => item.revision);
+    if (change.full || !revisions.length || revisions.some(revision => revision === undefined)) return false;
+    await refreshQueue.current?.settled();
+    const last = lastBoardRead.current;
+    const shown = boardRef.current;
+    return !!last && last.revision !== undefined && !fullRefreshPending.current && !applyPending.current
+      && shown?.storeId === last.storeId && last.date === viewDateRef.current
+      && last.revision >= Math.max(...revisions as number[]);
+  }, []);
+  // The page starts its own first read (loadStore once the membership is set), so subscribing queues none, and the
+  // first connection carries the revision that read covers, so the server confirms it instead of resyncing.
   const realtimeState = useStoreRealtime(membership?.store.id, async change => {
     // Automatic synchronization refreshes board data while retaining the month calendar cache.
     const scope = boardRefreshScope(change, viewDateRef.current, board?.statistics.cashBalance?.resetDate);
     if (scope === "none") return;
     if (scope === "full") fullRefreshPending.current = true;
+    else if (await boardReadCovers(change)) return;
     // The read in flight is kept: the queue reads again after it, so this change still lands.
     await requestRead();
-  }, { initialRead: false });
+  }, { initialRead: false, baseline: openingBaseline?.promise });
 
   if (loading) return <LoadingPage />;
   if (!me) return <main className="center-page"><section className="error-card"><h1>暂时无法打开系统</h1><p>{error}</p><button className="primary-action" onClick={() => window.location.reload()} type="button">重新加载</button></section></main>;

@@ -1,3 +1,5 @@
+import { compareText } from "./text-order.js";
+
 export type EmploymentType = "FULL_TIME" | "PART_TIME";
 export interface RotationCandidate {
   membershipId: string;
@@ -26,7 +28,7 @@ export function resolveFullTimeLeaveReturns(
   }
   const pending = new Map<string, string>();
   const returns: FullTimeLeaveReturn[] = [];
-  for (const day of [...attendance].sort((a, b) => a.businessDate.localeCompare(b.businessDate))) {
+  for (const day of [...attendance].sort((a, b) => compareText(a.businessDate, b.businessDate))) {
     const visible = new Set(day.membershipIds);
     for (const membershipId of byDate.get(day.businessDate) ?? []) {
       if (!visible.has(membershipId) && !pending.has(membershipId)) pending.set(membershipId, day.businessDate);
@@ -77,8 +79,8 @@ export function rankRotationCandidates(candidates: RotationCandidate[], fullTime
     const index = fullTimeOrder.indexOf(id);
     return index < 0 ? Number.MAX_SAFE_INTEGER : index;
   };
-  const byFullOrder = (a: RotationCandidate, b: RotationCandidate) => fullIndex(a.membershipId) - fullIndex(b.membershipId) || a.membershipId.localeCompare(b.membershipId);
-  const byAttendance = (a: RotationCandidate, b: RotationCandidate) => (a.lastBusinessDate ?? "").localeCompare(b.lastBusinessDate ?? "") || a.membershipId.localeCompare(b.membershipId);
+  const byFullOrder = (a: RotationCandidate, b: RotationCandidate) => fullIndex(a.membershipId) - fullIndex(b.membershipId) || compareText(a.membershipId, b.membershipId);
+  const byAttendance = (a: RotationCandidate, b: RotationCandidate) => compareText(a.lastBusinessDate ?? "", b.lastBusinessDate ?? "") || compareText(a.membershipId, b.membershipId);
   const returning = candidates.filter(candidate => candidate.lastPosition !== null);
   const tail = returning.filter(candidate => candidate.employmentType === "PART_TIME" && candidate.lastPosition === 1).sort(byAttendance);
   const part = returning.filter(candidate => candidate.employmentType === "PART_TIME" && candidate.lastPosition! > 1)
@@ -96,7 +98,7 @@ export function rankRotationCandidates(candidates: RotationCandidate[], fullTime
   const order = slots.map(id => id ?? full[index++]!.membershipId);
   const newcomers = candidates.filter(candidate => candidate.lastPosition === null).sort((a, b) =>
     a.employmentType !== b.employmentType ? a.employmentType === "FULL_TIME" ? -1 : 1
-      : a.employmentType === "FULL_TIME" ? byFullOrder(a, b) : a.membershipId.localeCompare(b.membershipId));
+      : a.employmentType === "FULL_TIME" ? byFullOrder(a, b) : compareText(a.membershipId, b.membershipId));
   const result = [...order, ...tail.map(candidate => candidate.membershipId), ...newcomers.map(candidate => candidate.membershipId)];
   if (!fullTimeTailId) return result;
   const fullIds = new Set(candidates.filter(candidate => candidate.employmentType === "FULL_TIME").map(candidate => candidate.membershipId));

@@ -1,5 +1,5 @@
 import type { CashBalancePayment, CashBalancePriorPeriodPayout } from "@massage-note/contracts";
-import { calculateCashBalance } from "@massage-note/domain";
+import { calculateCashBalance, compareText } from "@massage-note/domain";
 
 export interface DrawerPayment extends Omit<CashBalancePayment, "amountCents"> {
   amount: bigint;
@@ -28,7 +28,7 @@ function safeCents(value: bigint) {
 }
 
 function cashPaymentDates(paidByDate: Iterable<[string, bigint]>) {
-  return [...paidByDate].sort(([a], [b]) => a.localeCompare(b))
+  return [...paidByDate].sort(([a], [b]) => compareText(a, b))
     .map(([date, amount]) => ({ date, amountCents: safeCents(amount) }));
 }
 
@@ -54,7 +54,7 @@ export function cashBalanceFromReceipts(input: {
   const balance = calculateCashBalance(opening, [serviceReceipts, giftCardReceipts, retainedTips, -payrollPaid, -handoffPaid]);
   const payments: CashBalancePayment[] = input.payments
     .filter(row => row.amount !== 0n)
-    .sort((a, b) => b.date.localeCompare(a.date) || (a.name ?? "").localeCompare(b.name ?? "") || a.id.localeCompare(b.id))
+    .sort((a, b) => compareText(b.date, a.date) || compareText(a.name ?? "", b.name ?? "") || compareText(a.id, b.id))
     .map(({ amount, ...row }) => ({ ...row, amountCents: safeCents(amount) }));
   return {
     enabled: true, resetDate, balanceCents: safeCents(balance), missingClosingDates: [] as string[],
@@ -88,7 +88,7 @@ export function cashBalanceWithWorkDays(balance: ReturnType<typeof cashBalanceFr
       recordWorkPayment(payment.periodStart, payment.membershipId, payment.name, payment.amount, payment.date, payment.amount);
     }
   }
-  const workDays = [...rows.values()].sort((a, b) => a.businessDate.localeCompare(b.businessDate) || a.membershipId.localeCompare(b.membershipId))
+  const workDays = [...rows.values()].sort((a, b) => compareText(a.businessDate, b.businessDate) || compareText(a.membershipId, b.membershipId))
     .map(({ paid, unpaid, deducted, handoff, paidByDate, ...row }) => ({
       ...row, expectedCents: safeCents(paid + unpaid + deducted), paidCents: safeCents(paid), unpaidCents: safeCents(unpaid),
       deductedCents: safeCents(deducted), handoffCents: safeCents(handoff), paymentDates: cashPaymentDates(paidByDate),

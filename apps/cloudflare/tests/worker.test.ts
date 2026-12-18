@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import worker from "../src/worker";
 
@@ -99,6 +100,38 @@ describe("Cloudflare document routing", () => {
       error.mockRestore();
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the deployed version header", () => {
+  const version = readFileSync(new URL("../../../VERSION", import.meta.url), "utf8").trim();
+
+  it("names the VERSION release on every API response, errors included, and never on documents", async () => {
+    const database = { prepare: () => ({ first: async () => ({ 1: 1 }) }) } as unknown as Env["DB"];
+    const limiterDown = { getByName: () => ({ fetch: async () => new Response(null, { status: 500 }) }) } as unknown as Env["RATE_LIMIT"];
+    const responses = {
+      ready: await run("/api/v1/health/ready", {}, database).response,
+      notReady: await run("/api/v1/health/ready").response,
+      csrf: await run("/api/v1/auth/csrf").response,
+      missing: await run("/api/v1/stores/10000000-0000-4000-8000-000000000001/unknown", { method: "POST", headers: { Origin: "https://example.test" } }).response,
+      forged: await run("/api/v1/stores/10000000-0000-4000-8000-000000000001/data/import/preview", { method: "POST" }).response,
+      outsideV1: await run("/api/other").response,
+      limiterDown: await worker.fetch(new Request("https://example.test/api/v1/stores/10000000-0000-4000-8000-000000000001/work-records", {
+        method: "POST", headers: { Origin: "https://example.test" },
+      }), { DB: database, RATE_LIMIT: limiterDown } as unknown as Env),
+    };
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(Object.fromEntries(Object.entries(responses).map(([name, response]) => [name, [response.status, response.headers.get("X-Massage-Note-Version")]])))
+      .toEqual({
+        ready: [200, version], notReady: [503, version], csrf: [200, version], missing: [404, version], forged: [403, version],
+        outsideV1: [404, version], limiterDown: [503, version],
+      });
+    // The header sits beside the existing ones without replacing them.
+    expect(responses.ready.headers.get("Cache-Control")).toBe("no-cache");
+    expect(responses.missing.headers.get("Cache-Control")).toBe("no-store");
+    expect(responses.missing.headers.get("X-Request-Id")).toBeTruthy();
+    const document = await run("/finance").response;
+    expect(document.headers.has("X-Massage-Note-Version")).toBe(false);
   });
 });
 

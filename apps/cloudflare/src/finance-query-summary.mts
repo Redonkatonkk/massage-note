@@ -11,6 +11,7 @@ import {
   financeBatchHead, financeFilters, financeGiftCardSaleFilter, financeMembersCte, financeMembershipIds,
   financeRecordFilter, financeStatement, selectedAmountSql, type FinanceContext,
 } from "./finance-query-context.mts";
+import { compareText } from "../../../packages/domain/src/text-order.ts";
 
 type Row = Record<string, unknown>;
 
@@ -366,7 +367,7 @@ export function financeSummaryResponse(finance: FinanceContext, results: D1Resul
       recentClosedRevenue: recentRevenue.get(entry.businessDate) ?? null,
       totalIncomeCents: calculateBoardTotalIncome({ storeIncomeCents: entry.storeIncomeCents,
         workers: [{ role: "OWNER", incomeCents: leaderIncome.get(entry.businessDate) ?? 0n }] }),
-    })).sort((left, right) => right.businessDate.localeCompare(left.businessDate)),
+    })).sort((left, right) => compareText(right.businessDate, left.businessDate)),
     balances: memberBalances,
   };
 }

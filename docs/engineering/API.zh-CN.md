@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`2.0.14`
+> 适用版本：`2.0.17`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -308,7 +308,7 @@ Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提�
 - `409`：版本冲突、重复店铺代码、已日结日期写入或幂等键冲突。
 - `429`：登录、加入、AI、导出或写入频率过高。
 
-响应头 `X-Request-Id` 与错误体 `requestId` 可用于关联服务日志和审计。接口字段的唯一事实来源是 `packages/contracts/src` 中的 Zod 契约；修改接口时应同步更新契约测试和本文。
+响应头 `X-Request-Id` 与错误体 `requestId` 可用于关联服务日志和审计。Worker 额外返回 NAS 不提供的可选响应头，Web 客户端在缺少时自动回退：成功的 `GET /stores/:storeId`、`/catalog`、`/members`、`/boards/:date` 和 `/business-days/current` 带 `X-Massage-Store-Revision`（店铺实时修订号，与数据在同一个 D1 批次读取）；应用每周排工不会改变任何内容的营业台带 `X-Massage-Weekly-Dispatch: settled`；每个 `/api` 响应带 `X-Massage-Note-Version`。接口字段的唯一事实来源是 `packages/contracts/src` 中的 Zod 契约；修改接口时应同步更新契约测试和本文。
 
 ### 记工机器人自然语言说明
 

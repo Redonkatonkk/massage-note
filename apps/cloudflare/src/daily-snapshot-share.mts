@@ -9,6 +9,7 @@ import { ApiHttpError, apiResponse, readQuery, validate, type ApiContext } from 
 import { readClosingSnapshot } from "./closing-read.mts";
 import { centTotal, readCentTotal } from "./d1-values.mts";
 import { snapshotEarningsFromRow, snapshotEarningsProjection } from "./snapshot-month.mts";
+import { compareText } from "../../../packages/domain/src/text-order.ts";
 
 const grantQuery = `
   SELECT sh.delivery_id AS deliveryId, sh.expires_at AS expiresAt, sh.month_to_date_json AS monthToDate,
@@ -139,7 +140,7 @@ export async function readDailySnapshotCalendar(context: ApiContext) {
       else closed.delete(grant.anchorDate);
     }
     const calendar: DailySnapshotCalendar = { dates: [], closedDates: [] };
-    for (const [date, amount] of [...amounts.entries()].sort(([left], [right]) => left.localeCompare(right))) {
+    for (const [date, amount] of [...amounts.entries()].sort(([left], [right]) => compareText(left, right))) {
       if (closed.has(date)) calendar.closedDates.push({ date, revenueCents: snapshotEarningsCents(amount) });
       else calendar.dates.push(date);
     }

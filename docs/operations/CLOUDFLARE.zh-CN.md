@@ -27,7 +27,7 @@ AI 店铺操作和微信记工机器人通过 [`invokeApiRoute`](../../apps/clou
 
 | 限制（Workers 免费版） | 设计对策 | 实测 |
 | --- | --- | --- |
-| 每个请求 10 ms CPU（不含 I/O 等待） | D1 批量读取、SQL 聚合、缓存列名转换；scrypt 在 `AuthProcessor` 中运行。 | 生产环境的多数请求落在新建或很少使用的 isolate 上，首次调用的开销都会计入。在这种 isolate 中，第一次 `Intl.DateTimeFormat` 约 6 ms，第一次 `localeCompare` 约 5 ms。到 2.0.15 为止，生产 `wrangler tail` 显示营业台 15–31 ms。从 2.0.16 起，Worker 路径用 `Temporal` 读取本地时间，用 [`text-order.ts`](../../packages/domain/src/text-order.ts) 排序文本。真实数据最忙的一天，本地新 isolate 的第一个请求：营业台 7.4–8.3 ms，打烊预览 7.2–7.6 ms，保存记录 7.2 ms；之后的请求最多 3.6 ms。财务明细 6–9 ms：约 1 MB 的数据要解码和发送。礼品卡销售约 8 ms：一个含全角字符的旧序号仍走 ICU 排序。2026-12-18 观察到 `AuthProcessor` 会话校验达到 33–51 ms（p90 35 ms），原因是在新 isolate 中加载 Firebase Admin SDK。从 2.0.17 起，`AuthProcessor` 使用 WebCrypto，导入的密钥和访问令牌在每个 isolate 中缓存。本地新 isolate 上会话校验 2.7 ms（SDK 在签名令牌请求之前就已用掉 17 ms），之后 0.5–1 ms；退出登录 2.6 ms，验证码登录 2.7 ms，密码登录的自定义令牌 2.1 ms。线上 Worker 的密码校验可以完成。 |
+| 每个请求 10 ms CPU（不含 I/O 等待） | D1 批量读取、SQL 聚合、缓存列名转换；scrypt 在 `AuthProcessor` 中运行。 | 生产环境的多数请求落在新建或很少使用的 isolate 上，首次调用的开销都会计入。在这种 isolate 中，第一次 `Intl.DateTimeFormat` 约 6 ms，第一次 `localeCompare` 约 5 ms。到 2.0.15 为止，生产 `wrangler tail` 显示营业台 15–31 ms。从 2.0.16 起，Worker 路径用 `Temporal` 读取本地时间，用 [`text-order.ts`](../../packages/domain/src/text-order.ts) 排序文本。真实数据最忙的一天，本地新 isolate 的第一个请求：营业台 7.4–8.3 ms，打烊预览 7.2–7.6 ms，保存记录 7.2 ms；之后的请求最多 3.6 ms。财务明细以前每次请求都要 6–9 ms：一个月的完整记录（2026-12-18 为 1.17 MB）要解码和发送。从 2.0.19 起，财务页面请求 `view=compact`，只取明细弹窗显示的字段（0.30 MB）：新 isolate 的第一个请求 4.3 ms，之后 2.4–2.5 ms。AI 工具读取的完整视图仍要 6–10 ms。礼品卡销售约 8 ms：一个含全角字符的旧序号仍走 ICU 排序。2026-12-18 观察到 `AuthProcessor` 会话校验达到 33–51 ms（p90 35 ms），原因是在新 isolate 中加载 Firebase Admin SDK。从 2.0.17 起，`AuthProcessor` 使用 WebCrypto，导入的密钥和访问令牌在每个 isolate 中缓存。本地新 isolate 上会话校验 2.7 ms（SDK 在签名令牌请求之前就已用掉 17 ms），之后 0.5–1 ms；退出登录 2.6 ms，验证码登录 2.7 ms，密码登录的自定义令牌 2.1 ms。线上 Worker 的密码校验可以完成。 |
 | 每个请求 50 次 D1 查询（一个 batch 算一次） | 每次读写只用少数几个 batch；AI 工具循环按请求设上限。 | — |
 | 每个 UTC 日 100,000 行 D1 写入（索引条目也计数） | 日常使用每天几千行；大批量导入分到不同 UTC 日。 | 首次营业数据导入写入 47,819 行。 |
 | 每天 500 万行 D1 读取，每个数据库 500 MB | 按索引读取。迁移 `0010` 用 `ANALYZE` 收集索引统计；没有统计时 SQLite 会选择范围很宽的索引。修改读取路径后用 `d1 insights` 检查。 | 收集统计前，生产环境首日读取 437 万行。修复后的真实数据：当天营业台约 1,700 行，14 天前的营业台约 3,900 行，打烊预览约 430 行，员工余额约 670 行。经营分析（约 21,600 行）和财务汇总（约 8,400 行）读取最多。导入后约 10 MB。反复发生的读取见[每日读取预算](#每日读取预算)。 |
@@ -39,7 +39,7 @@ AI 店铺操作和微信记工机器人通过 [`invokeApiRoute`](../../apps/clou
 CLOUDFLARE_CPU_BENCH=/path/to/persist-dir pnpm exec vitest run --config vitest.cloudflare.config.ts apps/cloudflare/tests/cpu-budget.test.ts
 ```
 
-检查会把 persist 目录复制到临时文件夹，在本地 `workerd` 中运行 Worker。每一轮启动新的 isolate，并用 V8 CPU profiler 测量。营业台、打烊、财务、结算和目录等读取各请求三次，然后保存、新建和修改一条记录。任一请求的中位数达到 `CLOUDFLARE_CPU_BUDGET_MS`（默认 10）时失败。`CLOUDFLARE_CPU_ROUNDS` 设置轮数（默认 3）。生产环境实测是本地的 1.0–1.3 倍，因此每个请求应保持在约 8 ms 以下。请在空闲的机器上运行：其他繁重进程会抬高数字。Worker 路径不要使用 `Intl` 格式化器或 `localeCompare`，改用 domain 的 `zoned-time` 和 `text-order` 工具。
+检查会把 persist 目录复制到临时文件夹，在本地 `workerd` 中运行 Worker。每一轮启动新的 isolate，并用 V8 CPU profiler 测量。营业台、打烊、财务、结算和目录等读取各请求三次，财务明细按页面的方式请求（`view=compact`），然后保存、新建和修改一条记录。任一请求的中位数达到 `CLOUDFLARE_CPU_BUDGET_MS`（默认 10）时失败。`CLOUDFLARE_CPU_ROUNDS` 设置轮数（默认 3）。`CLOUDFLARE_CPU_DATE` 测量指定营业日，`CLOUDFLARE_CPU_ONLY` 只保留名称包含该值的场景，`CLOUDFLARE_CPU_PROFILE_DIR` 保存每轮的 profile 供 Chrome DevTools 打开，`CLOUDFLARE_CPU_ENTRY` 原样运行预先打包的文件。生产环境实测是本地的 1.0–1.3 倍，因此每个请求应保持在约 8 ms 以下。请在空闲的机器上运行：其他繁重进程会抬高数字。Worker 路径不要使用 `Intl` 格式化器或 `localeCompare`，改用 domain 的 `zoned-time` 和 `text-order` 工具。
 
 `AuthProcessor` 有单独的 CPU 检查，不需要数据。Google 的密钥、令牌和用户接口在进程内应答；会话校验、退出登录或登录的中位数达到 `CLOUDFLARE_CPU_BUDGET_MS`（此处默认 8）时失败：
 

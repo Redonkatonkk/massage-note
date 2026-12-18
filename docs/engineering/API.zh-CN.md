@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`2.0.17`
+> 适用版本：`2.0.19`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -114,7 +114,7 @@
 | GET | `/employee-settlement-delivery-agent/jobs/receipts` | 读取待核对回执的任务。 |
 | POST | `/employee-settlement-delivery-agent/jobs/:deliveryId/receipt` | 回写该任务的送达回执。 |
 | GET | `/stores/:storeId/finance/summary` | 财务汇总、每日/员工小计和累计余额；总计包含总流水与店铺总结算，每日行包含 `dailyTurnoverCents`；`highlightFilter` 支持 `ALL`、`ONLY_HIGHLIGHTED`、`EXCLUDE_HIGHLIGHTED` |
-| GET | `/stores/:storeId/finance/details` | 与汇总筛选一致的组成明细，包括高亮状态 |
+| GET | `/stores/:storeId/finance/details` | 与汇总筛选一致的组成明细，包括高亮状态；`view=compact` 只保留明细弹窗显示的字段 |
 | GET | `/stores/:storeId/finance/my-balance` | 当前成员的累计应得、已取得、已支付和尚欠/超付 |
 | GET | `/stores/:storeId/finance/export.csv` | 与汇总筛选一致且防公式注入的 UTF-8 CSV 导出，包括高亮标记列 |
 | GET | `/stores/:storeId/audit-logs` | 按时间、对象、动作和操作人查询审计 |
@@ -271,6 +271,8 @@ Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提�
 - `paymentMethod`：`CASH`、`NON_CASH` 或 `ALL`，省略时默认 `ALL`；`NON_CASH` 表示刷卡与礼物卡。
 - `amountType`：`SERVICE`、`TIP` 或 `ALL`。
 - `highlightFilter`：`ALL`、`ONLY_HIGHLIGHTED` 或 `EXCLUDE_HIGHLIGHTED`。
+
+`finance/details` 另有 `view`：`full`（默认）或 `compact`。`compact` 按相同顺序返回相同的记工和礼物卡销售，只保留明细弹窗显示的字段：记工为 [`finance.ts`](../../packages/contracts/src/finance.ts) 中的 `compactFinanceRecordFields`、`employee`，以及缩减为 `{ shortName }` 或 null 的 `serviceSnapshot`；卖卡为 `compactFinanceGiftCardSaleFields` 和 `operator`。Web 的两处调用（月度或员工明细、每日小计）都请求它。2026-12-18 生产副本一个月的完整记录为 1.17 MB，精简视图为 0.30 MB。保留原因：完整的一个月让 Worker 每次请求都要花 6–10 ms CPU 解码和发送，按生产 1.5–3.5 倍计算超过 Workers 免费版上限；AI 工具和其他读取方仍使用默认的完整视图。早于 2.0.19 的服务端会忽略 `view` 并返回完整视图，页面同样能显示。
 
 店主或经理未限定员工且选择全部金额时，汇总、明细和 CSV 会纳入店铺级礼物卡销售：`itemCount = recordCount + giftCardSaleCount`，`customerTotalPaidCents = actualServiceCollectedCents + totalTipCents + giftCardSalesAmountCents`。员工小计、明确员工筛选、仅大费、仅小费或仅高亮记工不分摊卖卡记录。`giftCardRedemptionCents = giftCardServiceCents + giftCardTipCents`，`storeIncomeCents = calculateDailyTurnover({ discountedFeePerformanceCents, giftCardSalesAmountCents, giftCardRedemptionCents }) + totalTipCents - employeeIncomeCents`（等价于新营业额加现金/刷卡小费再减员工收入，礼卡服务与小费均只扣一次）。保留原因：同一筛选应对应一致的汇总、明细和支付事实，历史未知值不能猜测。
 

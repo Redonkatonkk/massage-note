@@ -32,7 +32,7 @@ import type {
   CurrentBusinessDay,
   EmployeeClosingPreview,
   FinanceSummaryResponse,
-  FinanceDetailsResponse,
+  FinanceCompactDetailsResponse,
   GiftCardLedgerResponse,
   MeResponse,
   MembershipSummary,
@@ -113,7 +113,7 @@ export function FinancePageClient() {
   const tabIndicator = useSelectionIndicator<HTMLElement>(tab);
   const selectTab = useNavigationTab(membership?.role, resolveFinanceTab, setTab);
   const [summary, setSummary] = useState<FinanceSummaryResponse | null>(null);
-  const [details, setDetails] = useState<FinanceDetailsResponse | null>(null);
+  const [details, setDetails] = useState<FinanceCompactDetailsResponse | null>(null);
   const [detailsTitle, setDetailsTitle] = useState("财务数据");
   const [cashConfirmScope, setCashConfirmScope] = useState<string | null>(null);
   const [editingRecord, setEditingRecord] = useState<WorkRecord | null>(null);
@@ -200,8 +200,10 @@ export function FinancePageClient() {
     const isCurrent = detailRequests.begin();
     const params = financeParams();
     if (memberId) params.set("membershipIds", memberId);
+    // The dialog's fields only: a month of full records is too large for the Worker's free CPU limit.
+    params.set("view", "compact");
     try {
-      const result = await apiRequest<FinanceDetailsResponse>(`/stores/${membership.store.id}/finance/details?${params}`);
+      const result = await apiRequest<FinanceCompactDetailsResponse>(`/stores/${membership.store.id}/finance/details?${params}`);
       if (isCurrent()) setDetails(result);
     } catch (caught) {
       if (isCurrent()) throw caught;

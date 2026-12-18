@@ -4,6 +4,12 @@
 
 版本维护规则见 [AGENTS.md](AGENTS.zh-CN.md)。保留原因：本页保存已发生的变化，版本政策在统一维护入口定义。下方条目是历史变化记录。保留原因：版本追溯和回滚需要完整历史，旧版本的行为说明不作为当前规则。
 
+## 2.0.19 — 2026-12-18
+
+- 让财务页面的明细保持在 Workers 免费版每个请求 10 ms CPU 的上限内。一个月的明细约 400 条完整记工（2026-12-18 生产副本为 1.17 MB），无论 isolate 冷热，Worker 每次请求都要花 6–10 ms 解码 D1 行、做垃圾回收和生成响应。`GET /finance/details` 新增 `view=compact`：按相同顺序返回相同的记工和礼物卡销售，只保留明细弹窗显示的字段（0.30 MB）。本地新 isolate 的第一个请求从 7.9 ms 降到 4.3 ms，之后的请求从 6–9 ms 降到 2.4–2.5 ms。月度或员工明细以及每日小计都请求它。默认的 `view=full` 不变，仍供 AI 工具和其他读取方使用；早于 2.0.19 的 NAS 会忽略 `view` 并返回完整视图，页面同样能显示。
+- 精简字段列表放在共享契约中（`compactFinanceRecordFields`、`compactFinanceGiftCardSaleFields`）；Worker 对保留的每个字段沿用完整视图的 SQL 生成精简 JSON，NAS 从完整结果中投影。测试证明页面内容不变：在 D1 上，各种付款、金额和高亮筛选下，以及员工本人和空范围时，精简视图都等于完整视图缩减到这些字段；NAS 与 D1 返回相同的精简视图；明细弹窗用完整响应和其精简形式渲染出完全相同的标记；超过 2^53 − 1 的整数只让返回它的视图失败，与 NAS 的序列化一致。与请求无关的明细 SQL 改为在模块加载时生成，不再计入第一个请求。
+- `cpu-budget.test.ts` 按页面的方式请求明细，并新增 `CLOUDFLARE_CPU_DATE`、`CLOUDFLARE_CPU_ONLY`、`CLOUDFLARE_CPU_PROFILE_DIR` 和 `CLOUDFLARE_CPU_ENTRY`。
+
 ## 2.0.17 — 2026-12-18
 
 - 让登录和会话校验符合 Workers 免费版每请求 10 ms 的 CPU 限制。`wrangler tail` 显示 `AuthProcessor` Durable Object 的 `verify-session` 在 60 秒缓存命中时为 0 ms，否则 p90 35 ms、最高 51 ms：在新 isolate 中它要加载 Firebase Admin SDK（google-auth-library、jsonwebtoken），并用 JavaScript 解析密钥。会话校验、退出登录、验证码登录和密码登录所需的自定义令牌，现在都在 [`firebase-auth.mts`](apps/cloudflare/src/firebase-auth.mts) 中用 WebCrypto 完成，Google 公钥导入后按其 `max-age` 缓存，服务账号访问令牌也在每个 isolate 中缓存。本地新 isolate 上会话校验 2.7 ms（SDK 在签名令牌请求之前就已用掉 17 ms），之后 0.5–1 ms；退出登录 2.6 ms，验证码登录 2.7 ms，自定义令牌 2.1 ms。Worker 不再打包 SDK：体积从 3.27 MB 降到 1.96 MB（gzip 从 641 KB 降到 402 KB）。NAS API 仍使用 SDK。

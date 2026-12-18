@@ -4,7 +4,7 @@ import { FinanceGiftSaleCards, FinanceRecordCards } from "./finance-detail-recor
 import { ResponsiveDataView } from "../ui/responsive-data-view";
 import { useOverlayExitRef } from "../ui/interaction-motion";
 import { formatUsdPrecise } from "../../lib/money";
-import type { FinanceDetailsResponse } from "../../lib/types";
+import type { FinanceCompactDetailsResponse } from "../../lib/types";
 import { dateOnly } from "./date-utils";
 
 function money(cents: number | null | undefined): string {
@@ -16,7 +16,7 @@ export function FinanceDetailsDialog({
   title,
   onClose,
 }: {
-  details: FinanceDetailsResponse;
+  details: FinanceCompactDetailsResponse;
   title: string;
   onClose: () => void;
 }) {

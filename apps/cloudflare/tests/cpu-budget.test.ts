@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,8 +46,10 @@ describe.skipIf(!source)("Workers Free CPU budget on real data", () => {
     const proxy = await getPlatformProxy<{ DB: D1Database }>({ configPath, persist: { path: join(directory, "v3") }, envFiles: [], remoteBindings: false });
     try {
       const { DB: db } = proxy.env;
+      // CLOUDFLARE_CPU_DATE measures a chosen business date (for example the day a production tail showed) instead.
       const busiest = await db.prepare(`SELECT store_id AS storeId, business_date AS day FROM work_records WHERE deleted_at IS NULL
-        GROUP BY 1, 2 ORDER BY count(*) DESC LIMIT 1`).first<{ storeId: string; day: string }>();
+        AND (?1 IS NULL OR business_date = ?1) GROUP BY 1, 2 ORDER BY count(*) DESC LIMIT 1`).bind(process.env.CLOUDFLARE_CPU_DATE ?? null)
+        .first<{ storeId: string; day: string }>();
       if (!busiest) throw new Error("The data copy has no work records");
       const owner = await db.prepare(`SELECT u.firebase_uid AS uid FROM stores s JOIN store_memberships m ON m.id = s.owner_membership_id
         JOIN users u ON u.id = m.user_id WHERE s.id = ?`).bind(busiest.storeId).first<{ uid: string }>();
@@ -58,8 +60,11 @@ describe.skipIf(!source)("Workers Free CPU budget on real data", () => {
     } finally {
       await proxy.dispose();
     }
+    // CLOUDFLARE_CPU_ENTRY runs a prebuilt bundle unchanged (for example one edited by hand to try an idea) instead of
+    // bundling the fixture.
     worker = await unstable_startWorker({
-      config: configPath, entrypoint,
+      config: configPath, entrypoint: process.env.CLOUDFLARE_CPU_ENTRY ?? entrypoint,
+      ...(process.env.CLOUDFLARE_CPU_ENTRY && { build: { bundle: false } }),
       bindings: { CPU_BUDGET_UID: { type: "plain_text", value: data.uid } },
       dev: { persist: directory, server: { port: 0 }, inspector: { port: 0 }, watch: false, logLevel: "none" },
     });
@@ -104,7 +109,7 @@ describe.skipIf(!source)("Workers Free CPU budget on real data", () => {
   }
 
   /** Runs the steps in a fresh isolate, after an optional unmeasured setup, and returns each step's CPU milliseconds. */
-  async function measure(steps: Step[]): Promise<{ statuses: number[]; ms: number[] }> {
+  async function measure(steps: Step[], label = "run"): Promise<{ statuses: number[]; ms: number[] }> {
     const requests = [];
     for (const step of steps) requests.push(await step.request());
     // A changed binding reloads the Worker, which starts a new isolate: module state and compiled code start empty.
@@ -131,6 +136,10 @@ describe.skipIf(!source)("Workers Free CPU budget on real data", () => {
         await pause(gapMs * 2);
       }
       const { profile } = await inspector.send<{ profile: Profile }>("Profiler.stop");
+      // CLOUDFLARE_CPU_PROFILE_DIR keeps each round's profile, which Chrome DevTools opens, with the request start times.
+      if (process.env.CLOUDFLARE_CPU_PROFILE_DIR) {
+        await writeFile(join(process.env.CLOUDFLARE_CPU_PROFILE_DIR, `${label.replace(/[^\w-]+/g, "_")}-${isolate}.cpuprofile`), JSON.stringify({ ...profile, starts }));
+      }
       return { statuses, ms: requestMilliseconds(profile, starts, gapMs) };
     } finally {
       inspector.close();
@@ -152,6 +161,7 @@ describe.skipIf(!source)("Workers Free CPU budget on real data", () => {
       `/closings/${data.busyDate}/deliveries`,
       `/lost-customers?businessDate=${data.busyDate}`,
       `/finance/summary?${range}`,
+      `/finance/details?${range}&view=compact`,
       `/finance/details?${range}`,
       `/finance/analytics?dateTo=${data.busyDate}`,
       `/finance/my-balance`,
@@ -182,13 +192,14 @@ describe.skipIf(!source)("Workers Free CPU budget on real data", () => {
     scenarios["PATCH /work-records/:id"] = [patch, patch, patch];
 
     const results: Record<string, { statuses: number[]; runs: number[][] }> = {};
-    for (const [name, steps] of Object.entries(scenarios)) {
+    // CLOUDFLARE_CPU_ONLY keeps the scenarios whose name contains it.
+    for (const [name, steps] of Object.entries(scenarios).filter(([name]) => name.includes(process.env.CLOUDFLARE_CPU_ONLY ?? ""))) {
       const result = results[name] = { statuses: [] as number[], runs: steps.map(() => [] as number[]) };
       for (let round = 0; round < rounds; round += 1) {
         let measured;
-        try { measured = await measure(steps); } catch (error) {
+        try { measured = await measure(steps, name); } catch (error) {
           if (process.env.CPU_DEBUG) console.log(name, "retry after", error);
-          measured = await measure(steps);
+          measured = await measure(steps, name);
         }
         if (process.env.CPU_DEBUG) console.log(name, measured.statuses.join(","), measured.ms.map(ms => ms.toFixed(2)).join(" "));
         result.statuses.push(...measured.statuses);

@@ -1,7 +1,7 @@
 import { FinanceAnalyticsService } from "./finance-analytics.service.js";
 import { Controller, Get, Param, Query, Res, UseGuards } from "@nestjs/common";
 import type { Response } from "express";
-import { financeAnalyticsQuerySchema, financeQuerySchema, uuidSchema } from "@massage-note/contracts";
+import { financeAnalyticsQuerySchema, financeDetailsViewSchema, financeQuerySchema, uuidSchema } from "@massage-note/contracts";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import { SessionAuthGuard } from "../auth/session-auth.guard.js";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
@@ -37,11 +37,11 @@ export class FinanceQueriesController {
     @Param("storeId") storeId: string,
     @Query() query: unknown,
   ) {
-    return this.finance.details(
-      user,
-      parseRequest(uuidSchema, storeId),
-      parseRequest(financeQuerySchema, query),
-    );
+    const store = parseRequest(uuidSchema, storeId);
+    const filters = parseRequest(financeQuerySchema, query);
+    return parseRequest(financeDetailsViewSchema, query).view === "compact"
+      ? this.finance.compactDetails(user, store, filters)
+      : this.finance.details(user, store, filters);
   }
 
   @Get("my-balance")

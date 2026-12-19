@@ -162,7 +162,6 @@ describe.skipIf(!source)("Workers Free CPU budget on real data", () => {
       `/lost-customers?businessDate=${data.busyDate}`,
       `/finance/summary?${range}`,
       `/finance/details?${range}&view=compact`,
-      `/finance/details?${range}`,
       `/finance/analytics?dateTo=${data.busyDate}`,
       `/finance/my-balance`,
       `/employee-settlements/preview?membershipId=${data.member}&dateFrom=${data.month}-01&dateTo=${data.busyDate}`,

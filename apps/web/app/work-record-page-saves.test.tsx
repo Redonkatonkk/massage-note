@@ -52,8 +52,11 @@ beforeEach(() => {
     if (String(path) === "/me") return { ...me, memberships };
     if (options?.method === "POST" && String(path).endsWith("/work-records")) return new Promise((resolve, reject) => { resolveWrite = resolve; rejectWrite = reject; });
     if (String(path).endsWith("/apply-weekly-dispatch")) return {};
-    const originalPath = String(path).replace("/stores/other-store", `/stores/${firstStore}`).replace(/2026-10-2[14]/, today);
-    return demoRequest(originalPath);
+    const requestedPath = String(path);
+    const originalPath = requestedPath.replace("/stores/other-store", `/stores/${firstStore}`).replace(/2026-10-2[14]/, today);
+    const response = demoRequest(originalPath);
+    const boardScope = /^\/stores\/([^/]+)\/boards\/(\d{4}-\d{2}-\d{2})$/.exec(requestedPath);
+    return boardScope ? { ...response as BoardResponse, storeId: boardScope[1], businessDate: boardScope[2] } : response;
   });
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });

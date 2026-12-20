@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.24 — 2026-12-20
+
+- Fix the Web work board showing the current day's records under the previous day's title and calendar highlight. The title, selected date, and date-scoped actions now follow the date of the displayed board, including the fast return from an unclosed historical day.
+
 ## 2.0.20 — 2026-12-19
 
 - Keep the Web work-record calendar aligned with the displayed business date when switching days or months. The selected fill stays visible on hover, and closing the popover clears the old highlight immediately.

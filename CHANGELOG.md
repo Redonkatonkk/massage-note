@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.20 — 2026-12-19
+
+- Keep the Web work-record calendar aligned with the displayed business date when switching days or months. The selected fill stays visible on hover, and closing the popover clears the old highlight immediately.
+
 ## 2.0.18 — 2026-12-18
 
 - Keep the board and work-record writes within the Workers Free plan's 10 ms CPU limit. With 2.0.17, `wrangler tail` showed the board at 7–36 ms (median 15) and editing a record at 15–28 ms, while a fresh local isolate measured 6–7 ms. A data-free probe Worker showed why: on Cloudflare the same JavaScript costs 1.5–3.5 times as much as locally, and a small store's requests land on many isolates, so most of them run code that has never run in their isolate. The Worker module now runs the busiest requests (create, edit and save a work record, the board, the business day) and builds the ICU collators while it loads ([`startup-warmup.mts`](apps/cloudflare/src/startup-warmup.mts)); module loading counts against the separate one-second startup limit, not a request. First request on a fresh local isolate with 2026-12-18 data: board 3.1 ms (was 6.7), editing a record 2.7 ms (7.0), creating one 2.6 ms (5.5), saving 3.1 ms (7.2), closing preview 3.9 ms (6.6), cash settlements 3.3 ms (5.8), gift card sales 3.0 ms (7.3; a serial with a full-width "。" no longer pays the ICU setup); local startup about 74 ms (64). Responses are unchanged. The month's finance details still take 6–10 ms on every request (the size of the response).

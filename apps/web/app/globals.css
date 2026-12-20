@@ -219,7 +219,7 @@ textarea:focus-visible {
 .business-date-picker__days button.has-closed-revenue { align-content: center; gap: 2px; }
 .business-date-picker__revenue { min-width: 0; max-width: 100%; color: var(--brand); font-size: .75rem; font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; letter-spacing: 0; }
 .business-date-picker__days button.selected .business-date-picker__revenue { color: inherit; }
-.business-date-picker__days button:hover:not(:disabled) { border-color: var(--brand); background: var(--brand-soft); }
+.business-date-picker__days button:hover:not(:disabled, .selected) { border-color: var(--brand); background: var(--brand-soft); }
 .business-date-picker__days button.selected { background: var(--brand); color: var(--surface); font-weight: 600; }
 .business-date-picker__days button:disabled { color: color-mix(in srgb, var(--muted) 45%, transparent); cursor: default; }
 .business-date-picker__days button i { position: absolute; right: 4px; bottom: 3px; width: 7px; height: 7px; border: 1px solid var(--surface); border-radius: 999px; background: var(--pending-ink); box-shadow: 0 0 0 1px var(--danger); }

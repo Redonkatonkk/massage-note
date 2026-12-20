@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](UI_DESIGN.zh-CN.md)**
 
-> Applies to version: `2.0.18` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
+> Applies to version: `2.0.20` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
 
 This article is the design basis for subsequent AI modifications to the front end and generation of payroll share pages and individual daily statement images. Aesthetic judgment comes from store working scenes, user feedback on adjacent panels, highlight colors, member operations, phone reading and generated pictures, and existing implementations. New requirements from users are given priority; specific business rules are subject to [Product Document](../product/PRODUCT.md). For specific style values, check the source code entry below. Reason: The design rationale needs to be sustained and needs to be able to be revised with clear feedback.
 
@@ -60,6 +60,8 @@ The homepage retains sufficient space for work records, and the desktop sidebar 
 <a id="颜色表达确定的含义"></a>
 
 ### Color expresses definite meaning
+
+The business-date picker brings the displayed business date into view when it changes. Hover keeps the selected day's blue-green fill visible. The popover closes immediately so a previous selection cannot remain over the page when its date changes.
 
 Cool gray frames a white work surface. Primary actions use ink, and blue-green marks selection and data. Cards marked Exclude from rotation sit to the right of the Add record control. The shared highlight tint applies on either side and in editors and finance details. Use the existing setting-row control for the store default under Dispatch and notifications and apply it through Save store settings. Green indicates success, and red indicates errors or destructive actions. Pair status cues with text. Chart comparison sequences inherit existing semantic variables. Reason: consistent visual cues help people read placement and highlight status independently.
 

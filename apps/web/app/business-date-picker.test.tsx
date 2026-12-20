@@ -74,3 +74,45 @@ it("retains the original API-backed Chinese calendar when no supplied data is pr
   expect(button("2026 年 11 月 15 日").querySelector("small")!.textContent).toBe("265");
   expect(button("2026 年 11 月 16 日，有记工但未日结").classList.contains("has-open-work")).toBe(true);
 });
+
+it("follows the displayed date across months while the popover is open", async () => {
+  const onChange = vi.fn();
+  const render = (value: string) => root.render(<BusinessDatePicker storeId="store" value={value} calendarData={marks} ariaLabel="日期" onChange={onChange} />);
+  await act(async () => render("2026-11-15"));
+  await act(async () => host.querySelector<HTMLButtonElement>(".business-date-picker__trigger")!.click());
+  await act(async () => button("下个月").click());
+  expect(host.querySelector('button[aria-pressed="true"]')).toBeNull();
+
+  for (const [value, label] of [["2026-12-02", "2026 年 12 月 2 日"], ["2026-12-05", "2026 年 12 月 5 日"], ["2026-11-15", "2026 年 11 月 15 日"]] as const) {
+    await act(async () => render(value));
+    const selected = host.querySelectorAll('button[aria-pressed="true"]');
+    expect(Array.from(selected)).toEqual([button(label)]);
+    expect(selected[0]!.classList.contains("selected")).toBe(true);
+  }
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it("removes the popover without displaying a copy of the old selection", async () => {
+  const onChange = vi.fn();
+  await act(async () => root.render(<BusinessDatePicker storeId="store" value="2026-11-15" calendarData={marks} ariaLabel="日期" onChange={onChange} />));
+  const trigger = host.querySelector<HTMLButtonElement>(".business-date-picker__trigger")!;
+  await act(async () => trigger.click());
+  const panel = host.querySelector<HTMLElement>('[role="dialog"]')!;
+  vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 300, 240));
+  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true })));
+  const originalAnimate = Object.getOwnPropertyDescriptor(Element.prototype, "animate");
+  let finish!: () => void;
+  const finished = new Promise<void>(resolve => { finish = resolve; });
+  Object.defineProperty(Element.prototype, "animate", { configurable: true, value: () => ({ finished }) });
+  try {
+    await act(async () => button("2026 年 11 月 14 日").click());
+    expect(onChange).toHaveBeenCalledExactlyOnceWith("2026-11-14");
+    expect(document.activeElement).toBe(trigger);
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(0);
+  } finally {
+    finish();
+    if (originalAnimate) Object.defineProperty(Element.prototype, "animate", originalAnimate);
+    else Reflect.deleteProperty(Element.prototype, "animate");
+    vi.unstubAllGlobals();
+  }
+});

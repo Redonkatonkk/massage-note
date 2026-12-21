@@ -5,6 +5,7 @@ import {
   cancelBusinessDayClosingSchema,
   reopenCashSchema,
   createPayrollSettlementSchema,
+  financeDetailsViewSchema,
   financeQuerySchema,
   updatePayrollSettlementSchema,
 } from "../src/index.js";
@@ -104,6 +105,13 @@ describe("日结与财务契约", () => {
     expect(financeQuerySchema.parse({ paymentMethod: "NON_CASH" }).paymentMethod).toBe("NON_CASH");
     expect(financeQuerySchema.safeParse({ paymentMethod: "CARD" }).success).toBe(false);
     expect(financeQuerySchema.safeParse({ paymentMethod: "GIFT_CARD" }).success).toBe(false);
+  });
+
+  it("财务明细默认完整视图，只另接受精简视图，且不影响财务筛选", () => {
+    expect(financeDetailsViewSchema.parse({}).view).toBe("full");
+    expect(financeDetailsViewSchema.parse({ view: "compact", paymentMethod: "CASH" })).toEqual({ view: "compact" });
+    expect(financeDetailsViewSchema.safeParse({ view: "everything" }).success).toBe(false);
+    expect(financeQuerySchema.parse({ view: "compact" })).not.toHaveProperty("view");
   });
 
   it("日历查询只接受不超过 63 天的正向日期范围", () => {

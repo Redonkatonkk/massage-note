@@ -7,6 +7,7 @@ import { toJsonSafe } from "../../api/src/common/json-safe.interceptor.js";
 import { parseRequest } from "../../api/src/common/zod-request.js";
 import { PrismaService } from "../../api/src/database/prisma.service.js";
 import { FinanceAnalyticsService } from "../../api/src/finance/finance-analytics.service.js";
+import { FinanceQueriesController } from "../../api/src/finance/finance-queries.controller.js";
 import { FinanceQueriesService } from "../../api/src/finance/finance-queries.service.js";
 import { StoreAccessService } from "../../api/src/stores/store-access.service.js";
 import { financeAnalyticsQuerySchema } from "../../../packages/contracts/src/finance-analytics.ts";
@@ -255,6 +256,7 @@ describe.skipIf(!enabled)("PostgreSQL and D1 finance query parity", () => {
       const access = new StoreAccessService(prisma);
       const finance = new FinanceQueriesService(prisma, access);
       const analytics = new FinanceAnalyticsService(prisma, access);
+      const controller = new FinanceQueriesController(finance, analytics);
       const actors = Object.fromEntries(Object.entries(users).map(([key, id]) => [key, { id } as Parameters<typeof finance.summary>[0]])) as Record<keyof typeof users, Parameters<typeof finance.summary>[0]>;
       const nas = async (run: () => Promise<unknown>) => {
         try { return { status: 200, body: await run() }; }
@@ -266,9 +268,9 @@ describe.skipIf(!enabled)("PostgreSQL and D1 finance query parity", () => {
         const raw = Object.fromEntries(Object.entries(params));
         const expected = await nas(() => {
           if (endpoint === "analytics") return analytics.analytics(actors[actor], storeId, parseRequest(financeAnalyticsQuerySchema, raw));
+          if (endpoint === "details") return controller.details(actors[actor] as never, storeId, raw);
           const query = parseRequest(financeQuerySchema, raw);
-          return endpoint === "summary" ? finance.summary(actors[actor], storeId, query)
-            : endpoint === "details" ? finance.details(actors[actor], storeId, query) : finance.exportCsv(actors[actor], storeId, query);
+          return endpoint === "summary" ? finance.summary(actors[actor], storeId, query) : finance.exportCsv(actors[actor], storeId, query);
         });
         const response = await get(`${endpoint}?${search}`, uids[actor]);
         const label = `${endpoint} ${actor} ${search}`;
@@ -301,6 +303,7 @@ describe.skipIf(!enabled)("PostgreSQL and D1 finance query parity", () => {
             const params = { ...range, paymentMethod, amountType, highlightFilter };
             await compare("summary", params);
             await compare("details", params);
+            await compare("details", { ...params, view: "compact" });
             await compare("export.csv", params);
           }
         }
@@ -314,6 +317,11 @@ describe.skipIf(!enabled)("PostgreSQL and D1 finance query parity", () => {
       await compare("export.csv", {});
       await compare("summary", { dateFrom: history[4]!, dateTo: history[4]! }, "first");
       await compare("details", { ...range, membershipIds: members.first }, "first");
+      await compare("details", { ...range, membershipIds: members.first, view: "compact" }, "first");
+      await compare("details", { ...selection, view: "compact" });
+      await compare("details", { ...range, view: "full" });
+      await compare("details", { ...range, view: "everything" });
+      await compare("details", { dateFrom: "2026-13-01", view: "everything" });
       await compare("export.csv", range, "second");
       await compare("summary", { ...range, membershipIds: members.second }, "first");
       await compare("details", { dateFrom: today, dateTo: history[0]! });

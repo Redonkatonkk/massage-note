@@ -208,6 +208,29 @@ export const financeQuerySchema = z
     }
   });
 
+/**
+ * `GET /finance/details?view=compact` keeps only the fields the finance details dialog shows: a month of full records
+ * is about 1 MB, which the Worker cannot decode and send within the Workers Free CPU limit. The default `full` view
+ * keeps every record field for AI tools and other readers.
+ */
+export const financeDetailsViewSchema = z.object({
+  view: z.enum(["full", "compact"]).default("full"),
+});
+
+/** Work record fields of the compact view, besides `employee` and `serviceSnapshot` (reduced to `shortName`). */
+export const compactFinanceRecordFields = [
+  "id", "businessDate", "status", "isHighlighted",
+  "mainServiceAmountCents", "addonTotalCents", "grossFeeBaseCents", "discountTotalCents", "discountedFeePerformanceCents",
+  "cashServiceCents", "cardServiceCents", "giftCardServiceCents", "giftCardSerialNumber", "giftCardIsOnline",
+  "cashTipCents", "cardTipCents", "giftCardTipCents", "customerTotalPaidCents",
+  "selectedLargeFeeWageCents", "selectedTipCents", "selectedEmployeeIncomeCents", "hasCashAndNonCashPayment",
+] as const;
+
+/** Gift card sale fields of the compact view, besides `operator`. */
+export const compactFinanceGiftCardSaleFields = [
+  "id", "businessDate", "serialNumber", "isOnline", "faceValueCents", "discountCents", "cashCents", "cardCents", "amountCents",
+] as const;
+
 export const calendarDateRangeQuerySchema = z
   .object({
     dateFrom: businessDateSchema,
@@ -262,5 +285,6 @@ export type RestorePayrollSettlementInput = z.input<
   typeof restorePayrollSettlementSchema
 >;
 export type FinanceQuery = z.output<typeof financeQuerySchema>;
+export type FinanceDetailsView = z.output<typeof financeDetailsViewSchema>["view"];
 export type CalendarDateRangeQuery = z.output<typeof calendarDateRangeQuerySchema>;
 export type PayrollListQuery = z.output<typeof payrollListQuerySchema>;

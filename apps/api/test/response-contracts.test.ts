@@ -25,6 +25,7 @@ export type CheckedResponses = [
   Matches<Api.EmployeeSettlementPreview, ResponseOf<EmployeeSettlementPaymentsService["preview"]>>,
   Matches<Api.FinanceSummaryResponse, ResponseOf<FinanceQueriesService["summary"]>>,
   Matches<Api.FinanceDetailsResponse, ResponseOf<FinanceQueriesService["details"]>>,
+  Matches<Api.FinanceCompactDetailsResponse, ResponseOf<FinanceQueriesService["compactDetails"]>>,
   Matches<Api.GiftCardLedgerResponse, ResponseOf<GiftCardsService["list"]>>,
 ];
 

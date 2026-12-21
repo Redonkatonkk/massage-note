@@ -1,11 +1,11 @@
 import { formatUsdPrecise } from "../../lib/money";
-import type { FinanceDetailsResponse } from "../../lib/types";
+import type { FinanceCompactDetailsResponse } from "../../lib/types";
 import { MobileDataCard, RecordFacts } from "../ui/responsive-data-view";
 import { dateOnly } from "./date-utils";
 
 const money = (value: number | null | undefined) => value == null ? "—" : formatUsdPrecise(value);
 
-export function FinanceRecordCards({ details }: { details: FinanceDetailsResponse }) {
+export function FinanceRecordCards({ details }: { details: FinanceCompactDetailsResponse }) {
   const scope = details.filters.paymentMethod === "CASH" ? "现金" : details.filters.paymentMethod === "NON_CASH" ? "刷卡＋礼物卡" : "全部付款";
   return <ul className="mobile-data-list">{details.records.map(record => <li key={record.id}><MobileDataCard title={record.employee.displayName} subtitle={`${dateOnly(record.businessDate)} · ${record.serviceSnapshot?.shortName ?? "待选项目"}`} className={record.isHighlighted ? "mobile-data-card--highlighted" : ""} status={<span>{record.isHighlighted && <>高亮 · </>}{record.status === "CONFIRMED" ? "已确认" : "待结账"}</span>}>
     {record.hasCashAndNonCashPayment && details.filters.paymentMethod !== "ALL" && <p className="mobile-data-card__note">混合付款 · 仅计{scope}</p>}
@@ -18,7 +18,7 @@ export function FinanceRecordCards({ details }: { details: FinanceDetailsRespons
   </MobileDataCard></li>)}</ul>;
 }
 
-export function FinanceGiftSaleCards({ sales }: { sales: FinanceDetailsResponse["giftCardSales"] }) {
+export function FinanceGiftSaleCards({ sales }: { sales: FinanceCompactDetailsResponse["giftCardSales"] }) {
   return <ul className="mobile-data-list">{sales.map(sale => <li key={sale.id}><MobileDataCard title={`${sale.isOnline ? "网上卖卡 · 用户名" : "礼物卡"} ${sale.serialNumber}`} subtitle={dateOnly(sale.businessDate)}>
     <RecordFacts items={[{ label: "面值", value: money(sale.faceValueCents) }, { label: "实际收款", value: money(sale.amountCents) }, { label: "折扣", value: money(sale.discountCents) }, { label: "现金收款", value: money(sale.cashCents) }, { label: "刷卡收款", value: money(sale.cardCents) }, { label: "操作人", value: sale.operator.displayName }]} />
   </MobileDataCard></li>)}</ul>;

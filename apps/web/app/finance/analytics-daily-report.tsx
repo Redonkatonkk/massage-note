@@ -6,7 +6,7 @@ import { apiRequest, errorMessage } from "../../lib/api";
 import { LatestRequest } from "../../lib/latest-request";
 import { formatUsdPrecise } from "../../lib/money";
 import { createRefreshQueue } from "../../lib/refresh-queue";
-import type { FinanceDetailsResponse, FinanceSummaryResponse } from "../../lib/types";
+import type { FinanceCompactDetailsResponse, FinanceSummaryResponse } from "../../lib/types";
 import { useLanguage } from "../language-provider";
 import { useAutoDismissState } from "../use-auto-dismiss-state";
 import { AnalyticsRevenueCalendar } from "./analytics-revenue-calendar";
@@ -46,7 +46,7 @@ export function AnalyticsDailyReport({ storeId, data, highlightFilter, takePrefe
   const [error, setError] = useAutoDismissState("");
   const [expanded, setExpanded] = useState(false);
   const [target, setTarget] = useState<{ scope: string; date: string; label: string } | null>(null);
-  const [details, setDetails] = useState<{ scope: string; data: FinanceDetailsResponse } | null>(null);
+  const [details, setDetails] = useState<{ scope: string; data: FinanceCompactDetailsResponse } | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailFailed, setDetailFailed] = useState(false);
   const [detailError, setDetailError] = useAutoDismissState("");
@@ -88,8 +88,8 @@ export function AnalyticsDailyReport({ storeId, data, highlightFilter, takePrefe
       const current = detailRequests.begin();
       setDetailLoading(true); setDetailFailed(false); setDetailError("");
       try {
-        const params = new URLSearchParams({ dateFrom: target.date, dateTo: target.date, highlightFilter, paymentMethod: "ALL", amountType: "ALL" });
-        const response = await apiRequest<FinanceDetailsResponse>(`/stores/${storeId}/finance/details?${params}`);
+        const params = new URLSearchParams({ dateFrom: target.date, dateTo: target.date, highlightFilter, paymentMethod: "ALL", amountType: "ALL", view: "compact" });
+        const response = await apiRequest<FinanceCompactDetailsResponse>(`/stores/${storeId}/finance/details?${params}`);
         if (current()) setDetails({ scope: detailScope, data: response });
       } catch (caught) { if (current()) { setDetailFailed(true); setDetailError(errorMessage(caught)); } }
       finally { if (current()) setDetailLoading(false); }

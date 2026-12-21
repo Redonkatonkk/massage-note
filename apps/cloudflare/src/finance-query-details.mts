@@ -1,4 +1,6 @@
-import type { FinanceQuery } from "../../../packages/contracts/src/finance.ts";
+import {
+  compactFinanceGiftCardSaleFields, compactFinanceRecordFields, type FinanceDetailsView, type FinanceQuery,
+} from "../../../packages/contracts/src/finance.ts";
 import { serializeApiJson } from "./api-http.mts";
 import {
   financeBatchHead, financeFilters, financeGiftCardSaleFilter, financeMembersCte, financeMembershipIds, financeStatement,
@@ -73,29 +75,63 @@ function hasCashAndNonCashSql() {
     OR ${positive("gift_card_service_cents")} OR ${positive("card_tip_cents")} OR ${positive("gift_card_tip_cents")}))`;
 }
 
-function recordJsonSql(query: FinanceQuery) {
+// Everything below that does not depend on the query is built once when the module loads: that CPU counts against
+// the isolate's start-up limit, not against the first request it serves.
+const snakeKey = (key: string) => key.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`);
+const recordColumnFields = tableFields("w", workRecordColumns, workRecordKinds);
+const employeeField: JsonField = ["employee", "json_object('id', m.id, 'displayName', m.display_name, 'role', m.role)", true];
+const hasCashAndNonCashField: JsonField = ["hasCashAndNonCashPayment", booleanJson(hasCashAndNonCashSql())];
+const snapshotFields: JsonField[] = [
+  ["serviceSnapshot", nestedJson(`(SELECT ${snapshotObject("work_record_service_snapshots", "s")}
+    FROM work_record_service_snapshots s WHERE s.work_record_id = w.id)`), true],
+  ["addonSnapshots", snapshotList("work_record_addon_snapshots"), true],
+  ["discountSnapshots", snapshotList("work_record_discount_snapshots"), true],
+  ["payment", nestedJson(`(SELECT ${snapshotObject("payment_breakdowns", "s")} FROM payment_breakdowns s WHERE s.work_record_id = w.id)`), true],
+];
+const compactRecordKeys = new Set<string>(compactFinanceRecordFields);
+// The full view's SQL for each kept column, so both views encode a value the same way.
+const compactRecordColumnFields = recordColumnFields.filter(([key]) => compactRecordKeys.has(key));
+const compactServiceSnapshotField: JsonField = ["serviceSnapshot", nestedJson(`(SELECT json_object('shortName', s.short_name)
+  FROM work_record_service_snapshots s WHERE s.work_record_id = w.id)`), true];
+
+const saleFields: JsonField[] = [
+  ...tableFields("g", giftCardSaleColumns, { booleans: ["is_online"], dates: ["business_date"] }),
+  ["operator", "json_object('id', o.id, 'displayName', o.display_name, 'role', o.role)", true],
+];
+const compactSaleKeys = new Set<string>([...compactFinanceGiftCardSaleFields, "operator"]);
+const saleJson = { full: jsonObjectSql(saleFields), compact: jsonObjectSql(saleFields.filter(([key]) => compactSaleKeys.has(key))) };
+
+const compactRecordColumns = new Set(compactFinanceRecordFields.map(snakeKey));
+const compactSaleColumns = new Set(compactFinanceGiftCardSaleFields.map(snakeKey));
+const saleMoney = giftCardSaleColumns.filter(column => column.endsWith("_cents"));
+/** NAS refuses to serialize an integer beyond 2^53 - 1, so only the integers a view returns may fail it. */
+const unsafeColumns = {
+  full: {
+    record: unsafeIntegerSql("w", workRecordMoney),
+    sale: unsafeIntegerSql("g", saleMoney),
+    snapshots: (Object.keys(snapshotTables) as SnapshotTable[]).map(table => {
+      const money = snapshotTables[table].columns.filter(column => column.endsWith("_cents"));
+      return `OR EXISTS (SELECT 1 FROM picked w JOIN ${table} s ON s.work_record_id = w.id WHERE ${unsafeIntegerSql("s", money)})`;
+    }).join(" "),
+  },
+  compact: {
+    record: unsafeIntegerSql("w", workRecordMoney.filter(column => compactRecordColumns.has(column))),
+    sale: unsafeIntegerSql("g", saleMoney.filter(column => compactSaleColumns.has(column))),
+    snapshots: "",
+  },
+} satisfies Record<FinanceDetailsView, unknown>;
+
+function recordJsonSql(query: FinanceQuery, view: FinanceDetailsView) {
   const selected = selectedAmountSql(query);
-  const fields: JsonField[] = [
-    ...tableFields("w", workRecordColumns, workRecordKinds),
+  const selectedFields: JsonField[] = [
     ["selectedLargeFeeWageCents", selected.largeFee],
     ["selectedTipCents", selected.tip],
     ["selectedEmployeeIncomeCents", selected.income],
-    ["hasCashAndNonCashPayment", booleanJson(hasCashAndNonCashSql())],
-    ["employee", "json_object('id', m.id, 'displayName', m.display_name, 'role', m.role)", true],
-    ["serviceSnapshot", nestedJson(`(SELECT ${snapshotObject("work_record_service_snapshots", "s")}
-      FROM work_record_service_snapshots s WHERE s.work_record_id = w.id)`), true],
-    ["addonSnapshots", snapshotList("work_record_addon_snapshots"), true],
-    ["discountSnapshots", snapshotList("work_record_discount_snapshots"), true],
-    ["payment", nestedJson(`(SELECT ${snapshotObject("payment_breakdowns", "s")} FROM payment_breakdowns s WHERE s.work_record_id = w.id)`), true],
+    hasCashAndNonCashField,
+    employeeField,
   ];
-  return jsonObjectSql(fields);
-}
-
-function giftCardSaleJsonSql() {
-  return jsonObjectSql([
-    ...tableFields("g", giftCardSaleColumns, { booleans: ["is_online"], dates: ["business_date"] }),
-    ["operator", "json_object('id', o.id, 'displayName', o.display_name, 'role', o.role)", true],
-  ]);
+  return jsonObjectSql(view === "compact" ? [...compactRecordColumnFields, ...selectedFields, compactServiceSnapshotField]
+    : [...recordColumnFields, ...selectedFields, ...snapshotFields]);
 }
 
 const recordJoin = "FROM work_records w JOIN store_memberships m ON m.id = w.employee_membership_id";
@@ -103,31 +139,27 @@ const recordOrder = "ORDER BY w.business_date DESC, w.start_at DESC, w.id DESC";
 const saleJoin = "FROM gift_card_sales g JOIN store_memberships o ON o.id = g.operator_membership_id";
 const saleOrder = "ORDER BY g.business_date DESC, g.created_at DESC, g.id DESC";
 
-function unsafeSql(finance: FinanceContext) {
+function unsafeSql(finance: FinanceContext, view: FinanceDetailsView) {
   const selected = selectedAmountSql(finance.query);
   const saleFilter = financeGiftCardSaleFilter(finance);
-  const snapshotChecks = (Object.keys(snapshotTables) as SnapshotTable[]).map(table => {
-    const money = snapshotTables[table].columns.filter(column => column.endsWith("_cents"));
-    return `EXISTS (SELECT 1 FROM picked w JOIN ${table} s ON s.work_record_id = w.id WHERE ${unsafeIntegerSql("s", money)})`;
-  });
-  const saleMoney = giftCardSaleColumns.filter(column => column.endsWith("_cents"));
+  const unsafe = unsafeColumns[view];
   return `WITH ${financeMembersCte}, picked AS (SELECT w.* FROM work_records w WHERE ${financeRecordFilter(finance.query)})
-    SELECT (EXISTS (SELECT 1 FROM picked w WHERE ${unsafeIntegerSql("w", workRecordMoney)}
+    SELECT (EXISTS (SELECT 1 FROM picked w WHERE ${unsafe.record}
       OR abs(${selected.largeFee}) > 9007199254740991 OR abs(${selected.tip}) > 9007199254740991 OR abs(${selected.income}) > 9007199254740991)
-      OR ${snapshotChecks.join(" OR ")}
-      ${saleFilter ? `OR EXISTS (SELECT 1 FROM gift_card_sales g WHERE ${saleFilter} AND (${unsafeIntegerSql("g", saleMoney)}))` : ""}) AS unsafe`;
+      ${unsafe.snapshots}
+      ${saleFilter ? `OR EXISTS (SELECT 1 FROM gift_card_sales g WHERE ${saleFilter} AND (${unsafe.sale}))` : ""}) AS unsafe`;
 }
 
-export function financeDetailsStatements(database: D1Database, finance: FinanceContext) {
+export function financeDetailsStatements(database: D1Database, finance: FinanceContext, view: FinanceDetailsView = "full") {
   const saleFilter = financeGiftCardSaleFilter(finance);
   const statement = (sql: string) => financeStatement(database, finance, sql);
   return [
     ...financeBatchHead(database, finance),
-    statement(`WITH ${financeMembersCte} SELECT ${recordJsonSql(finance.query)} AS item ${recordJoin}
+    statement(`WITH ${financeMembersCte} SELECT ${recordJsonSql(finance.query, view)} AS item ${recordJoin}
       WHERE ${financeRecordFilter(finance.query)} ${recordOrder}`),
-    saleFilter ? statement(`SELECT ${giftCardSaleJsonSql()} AS item ${saleJoin} WHERE ${saleFilter} ${saleOrder}`)
+    saleFilter ? statement(`SELECT ${saleJson[view]} AS item ${saleJoin} WHERE ${saleFilter} ${saleOrder}`)
       : database.prepare("SELECT NULL AS item WHERE 0"),
-    statement(unsafeSql(finance)),
+    statement(unsafeSql(finance, view)),
   ];
 }
 

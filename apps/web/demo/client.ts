@@ -9,6 +9,8 @@ export function demoKey(path: string): string {
   for (const [key, value] of [...url.searchParams]) {
     if (["paymentMethod", "amountType"].includes(key) && value === "ALL") url.searchParams.delete(key);
     if (key === "includeDeleted" && value === "true") url.searchParams.delete(key);
+    // The snapshot keeps the full details, which hold every field of the compact view.
+    if (key === "view" && value === "compact") url.searchParams.delete(key);
   }
   url.searchParams.sort();
   return url.pathname + (url.searchParams.size ? `?${url.searchParams}` : "");

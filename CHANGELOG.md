@@ -4,6 +4,13 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.29 — 2026-12-21
+
+- Keep the finance page's details within the Workers Free plan's 10 ms CPU limit. A month of details is about 400 full work records (1.17 MB on the 2026-12-18 production copy), and decoding D1's rows, garbage collection and building the response cost the Worker 6–10 ms on every request, warm or not. `GET /finance/details` now takes `view=compact`, which returns the same records and gift card sales in the same order with only the fields the details dialog shows (0.30 MB): the first request in a fresh local isolate takes 4.3 ms instead of 7.9, later ones 2.4–2.5 ms instead of 6–9. The month or employee details and the daily report request it. The default `view=full` is unchanged and still serves AI tools and other readers; a NAS older than 2.0.29 ignores `view` and returns the full view, which the page also shows.
+- The compact field lists live in the shared contracts (`compactFinanceRecordFields`, `compactFinanceGiftCardSaleFields`); the Worker builds the compact JSON from the full view's SQL for each kept field, and NAS projects its full result. Tests show nothing changes on the page: on D1 the compact view equals the full view reduced to those fields under every payment, amount and highlight filter, for an employee and for an empty range; NAS and D1 return equal compact views; the details dialog renders identical markup from a full response and from its compact form; and an integer beyond 2^53 − 1 fails only the view that returns it, as NAS's serializer does. The Worker builds the details SQL that does not depend on the request when the module loads, not on the first request.
+- `cpu-budget.test.ts` requests the details as the page does.
+- The portfolio demo answers `view=compact` from its stored full details, so its details dialog still opens.
+
 ## 2.0.28 — 2026-12-20
 
 - Bound each work-board refresh request and closing-delivery read to 15 seconds so a stalled request releases the queue for the next refresh. Check for stale realtime connections when the window regains focus and space out repeated failures up to 30 seconds apart.

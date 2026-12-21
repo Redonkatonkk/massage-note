@@ -58,6 +58,7 @@ export type {
   EmployeeBalance,
   FinanceSummaryResponse,
   FinanceDetailsResponse,
+  FinanceCompactDetailsResponse,
   PayrollSettlement,
   ClosingDeliveryStatus,
   MessagesReceiptFields,

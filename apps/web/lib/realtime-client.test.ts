@@ -181,6 +181,45 @@ it("replaces a silently stalled connection after ten seconds with bounded fallba
   expect(refresh).not.toHaveBeenCalled();
 });
 
+it("slows repeated connection failures during hours of idle time and retries quickly after a healthy frame", async () => {
+  const failures = setInterval(() => {
+    const latest = FakeSource.instances.at(-1);
+    if (latest && !latest.closed) latest.onerror?.();
+  }, 1_000);
+  subscribe();
+  vi.advanceTimersByTime(3 * 60 * 60 * 1_000);
+  clearInterval(failures);
+  // At most one attempt every 30 seconds after the initial retries.
+  expect(FakeSource.instances.length).toBeLessThan(380);
+  const failed = FakeSource.instances.at(-1)!;
+  await vi.advanceTimersByTimeAsync(30_000);
+  const recovered = FakeSource.instances.at(-1)!;
+  expect(recovered).not.toBe(failed);
+  recovered.emit("heartbeat");
+  recovered.onerror?.();
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(FakeSource.instances.at(-1)).not.toBe(recovered);
+});
+
+it("rechecks a stale connection on focus after sleep without reloading a confirmed revision", async () => {
+  const { source, refresh } = subscribe();
+  source.emit("store.changed", { reason: "resync", revision: 7 });
+  await vi.advanceTimersByTimeAsync(0);
+  refresh.mockClear();
+  win.dispatchEvent(new Event("focus"));
+  expect(FakeSource.instances).toHaveLength(1);
+
+  // The wall clock advances while the page's interval callbacks are suspended.
+  vi.setSystemTime(Date.now() + 3 * 60 * 60 * 1_000);
+  win.dispatchEvent(new Event("focus"));
+  const resumed = FakeSource.instances.at(-1)!;
+  expect(source.closed).toBe(true);
+  expect(resumed.url).toBe("https://fixture.test/events?revision=7");
+  resumed.emit("store.synced", { revision: 7 });
+  await vi.advanceTimersByTimeAsync(250);
+  expect(refresh).not.toHaveBeenCalled();
+});
+
 it("serializes slow reads and keeps a trailing refresh after an intervening write", async () => {
   let release!: () => void;
   const refresh = vi.fn().mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; })).mockResolvedValue(undefined);

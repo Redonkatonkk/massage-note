@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.28 — 2026-12-20
+
+- Bound each work-board refresh request and closing-delivery read to 15 seconds so a stalled request releases the queue for the next refresh. Check for stale realtime connections when the window regains focus and space out repeated failures up to 30 seconds apart.
+
 ## 2.0.24 — 2026-12-20
 
 - Fix the Web work board showing the current day's records under the previous day's title and calendar highlight. The title, selected date, and date-scoped actions now follow the date of the displayed board, including the fast return from an unclosed historical day.

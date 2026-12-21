@@ -2,10 +2,10 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { apiRequest } from "../lib/api";
+import { apiRequest, refreshReadTimeoutMs } from "../lib/api";
 import { useClosingDeliveries } from "./use-closing-deliveries";
 
-vi.mock("../lib/api", () => ({ apiRequest: vi.fn() }));
+vi.mock("../lib/api", async original => ({ ...await original<typeof import("../lib/api")>(), apiRequest: vi.fn() }));
 vi.mock("../lib/realtime", () => ({ useStoreRealtime: vi.fn() }));
 
 it("隔离跨店和跨营业日的短信队列，忽略过期回调，支持失败后重读与停用", async () => {
@@ -37,7 +37,7 @@ it("隔离跨店和跨营业日的短信队列，忽略过期回调，支持失�
     expect(state.failed).toBe(true);
     await act(state.refresh);
     expect(state.failed).toBe(false);
-    expect(request).toHaveBeenLastCalledWith("/stores/b/closings/2026-12-13/deliveries");
+    expect(request).toHaveBeenLastCalledWith("/stores/b/closings/2026-12-13/deliveries", { timeoutMs: refreshReadTimeoutMs });
     await act(async () => { finish({ batchAllowed: true }); await pending; await oldRefresh(); });
     expect(state.list?.batchAllowed).toBe(false);
     await show("", "2026-12-13");

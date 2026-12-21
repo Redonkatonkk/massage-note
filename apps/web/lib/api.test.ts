@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { apiRequest } from "./api";
+import { apiRequest, refreshReadTimeoutMs } from "./api";
+import { createRefreshQueue } from "./refresh-queue";
+import { loadBoardFor } from "./store-reads";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -15,6 +17,31 @@ function hangingFetch() {
     init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
   }));
 }
+
+it.each(["board read", "weekly dispatch apply"])("unblocks a queued board refresh after a stalled %s", async operation => {
+  vi.useFakeTimers();
+  try {
+    const fetch = hangingFetch();
+    if (operation === "weekly dispatch apply") fetch.mockResolvedValueOnce(new Response("{}"));
+    fetch.mockImplementationOnce(hangingFetch());
+    fetch.mockResolvedValueOnce(new Response('{"rows":[]}', { headers: { "X-Massage-Weekly-Dispatch": "settled" } }));
+    vi.stubGlobal("fetch", fetch);
+    const readBoard = vi.fn(async () => { await loadBoardFor("s", "2026-12-20", true); });
+    const queue = createRefreshQueue(readBoard);
+    const refresh = queue.requestOwn();
+    await vi.advanceTimersByTimeAsync(0);
+    const stalled = fetch.mock.calls.at(-1)![1];
+    const retry = queue.requestOwn();
+    await vi.advanceTimersByTimeAsync(refreshReadTimeoutMs);
+
+    expect(stalled.signal?.aborted).toBe(true);
+    expect(readBoard).toHaveBeenCalledTimes(2);
+    await expect(refresh).resolves.toBeUndefined();
+    await expect(retry).resolves.toBeUndefined();
+    expect(fetch.mock.calls.at(-1)![1].method).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { vi.useRealTimers(); }
+});
 
 it("times out an opted-in read so a stalled fetch cannot hold the refresh queue", async () => {
   vi.useFakeTimers();

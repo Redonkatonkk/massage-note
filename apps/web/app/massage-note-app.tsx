@@ -14,7 +14,7 @@ import { browserStorage } from "../lib/browser-storage";
 import { createBusinessDateCalendarCache } from "../lib/business-date-calendar-cache";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { apiRequest, errorMessage } from "../lib/api";
+import { apiRequest, errorMessage, refreshReadTimeoutMs } from "../lib/api";
 import { deduplicateMembershipRows } from "../lib/board";
 import { businessDateFor } from "@massage-note/domain";
 import type {
@@ -272,7 +272,7 @@ function MassageNotePage() {
 
   const loadMe = useCallback(async (storeId?: string) => {
     try {
-      const profile = await apiRequest<MeResponse>("/me");
+      const profile = await apiRequest<MeResponse>("/me", { timeoutMs: refreshReadTimeoutMs });
       setMe(profile);
       if (profile.memberships.length > 0) {
         const params = new URL(window.location.href).searchParams;

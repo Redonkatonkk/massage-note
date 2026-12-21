@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useScopedRead } from "./use-scoped-read";
+import { refreshReadTimeoutMs } from "../lib/api";
 import { messagesPollInterval } from "../lib/messages-delivery";
 import { useStoreRealtime } from "../lib/realtime";
 import { setVisibleInterval } from "../lib/visible-interval";
@@ -13,7 +14,7 @@ import type { ClosingDeliveryList } from "../lib/types";
 // re-reads it on full resyncs and closing changes (not on every board refresh, which cannot change the queue).
 export function useClosingDeliveries(storeId: string | undefined, businessDate: string, poll: boolean) {
   const path = storeId && businessDate ? `/stores/${storeId}/closings/${businessDate}/deliveries` : "";
-  const { data: list, failed, refresh } = useScopedRead<ClosingDeliveryList>(path, { manual: true });
+  const { data: list, failed, refresh } = useScopedRead<ClosingDeliveryList>(path, { manual: true, timeoutMs: refreshReadTimeoutMs });
   const interval = poll && path && list ? messagesPollInterval(list.deliveries ?? [], 15_000) : null;
 
   useStoreRealtime(path ? storeId : undefined, async change => {

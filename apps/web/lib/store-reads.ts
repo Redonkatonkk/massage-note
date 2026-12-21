@@ -1,4 +1,4 @@
-import { apiRequest } from "./api";
+import { apiRequest, refreshReadTimeoutMs } from "./api";
 import type { BoardResponse, CatalogResponse, CurrentBusinessDay, MembershipSummary, StoreDetails, StoreMember } from "./types";
 
 /**
@@ -25,6 +25,7 @@ export function parseStoreRevision(value: string | null): number | undefined {
 async function read<T>(path: string, onHeaders?: (headers: Headers) => void): Promise<Revisioned<T>> {
   let revision: number | undefined;
   const value = await apiRequest<T>(path, {
+    timeoutMs: refreshReadTimeoutMs,
     responseHeaders: headers => {
       revision = parseStoreRevision(headers.get(storeRevisionHeader));
       onHeaders?.(headers);
@@ -57,7 +58,11 @@ async function readBoard(storeId: string, date: string): Promise<BoardRead> {
 export async function loadBoardFor(storeId: string, date: string, apply: boolean): Promise<BoardRead> {
   const board = await readBoard(storeId, date);
   if (!apply || board.weeklyDispatchSettled) return board;
-  const result = await apiRequest<{ applied?: boolean } | null>(`${boardPathFor(storeId, date)}/apply-weekly-dispatch`, { method: "POST", idempotent: true, body: {} });
+  // This automatic preparation is repeatable under the server's concurrency checks. If its response times out,
+  // the next refresh reads the current board first, including any dispatch changes this request already committed.
+  const result = await apiRequest<{ applied?: boolean } | null>(`${boardPathFor(storeId, date)}/apply-weekly-dispatch`, {
+    method: "POST", idempotent: true, body: {}, timeoutMs: refreshReadTimeoutMs,
+  });
   return result?.applied ? readBoard(storeId, date) : board;
 }
 

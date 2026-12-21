@@ -39,8 +39,8 @@ interface ApiRequestOptions extends Omit<RequestInit, "body"> {
   idempotent?: boolean;
   /**
    * Abort the request after this many milliseconds, including reading the response body, and reject with a
-   * `RequestTimeoutError`. Opt-in for background reads that a serialized refresh queue waits on; writes leave it
-   * unset so an uncertain write is never reported as failed by the client.
+   * `RequestTimeoutError`. Used by background reads and repeatable server preparation that a refresh queue waits on.
+   * User-submitted writes leave it unset so the client can report the actual outcome.
    */
   timeoutMs?: number;
   /**

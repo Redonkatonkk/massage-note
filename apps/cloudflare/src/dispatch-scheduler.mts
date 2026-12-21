@@ -1,5 +1,5 @@
 import { dispatchSmsText } from "../../api/src/boards/dispatch-sms-text.ts";
-import { dispatchSmsClock, nextDispatchDate } from "../../api/src/common/dispatch-sms-time.ts";
+import { dispatchSmsClock, nextDispatchDate, upcomingDispatchDates } from "../../api/src/common/dispatch-sms-time.ts";
 import { localMinuteReader } from "../../api/src/common/local-minute.ts";
 import { selectedDispatchRule } from "../../api/src/stores/dispatch-rules.ts";
 import { ApiHttpError, type ApiContext } from "./api-http.mts";
@@ -7,7 +7,7 @@ import { boardRowOrder } from "./board-d1.mts";
 import { notUndone, rankingVersion, requireRankingVersion } from "./dispatch-ranking.mts";
 import { epochPrecondition, writeEpoch } from "./identity-d1.mts";
 import { notifyRealtime } from "./realtime-routes.mts";
-import { assertOneChanged } from "./store-command.mts";
+import { assertOneChanged, writeAsStoreMember } from "./store-command.mts";
 import { assertStoreScope, type StoreScope } from "./store-scope.mts";
 import { prepareWeeklyDispatch } from "./weekly-dispatch-apply.mts";
 
@@ -15,6 +15,7 @@ const minute = 60_000;
 const retryDelay = 15_000;
 const lookAhead = 10;
 const prefix = "dispatch:";
+const upcomingPrefix = "upcoming:";
 const active = `FROM stores s JOIN dispatch_sms_settings cfg ON cfg.store_id = s.id
   WHERE s.status = 'ACTIVE' AND s.deleted_at IS NULL AND s.automatic_dispatch_enabled = 1
     AND cfg.enabled = 1 AND cfg.start_on_date IS NOT NULL AND cfg.phone_e164 IS NOT NULL`;
@@ -48,7 +49,7 @@ type Row = Record<string, unknown>;
 
 const fields = `s.id AS storeId, s.timezone, cfg.send_time_local AS sendTime, cfg.start_on_date AS startOn, s.dispatch_rule_id AS rule`;
 
-function activeRule(schedule: DispatchSchedule, legacy: string | undefined) {
+function activeRule(schedule: Pick<DispatchSchedule, "storeId" | "rule">, legacy: string | undefined) {
   return selectedDispatchRule({ id: schedule.storeId, automaticDispatchEnabled: true, dispatchRuleId: schedule.rule }, legacy ?? "");
 }
 
@@ -118,7 +119,70 @@ export async function scheduleDispatchSms(namespace: DurableObjectNamespace) {
   if (!response.ok) throw new Error("Dispatch SMS schedule was not persisted");
 }
 
-function registeredOwner(store: DispatchStore): StoreScope | null {
+interface UpcomingStore {
+  storeId: string;
+  dates: string[];
+  signature: string;
+}
+
+const internalPost = (namespace: DurableObjectNamespace, path: string, body?: object) => namespace.getByName("dispatch-sms")
+  .fetch(`https://dispatch-scheduler.internal${path}`, { method: "POST", ...(body && { body: JSON.stringify(body) }) });
+
+/**
+ * Keeps the next three days' boards generated for every store with daily opening order. Each day is its own Durable
+ * Object request, so one invocation never ranks more than one board. A store is marked prepared only after all its days
+ * succeeded; otherwise the next Cron run tries again.
+ */
+export async function prepareUpcomingDispatch(namespace: DurableObjectNamespace) {
+  const response = await internalPost(namespace, "/upcoming");
+  if (!response.ok) throw new Error("Upcoming dispatch days were not listed");
+  for (const { storeId, dates, signature } of await response.json<UpcomingStore[]>()) {
+    let ready = true;
+    for (const date of dates) {
+      ready = (await internalPost(namespace, "/upcoming/day", { storeId, date })).ok;
+      // A later day ranks from this one, so do not build on a day that was not generated.
+      if (!ready) break;
+    }
+    if (ready) await internalPost(namespace, "/upcoming/done", { storeId, signature });
+  }
+}
+
+type OwnedStore = Pick<DispatchStore, "storeId" | "timezone" | "rule" | "cutoff" | "version" | "ownerMembershipId" | "ownerId" | "ownerUid">;
+
+const upcomingStores = `SELECT s.id AS storeId, s.timezone, s.dispatch_rule_id AS rule, s.version, s.business_cutoff_local AS cutoff,
+    member.id AS ownerMembershipId, account.id AS ownerId, account.firebase_uid AS ownerUid,
+    COALESCE((SELECT version FROM store_ranking_versions WHERE store_id = s.id), 0) AS rankingVersion
+  FROM stores s
+    JOIN store_memberships member ON member.id = s.owner_membership_id AND member.store_id = s.id
+      AND member.role = 'OWNER' AND member.status = 'ACTIVE' AND member.deleted_at IS NULL
+    JOIN users account ON account.id = member.user_id AND account.status = 'ACTIVE'
+  WHERE s.status = 'ACTIVE' AND s.deleted_at IS NULL AND s.automatic_dispatch_enabled = 1
+    AND s.weekly_dispatch_effective_from IS NOT NULL
+    AND EXISTS (SELECT 1 FROM application_write_control WHERE id = 1 AND enabled = 1)`;
+
+async function prepareUpcomingDay(database: D1Database, store: OwnedStore, date: string, time: number, legacy: string | undefined,
+  realtime?: DurableObjectNamespace) {
+  const scope = registeredOwner(store)!;
+  const context: ApiContext = {
+    request: new Request("https://dispatch-scheduler.internal/prepare"),
+    requestId: `dispatch-upcoming:${store.storeId}:${date}`,
+    database,
+    params: { storeId: store.storeId, businessDate: date },
+    dispatchRotationStoreId: legacy,
+    sessionCookieName: "massage_note_session",
+  };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const plan = await prepareWeeklyDispatch(context, scope, date, new Date(time).toISOString(), true, true);
+    if (!plan.statements.length) return true;
+    if (await writeAsStoreMember(database, scope, plan.epoch!, plan.statements)) {
+      if (realtime) await notifyRealtime(realtime, store.storeId);
+      return true;
+    }
+  }
+  return false;
+}
+
+function registeredOwner(store: Omit<OwnedStore, "rule" | "version">): StoreScope | null {
   if (!store.ownerMembershipId || !store.ownerId || !store.ownerUid) return null;
   return { id: store.ownerMembershipId, role: "OWNER", storeId: store.storeId, timezone: store.timezone,
     businessCutoffLocal: store.cutoff, actorId: store.ownerId, firebaseUid: store.ownerUid };
@@ -234,8 +298,47 @@ export class DispatchScheduler {
     return Date.now();
   }
 
+  private async upcomingStores() {
+    const { results } = await this.env.DB.prepare(upcomingStores).all<OwnedStore & { rankingVersion: number }>();
+    return results.filter(store => activeRule(store, this.env.DISPATCH_ROTATION_STORE_ID));
+  }
+
+  /** Stores whose local day, settings, staff or boards changed since their upcoming days were last prepared. */
+  private async listUpcoming() {
+    const now = new Date(this.now());
+    const [stores, done] = await Promise.all([this.upcomingStores(), this.state.storage.list<string>({ prefix: upcomingPrefix })]);
+    return stores.flatMap((store): UpcomingStore[] => {
+      const dates = upcomingDispatchDates(now, store.timezone);
+      const signature = `${dates[0]}:${store.version}:${store.rankingVersion}`;
+      return done.get(`${upcomingPrefix}${store.storeId}`) === signature ? [] : [{ storeId: store.storeId, dates, signature }];
+    });
+  }
+
+  private async prepareDay(storeId: string, date: string) {
+    const store = (await this.upcomingStores()).find(entry => entry.storeId === storeId);
+    if (!store) return false;
+    try {
+      return await prepareUpcomingDay(this.env.DB, store, date, this.now(), this.env.DISPATCH_ROTATION_STORE_ID, this.env.REALTIME);
+    } catch (error) {
+      if (!(error instanceof ApiHttpError)) console.error(`Upcoming dispatch preparation failed for store ${storeId}`);
+      return false;
+    }
+  }
+
   async fetch(request: Request) {
-    if (request.method !== "POST" || new URL(request.url).pathname !== "/plan") return new Response(null, { status: 404 });
+    const { pathname } = new URL(request.url);
+    if (request.method !== "POST") return new Response(null, { status: 404 });
+    if (pathname === "/upcoming") return Response.json(await this.listUpcoming());
+    if (pathname === "/upcoming/day") {
+      const { storeId, date } = await request.json<{ storeId: string; date: string }>();
+      return new Response(null, { status: await this.prepareDay(storeId, date) ? 204 : 409 });
+    }
+    if (pathname === "/upcoming/done") {
+      const { storeId, signature } = await request.json<{ storeId: string; signature: string }>();
+      await this.state.storage.put(`${upcomingPrefix}${storeId}`, signature);
+      return new Response(null, { status: 204 });
+    }
+    if (pathname !== "/plan") return new Response(null, { status: 404 });
     const { DB, DISPATCH_ROTATION_STORE_ID } = this.env;
     const stores = await DB.prepare(`SELECT ${fields}, (SELECT epoch FROM application_write_control WHERE id = 1) AS epoch ${active}
       AND EXISTS (SELECT 1 FROM application_write_control WHERE id = 1 AND enabled = 1)`).all<DispatchSchedule>();

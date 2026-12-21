@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.30 — 2026-12-21
+
+- Keep the next three days' opening order generated for every store with daily opening order and saved weekly attendance. Previously only the dispatch SMS prepared a future board, one day ahead at its sending time, and other future boards were generated when a manager opened them. The five-minute Cron run now prepares the days in date order and prepares them again after boards, staff, weekly attendance or store settings change. Manual future orders, daily removals and boards awaiting generation are kept. An unchanged store costs only the shared check (16 D1 rows on production per run). The NAS runs the same preparation every five minutes. Deploy the Worker for it to take effect; there is no migration.
+
 ## 2.0.28 — 2026-12-20
 
 - Bound each work-board refresh request and closing-delivery read to 15 seconds so a stalled request releases the queue for the next refresh. Check for stale realtime connections when the window regains focus and space out repeated failures up to 30 seconds apart.

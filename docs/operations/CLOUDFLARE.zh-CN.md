@@ -13,7 +13,7 @@
 | `AuthProcessor` | 与 NAS 兼容的 scrypt 密码摘要、Firebase ID 令牌校验、会话 Cookie 和吊销。同一会话 Cookie 总是落到八个实例中的同一个，校验结果最多复用 60 秒，退出登录时清除。Firebase 相关操作在 [`firebase-auth.mts`](../../apps/cloudflare/src/firebase-auth.mts) 中用 WebCrypto 完成，检查项和输出与 firebase-admin 13.10 相同（带吊销检查的 `verifySessionCookie`/`verifyIdToken`、`createSessionCookie`、`createCustomToken`、`revokeRefreshTokens`）；Worker 不再打包 Firebase Admin SDK。 |
 | `ApiRateLimit` | 与 NAS 共用 `packages/contracts` 中规则的固定窗口限流。`mutation` 和 `events` 规则在内存中计数（每个请求不再写存储，仅 Mac 代理每天就少约 24,000 次 Durable Object 写入）；其他规则仍存于持久存储。 |
 | `StoreRealtime` | `/api/v1/stores/:storeId/events` 上的休眠 WebSocket，并桥接 SSE。每帧都带店铺在 D1 中的修订号；重连时带上 `?revision=` 且店铺没有变化，会收到 `store.synced` 而不是 resync；30 秒看门狗读取修订号，发现漏掉的唤醒。 |
-| `ClosingScheduler`、`DispatchScheduler` | 每五分钟的 Cron Trigger 把每家店 23:30 的日结和派单短信计划持久化为 alarm。 |
+| `ClosingScheduler`、`DispatchScheduler` | 每五分钟的 Cron Trigger 把每家店 23:30 的日结和派单短信计划持久化为 alarm。同时让 `DispatchScheduler` 准备未来三天的开门顺序，每个请求只处理一天。 |
 
 AI 店铺操作和微信记工机器人通过 [`invokeApiRoute`](../../apps/cloudflare/src/internal-invoke.mts) 调用其他路由，与该路由共用校验、权限、幂等和事务，不直接写 D1。机器人以服务器已认证的绑定成员 Firebase UID 身份执行。
 

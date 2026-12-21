@@ -170,4 +170,22 @@ describe.skipIf(process.env.DATABASE_INTEGRATION_TESTS !== "1").sequential("auto
     await update({ automaticDispatchEnabled: true });
     expect(await stores.get(owner, storeId)).toMatchObject({ dispatchSms: { enabled: false, sendTimeLocal: "21:00", phoneE164: "+16465550124" } });
   });
+
+  it("keeps the next three days generated without the SMS and leaves settled days alone", async () => {
+    at("2026-12-02T15:00:00Z");
+    await update({ automaticDispatchEnabled: true, dispatchRuleId: fullTimePartTimeDispatchRule });
+    const upcoming = () => prisma.dailyBoard.findMany({
+      where: { storeId, businessDate: { gt: new Date("2026-12-02") } }, orderBy: { businessDate: "asc" },
+      select: { businessDate: true, version: true, weeklyDispatchAppliedAt: true, rows: { select: { membershipId: true } } },
+    });
+    await scheduler.prepareUpcoming();
+    const boards = await upcoming();
+    expect(boards.map(board => [board.businessDate.toISOString().slice(0, 10), board.rows.length])).toEqual([
+      ["2026-12-03", 3], ["2026-12-04", 0], ["2026-12-05", 1],
+    ]);
+    expect(boards.every(board => board.weeklyDispatchAppliedAt)).toBe(true);
+    await scheduler.prepareUpcoming();
+    expect(await upcoming()).toEqual(boards);
+    expect(await prisma.dispatchSmsDelivery.count({ where: { storeId, targetDate: { gt: new Date("2026-12-01") } } })).toBe(0);
+  });
 });

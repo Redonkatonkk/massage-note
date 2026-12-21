@@ -8,7 +8,7 @@ import { clientUpgradeRequired, clientUpgradeRequiredError } from "../../api/src
 import { prefetchSessionVerification } from "./identity-d1.mts";
 import { isRateLimited } from "./rate-limit.ts";
 import { scheduleClosings } from "./closing-scheduler.mts";
-import { scheduleDispatchSms } from "./dispatch-scheduler.mts";
+import { prepareUpcomingDispatch, scheduleDispatchSms } from "./dispatch-scheduler.mts";
 import { notifyRealtime } from "./realtime-routes.mts";
 import { handleBackupExport } from "./backup-export.mts";
 import { recordWarmup, warmUp } from "./startup-warmup.mts";
@@ -159,7 +159,8 @@ async function handleApi(request: Request, url: URL, env: Env, execution?: Execu
 
 const worker = {
   async scheduled(_controller, env) {
-    await Promise.all([scheduleClosings(env.CLOSING_SCHEDULER), scheduleDispatchSms(env.DISPATCH_SCHEDULER)]);
+    await Promise.all([scheduleClosings(env.CLOSING_SCHEDULER), scheduleDispatchSms(env.DISPATCH_SCHEDULER),
+      prepareUpcomingDispatch(env.DISPATCH_SCHEDULER)]);
   },
   async fetch(request: Request, env: Env, execution?: ExecutionContext) {
     const url = new URL(request.url);

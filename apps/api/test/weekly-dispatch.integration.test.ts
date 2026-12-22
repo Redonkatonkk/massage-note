@@ -25,7 +25,10 @@ const actor = (id: string) => ({ id }) as User;
 
 describe.skipIf(!enabled).sequential("每周排工", () => {
   it("今日日期使用设备时间和时区，不受店铺关门时间影响", async () => {
-    const day = await deviceTimeContext.run({ timezone: "Asia/Tokyo", now: new Date("2026-09-14T03:30:00Z") }, () => boards.currentBusinessDay(actor(ownerId), storeId));
+    const day = await deviceTimeContext.run(
+      { timezone: "Asia/Tokyo", now: new Date("2026-09-14T03:30:00Z") },
+      () => boards.currentBusinessDay(actor(ownerId), storeId),
+    );
     expect(day.businessDate).toBe("2026-09-14");
     expect(day.timezone).toBe("Asia/Tokyo");
   });
@@ -104,42 +107,125 @@ describe.skipIf(!enabled).sequential("每周排工", () => {
 
   const day = "2026-10-05";
   const tomorrow = "2026-10-06";
-  const at = <T>(date: string, task: () => T) => deviceTimeContext.run({ timezone: "Asia/Tokyo", now: new Date(`${date}T00:30:00Z`) }, task);
-  const empty = () => ({ monday: [], tuesday: [], wednesday: [], thursday: [], friday: [], saturday: [], sunday: [] });
+  const at = <T>(date: string, task: () => T) =>
+    deviceTimeContext.run({ timezone: "Asia/Tokyo", now: new Date(`${date}T00:30:00Z`) }, task);
+  const empty = () => ({
+    monday: [],
+    tuesday: [],
+    wednesday: [],
+    thursday: [],
+    friday: [],
+    saturday: [],
+    sunday: [],
+  });
 
   it("模板立即生效，版本冲突和员工权限受保护，重放不重复保存", async () => {
     const config = await boards.getWeeklyDispatch(actor(ownerId), storeId);
-    const input = { version: config.version, schedule: { ...empty(), tuesday: [employeeMembershipId, ownerMembershipId] } };
-    await expect(boards.getWeeklyDispatch(actor(employeeId), storeId)).rejects.toBeInstanceOf(ForbiddenException);
-    const result = await at(day, () => boards.saveWeeklyDispatch(actor(ownerId), storeId, input, "weekly-save-00000001", "weekly-save"));
+    const input = {
+      version: config.version,
+      schedule: { ...empty(), tuesday: [employeeMembershipId, ownerMembershipId] },
+    };
+    await expect(boards.getWeeklyDispatch(actor(employeeId), storeId)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    const result = await at(day, () =>
+      boards.saveWeeklyDispatch(
+        actor(ownerId),
+        storeId,
+        input,
+        "weekly-save-00000001",
+        "weekly-save",
+      ),
+    );
     expect(result.effectiveFrom).toBe(day);
-    const replay = await at(day, () => boards.saveWeeklyDispatch(actor(ownerId), storeId, input, "weekly-save-00000001", "weekly-replay"));
+    const replay = await at(day, () =>
+      boards.saveWeeklyDispatch(
+        actor(ownerId),
+        storeId,
+        input,
+        "weekly-save-00000001",
+        "weekly-replay",
+      ),
+    );
     expect(replay).toEqual(result);
-    await expect(at(day, () => boards.saveWeeklyDispatch(actor(ownerId), storeId, input, "weekly-save-00000002", "weekly-conflict"))).rejects.toBeInstanceOf(ConflictException);
-    await expect(at(day, () => boards.applyWeeklyDispatch(actor(employeeId), storeId, tomorrow, "weekly-future"))).rejects.toBeInstanceOf(ForbiddenException);
-
+    await expect(
+      at(day, () =>
+        boards.saveWeeklyDispatch(
+          actor(ownerId),
+          storeId,
+          input,
+          "weekly-save-00000002",
+          "weekly-conflict",
+        ),
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      at(day, () =>
+        boards.applyWeeklyDispatch(actor(employeeId), storeId, tomorrow, "weekly-future"),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it("普通员工打开当日也自动加入人员，并发初始化只应用一次且沿用轮转规则", async () => {
     await prisma.store.update({ where: { id: storeId }, data: { automaticDispatchEnabled: true } });
-    const previous = await prisma.dailyBoard.create({ data: { storeId, businessDate: new Date(`${day}T00:00:00Z`), fullTimeOrderOverride: [ownerMembershipId] } });
-    await prisma.dailyEmployeeRow.createMany({ data: [
-      { boardId: previous.id, storeId, membershipId: ownerMembershipId, position: 1, addedBy: ownerId },
-      { boardId: previous.id, storeId, membershipId: employeeMembershipId, position: 2, addedBy: ownerId },
-    ] });
-    const results = await at(tomorrow, () => Promise.all([
-      boards.applyWeeklyDispatch(actor(employeeId), storeId, tomorrow, "weekly-apply-a"),
-      boards.applyWeeklyDispatch(actor(ownerId), storeId, tomorrow, "weekly-apply-b"),
-    ]));
+    const previous = await prisma.dailyBoard.create({
+      data: {
+        storeId,
+        businessDate: new Date(`${day}T00:00:00Z`),
+        fullTimeOrderOverride: [ownerMembershipId],
+      },
+    });
+    await prisma.dailyEmployeeRow.createMany({
+      data: [
+        {
+          boardId: previous.id,
+          storeId,
+          membershipId: ownerMembershipId,
+          position: 1,
+          addedBy: ownerId,
+        },
+        {
+          boardId: previous.id,
+          storeId,
+          membershipId: employeeMembershipId,
+          position: 2,
+          addedBy: ownerId,
+        },
+      ],
+    });
+    const results = await at(tomorrow, () =>
+      Promise.all([
+        boards.applyWeeklyDispatch(actor(employeeId), storeId, tomorrow, "weekly-apply-a"),
+        boards.applyWeeklyDispatch(actor(ownerId), storeId, tomorrow, "weekly-apply-b"),
+      ]),
+    );
     expect(results.filter((result) => result.applied)).toHaveLength(1);
-    const board = await prisma.dailyBoard.findUniqueOrThrow({ where: { storeId_businessDate: { storeId, businessDate: new Date(`${tomorrow}T00:00:00Z`) } }, include: { rows: { orderBy: { position: "asc" } } } });
-    expect(board.rows.map((row) => row.membershipId)).toEqual([employeeMembershipId, ownerMembershipId]);
+    const board = await prisma.dailyBoard.findUniqueOrThrow({
+      where: { storeId_businessDate: { storeId, businessDate: new Date(`${tomorrow}T00:00:00Z`) } },
+      include: { rows: { orderBy: { position: "asc" } } },
+    });
+    expect(board.rows.map((row) => row.membershipId)).toEqual([
+      employeeMembershipId,
+      ownerMembershipId,
+    ]);
     expect(board.rankingExplanation).toBeTruthy();
     expect(board.weeklyDispatchAppliedAt).toBeTruthy();
-    expect(await prisma.auditLog.count({ where: { storeId, action: "board.weekly_dispatch_applied" } })).toBe(1);
-    expect(await prisma.domainOutbox.count({ where: { storeId, topic: "board.weekly_dispatch_applied" } })).toBe(1);
-    await prisma.dailyEmployeeRow.deleteMany({ where: { boardId: board.id, membershipId: employeeMembershipId } });
-    expect(await at(tomorrow, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, tomorrow, "weekly-after-removal"))).toEqual({ applied: false });
+    expect(
+      await prisma.auditLog.count({ where: { storeId, action: "board.weekly_dispatch_applied" } }),
+    ).toBe(1);
+    expect(
+      await prisma.domainOutbox.count({
+        where: { storeId, topic: "board.weekly_dispatch_applied" },
+      }),
+    ).toBe(1);
+    await prisma.dailyEmployeeRow.deleteMany({
+      where: { boardId: board.id, membershipId: employeeMembershipId },
+    });
+    expect(
+      await at(tomorrow, () =>
+        boards.applyWeeklyDispatch(actor(ownerId), storeId, tomorrow, "weekly-after-removal"),
+      ),
+    ).toEqual({ applied: false });
     expect(await prisma.dailyEmployeeRow.count({ where: { boardId: board.id } })).toBe(1);
   });
 
@@ -147,28 +233,104 @@ describe.skipIf(!enabled).sequential("每周排工", () => {
     const previewDay = "2026-10-12";
     const target = "2026-10-13";
     const config = await boards.getWeeklyDispatch(actor(ownerId), storeId);
-    await at(previewDay, () => boards.saveWeeklyDispatch(actor(ownerId), storeId, { version: config.version, schedule: { ...empty(), tuesday: [ownerMembershipId, employeeMembershipId] } }, "weekly-preview-save-01", "preview-save"));
-    const previous = await prisma.dailyBoard.create({ data: { storeId, businessDate: new Date(`${previewDay}T00:00:00Z`), fullTimeOrderOverride: [ownerMembershipId] } });
-    await prisma.dailyEmployeeRow.createMany({ data: [
-      { boardId: previous.id, storeId, membershipId: ownerMembershipId, position: 1, addedBy: ownerId },
-      { boardId: previous.id, storeId, membershipId: employeeMembershipId, position: 2, addedBy: ownerId },
-    ] });
-    expect(await at(previewDay, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "preview-first"))).toMatchObject({ applied: true, addedCount: 2, ranked: true });
-    const read = () => prisma.dailyBoard.findUniqueOrThrow({ where: { storeId_businessDate: { storeId, businessDate: new Date(`${target}T00:00:00Z`) } }, include: { rows: { orderBy: { position: "asc" } } } });
+    await at(previewDay, () =>
+      boards.saveWeeklyDispatch(
+        actor(ownerId),
+        storeId,
+        {
+          version: config.version,
+          schedule: { ...empty(), tuesday: [ownerMembershipId, employeeMembershipId] },
+        },
+        "weekly-preview-save-01",
+        "preview-save",
+      ),
+    );
+    const previous = await prisma.dailyBoard.create({
+      data: {
+        storeId,
+        businessDate: new Date(`${previewDay}T00:00:00Z`),
+        fullTimeOrderOverride: [ownerMembershipId],
+      },
+    });
+    await prisma.dailyEmployeeRow.createMany({
+      data: [
+        {
+          boardId: previous.id,
+          storeId,
+          membershipId: ownerMembershipId,
+          position: 1,
+          addedBy: ownerId,
+        },
+        {
+          boardId: previous.id,
+          storeId,
+          membershipId: employeeMembershipId,
+          position: 2,
+          addedBy: ownerId,
+        },
+      ],
+    });
+    expect(
+      await at(previewDay, () =>
+        boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "preview-first"),
+      ),
+    ).toMatchObject({ applied: true, addedCount: 2, ranked: true });
+    const read = () =>
+      prisma.dailyBoard.findUniqueOrThrow({
+        where: { storeId_businessDate: { storeId, businessDate: new Date(`${target}T00:00:00Z`) } },
+        include: { rows: { orderBy: { position: "asc" } } },
+      });
     const initial = await read();
-    expect(initial.rows.map(row => row.membershipId)).toEqual([employeeMembershipId, ownerMembershipId]);
-    expect(await at(previewDay, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "preview-repeat"))).toEqual({ applied: false });
+    expect(initial.rows.map((row) => row.membershipId)).toEqual([
+      employeeMembershipId,
+      ownerMembershipId,
+    ]);
+    expect(
+      await at(previewDay, () =>
+        boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "preview-repeat"),
+      ),
+    ).toEqual({ applied: false });
     expect((await read()).version).toBe(initial.version);
-    await prisma.dailyEmployeeRow.updateMany({ where: { boardId: previous.id, membershipId: ownerMembershipId }, data: { position: 3 } });
-    expect(await at(previewDay, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "preview-new-history"))).toMatchObject({ applied: true, ranked: true });
-    expect((await read()).rows.map(row => row.membershipId)).toEqual([ownerMembershipId, employeeMembershipId]);
+    await prisma.dailyEmployeeRow.updateMany({
+      where: { boardId: previous.id, membershipId: ownerMembershipId },
+      data: { position: 3 },
+    });
+    expect(
+      await at(previewDay, () =>
+        boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "preview-new-history"),
+      ),
+    ).toMatchObject({ applied: true, ranked: true });
+    expect((await read()).rows.map((row) => row.membershipId)).toEqual([
+      ownerMembershipId,
+      employeeMembershipId,
+    ]);
     const latest = await boards.getWeeklyDispatch(actor(ownerId), storeId);
-    await at(previewDay, () => boards.saveWeeklyDispatch(actor(ownerId), storeId, { version: latest.version, schedule: { ...empty(), tuesday: [employeeMembershipId] } }, "weekly-preview-save-02", "preview-edit"));
-    await at(previewDay, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "preview-new-template"));
-    expect((await read()).rows.map(row => row.membershipId)).toEqual([employeeMembershipId]);
-    await prisma.dailyEmployeeRow.create({ data: { boardId: initial.id, storeId, membershipId: ownerMembershipId, position: 2, addedBy: ownerId } });
-    await at(previewDay, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "preview-manual"));
-    expect((await read()).rows.map(row => row.membershipId)).toContain(ownerMembershipId);
+    await at(previewDay, () =>
+      boards.saveWeeklyDispatch(
+        actor(ownerId),
+        storeId,
+        { version: latest.version, schedule: { ...empty(), tuesday: [employeeMembershipId] } },
+        "weekly-preview-save-02",
+        "preview-edit",
+      ),
+    );
+    await at(previewDay, () =>
+      boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "preview-new-template"),
+    );
+    expect((await read()).rows.map((row) => row.membershipId)).toEqual([employeeMembershipId]);
+    await prisma.dailyEmployeeRow.create({
+      data: {
+        boardId: initial.id,
+        storeId,
+        membershipId: ownerMembershipId,
+        position: 2,
+        addedBy: ownerId,
+      },
+    });
+    await at(previewDay, () =>
+      boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "preview-manual"),
+    );
+    expect((await read()).rows.map((row) => row.membershipId)).toContain(ownerMembershipId);
     await prisma.dailyEmployeeRow.deleteMany({ where: { boardId: initial.id } });
     await prisma.dailyBoard.delete({ where: { id: initial.id } });
   });
@@ -179,72 +341,220 @@ describe.skipIf(!enabled).sequential("每周排工", () => {
     const nextWeek = "2026-10-27";
     const schedule = { ...empty(), tuesday: [ownerMembershipId, employeeMembershipId] };
     const config = await boards.getWeeklyDispatch(actor(ownerId), storeId);
-    await at(previewDay, () => boards.saveWeeklyDispatch(actor(ownerId), storeId, { version: config.version, schedule }, "manual-remove-save-01", "manual-remove-save"));
-    const apply = (date = target) => at(previewDay, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, date, "manual-remove-apply"));
-    const read = () => prisma.dailyBoard.findUniqueOrThrow({ where: { storeId_businessDate: { storeId, businessDate: new Date(`${target}T00:00:00Z`) } }, include: { rows: true } });
+    await at(previewDay, () =>
+      boards.saveWeeklyDispatch(
+        actor(ownerId),
+        storeId,
+        { version: config.version, schedule },
+        "manual-remove-save-01",
+        "manual-remove-save",
+      ),
+    );
+    const apply = (date = target) =>
+      at(previewDay, () =>
+        boards.applyWeeklyDispatch(actor(ownerId), storeId, date, "manual-remove-apply"),
+      );
+    const read = () =>
+      prisma.dailyBoard.findUniqueOrThrow({
+        where: { storeId_businessDate: { storeId, businessDate: new Date(`${target}T00:00:00Z`) } },
+        include: { rows: true },
+      });
     await apply();
-    const employeeRow = (await read()).rows.find(row => row.membershipId === employeeMembershipId)!;
-    await at(previewDay, () => boards.removeRow(actor(ownerId), storeId, target, employeeRow.id, { version: employeeRow.version }, "manual-remove-employee", "manual-remove"));
+    const employeeRow = (await read()).rows.find(
+      (row) => row.membershipId === employeeMembershipId,
+    )!;
+    await at(previewDay, () =>
+      boards.removeRow(
+        actor(ownerId),
+        storeId,
+        target,
+        employeeRow.id,
+        { version: employeeRow.version },
+        "manual-remove-employee",
+        "manual-remove",
+      ),
+    );
     await apply();
-    expect((await read()).rows.map(row => row.membershipId)).toEqual([ownerMembershipId]);
+    expect((await read()).rows.map((row) => row.membershipId)).toEqual([ownerMembershipId]);
     const stable = await read();
     expect(await apply()).toEqual({ applied: false });
     expect((await read()).version).toBe(stable.version);
 
     // Template edits do not undo a daily removal, and the next week is unaffected.
     const latest = await boards.getWeeklyDispatch(actor(ownerId), storeId);
-    await at(previewDay, () => boards.saveWeeklyDispatch(actor(ownerId), storeId, { version: latest.version, schedule: { ...empty(), tuesday: [ownerMembershipId] } }, "manual-remove-save-02", "manual-remove-resave"));
+    await at(previewDay, () =>
+      boards.saveWeeklyDispatch(
+        actor(ownerId),
+        storeId,
+        { version: latest.version, schedule: { ...empty(), tuesday: [ownerMembershipId] } },
+        "manual-remove-save-02",
+        "manual-remove-resave",
+      ),
+    );
     await apply();
-    expect((await read()).rows.map(row => row.membershipId)).toEqual([ownerMembershipId]);
+    expect((await read()).rows.map((row) => row.membershipId)).toEqual([ownerMembershipId]);
     const edited = await boards.getWeeklyDispatch(actor(ownerId), storeId);
-    await at(previewDay, () => boards.saveWeeklyDispatch(actor(ownerId), storeId, { version: edited.version, schedule }, "manual-remove-save-03", "manual-remove-restore-template"));
+    await at(previewDay, () =>
+      boards.saveWeeklyDispatch(
+        actor(ownerId),
+        storeId,
+        { version: edited.version, schedule },
+        "manual-remove-save-03",
+        "manual-remove-restore-template",
+      ),
+    );
     await apply();
-    expect((await read()).rows.map(row => row.membershipId)).toEqual([ownerMembershipId]);
+    expect((await read()).rows.map((row) => row.membershipId)).toEqual([ownerMembershipId]);
     await apply(nextWeek);
-    expect(await prisma.dailyEmployeeRow.count({ where: { storeId, board: { businessDate: new Date(`${nextWeek}T00:00:00Z`) } } })).toBe(2);
+    expect(
+      await prisma.dailyEmployeeRow.count({
+        where: { storeId, board: { businessDate: new Date(`${nextWeek}T00:00:00Z`) } },
+      }),
+    ).toBe(2);
 
-    await at(previewDay, () => boards.addRow(actor(ownerId), storeId, target, { membershipId: employeeMembershipId }, "manual-readd-employee", "manual-readd"));
+    await at(previewDay, () =>
+      boards.addRow(
+        actor(ownerId),
+        storeId,
+        target,
+        { membershipId: employeeMembershipId },
+        "manual-readd-employee",
+        "manual-readd",
+      ),
+    );
     await apply();
-    expect((await read()).rows.map(row => row.membershipId)).toContain(employeeMembershipId);
-    const readded = (await read()).rows.find(row => row.membershipId === employeeMembershipId)!;
-    expect(await at(previewDay, () => boards.updateRow(actor(ownerId), storeId, target, readded.id, { version: readded.version, isHidden: true }, "manual-hide-employee", "manual-hide"))).toMatchObject({ removed: true });
+    expect((await read()).rows.map((row) => row.membershipId)).toContain(employeeMembershipId);
+    const readded = (await read()).rows.find((row) => row.membershipId === employeeMembershipId)!;
+    expect(
+      await at(previewDay, () =>
+        boards.updateRow(
+          actor(ownerId),
+          storeId,
+          target,
+          readded.id,
+          { version: readded.version, isHidden: true },
+          "manual-hide-employee",
+          "manual-hide",
+        ),
+      ),
+    ).toMatchObject({ removed: true });
     await apply();
-    expect((await read()).rows.map(row => row.membershipId)).toEqual([ownerMembershipId]);
+    expect((await read()).rows.map((row) => row.membershipId)).toEqual([ownerMembershipId]);
     const ownerRow = (await read()).rows[0]!;
-    await at(previewDay, () => boards.removeRow(actor(ownerId), storeId, target, ownerRow.id, { version: ownerRow.version }, "manual-remove-owner", "manual-remove-all"));
+    await at(previewDay, () =>
+      boards.removeRow(
+        actor(ownerId),
+        storeId,
+        target,
+        ownerRow.id,
+        { version: ownerRow.version },
+        "manual-remove-owner",
+        "manual-remove-all",
+      ),
+    );
     await apply();
     expect((await read()).rows).toHaveLength(0);
     expect(await apply()).toEqual({ applied: false });
-    expect(await at(target, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "manual-remove-today"))).toEqual({ applied: false });
+    expect(
+      await at(target, () =>
+        boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "manual-remove-today"),
+      ),
+    ).toEqual({ applied: false });
     expect((await read()).rows).toHaveLength(0);
   });
 
   it("跳过历史和日结日期，模板变化不覆盖已安排日期", async () => {
-    expect(await at(tomorrow, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, day, "weekly-past"))).toEqual({ applied: false });
+    expect(
+      await at(tomorrow, () =>
+        boards.applyWeeklyDispatch(actor(ownerId), storeId, day, "weekly-past"),
+      ),
+    ).toEqual({ applied: false });
     const config = await boards.getWeeklyDispatch(actor(ownerId), storeId);
-    await at(day, () => boards.saveWeeklyDispatch(actor(ownerId), storeId, { version: config.version, schedule: { ...empty(), tuesday: [employeeMembershipId] } }, "weekly-change-0000001", "weekly-change"));
-    expect(await at(tomorrow, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, tomorrow, "weekly-changed"))).toEqual({ applied: false });
+    await at(day, () =>
+      boards.saveWeeklyDispatch(
+        actor(ownerId),
+        storeId,
+        { version: config.version, schedule: { ...empty(), tuesday: [employeeMembershipId] } },
+        "weekly-change-0000001",
+        "weekly-change",
+      ),
+    );
+    expect(
+      await at(tomorrow, () =>
+        boards.applyWeeklyDispatch(actor(ownerId), storeId, tomorrow, "weekly-changed"),
+      ),
+    ).toEqual({ applied: false });
     const closedDate = "2026-10-13";
-    await prisma.businessDayClosing.create({ data: { storeId, businessDate: new Date(`${closedDate}T00:00:00Z`), closedBy: ownerId, cycleNo: 1, warningSnapshotJson: [], totalsSnapshotJson: {} } });
-    expect(await at(closedDate, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, closedDate, "weekly-closed"))).toEqual({ applied: false });
-    expect(await prisma.dailyBoard.count({ where: { storeId, businessDate: new Date(`${closedDate}T00:00:00Z`) } })).toBe(0);
+    await prisma.businessDayClosing.create({
+      data: {
+        storeId,
+        businessDate: new Date(`${closedDate}T00:00:00Z`),
+        closedBy: ownerId,
+        cycleNo: 1,
+        warningSnapshotJson: [],
+        totalsSnapshotJson: {},
+      },
+    });
+    expect(
+      await at(closedDate, () =>
+        boards.applyWeeklyDispatch(actor(ownerId), storeId, closedDate, "weekly-closed"),
+      ),
+    ).toEqual({ applied: false });
+    expect(
+      await prisma.dailyBoard.count({
+        where: { storeId, businessDate: new Date(`${closedDate}T00:00:00Z`) },
+      }),
+    ).toBe(0);
   });
 
   const prepareFuture = async (previewDay: string, target: string, apply = true) => {
     const config = await boards.getWeeklyDispatch(actor(ownerId), storeId);
-    await at(previewDay, () => boards.saveWeeklyDispatch(actor(ownerId), storeId, {
-      version: config.version, schedule: { ...empty(), tuesday: [ownerMembershipId, employeeMembershipId] },
-    }, `manual-order-template-${target}`, "manual-order-template"));
-    const previous = await prisma.dailyBoard.create({ data: { storeId, businessDate: new Date(`${previewDay}T00:00:00Z`), fullTimeOrderOverride: [ownerMembershipId] } });
-    await prisma.dailyEmployeeRow.createMany({ data: [
-      { boardId: previous.id, storeId, membershipId: ownerMembershipId, position: 1, addedBy: ownerId },
-      { boardId: previous.id, storeId, membershipId: employeeMembershipId, position: 2, addedBy: ownerId },
-    ] });
-    const refresh = () => at(previewDay, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "manual-order-refresh"));
-    const read = () => prisma.dailyBoard.findUniqueOrThrow({
-      where: { storeId_businessDate: { storeId, businessDate: new Date(`${target}T00:00:00Z`) } },
-      include: { rows: { orderBy: { position: "asc" } } },
+    await at(previewDay, () =>
+      boards.saveWeeklyDispatch(
+        actor(ownerId),
+        storeId,
+        {
+          version: config.version,
+          schedule: { ...empty(), tuesday: [ownerMembershipId, employeeMembershipId] },
+        },
+        `manual-order-template-${target}`,
+        "manual-order-template",
+      ),
+    );
+    const previous = await prisma.dailyBoard.create({
+      data: {
+        storeId,
+        businessDate: new Date(`${previewDay}T00:00:00Z`),
+        fullTimeOrderOverride: [ownerMembershipId],
+      },
     });
+    await prisma.dailyEmployeeRow.createMany({
+      data: [
+        {
+          boardId: previous.id,
+          storeId,
+          membershipId: ownerMembershipId,
+          position: 1,
+          addedBy: ownerId,
+        },
+        {
+          boardId: previous.id,
+          storeId,
+          membershipId: employeeMembershipId,
+          position: 2,
+          addedBy: ownerId,
+        },
+      ],
+    });
+    const refresh = () =>
+      at(previewDay, () =>
+        boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "manual-order-refresh"),
+      );
+    const read = () =>
+      prisma.dailyBoard.findUniqueOrThrow({
+        where: { storeId_businessDate: { storeId, businessDate: new Date(`${target}T00:00:00Z`) } },
+        include: { rows: { orderBy: { position: "asc" } } },
+      });
     if (apply) await refresh();
     return { previous, refresh, read };
   };
@@ -254,39 +564,111 @@ describe.skipIf(!enabled).sequential("每周排工", () => {
     const target = "2026-11-17";
     const { previous, refresh, read } = await prepareFuture(previewDay, target);
     const initial = await read();
-    expect(initial.rows.map(row => row.membershipId)).toEqual([employeeMembershipId, ownerMembershipId]);
-    const input = { version: initial.version, rowIds: initial.rows.map(row => row.id).reverse() };
-    const reorder = () => at(previewDay, () => boards.reorder(actor(ownerId), storeId, target, input, "future-manual-order-01", "future-manual-order"));
+    expect(initial.rows.map((row) => row.membershipId)).toEqual([
+      employeeMembershipId,
+      ownerMembershipId,
+    ]);
+    const input = { version: initial.version, rowIds: initial.rows.map((row) => row.id).reverse() };
+    const reorder = () =>
+      at(previewDay, () =>
+        boards.reorder(
+          actor(ownerId),
+          storeId,
+          target,
+          input,
+          "future-manual-order-01",
+          "future-manual-order",
+        ),
+      );
     const moved = await reorder();
     const stable = await read();
     const auditCount = await prisma.auditLog.count({ where: { storeId, entityId: stable.id } });
-    const outboxCount = await prisma.domainOutbox.count({ where: { storeId, aggregateId: stable.id } });
+    const outboxCount = await prisma.domainOutbox.count({
+      where: { storeId, aggregateId: stable.id },
+    });
     expect(await refresh()).toEqual({ applied: false });
     expect(await read()).toEqual(stable);
-    await prisma.dailyEmployeeRow.updateMany({ where: { boardId: previous.id, membershipId: ownerMembershipId }, data: { position: 3 } });
+    await prisma.dailyEmployeeRow.updateMany({
+      where: { boardId: previous.id, membershipId: ownerMembershipId },
+      data: { position: 3 },
+    });
     expect(await refresh()).toEqual({ applied: false });
     expect(await read()).toEqual(stable);
-    expect(await prisma.auditLog.count({ where: { storeId, entityId: stable.id } })).toBe(auditCount);
-    expect(await prisma.domainOutbox.count({ where: { storeId, aggregateId: stable.id } })).toBe(outboxCount);
+    expect(await prisma.auditLog.count({ where: { storeId, entityId: stable.id } })).toBe(
+      auditCount,
+    );
+    expect(await prisma.domainOutbox.count({ where: { storeId, aggregateId: stable.id } })).toBe(
+      outboxCount,
+    );
     expect(await reorder()).toEqual(JSON.parse(JSON.stringify(moved)));
-    await expect(at(previewDay, () => boards.reorder(actor(ownerId), storeId, target, input, "future-manual-stale-01", "future-manual-stale"))).rejects.toMatchObject({ response: { code: "BOARD_VERSION_CONFLICT" } });
-    await expect(at(previewDay, () => boards.reorder(actor(employeeId), storeId, target, { ...input, version: stable.version }, "future-manual-denied-01", "future-manual-denied"))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      at(previewDay, () =>
+        boards.reorder(
+          actor(ownerId),
+          storeId,
+          target,
+          input,
+          "future-manual-stale-01",
+          "future-manual-stale",
+        ),
+      ),
+    ).rejects.toMatchObject({ response: { code: "BOARD_VERSION_CONFLICT" } });
+    await expect(
+      at(previewDay, () =>
+        boards.reorder(
+          actor(employeeId),
+          storeId,
+          target,
+          { ...input, version: stable.version },
+          "future-manual-denied-01",
+          "future-manual-denied",
+        ),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
 
-    const extra = await prisma.storeMembership.create({ data: {
-      storeId, role: "EMPLOYEE", employmentType: "FULL_TIME", displayName: "调序新增员工", displayNameNormalized: "调序新增员工",
-    } });
+    const extra = await prisma.storeMembership.create({
+      data: {
+        storeId,
+        role: "EMPLOYEE",
+        employmentType: "FULL_TIME",
+        displayName: "调序新增员工",
+        displayNameNormalized: "调序新增员工",
+      },
+    });
     const saveTemplate = async (ids: string[], key: string) => {
       const config = await boards.getWeeklyDispatch(actor(ownerId), storeId);
-      await at(previewDay, () => boards.saveWeeklyDispatch(actor(ownerId), storeId, { version: config.version, schedule: { ...empty(), tuesday: ids } }, key, key));
+      await at(previewDay, () =>
+        boards.saveWeeklyDispatch(
+          actor(ownerId),
+          storeId,
+          { version: config.version, schedule: { ...empty(), tuesday: ids } },
+          key,
+          key,
+        ),
+      );
     };
-    await saveTemplate([extra.id, employeeMembershipId, ownerMembershipId], "future-manual-add-template");
+    await saveTemplate(
+      [extra.id, employeeMembershipId, ownerMembershipId],
+      "future-manual-add-template",
+    );
     expect(await refresh()).toMatchObject({ applied: true, addedCount: 1, ranked: false });
-    expect((await read()).rows.map(row => row.membershipId)).toEqual([ownerMembershipId, employeeMembershipId, extra.id]);
+    expect((await read()).rows.map((row) => row.membershipId)).toEqual([
+      ownerMembershipId,
+      employeeMembershipId,
+      extra.id,
+    ]);
     await saveTemplate([ownerMembershipId, employeeMembershipId], "future-manual-remove-template");
     expect(await refresh()).toMatchObject({ applied: true, addedCount: 0, ranked: false });
-    expect((await read()).rows.map(row => row.membershipId)).toEqual([ownerMembershipId, employeeMembershipId]);
+    expect((await read()).rows.map((row) => row.membershipId)).toEqual([
+      ownerMembershipId,
+      employeeMembershipId,
+    ]);
     expect(await refresh()).toEqual({ applied: false });
-    expect(await at(target, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "future-manual-becomes-today"))).toEqual({ applied: false });
+    expect(
+      await at(target, () =>
+        boards.applyWeeklyDispatch(actor(ownerId), storeId, target, "future-manual-becomes-today"),
+      ),
+    ).toEqual({ applied: false });
   });
 
   it("主动重新生成解除手动顺序保护，之后再上下移动仍保持，并按版本区分同毫秒审计", async () => {
@@ -294,20 +676,66 @@ describe.skipIf(!enabled).sequential("每周排工", () => {
     const target = "2026-11-24";
     const { previous, refresh, read } = await prepareFuture(previewDay, target);
     const initial = await read();
-    await at(previewDay, () => boards.reorder(actor(ownerId), storeId, target, { version: initial.version, rowIds: initial.rows.map(row => row.id).reverse() }, "future-regenerate-move-01", "future-regenerate-move"));
+    await at(previewDay, () =>
+      boards.reorder(
+        actor(ownerId),
+        storeId,
+        target,
+        { version: initial.version, rowIds: initial.rows.map((row) => row.id).reverse() },
+        "future-regenerate-move-01",
+        "future-regenerate-move",
+      ),
+    );
     const manual = await read();
-    await at(previewDay, () => ranking.rank(actor(ownerId), storeId, target, { version: manual.version }, "future-regenerate-rank-01", "future-regenerate-rank"));
+    await at(previewDay, () =>
+      ranking.rank(
+        actor(ownerId),
+        storeId,
+        target,
+        { version: manual.version },
+        "future-regenerate-rank-01",
+        "future-regenerate-rank",
+      ),
+    );
     const regenerated = await read();
-    expect(regenerated.rows.map(row => row.membershipId)).toEqual([employeeMembershipId, ownerMembershipId]);
+    expect(regenerated.rows.map((row) => row.membershipId)).toEqual([
+      employeeMembershipId,
+      ownerMembershipId,
+    ]);
     // UUID order and millisecond timestamps do not identify the latest action.
     const sameTime = new Date("2026-10-04T12:00:00Z");
-    await prisma.auditLog.updateMany({ where: { storeId, entityId: initial.id, action: { in: ["board.rows_reordered", "board.rows_ranked"] } }, data: { createdAt: sameTime } });
-    await prisma.dailyEmployeeRow.updateMany({ where: { boardId: previous.id, membershipId: ownerMembershipId }, data: { position: 3 } });
+    await prisma.auditLog.updateMany({
+      where: {
+        storeId,
+        entityId: initial.id,
+        action: { in: ["board.rows_reordered", "board.rows_ranked"] },
+      },
+      data: { createdAt: sameTime },
+    });
+    await prisma.dailyEmployeeRow.updateMany({
+      where: { boardId: previous.id, membershipId: ownerMembershipId },
+      data: { position: 3 },
+    });
     expect(await refresh()).toMatchObject({ applied: true, ranked: true });
     const refreshed = await read();
-    expect(refreshed.rows.map(row => row.membershipId)).toEqual([ownerMembershipId, employeeMembershipId]);
-    await at(previewDay, () => boards.reorder(actor(ownerId), storeId, target, { version: refreshed.version, rowIds: refreshed.rows.map(row => row.id).reverse() }, "future-regenerate-move-02", "future-regenerate-move-again"));
-    await prisma.auditLog.updateMany({ where: { storeId, entityId: initial.id, action: "board.rows_reordered" }, data: { createdAt: sameTime } });
+    expect(refreshed.rows.map((row) => row.membershipId)).toEqual([
+      ownerMembershipId,
+      employeeMembershipId,
+    ]);
+    await at(previewDay, () =>
+      boards.reorder(
+        actor(ownerId),
+        storeId,
+        target,
+        { version: refreshed.version, rowIds: refreshed.rows.map((row) => row.id).reverse() },
+        "future-regenerate-move-02",
+        "future-regenerate-move-again",
+      ),
+    );
+    await prisma.auditLog.updateMany({
+      where: { storeId, entityId: initial.id, action: "board.rows_reordered" },
+      data: { createdAt: sameTime },
+    });
     const movedAgain = await read();
     expect(await refresh()).toEqual({ applied: false });
     expect(await read()).toEqual(movedAgain);
@@ -318,12 +746,33 @@ describe.skipIf(!enabled).sequential("每周排工", () => {
     const target = "2026-12-01";
     const { refresh, read } = await prepareFuture(previewDay, target, false);
     for (const membershipId of [employeeMembershipId, ownerMembershipId]) {
-      await at(previewDay, () => boards.addRow(actor(ownerId), storeId, target, { membershipId }, `before-template-add-${membershipId}`, "before-template-add"));
+      await at(previewDay, () =>
+        boards.addRow(
+          actor(ownerId),
+          storeId,
+          target,
+          { membershipId },
+          `before-template-add-${membershipId}`,
+          "before-template-add",
+        ),
+      );
     }
     const initial = await read();
-    await at(previewDay, () => boards.reorder(actor(ownerId), storeId, target, { version: initial.version, rowIds: initial.rows.map(row => row.id).reverse() }, "before-template-reorder", "before-template-reorder"));
+    await at(previewDay, () =>
+      boards.reorder(
+        actor(ownerId),
+        storeId,
+        target,
+        { version: initial.version, rowIds: initial.rows.map((row) => row.id).reverse() },
+        "before-template-reorder",
+        "before-template-reorder",
+      ),
+    );
     expect(await refresh()).toMatchObject({ applied: true, addedCount: 0, ranked: false });
-    expect((await read()).rows.map(row => row.membershipId)).toEqual([ownerMembershipId, employeeMembershipId]);
+    expect((await read()).rows.map((row) => row.membershipId)).toEqual([
+      ownerMembershipId,
+      employeeMembershipId,
+    ]);
     expect(await refresh()).toEqual({ applied: false });
   });
 
@@ -336,71 +785,214 @@ describe.skipIf(!enabled).sequential("每周排工", () => {
       [older, [employeeMembershipId, ownerMembershipId]],
       [historical, [ownerMembershipId, employeeMembershipId]],
     ] as const) {
-      await prisma.dailyBoard.create({ data: {
-        storeId, businessDate: new Date(`${date}T00:00:00Z`), fullTimeOrderOverride: [ownerMembershipId],
-        rows: { create: ids.map((membershipId, index) => ({ storeId, membershipId, position: index + 1, addedBy: ownerId })) },
-      } });
+      await prisma.dailyBoard.create({
+        data: {
+          storeId,
+          businessDate: new Date(`${date}T00:00:00Z`),
+          fullTimeOrderOverride: [ownerMembershipId],
+          rows: {
+            create: ids.map((membershipId, index) => ({
+              storeId,
+              membershipId,
+              position: index + 1,
+              addedBy: ownerId,
+            })),
+          },
+        },
+      });
     }
     const historicalBoard = await prisma.dailyBoard.findUniqueOrThrow({
-      where: { storeId_businessDate: { storeId, businessDate: new Date(`${historical}T00:00:00Z`) } }, include: { rows: true },
+      where: {
+        storeId_businessDate: { storeId, businessDate: new Date(`${historical}T00:00:00Z`) },
+      },
+      include: { rows: true },
     });
-    const historicalRow = historicalBoard.rows.find(row => row.membershipId === ownerMembershipId)!;
-    const closing = await prisma.businessDayClosing.create({ data: {
-      storeId, businessDate: new Date(`${historical}T00:00:00Z`), cycleNo: 1,
-      warningSnapshotJson: {}, totalsSnapshotJson: {}, closedBy: ownerId,
-    } });
-    const shift = await prisma.shift.create({ data: {
-      storeId, membershipId: ownerMembershipId, businessDate: new Date(`${historical}T00:00:00Z`),
-      clockInAt: new Date(`${historical}T10:00:00Z`), clockOutAt: new Date(`${historical}T18:00:00Z`),
-      createdBy: ownerId, updatedBy: ownerId,
-    } });
+    const historicalRow = historicalBoard.rows.find(
+      (row) => row.membershipId === ownerMembershipId,
+    )!;
+    const closing = await prisma.businessDayClosing.create({
+      data: {
+        storeId,
+        businessDate: new Date(`${historical}T00:00:00Z`),
+        cycleNo: 1,
+        warningSnapshotJson: {},
+        totalsSnapshotJson: {},
+        closedBy: ownerId,
+      },
+    });
+    const shift = await prisma.shift.create({
+      data: {
+        storeId,
+        membershipId: ownerMembershipId,
+        businessDate: new Date(`${historical}T00:00:00Z`),
+        clockInAt: new Date(`${historical}T10:00:00Z`),
+        clockOutAt: new Date(`${historical}T18:00:00Z`),
+        createdBy: ownerId,
+        updatedBy: ownerId,
+      },
+    });
     const config = await boards.getWeeklyDispatch(actor(ownerId), storeId);
-    await at(current, () => boards.saveWeeklyDispatch(actor(ownerId), storeId, {
-      version: config.version, schedule: { ...empty(), monday: [ownerMembershipId, employeeMembershipId], tuesday: [ownerMembershipId, employeeMembershipId] },
-    }, "history-template-save-01", "history-template-save"));
-    const read = (date: string) => prisma.dailyBoard.findUniqueOrThrow({
-      where: { storeId_businessDate: { storeId, businessDate: new Date(`${date}T00:00:00Z`) } },
-      include: { rows: { orderBy: { position: "asc" } } },
+    await at(current, () =>
+      boards.saveWeeklyDispatch(
+        actor(ownerId),
+        storeId,
+        {
+          version: config.version,
+          schedule: {
+            ...empty(),
+            monday: [ownerMembershipId, employeeMembershipId],
+            tuesday: [ownerMembershipId, employeeMembershipId],
+          },
+        },
+        "history-template-save-01",
+        "history-template-save",
+      ),
+    );
+    const read = (date: string) =>
+      prisma.dailyBoard.findUniqueOrThrow({
+        where: { storeId_businessDate: { storeId, businessDate: new Date(`${date}T00:00:00Z`) } },
+        include: { rows: { orderBy: { position: "asc" } } },
+      });
+    await prisma.dailyBoard.create({
+      data: { storeId, businessDate: new Date(`${current}T00:00:00Z`) },
     });
-    await prisma.dailyBoard.create({ data: { storeId, businessDate: new Date(`${current}T00:00:00Z`) } });
-    await at(current, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, future, "history-future-before"));
-    expect((await read(future)).rows.map(row => row.membershipId)).toEqual([employeeMembershipId, ownerMembershipId]);
-    const hidden = await at(current, () => boards.updateRow(actor(ownerId), storeId, historical, historicalRow.id,
-      { version: historicalRow.version, isHidden: true }, "history-hide-0001", "history-hide"));
-    expect(hidden).toMatchObject({ removed: false, row: { isHidden: true, version: historicalRow.version + 1 } });
-    await at(current, () => boards.updateRow(actor(ownerId), storeId, historical, historicalRow.id,
-      { version: historicalRow.version, isHidden: true }, "history-hide-0001", "history-hide-replay"));
+    await at(current, () =>
+      boards.applyWeeklyDispatch(actor(ownerId), storeId, future, "history-future-before"),
+    );
+    expect((await read(future)).rows.map((row) => row.membershipId)).toEqual([
+      employeeMembershipId,
+      ownerMembershipId,
+    ]);
+    const hidden = await at(current, () =>
+      boards.updateRow(
+        actor(ownerId),
+        storeId,
+        historical,
+        historicalRow.id,
+        { version: historicalRow.version, isHidden: true },
+        "history-hide-0001",
+        "history-hide",
+      ),
+    );
+    expect(hidden).toMatchObject({
+      removed: false,
+      row: { isHidden: true, version: historicalRow.version + 1 },
+    });
+    await at(current, () =>
+      boards.updateRow(
+        actor(ownerId),
+        storeId,
+        historical,
+        historicalRow.id,
+        { version: historicalRow.version, isHidden: true },
+        "history-hide-0001",
+        "history-hide-replay",
+      ),
+    );
     expect((await read(historical)).version).toBe(hidden.board.version);
-    await expect(prisma.shift.findUniqueOrThrow({ where: { id: shift.id } })).resolves.toEqual(shift);
-    await expect(prisma.businessDayClosing.findUniqueOrThrow({ where: { id: closing.id } })).resolves.toEqual(closing);
+    await expect(prisma.shift.findUniqueOrThrow({ where: { id: shift.id } })).resolves.toEqual(
+      shift,
+    );
+    await expect(
+      prisma.businessDayClosing.findUniqueOrThrow({ where: { id: closing.id } }),
+    ).resolves.toEqual(closing);
 
-    expect(await at(current, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, future, "history-future-after"))).toMatchObject({ applied: true, ranked: true });
+    expect(
+      await at(current, () =>
+        boards.applyWeeklyDispatch(actor(ownerId), storeId, future, "history-future-after"),
+      ),
+    ).toMatchObject({ applied: true, ranked: true });
     const updatedFuture = await read(future);
-    expect(updatedFuture.rows.map(row => row.membershipId)).toEqual([ownerMembershipId, employeeMembershipId]);
+    expect(updatedFuture.rows.map((row) => row.membershipId)).toEqual([
+      ownerMembershipId,
+      employeeMembershipId,
+    ]);
     const expectedHistory = [
-      expect.objectContaining({ membershipId: ownerMembershipId, lastBusinessDate: older, lastPosition: 2 }),
-      expect.objectContaining({ membershipId: employeeMembershipId, lastBusinessDate: historical, lastPosition: 1 }),
+      expect.objectContaining({
+        membershipId: ownerMembershipId,
+        lastBusinessDate: older,
+        lastPosition: 2,
+      }),
+      expect.objectContaining({
+        membershipId: employeeMembershipId,
+        lastBusinessDate: historical,
+        lastPosition: 1,
+      }),
     ];
-    expect(rankingExplanationSchema.parse(updatedFuture.rankingExplanation).entries).toEqual(expectedHistory);
-    expect(await at(current, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, future, "history-future-repeat"))).toEqual({ applied: false });
+    expect(rankingExplanationSchema.parse(updatedFuture.rankingExplanation).entries).toEqual(
+      expectedHistory,
+    );
+    expect(
+      await at(current, () =>
+        boards.applyWeeklyDispatch(actor(ownerId), storeId, future, "history-future-repeat"),
+      ),
+    ).toEqual({ applied: false });
 
-    await at(current, () => boards.applyWeeklyDispatch(actor(ownerId), storeId, current, "history-today-init"));
+    await at(current, () =>
+      boards.applyWeeklyDispatch(actor(ownerId), storeId, current, "history-today-init"),
+    );
     const todayBoard = await read(current);
-    expect(todayBoard.rows.map(row => row.membershipId)).toEqual([ownerMembershipId, employeeMembershipId]);
-    expect(rankingExplanationSchema.parse(todayBoard.rankingExplanation).entries).toEqual(expectedHistory);
-    const regenerated = await at(current, () => ranking.rank(actor(ownerId), storeId, current,
-      { version: todayBoard.version }, "history-today-rank-01", "history-today-rank"));
-    expect(regenerated.rows.map(row => row.membershipId)).toEqual([ownerMembershipId, employeeMembershipId]);
-    const restored = await at(current, () => boards.updateRow(actor(ownerId), storeId, historical, historicalRow.id,
-      { version: hidden.row.version, isHidden: false }, "history-restore-0001", "history-restore"));
-    expect(restored).toMatchObject({ removed: false, row: { id: historicalRow.id, isHidden: false } });
-    const afterRestore = await at(current, () => ranking.rank(actor(ownerId), storeId, current,
-      { version: regenerated.version }, "history-today-rank-02", "history-today-rank-restored"));
-    expect(afterRestore.rows.map(row => row.membershipId)).toEqual([employeeMembershipId, ownerMembershipId]);
+    expect(todayBoard.rows.map((row) => row.membershipId)).toEqual([
+      ownerMembershipId,
+      employeeMembershipId,
+    ]);
+    expect(rankingExplanationSchema.parse(todayBoard.rankingExplanation).entries).toEqual(
+      expectedHistory,
+    );
+    const regenerated = await at(current, () =>
+      ranking.rank(
+        actor(ownerId),
+        storeId,
+        current,
+        { version: todayBoard.version },
+        "history-today-rank-01",
+        "history-today-rank",
+      ),
+    );
+    expect(regenerated.rows.map((row) => row.membershipId)).toEqual([
+      ownerMembershipId,
+      employeeMembershipId,
+    ]);
+    const restored = await at(current, () =>
+      boards.updateRow(
+        actor(ownerId),
+        storeId,
+        historical,
+        historicalRow.id,
+        { version: hidden.row.version, isHidden: false },
+        "history-restore-0001",
+        "history-restore",
+      ),
+    );
+    expect(restored).toMatchObject({
+      removed: false,
+      row: { id: historicalRow.id, isHidden: false },
+    });
+    const afterRestore = await at(current, () =>
+      ranking.rank(
+        actor(ownerId),
+        storeId,
+        current,
+        { version: regenerated.version },
+        "history-today-rank-02",
+        "history-today-rank-restored",
+      ),
+    );
+    expect(afterRestore.rows.map((row) => row.membershipId)).toEqual([
+      employeeMembershipId,
+      ownerMembershipId,
+    ]);
     expect(rankingExplanationSchema.parse(afterRestore.rankingExplanation).entries).toEqual([
-      expect.objectContaining({ membershipId: employeeMembershipId, lastBusinessDate: historical, lastPosition: 2 }),
-      expect.objectContaining({ membershipId: ownerMembershipId, lastBusinessDate: historical, lastPosition: 1 }),
+      expect.objectContaining({
+        membershipId: employeeMembershipId,
+        lastBusinessDate: historical,
+        lastPosition: 2,
+      }),
+      expect.objectContaining({
+        membershipId: ownerMembershipId,
+        lastBusinessDate: historical,
+        lastPosition: 1,
+      }),
     ]);
   });
-
 });

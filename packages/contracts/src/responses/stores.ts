@@ -49,7 +49,12 @@ export interface StoreMember {
   closingDeliveryPhoneE164: string | null;
   closingImageLocale: "zh_CN" | "en_US" | null;
   deletedAt: string | null;
-  user?: null | { id: string; firstName: string | null; lastName: string | null; phoneE164?: string };
+  user?: null | {
+    id: string;
+    firstName: string | null;
+    lastName: string | null;
+    phoneE164?: string;
+  };
 }
 
 export interface StoreDetails extends StoreSummary {
@@ -79,7 +84,19 @@ export interface StoreDetails extends StoreSummary {
 
 export type WeeklyDispatchSchedule = WeeklyDispatchInput;
 export type WeeklyDispatchDay = keyof WeeklyDispatchSchedule;
-export interface WeeklyDispatchConfig { rotationEnabled: boolean; businessDate: string; boardVersion: number; fullTimeOrder: string[] | null; savedFullTimeOrder?: string[] | null; automaticFullTimeOrder?: string[] | null; missingDate: string | null; orderReadOnly: boolean; version: number; effectiveFrom: string | null; schedule: WeeklyDispatchSchedule; }
+export interface WeeklyDispatchConfig {
+  rotationEnabled: boolean;
+  businessDate: string;
+  boardVersion: number;
+  fullTimeOrder: string[] | null;
+  savedFullTimeOrder?: string[] | null;
+  automaticFullTimeOrder?: string[] | null;
+  missingDate: string | null;
+  orderReadOnly: boolean;
+  version: number;
+  effectiveFrom: string | null;
+  schedule: WeeklyDispatchSchedule;
+}
 
 export interface JoinRequest {
   id: string;
@@ -91,8 +108,7 @@ export interface JoinRequest {
 }
 
 export type JoinStoreResponse =
-  | { autoMatched: true; membership: StoreMember }
-  | (JoinRequest & { autoMatched: false });
+  { autoMatched: true; membership: StoreMember } | (JoinRequest & { autoMatched: false });
 
 export interface CommissionHistoryResponse {
   membership: StoreMember;

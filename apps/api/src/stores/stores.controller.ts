@@ -48,10 +48,7 @@ export class StoresController {
 
   @Get(":storeId")
   @UseGuards(SessionAuthGuard)
-  get(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param("storeId") storeId: string,
-  ) {
+  get(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string) {
     return this.management.get(user, parseRequest(uuidSchema, storeId));
   }
 

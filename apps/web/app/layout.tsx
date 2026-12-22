@@ -30,7 +30,9 @@ export const metadata: Metadata = {
   description: "按摩店记工与财务管理系统 / Massage work-record and finance management",
   applicationName: "Massage note",
   icons: {
-    icon: [{ url: `${process.env.NEXT_PUBLIC_APP_BASE_PATH ?? ""}/app-icon.svg`, type: "image/svg+xml" }],
+    icon: [
+      { url: `${process.env.NEXT_PUBLIC_APP_BASE_PATH ?? ""}/app-icon.svg`, type: "image/svg+xml" },
+    ],
   },
 };
 

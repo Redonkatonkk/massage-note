@@ -8,6 +8,11 @@ describe("个人密码契约", () => {
 
   it("拒绝过短密码和与旧密码相同的新密码", () => {
     expect(updatePasswordSchema.safeParse({ newPassword: "short" }).success).toBe(false);
-    expect(updatePasswordSchema.safeParse({ currentPassword: "same-pass-123", newPassword: "same-pass-123" }).success).toBe(false);
+    expect(
+      updatePasswordSchema.safeParse({
+        currentPassword: "same-pass-123",
+        newPassword: "same-pass-123",
+      }).success,
+    ).toBe(false);
   });
 });

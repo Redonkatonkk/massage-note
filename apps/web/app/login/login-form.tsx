@@ -19,7 +19,10 @@ type LoginStep = "phone" | "password" | "code" | "register" | "setup-password";
 type AccountStatus = { exists: boolean; hasPassword: boolean };
 
 class LoginApiError extends Error {
-  constructor(readonly code: string, message: string) {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -32,7 +35,10 @@ function displayPhone(value: string): string {
 
 function loginError(caught: unknown, fallback: string): string {
   if (caught instanceof LoginApiError) return caught.message;
-  const code = typeof caught === "object" && caught !== null && "code" in caught ? String((caught as { code: unknown }).code) : "";
+  const code =
+    typeof caught === "object" && caught !== null && "code" in caught
+      ? String((caught as { code: unknown }).code)
+      : "";
   const messages: Record<string, string> = {
     "auth/invalid-phone-number": "手机号码格式不正确，请输入 10 位美国号码",
     "auth/too-many-requests": "发送或验证次数过多，请稍后再试",
@@ -58,11 +64,15 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  const payload = (await response.json().catch(() => null)) as
-    | { code?: string; messageZh?: string }
-    | null;
+  const payload = (await response.json().catch(() => null)) as {
+    code?: string;
+    messageZh?: string;
+  } | null;
   if (!response.ok) {
-    throw new LoginApiError(payload?.code ?? "LOGIN_FAILED", payload?.messageZh ?? "登录失败，请重新尝试");
+    throw new LoginApiError(
+      payload?.code ?? "LOGIN_FAILED",
+      payload?.messageZh ?? "登录失败，请重新尝试",
+    );
   }
   return payload as T;
 }
@@ -76,7 +86,8 @@ async function fetchCsrf(): Promise<CsrfToken> {
 }
 
 export function LoginForm() {
-  const developmentLoginEnabled = process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_DEV_AUTH_ENABLED === "true";
+  const developmentLoginEnabled =
+    process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_DEV_AUTH_ENABLED === "true";
   const [phoneDigits, setPhoneDigits] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
@@ -117,7 +128,11 @@ export function LoginForm() {
     return request;
   }
 
-  async function bootstrapSession(idToken: string, extra: Record<string, unknown> = {}, prefetched?: Promise<CsrfToken>) {
+  async function bootstrapSession(
+    idToken: string,
+    extra: Record<string, unknown> = {},
+    prefetched?: Promise<CsrfToken>,
+  ) {
     // A failed prefetch is fetched again here.
     const csrf = prefetched ? await prefetched.catch(() => fetchCsrf()) : await fetchCsrf();
     await postJson("/auth/session", { idToken, csrfToken: csrf.csrfToken, ...extra });
@@ -158,7 +173,11 @@ export function LoginForm() {
     verifierRef.current = new RecaptchaVerifier(auth, "recaptcha-container", {
       size: developmentLoginEnabled ? "normal" : "invisible",
     });
-    confirmationRef.current = await signInWithPhoneNumber(auth, `+1${phoneDigits}`, verifierRef.current);
+    confirmationRef.current = await signInWithPhoneNumber(
+      auth,
+      `+1${phoneDigits}`,
+      verifierRef.current,
+    );
     setStep("code");
     setCode("");
     setCountdown(60);
@@ -170,7 +189,9 @@ export function LoginForm() {
     setError("");
     try {
       if (await useCachedLogin()) return;
-      const status = await postJson<AccountStatus>("/auth/account-status", { phoneE164: `+1${phoneDigits}` });
+      const status = await postJson<AccountStatus>("/auth/account-status", {
+        phoneE164: `+1${phoneDigits}`,
+      });
       setAccount(status);
       if (status.exists) setStep("password");
       else await sendCodeInternal();
@@ -256,9 +277,7 @@ export function LoginForm() {
       }
     } catch (caught) {
       console.error("[session-bootstrap]", caught);
-      setError(
-        loginError(caught, "验证码已通过，但登录服务连接失败，请重试"),
-      );
+      setError(loginError(caught, "验证码已通过，但登录服务连接失败，请重试"));
     } finally {
       setBusy(false);
     }
@@ -342,39 +361,218 @@ export function LoginForm() {
 
   return (
     <section className="login-card" aria-labelledby="login-heading">
-      <h1 id="login-heading" key={step} data-motion-content>{heading}</h1>
+      <h1 id="login-heading" key={step} data-motion-content>
+        {heading}
+      </h1>
 
-      {step === "phone" && <>
-        <label className="field-label" htmlFor="phone-number">美国手机号码</label>
-        <div className="phone-field"><span aria-hidden="true">+1</span><input id="phone-number" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="(470) 123-4567" value={displayPhone(phoneDigits)} onChange={(event) => { setPhoneDigits(normalizeUsPhoneDigits(event.target.value)); setError(""); }} disabled={busy} /></div>
-        <button className="save-record" type="button" disabled={busy} data-motion-busy={busy} onClick={startLogin}>{busy ? "正在登录…" : "登录"}</button>
-        {developmentLoginEnabled && <div className="dev-login-box"><strong>本地开发模式</strong><span>不会发送短信，只用于这台电脑上的功能验证。</span><button type="button" disabled={busy} onClick={developmentLogin}>使用此号码直接进入</button></div>}
-      </>}
+      {step === "phone" && (
+        <>
+          <label className="field-label" htmlFor="phone-number">
+            美国手机号码
+          </label>
+          <div className="phone-field">
+            <span aria-hidden="true">+1</span>
+            <input
+              id="phone-number"
+              type="tel"
+              inputMode="numeric"
+              autoComplete="tel-national"
+              placeholder="(470) 123-4567"
+              value={displayPhone(phoneDigits)}
+              onChange={(event) => {
+                setPhoneDigits(normalizeUsPhoneDigits(event.target.value));
+                setError("");
+              }}
+              disabled={busy}
+            />
+          </div>
+          <button
+            className="save-record"
+            type="button"
+            disabled={busy}
+            data-motion-busy={busy}
+            onClick={startLogin}
+          >
+            {busy ? "正在登录…" : "登录"}
+          </button>
+          {developmentLoginEnabled && (
+            <div className="dev-login-box">
+              <strong>本地开发模式</strong>
+              <span>不会发送短信，只用于这台电脑上的功能验证。</span>
+              <button type="button" disabled={busy} onClick={developmentLogin}>
+                使用此号码直接进入
+              </button>
+            </div>
+          )}
+        </>
+      )}
 
-      {step === "password" && <>
-        <p className="code-sent">账号 <strong>+1 {displayPhone(phoneDigits)}</strong></p>
-        <label className="field-label" htmlFor="login-password">密码<input id="login-password" type="password" autoComplete="current-password" minLength={8} maxLength={72} value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} disabled={busy || account?.hasPassword === false} /></label>
-        {account?.hasPassword === false && <p className="login-notice">这个老账号还没有密码，请先使用验证码验证身份并设置密码。</p>}
-        <button className="save-record" type="button" disabled={busy || account?.hasPassword === false} data-motion-busy={busy} onClick={passwordLogin}>{busy ? "正在登录…" : "密码登录"}</button>
-        <div className="login-secondary-actions"><button type="button" disabled={busy} onClick={resetPhone}>修改号码</button><button type="button" disabled={busy} onClick={sendCode}>使用验证码登录</button></div>
-      </>}
+      {step === "password" && (
+        <>
+          <p className="code-sent">
+            账号 <strong>+1 {displayPhone(phoneDigits)}</strong>
+          </p>
+          <label className="field-label" htmlFor="login-password">
+            密码
+            <input
+              id="login-password"
+              type="password"
+              autoComplete="current-password"
+              minLength={8}
+              maxLength={72}
+              value={password}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                setError("");
+              }}
+              disabled={busy || account?.hasPassword === false}
+            />
+          </label>
+          {account?.hasPassword === false && (
+            <p className="login-notice">这个老账号还没有密码，请先使用验证码验证身份并设置密码。</p>
+          )}
+          <button
+            className="save-record"
+            type="button"
+            disabled={busy || account?.hasPassword === false}
+            data-motion-busy={busy}
+            onClick={passwordLogin}
+          >
+            {busy ? "正在登录…" : "密码登录"}
+          </button>
+          <div className="login-secondary-actions">
+            <button type="button" disabled={busy} onClick={resetPhone}>
+              修改号码
+            </button>
+            <button type="button" disabled={busy} onClick={sendCode}>
+              使用验证码登录
+            </button>
+          </div>
+        </>
+      )}
 
-      {step === "code" && <>
-        <p className="code-sent">验证码已发送到 <strong>+1 {displayPhone(phoneDigits)}</strong></p>
-        <label className="field-label" htmlFor="verification-code">6 位验证码</label>
-        <input className="code-input" id="verification-code" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(event) => { setCode(event.target.value.replace(/\D/g, "").slice(0, 6)); setError(""); }} disabled={busy} />
-        <button className="save-record" type="button" disabled={busy} data-motion-busy={busy} onClick={verifyCode}>{busy ? "正在验证…" : "确认验证码"}</button>
-        <div className="login-secondary-actions"><button type="button" disabled={busy} onClick={resetPhone}>修改号码</button><button type="button" disabled={countdown > 0 || busy} onClick={sendCode}>{countdown > 0 ? `${countdown} 秒后可重发` : "重新发送"}</button></div>
-      </>}
+      {step === "code" && (
+        <>
+          <p className="code-sent">
+            验证码已发送到 <strong>+1 {displayPhone(phoneDigits)}</strong>
+          </p>
+          <label className="field-label" htmlFor="verification-code">
+            6 位验证码
+          </label>
+          <input
+            className="code-input"
+            id="verification-code"
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            value={code}
+            onChange={(event) => {
+              setCode(event.target.value.replace(/\D/g, "").slice(0, 6));
+              setError("");
+            }}
+            disabled={busy}
+          />
+          <button
+            className="save-record"
+            type="button"
+            disabled={busy}
+            data-motion-busy={busy}
+            onClick={verifyCode}
+          >
+            {busy ? "正在验证…" : "确认验证码"}
+          </button>
+          <div className="login-secondary-actions">
+            <button type="button" disabled={busy} onClick={resetPhone}>
+              修改号码
+            </button>
+            <button type="button" disabled={countdown > 0 || busy} onClick={sendCode}>
+              {countdown > 0 ? `${countdown} 秒后可重发` : "重新发送"}
+            </button>
+          </div>
+        </>
+      )}
 
-      {(step === "register" || step === "setup-password") && <>
-        {step === "register" ? <div className="editor-grid login-name-grid"><label className="field-label">名<input autoComplete="given-name" required maxLength={50} value={firstName} onChange={(event) => { setFirstName(event.target.value); setError(""); }} /></label><label className="field-label">姓<input autoComplete="family-name" required maxLength={50} value={lastName} onChange={(event) => { setLastName(event.target.value); setError(""); }} /></label></div> : <p className="login-notice">验证码已通过。设置密码后，以后可以直接用密码登录。</p>}
-        <label className="field-label">设置密码<input type="password" autoComplete="new-password" minLength={8} maxLength={72} value={password} onChange={(event) => { setPassword(event.target.value); setError(""); }} /><small>8 至 72 个字符</small></label>
-        <label className="field-label">再次输入密码<input type="password" autoComplete="new-password" minLength={8} maxLength={72} value={passwordAgain} onChange={(event) => { setPasswordAgain(event.target.value); setError(""); }} /></label>
-        <button className="save-record" type="button" disabled={busy} data-motion-busy={busy} onClick={step === "register" ? finishRegistration : finishPasswordSetup}>{busy ? "正在保存…" : step === "register" ? "完成注册并登录" : "保存密码并登录"}</button>
-      </>}
+      {(step === "register" || step === "setup-password") && (
+        <>
+          {step === "register" ? (
+            <div className="editor-grid login-name-grid">
+              <label className="field-label">
+                名
+                <input
+                  autoComplete="given-name"
+                  required
+                  maxLength={50}
+                  value={firstName}
+                  onChange={(event) => {
+                    setFirstName(event.target.value);
+                    setError("");
+                  }}
+                />
+              </label>
+              <label className="field-label">
+                姓
+                <input
+                  autoComplete="family-name"
+                  required
+                  maxLength={50}
+                  value={lastName}
+                  onChange={(event) => {
+                    setLastName(event.target.value);
+                    setError("");
+                  }}
+                />
+              </label>
+            </div>
+          ) : (
+            <p className="login-notice">验证码已通过。设置密码后，以后可以直接用密码登录。</p>
+          )}
+          <label className="field-label">
+            设置密码
+            <input
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              maxLength={72}
+              value={password}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                setError("");
+              }}
+            />
+            <small>8 至 72 个字符</small>
+          </label>
+          <label className="field-label">
+            再次输入密码
+            <input
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              maxLength={72}
+              value={passwordAgain}
+              onChange={(event) => {
+                setPasswordAgain(event.target.value);
+                setError("");
+              }}
+            />
+          </label>
+          <button
+            className="save-record"
+            type="button"
+            disabled={busy}
+            data-motion-busy={busy}
+            onClick={step === "register" ? finishRegistration : finishPasswordSetup}
+          >
+            {busy ? "正在保存…" : step === "register" ? "完成注册并登录" : "保存密码并登录"}
+          </button>
+        </>
+      )}
 
-      {error && <p className="form-error" role="alert">{error}</p>}
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
       <div id="recaptcha-container" />
       <p className="login-legal">验证码仅用于注册、找回登录或更换设备；运营商可能收取短信费用。</p>
     </section>

@@ -1,4 +1,14 @@
-import { Body, Controller, Delete, Get, Headers, Param, Post, Res, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  Param,
+  Post,
+  Res,
+  UseGuards,
+} from "@nestjs/common";
 import {
   businessDateSchema,
   closingAgentHeartbeatSchema,
@@ -24,26 +34,71 @@ export class ClosingDeliveriesController {
   constructor(private readonly deliveries: ClosingDeliveriesService) {}
 
   @Get()
-  list(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("businessDate") businessDate: string) {
-    return this.deliveries.list(user, parseRequest(uuidSchema, storeId), parseRequest(businessDateSchema, businessDate));
+  list(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("storeId") storeId: string,
+    @Param("businessDate") businessDate: string,
+  ) {
+    return this.deliveries.list(
+      user,
+      parseRequest(uuidSchema, storeId),
+      parseRequest(businessDateSchema, businessDate),
+    );
   }
 
   @Post("batch")
-  batch(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("businessDate") businessDate: string, @Headers("idempotency-key") key: string | undefined, @Res({ passthrough: true }) response: Response) {
+  batch(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("storeId") storeId: string,
+    @Param("businessDate") businessDate: string,
+    @Headers("idempotency-key") key: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+  ) {
     const parsedStoreId = parseRequest(uuidSchema, storeId);
     const parsedBusinessDate = parseRequest(businessDateSchema, businessDate);
     parseRequest(idempotencyKeySchema, key);
-    return this.deliveries.queueBatch(user, parsedStoreId, parsedBusinessDate, response.locals.requestId as string);
+    return this.deliveries.queueBatch(
+      user,
+      parsedStoreId,
+      parsedBusinessDate,
+      response.locals.requestId as string,
+    );
   }
 
   @Post("members/:membershipId")
-  member(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("businessDate") businessDate: string, @Param("membershipId") membershipId: string, @Headers("idempotency-key") key: string | undefined, @Res({ passthrough: true }) response: Response) {
-    return this.deliveries.queueMember(user, parseRequest(uuidSchema, storeId), parseRequest(businessDateSchema, businessDate), parseRequest(uuidSchema, membershipId), parseRequest(idempotencyKeySchema, key), response.locals.requestId as string);
+  member(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("storeId") storeId: string,
+    @Param("businessDate") businessDate: string,
+    @Param("membershipId") membershipId: string,
+    @Headers("idempotency-key") key: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.deliveries.queueMember(
+      user,
+      parseRequest(uuidSchema, storeId),
+      parseRequest(businessDateSchema, businessDate),
+      parseRequest(uuidSchema, membershipId),
+      parseRequest(idempotencyKeySchema, key),
+      response.locals.requestId as string,
+    );
   }
 
   @Delete(":deliveryId")
-  cancel(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("businessDate") businessDate: string, @Param("deliveryId") deliveryId: string, @Res({ passthrough: true }) response: Response) {
-    return this.deliveries.cancel(user, parseRequest(uuidSchema, storeId), parseRequest(businessDateSchema, businessDate), parseRequest(uuidSchema, deliveryId), response.locals.requestId as string);
+  cancel(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("storeId") storeId: string,
+    @Param("businessDate") businessDate: string,
+    @Param("deliveryId") deliveryId: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.deliveries.cancel(
+      user,
+      parseRequest(uuidSchema, storeId),
+      parseRequest(businessDateSchema, businessDate),
+      parseRequest(uuidSchema, deliveryId),
+      response.locals.requestId as string,
+    );
   }
 }
 
@@ -58,13 +113,29 @@ export class ClosingDeliveryAgentSettingsController {
   }
 
   @Post("credential")
-  rotate(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Res({ passthrough: true }) response: Response) {
-    return this.deliveries.rotateAgentCredential(user, parseRequest(uuidSchema, storeId), response.locals.requestId as string);
+  rotate(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("storeId") storeId: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.deliveries.rotateAgentCredential(
+      user,
+      parseRequest(uuidSchema, storeId),
+      response.locals.requestId as string,
+    );
   }
 
   @Delete("credential")
-  revoke(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Res({ passthrough: true }) response: Response) {
-    return this.deliveries.revokeAgentCredential(user, parseRequest(uuidSchema, storeId), response.locals.requestId as string);
+  revoke(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("storeId") storeId: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.deliveries.revokeAgentCredential(
+      user,
+      parseRequest(uuidSchema, storeId),
+      response.locals.requestId as string,
+    );
   }
 }
 
@@ -81,21 +152,47 @@ export class ClosingDeliveryAgentController {
   }
 
   @Post("jobs/:deliveryId/authorize")
-  authorize(@Headers("authorization") authorization: string | undefined, @Param("deliveryId") deliveryId: string, @Body() body: unknown) {
+  authorize(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("deliveryId") deliveryId: string,
+    @Body() body: unknown,
+  ) {
     const input = parseRequest(closingDeliveryAuthorizeSchema, body);
-    return this.deliveries.authorize(authorization, parseRequest(uuidSchema, deliveryId), input.leaseToken, input.startDispatch);
+    return this.deliveries.authorize(
+      authorization,
+      parseRequest(uuidSchema, deliveryId),
+      input.leaseToken,
+      input.startDispatch,
+    );
   }
 
   @Post("jobs/:deliveryId/prepare-text")
-  prepareText(@Headers("authorization") authorization: string | undefined, @Param("deliveryId") deliveryId: string, @Body() body: unknown) {
+  prepareText(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("deliveryId") deliveryId: string,
+    @Body() body: unknown,
+  ) {
     const { leaseToken } = parseRequest(prepareClosingTextSchema, body);
-    return this.deliveries.prepareText(authorization, parseRequest(uuidSchema, deliveryId), leaseToken);
+    return this.deliveries.prepareText(
+      authorization,
+      parseRequest(uuidSchema, deliveryId),
+      leaseToken,
+    );
   }
 
   @Post("jobs/:deliveryId/complete")
-  complete(@Headers("authorization") authorization: string | undefined, @Param("deliveryId") deliveryId: string, @Body() body: unknown) {
+  complete(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("deliveryId") deliveryId: string,
+    @Body() body: unknown,
+  ) {
     const input = parseRequest(closingDeliveryCompleteSchema, body);
-    return this.deliveries.complete(authorization, parseRequest(uuidSchema, deliveryId), input.leaseToken, input.receipt);
+    return this.deliveries.complete(
+      authorization,
+      parseRequest(uuidSchema, deliveryId),
+      input.leaseToken,
+      input.receipt,
+    );
   }
 
   @Get("jobs/receipts")
@@ -104,17 +201,36 @@ export class ClosingDeliveryAgentController {
   }
 
   @Post("jobs/:deliveryId/receipt")
-  receipt(@Headers("authorization") authorization: string | undefined, @Param("deliveryId") deliveryId: string, @Body() body: unknown) {
-    return this.deliveries.receipt(authorization, parseRequest(uuidSchema, deliveryId), parseRequest(closingDeliveryReceiptSchema, body));
+  receipt(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("deliveryId") deliveryId: string,
+    @Body() body: unknown,
+  ) {
+    return this.deliveries.receipt(
+      authorization,
+      parseRequest(uuidSchema, deliveryId),
+      parseRequest(closingDeliveryReceiptSchema, body),
+    );
   }
 
   @Post("jobs/:deliveryId/fail")
-  fail(@Headers("authorization") authorization: string | undefined, @Param("deliveryId") deliveryId: string, @Body() body: unknown) {
-    return this.deliveries.fail(authorization, parseRequest(uuidSchema, deliveryId), parseRequest(closingDeliveryFailureSchema, body));
+  fail(
+    @Headers("authorization") authorization: string | undefined,
+    @Param("deliveryId") deliveryId: string,
+    @Body() body: unknown,
+  ) {
+    return this.deliveries.fail(
+      authorization,
+      parseRequest(uuidSchema, deliveryId),
+      parseRequest(closingDeliveryFailureSchema, body),
+    );
   }
 
   @Post("heartbeat")
   heartbeat(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
-    return this.deliveries.heartbeat(authorization, parseRequest(closingAgentHeartbeatSchema, body));
+    return this.deliveries.heartbeat(
+      authorization,
+      parseRequest(closingAgentHeartbeatSchema, body),
+    );
   }
 }

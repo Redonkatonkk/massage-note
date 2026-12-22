@@ -143,10 +143,7 @@ export class AuthController {
     @Body() body: CreateDevelopmentSessionBody,
     @Res({ passthrough: true }) response: Response,
   ): Promise<{ authenticated: true; developmentOnly: true }> {
-    if (
-      typeof body?.phoneE164 !== "string" ||
-      !/^\+[1-9]\d{7,14}$/.test(body?.phoneE164)
-    ) {
+    if (typeof body?.phoneE164 !== "string" || !/^\+[1-9]\d{7,14}$/.test(body?.phoneE164)) {
       throw new BadRequestException({
         code: "INVALID_PHONE_NUMBER",
         messageZh: "请输入有效的国际格式手机号码",
@@ -169,7 +166,12 @@ export class AuthController {
   async createAppDevelopmentSession(
     @Body() body: CreateDevelopmentSessionBody,
     @Req() request: Request,
-  ): Promise<{ authenticated: true; developmentOnly: true; sessionToken: string; expiresAt: string }> {
+  ): Promise<{
+    authenticated: true;
+    developmentOnly: true;
+    sessionToken: string;
+    expiresAt: string;
+  }> {
     const phoneE164 = this.validPhone(body?.phoneE164);
     if (!this.firebase.developmentAuthEnabled()) {
       throw new NotFoundException({ code: "DEV_AUTH_DISABLED", messageZh: "本地测试登录未启用" });
@@ -206,7 +208,10 @@ export class AuthController {
   }
 
   /** The part `POST /auth/session` and `POST /auth/app-session` share: the Firebase session and the synchronized account. */
-  private async openSession(idToken: string, body: { registration?: unknown; passwordSetup?: unknown }) {
+  private async openSession(
+    idToken: string,
+    body: { registration?: unknown; passwordSetup?: unknown },
+  ) {
     const session = await this.firebase.createSession(idToken);
     const phoneE164 = session.decodedToken.phone_number;
     if (!phoneE164) {
@@ -231,17 +236,17 @@ export class AuthController {
 
   private requireNativeClient(request: Request): void {
     if (!requestNativeClient(request)) {
-      throw new BadRequestException({ code: appClientRequiredError.code, messageZh: appClientRequiredError.messageZh });
+      throw new BadRequestException({
+        code: appClientRequiredError.code,
+        messageZh: appClientRequiredError.messageZh,
+      });
     }
   }
 
   private matchesToken(left: string, right: string): boolean {
     const leftBuffer = Buffer.from(left);
     const rightBuffer = Buffer.from(right);
-    return (
-      leftBuffer.length === rightBuffer.length &&
-      timingSafeEqual(leftBuffer, rightBuffer)
-    );
+    return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer);
   }
 
   private validPhone(value: unknown): string {

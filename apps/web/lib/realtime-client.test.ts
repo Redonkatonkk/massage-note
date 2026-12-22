@@ -6,9 +6,16 @@ class FakeSource extends EventTarget {
   onopen?: () => void;
   onerror?: () => void;
   closed = false;
-  constructor(public url: string) { super(); FakeSource.instances.push(this); }
-  close() { this.closed = true; }
-  emit(type: string, data: unknown = {}) { this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(data) })); }
+  constructor(public url: string) {
+    super();
+    FakeSource.instances.push(this);
+  }
+  close() {
+    this.closed = true;
+  }
+  emit(type: string, data: unknown = {}) {
+    this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(data) }));
+  }
 }
 class FakeSocket {
   static OPEN = 1;
@@ -19,9 +26,18 @@ class FakeSocket {
   onclose?: () => void;
   onmessage?: (event: MessageEvent<string>) => void;
   send = vi.fn();
-  constructor(public url: string) { FakeSocket.instances.push(this); }
-  close() { this.readyState = 3; this.onclose?.(); }
-  emit(data: string | object) { this.onmessage?.(new MessageEvent("message", { data: typeof data === "string" ? data : JSON.stringify(data) })); }
+  constructor(public url: string) {
+    FakeSocket.instances.push(this);
+  }
+  close() {
+    this.readyState = 3;
+    this.onclose?.();
+  }
+  emit(data: string | object) {
+    this.onmessage?.(
+      new MessageEvent("message", { data: typeof data === "string" ? data : JSON.stringify(data) }),
+    );
+  }
 }
 let win: EventTarget;
 let doc: EventTarget & { visibilityState: string };
@@ -40,7 +56,11 @@ beforeEach(() => {
   vi.stubGlobal("EventSource", FakeSource);
   vi.stubGlobal("WebSocket", FakeSocket);
 });
-afterEach(() => { cleanups.splice(0).forEach(fn => fn()); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  cleanups.splice(0).forEach((fn) => fn());
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 function subscribe(refresh = vi.fn().mockResolvedValue(undefined), websocket = false) {
   const state = vi.fn();
   const channel = createStoreChannel("/events", websocket);
@@ -61,12 +81,17 @@ it("shares a connection, coalesces writes, and requires REST success plus live e
   await vi.advanceTimersByTimeAsync(0);
   expect(state).toHaveBeenLastCalledWith("已同步");
   await vi.advanceTimersByTimeAsync(250);
-  refresh.mockClear(); other.mockClear();
+  refresh.mockClear();
+  other.mockClear();
   // The first change after a quiet window is read at once; the rest of the burst joins one trailing read.
-  for (let i = 0; i < 10; i++) source.emit("store.changed", { entityType: "work_record", businessDate: "2026-09-17" });
+  for (let i = 0; i < 10; i++)
+    source.emit("store.changed", { entityType: "work_record", businessDate: "2026-09-17" });
   expect(refresh).toHaveBeenCalledOnce();
   expect(other).toHaveBeenCalledOnce();
-  expect(refresh.mock.calls[0]![0]).toEqual({ full: false, changes: [{ entityType: "work_record", businessDate: "2026-09-17" }] });
+  expect(refresh.mock.calls[0]![0]).toEqual({
+    full: false,
+    changes: [{ entityType: "work_record", businessDate: "2026-09-17" }],
+  });
   await vi.advanceTimersByTimeAsync(250);
   expect(refresh).toHaveBeenCalledTimes(2);
   expect(other).toHaveBeenCalledTimes(2);
@@ -86,9 +111,15 @@ it("uses a same-origin WebSocket, refreshes after reconnect and falls back to SS
   expect(socket.send).toHaveBeenCalledWith("ping");
   socket.emit("pong");
   refresh.mockClear();
-  socket.emit({ type: "store.changed", data: { entityType: "work_record", businessDate: "2026-09-17" } });
+  socket.emit({
+    type: "store.changed",
+    data: { entityType: "work_record", businessDate: "2026-09-17" },
+  });
   await vi.advanceTimersByTimeAsync(250);
-  expect(refresh).toHaveBeenLastCalledWith({ full: false, changes: [{ entityType: "work_record", businessDate: "2026-09-17" }] });
+  expect(refresh).toHaveBeenLastCalledWith({
+    full: false,
+    changes: [{ entityType: "work_record", businessDate: "2026-09-17" }],
+  });
   socket.close();
   await vi.advanceTimersByTimeAsync(1_000);
   expect(FakeSocket.instances).toHaveLength(2);
@@ -129,12 +160,14 @@ it("suspends in background and offline, resumes with a full read", async () => {
   await vi.advanceTimersByTimeAsync(250);
   expect(refresh).toHaveBeenCalledOnce();
   expect(refresh).toHaveBeenLastCalledWith({ full: true, changes: [] });
-  network.onLine = false; win.dispatchEvent(new Event("offline"));
+  network.onLine = false;
+  win.dispatchEvent(new Event("offline"));
   expect(state).toHaveBeenLastCalledWith("网络已断开");
   refresh.mockClear();
   await vi.advanceTimersByTimeAsync(60000);
   expect(refresh).not.toHaveBeenCalled();
-  network.onLine = true; win.dispatchEvent(new Event("online"));
+  network.onLine = true;
+  win.dispatchEvent(new Event("online"));
   await vi.advanceTimersByTimeAsync(250);
   expect(refresh).toHaveBeenCalledOnce();
 });
@@ -177,7 +210,10 @@ it("replaces a silently stalled connection after ten seconds with bounded fallba
   const latest = FakeSource.instances.at(-1)!;
   latest.emit("heartbeat");
   refresh.mockClear();
-  for (let i = 0; i < 20; i++) { await vi.advanceTimersByTimeAsync(2000); latest.emit("heartbeat"); }
+  for (let i = 0; i < 20; i++) {
+    await vi.advanceTimersByTimeAsync(2000);
+    latest.emit("heartbeat");
+  }
   expect(refresh).not.toHaveBeenCalled();
 });
 
@@ -222,7 +258,15 @@ it("rechecks a stale connection on focus after sleep without reloading a confirm
 
 it("serializes slow reads and keeps a trailing refresh after an intervening write", async () => {
   let release!: () => void;
-  const refresh = vi.fn().mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; })).mockResolvedValue(undefined);
+  const refresh = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    )
+    .mockResolvedValue(undefined);
   const { source, state } = subscribe(refresh);
   source.emit("store.changed", { reason: "resync" });
   await vi.advanceTimersByTimeAsync(250);
@@ -237,12 +281,18 @@ it("serializes slow reads and keeps a trailing refresh after an intervening writ
 });
 
 it("failed REST reads never report synced and retry while heartbeats are healthy", async () => {
-  const refresh = vi.fn().mockRejectedValueOnce(new Error("unavailable")).mockResolvedValue(undefined);
+  const refresh = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("unavailable"))
+    .mockResolvedValue(undefined);
   const { source, state } = subscribe(refresh);
   source.emit("store.changed", { reason: "resync" });
   await vi.advanceTimersByTimeAsync(250);
   expect(state).toHaveBeenLastCalledWith("连接中");
-  for (let i = 0; i < 15; i++) { await vi.advanceTimersByTimeAsync(2000); source.emit("heartbeat"); }
+  for (let i = 0; i < 15; i++) {
+    await vi.advanceTimersByTimeAsync(2000);
+    source.emit("heartbeat");
+  }
   expect(refresh).toHaveBeenCalledTimes(2);
   expect(state).toHaveBeenLastCalledWith("已同步");
 });
@@ -256,11 +306,11 @@ it("unknown events and bfcache restoration force full reads; cleanup stops every
   win.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
   expect(source.closed).toBe(true);
   await vi.advanceTimersByTimeAsync(250);
-  cleanups.splice(0).forEach(fn => fn());
+  cleanups.splice(0).forEach((fn) => fn());
   refresh.mockClear();
   await vi.advanceTimersByTimeAsync(60000);
   expect(refresh).not.toHaveBeenCalled();
-  expect(FakeSource.instances.every(item => item.closed)).toBe(true);
+  expect(FakeSource.instances.every((item) => item.closed)).toBe(true);
 });
 
 it("keeps loaded data when a reconnect confirms the revision and reloads when it changed", async () => {
@@ -287,7 +337,10 @@ it("keeps loaded data when a reconnect confirms the revision and reloads when it
   expect(refresh).not.toHaveBeenCalled();
   expect(state).toHaveBeenLastCalledWith("已同步");
 
-  second.emit({ type: "store.changed", data: { entityType: "work_record", businessDate: "2026-09-17", revision: 8 } });
+  second.emit({
+    type: "store.changed",
+    data: { entityType: "work_record", businessDate: "2026-09-17", revision: 8 },
+  });
   await vi.advanceTimersByTimeAsync(250);
   expect(refresh).toHaveBeenCalledOnce();
   refresh.mockClear();
@@ -327,7 +380,10 @@ it("runs a change queued just before the page was hidden once a reconnect confir
   refresh.mockClear();
   const first = FakeSocket.instances[0]!;
   // Inside the window that the resync read opened, so this change waits for the window's end.
-  first.emit({ type: "store.changed", data: { entityType: "work_record", businessDate: "2026-09-17", revision: 8 } });
+  first.emit({
+    type: "store.changed",
+    data: { entityType: "work_record", businessDate: "2026-09-17", revision: 8 },
+  });
   // Hidden inside the 250 ms coalescing window, before the change was read.
   doc.visibilityState = "hidden";
   doc.dispatchEvent(new Event("visibilitychange"));
@@ -339,7 +395,10 @@ it("runs a change queued just before the page was hidden once a reconnect confir
   expect(second.url).toBe("wss://fixture.test/events?revision=8");
   second.emit({ type: "store.synced", data: { revision: 8 } });
   await vi.advanceTimersByTimeAsync(250);
-  expect(refresh).toHaveBeenCalledWith({ full: false, changes: [{ entityType: "work_record", businessDate: "2026-09-17", revision: 8 }] });
+  expect(refresh).toHaveBeenCalledWith({
+    full: false,
+    changes: [{ entityType: "work_record", businessDate: "2026-09-17", revision: 8 }],
+  });
   expect(state).toHaveBeenLastCalledWith("已同步");
 });
 
@@ -347,7 +406,11 @@ it("reconnects a dropped SSE stream with the latest revision instead of the URL 
   const { refresh, source } = subscribe();
   source.emit("store.changed", { reason: "resync", revision: 3 });
   await vi.advanceTimersByTimeAsync(250);
-  source.emit("store.changed", { entityType: "work_record", businessDate: "2026-09-17", revision: 4 });
+  source.emit("store.changed", {
+    entityType: "work_record",
+    businessDate: "2026-09-17",
+    revision: 4,
+  });
   await vi.advanceTimersByTimeAsync(250);
   refresh.mockClear();
   // The server ends the stream after five minutes.
@@ -384,7 +447,7 @@ it("still reads when the first connection never answers or fails", async () => {
   await vi.advanceTimersByTimeAsync(1_000);
   expect(silent.source.closed).toBe(true);
   expect(silent.refresh).toHaveBeenCalledOnce();
-  cleanups.splice(0).forEach(fn => fn());
+  cleanups.splice(0).forEach((fn) => fn());
 
   const failing = subscribe();
   failing.source.onerror?.();
@@ -415,9 +478,16 @@ it("does not seed a client resync for a listener that made its own first read", 
   await vi.advanceTimersByTimeAsync(1_000);
   expect(panel).not.toHaveBeenCalled();
   expect(panelState).toHaveBeenLastCalledWith("已同步");
-  source.emit("store.changed", { entityType: "lost_customer", businessDate: "2026-09-17", revision: 2 });
+  source.emit("store.changed", {
+    entityType: "lost_customer",
+    businessDate: "2026-09-17",
+    revision: 2,
+  });
   await vi.advanceTimersByTimeAsync(0);
-  expect(panel).toHaveBeenCalledWith({ full: false, changes: [{ entityType: "lost_customer", businessDate: "2026-09-17", revision: 2 }] });
+  expect(panel).toHaveBeenCalledWith({
+    full: false,
+    changes: [{ entityType: "lost_customer", businessDate: "2026-09-17", revision: 2 }],
+  });
 
   // Connection loss, the reconnect's verdict and the fallback still apply to it.
   panel.mockClear();
@@ -453,7 +523,9 @@ it("reads the first change after a quiet window at once and starts at most one r
 
 it("does not treat a read that is still running as failed: no 30-second fallback resync for it", async () => {
   // A board read on a phone (including the wait behind the save's own read) takes well over the one-second tick.
-  const page = vi.fn((_change: { full: boolean }) => new Promise<void>(resolve => setTimeout(resolve, 400)));
+  const page = vi.fn(
+    (_change: { full: boolean }) => new Promise<void>((resolve) => setTimeout(resolve, 400)),
+  );
   const lost = vi.fn().mockResolvedValue(undefined);
   const channel = createStoreChannel("/events", true);
   cleanups.push(channel.subscribe(page, vi.fn(), { initialRead: false }));
@@ -461,12 +533,19 @@ it("does not treat a read that is still running as failed: no 30-second fallback
   const socket = FakeSocket.instances[0]!;
   socket.emit({ type: "store.changed", data: { reason: "resync", revision: 10 } });
   await vi.advanceTimersByTimeAsync(1_000);
-  page.mockClear(); lost.mockClear();
-  for (let i = 0; i < 40; i++) { socket.emit("pong"); await vi.advanceTimersByTimeAsync(1_000); }
+  page.mockClear();
+  lost.mockClear();
+  for (let i = 0; i < 40; i++) {
+    socket.emit("pong");
+    await vi.advanceTimersByTimeAsync(1_000);
+  }
   // More than 30 s after the last fallback mark, a change whose read spans the next tick.
   await vi.advanceTimersByTimeAsync(800);
   socket.emit("pong");
-  socket.emit({ type: "store.changed", data: { entityType: "work_record", businessDate: "2026-12-17", revision: 11 } });
+  socket.emit({
+    type: "store.changed",
+    data: { entityType: "work_record", businessDate: "2026-12-17", revision: 11 },
+  });
   await vi.advanceTimersByTimeAsync(2_000);
   expect(page.mock.calls.map(([change]) => change.full)).toEqual([false]);
   expect(lost.mock.calls.map(([change]) => (change as { full: boolean }).full)).toEqual([false]);
@@ -480,21 +559,36 @@ it("still runs the 30-second fallback for a listener whose last read failed whil
   socket.emit({ type: "store.changed", data: { reason: "resync", revision: 10 } });
   await vi.advanceTimersByTimeAsync(1_000);
   refresh.mockClear().mockRejectedValueOnce(new Error("offline"));
-  socket.emit({ type: "store.changed", data: { entityType: "work_record", businessDate: "2026-12-17", revision: 11 } });
+  socket.emit({
+    type: "store.changed",
+    data: { entityType: "work_record", businessDate: "2026-12-17", revision: 11 },
+  });
   await vi.advanceTimersByTimeAsync(0);
   expect(refresh).toHaveBeenCalledOnce();
-  for (let i = 0; i < 31; i++) { socket.emit("pong"); await vi.advanceTimersByTimeAsync(1_000); }
+  for (let i = 0; i < 31; i++) {
+    socket.emit("pong");
+    await vi.advanceTimersByTimeAsync(1_000);
+  }
   expect(refresh).toHaveBeenCalledTimes(2);
   expect(refresh).toHaveBeenLastCalledWith({ full: true, changes: [] });
 });
 
 describe("opening baseline", () => {
-  function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
   /** The room's verdict on connect: `store.synced` when the known revision is the head, a resync otherwise. */
   function roomAnswer(socket: FakeSocket, head: number) {
     const known = new URL(socket.url).searchParams.get("revision");
-    socket.emit(known !== null && Number(known) === head ? { type: "store.synced", data: { revision: head } }
-      : { type: "store.changed", data: { reason: "resync", revision: head } });
+    socket.emit(
+      known !== null && Number(known) === head
+        ? { type: "store.synced", data: { revision: head } }
+        : { type: "store.changed", data: { reason: "resync", revision: head } },
+    );
   }
   function page(baseline: Promise<number | undefined>) {
     const channel = createStoreChannel("/events", true);
@@ -516,13 +610,22 @@ describe("opening baseline", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(FakeSocket.instances[0]!.url).toBe("wss://fixture.test/events?revision=41");
     roomAnswer(FakeSocket.instances[0]!, 41);
-    for (let i = 0; i < 35; i++) { FakeSocket.instances[0]!.emit("pong"); await vi.advanceTimersByTimeAsync(1_000); }
+    for (let i = 0; i < 35; i++) {
+      FakeSocket.instances[0]!.emit("pong");
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
     expect(refresh).not.toHaveBeenCalled();
     expect(child).not.toHaveBeenCalled();
     expect(state).toHaveBeenLastCalledWith("已同步");
-    FakeSocket.instances[0]!.emit({ type: "store.changed", data: { entityType: "work_record", businessDate: "2026-12-17", revision: 42 } });
+    FakeSocket.instances[0]!.emit({
+      type: "store.changed",
+      data: { entityType: "work_record", businessDate: "2026-12-17", revision: 42 },
+    });
     await vi.advanceTimersByTimeAsync(0);
-    expect(refresh).toHaveBeenCalledWith({ full: false, changes: [{ entityType: "work_record", businessDate: "2026-12-17", revision: 42 }] });
+    expect(refresh).toHaveBeenCalledWith({
+      full: false,
+      changes: [{ entityType: "work_record", businessDate: "2026-12-17", revision: 42 }],
+    });
   });
 
   it("never misses a commit made after the page's read: the newer head is answered with a resync", async () => {
@@ -536,14 +639,17 @@ describe("opening baseline", () => {
   it.each([
     ["no revision (the NAS)", () => Promise.resolve(undefined)],
     ["a failed read", () => Promise.reject(new Error("offline"))],
-  ])("connects without a revision after %s and reads on the server's resync, as before", async (_label, baseline) => {
-    const { refresh } = page(baseline());
-    await vi.advanceTimersByTimeAsync(0);
-    expect(FakeSocket.instances[0]!.url).toBe("wss://fixture.test/events");
-    roomAnswer(FakeSocket.instances[0]!, 7);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(refresh).toHaveBeenCalledWith({ full: true, changes: [] });
-  });
+  ])(
+    "connects without a revision after %s and reads on the server's resync, as before",
+    async (_label, baseline) => {
+      const { refresh } = page(baseline());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(FakeSocket.instances[0]!.url).toBe("wss://fixture.test/events");
+      roomAnswer(FakeSocket.instances[0]!, 7);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(refresh).toHaveBeenCalledWith({ full: true, changes: [] });
+    },
+  );
 
   it("connects without a revision once the wait is over, and visibility changes do not connect early", async () => {
     const { refresh } = page(new Promise(() => undefined));
@@ -583,7 +689,7 @@ describe("opening baseline", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(refresh).not.toHaveBeenCalled();
     expect(state).toHaveBeenLastCalledWith("已同步");
-    cleanups.splice(0).forEach(fn => fn());
+    cleanups.splice(0).forEach((fn) => fn());
 
     doc.visibilityState = "hidden";
     const changed = page(Promise.resolve(7));
@@ -612,7 +718,12 @@ describe("opening baseline", () => {
     const socket = FakeSocket.instances[0]!;
     expect(socket.url).toBe("wss://fixture.test/events");
     const late = vi.fn().mockResolvedValue(undefined);
-    cleanups.push(opener.channel.subscribe(late, vi.fn(), { initialRead: false, baseline: Promise.resolve(99) }));
+    cleanups.push(
+      opener.channel.subscribe(late, vi.fn(), {
+        initialRead: false,
+        baseline: Promise.resolve(99),
+      }),
+    );
     await vi.advanceTimersByTimeAsync(0);
     expect(FakeSocket.instances).toHaveLength(1);
   });

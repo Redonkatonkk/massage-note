@@ -1,9 +1,4 @@
-import {
-  CanActivate,
-  ExecutionContext,
-  Injectable,
-  UnauthorizedException,
-} from "@nestjs/common";
+import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from "@nestjs/common";
 import { FirebaseAdminService } from "./firebase-admin.service.js";
 import { sessionCookieName } from "./auth.constants.js";
 import { requestSessionCredential } from "../common/request-gates.js";

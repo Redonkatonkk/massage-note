@@ -1,4 +1,7 @@
-import { storeBackupSchema, storeBackupTables } from "../../../packages/contracts/src/store-data.ts";
+import {
+  storeBackupSchema,
+  storeBackupTables,
+} from "../../../packages/contracts/src/store-data.ts";
 import { ApiHttpError, readForm } from "./api-http.mts";
 
 // Express parses the two import routes with `json({ limit: "51mb" })`; the file
@@ -12,7 +15,11 @@ export const workerStoreFileLimit = 256 * 1024;
 export const workerStoreRowLimit = 1_500;
 
 export function storeTooLarge(): never {
-  throw new ApiHttpError(413, "STORE_DATA_TOO_LARGE", "店铺数据超出 Cloudflare 免费版单次请求的处理能力。完整备份由 NAS 每晚自动生成；如需导入或导出，请联系维护者使用迁移工具。");
+  throw new ApiHttpError(
+    413,
+    "STORE_DATA_TOO_LARGE",
+    "店铺数据超出 Cloudflare 免费版单次请求的处理能力。完整备份由 NAS 每晚自动生成；如需导入或导出，请联系维护者使用迁移工具。",
+  );
 }
 
 function oversized() {
@@ -64,7 +71,8 @@ export async function readImportBody(request: Request): Promise<unknown> {
 }
 
 type ParseResult = ReturnType<typeof storeBackupSchema.safeParse>;
-const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value);
 const hasOwn = (value: object, key: string) => Object.prototype.hasOwnProperty.call(value, key);
 
 /**
@@ -77,29 +85,44 @@ function rowsNeedNoParsing(backup: Record<string, unknown>) {
   while (stack.length) {
     const [value, depth] = stack.pop()!;
     if (depth > 50) return false;
-    if (typeof value === "number") { if (!Number.isFinite(value)) return false; continue; }
+    if (typeof value === "number") {
+      if (!Number.isFinite(value)) return false;
+      continue;
+    }
     if (!value || typeof value !== "object") continue;
-    if (Array.isArray(value)) { for (const entry of value) stack.push([entry, depth + 1]); continue; }
+    if (Array.isArray(value)) {
+      for (const entry of value) stack.push([entry, depth + 1]);
+      continue;
+    }
     if (hasOwn(value, "__proto__") || hasOwn(value, "constructor")) return false;
     for (const key in value) stack.push([(value as Record<string, unknown>)[key], depth + 1]);
   }
   const data = backup.data;
   if (!isRecord(data) || !isRecord(data.tables)) return false;
-  for (const rows of Object.values(data.tables)) if (Array.isArray(rows) && !rows.every(isRecord)) return false;
+  for (const rows of Object.values(data.tables))
+    if (Array.isArray(rows) && !rows.every(isRecord)) return false;
   return true;
 }
 
 /** The backup with each table replaced by an empty list, so Zod checks only the envelope. */
 function envelope(backup: Record<string, unknown>) {
   const data = backup.data as Record<string, unknown>;
-  const tables = Object.fromEntries(Object.entries(data.tables as Record<string, unknown>).map(([key, rows]) => [key, Array.isArray(rows) ? [] : rows]));
+  const tables = Object.fromEntries(
+    Object.entries(data.tables as Record<string, unknown>).map(([key, rows]) => [
+      key,
+      Array.isArray(rows) ? [] : rows,
+    ]),
+  );
   return { ...backup, data: { ...data, tables } };
 }
 
-function withRows<T extends { data: { tables: Record<string, unknown> } }>(parsed: T, backup: Record<string, unknown>) {
+function withRows<T extends { data: { tables: Record<string, unknown> } }>(
+  parsed: T,
+  backup: Record<string, unknown>,
+) {
   const tables = (backup.data as { tables: Record<string, unknown> }).tables;
   // Zod emits an enum-keyed record in enum order.
-  parsed.data.tables = Object.fromEntries(storeBackupTables.map(table => [table, tables[table]]));
+  parsed.data.tables = Object.fromEntries(storeBackupTables.map((table) => [table, tables[table]]));
   return parsed;
 }
 
@@ -115,11 +138,25 @@ export function parseStoreBackup(input: unknown): ParseResult {
   return storeBackupSchema.safeParse(input);
 }
 
-interface BodySchema<T> { safeParse(value: unknown): { success: true; data: T } | { success: false; error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> } } }
+interface BodySchema<T> {
+  safeParse(value: unknown):
+    | { success: true; data: T }
+    | {
+        success: false;
+        error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> };
+      };
+}
 
 /** Parses an import request body like its Zod schema, with the fast backup path above. */
-export function parseImportBody<T extends { backup: { data: { tables: Record<string, unknown> } } }>(schema: BodySchema<T>, body: unknown) {
-  if (isRecord(body) && !hasOwn(body, "__proto__") && isRecord(body.backup) && rowsNeedNoParsing(body.backup)) {
+export function parseImportBody<
+  T extends { backup: { data: { tables: Record<string, unknown> } } },
+>(schema: BodySchema<T>, body: unknown) {
+  if (
+    isRecord(body) &&
+    !hasOwn(body, "__proto__") &&
+    isRecord(body.backup) &&
+    rowsNeedNoParsing(body.backup)
+  ) {
     const parsed = schema.safeParse({ ...body, backup: envelope(body.backup) });
     if (parsed.success) {
       withRows(parsed.data.backup, body.backup);

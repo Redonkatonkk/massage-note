@@ -1,10 +1,6 @@
 import { dateAtUtc } from "../common/utc-date.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
-import {
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from "@nestjs/common";
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, type User } from "@massage-note/database";
 import type {
   SetEmployeeDefaultCommissionInput,
@@ -14,7 +10,10 @@ import { refreshWorkRecordCommission } from "./commission-refresh-values.js";
 import { lockBusinessDay } from "../common/business-day-lock.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { PrismaService } from "../database/prisma.service.js";
-import { reopenChangedCashSettlements, type CashSettlementChange } from "../finance/cash-settlement-changes.js";
+import {
+  reopenChangedCashSettlements,
+  type CashSettlementChange,
+} from "../finance/cash-settlement-changes.js";
 import { StoreAccessService } from "./store-access.service.js";
 
 @Injectable()
@@ -38,7 +37,12 @@ export class CommissionsService {
       }),
       this.prisma.employeeItemCommission.findMany({
         where: { storeId, membershipId },
-        orderBy: [{ itemType: "asc" }, { itemId: "asc" }, { effectiveFrom: "desc" }, { id: "desc" }],
+        orderBy: [
+          { itemType: "asc" },
+          { itemId: "asc" },
+          { effectiveFrom: "desc" },
+          { id: "desc" },
+        ],
       }),
     ]);
     return { membership, defaultHistory, itemHistory };
@@ -52,18 +56,13 @@ export class CommissionsService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "CATALOG_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "CATALOG_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
         userId: actor.id,
         key: idempotencyKey,
-        route:
-          "/api/v1/stores/:storeId/members/:membershipId/default-commission",
+        route: "/api/v1/stores/:storeId/members/:membershipId/default-commission",
         payload: { membershipId, input },
         responseCode: 200,
       },
@@ -73,8 +72,7 @@ export class CommissionsService {
         });
         if (!membership) this.throwMembershipNotFound();
         const now = new Date();
-        const commissionChanged =
-          membership.defaultCommissionBps !== input.commissionBps;
+        const commissionChanged = membership.defaultCommissionBps !== input.commissionBps;
         if (commissionChanged) {
           await transaction.employeeDefaultCommission.updateMany({
             where: { storeId, membershipId, effectiveTo: null },
@@ -129,15 +127,14 @@ export class CommissionsService {
             },
           });
         }
-        const refreshedCurrentDayRecordCount =
-          await this.refreshCurrentBusinessDayRecords(
-            transaction,
-            storeId,
-            membershipId,
-            actor.id,
-            manager.id,
-            requestId,
-          );
+        const refreshedCurrentDayRecordCount = await this.refreshCurrentBusinessDayRecords(
+          transaction,
+          storeId,
+          membershipId,
+          actor.id,
+          manager.id,
+          requestId,
+        );
         return { membership: updated, history, refreshedCurrentDayRecordCount };
       },
     );
@@ -151,18 +148,13 @@ export class CommissionsService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "CATALOG_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "CATALOG_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
         userId: actor.id,
         key: idempotencyKey,
-        route:
-          "/api/v1/stores/:storeId/members/:membershipId/item-commission",
+        route: "/api/v1/stores/:storeId/members/:membershipId/item-commission",
         payload: { membershipId, input },
         responseCode: 200,
       },
@@ -246,15 +238,14 @@ export class CommissionsService {
             requestId,
           },
         });
-        const refreshedCurrentDayRecordCount =
-          await this.refreshCurrentBusinessDayRecords(
-            transaction,
-            storeId,
-            membershipId,
-            actor.id,
-            manager.id,
-            requestId,
-          );
+        const refreshedCurrentDayRecordCount = await this.refreshCurrentBusinessDayRecords(
+          transaction,
+          storeId,
+          membershipId,
+          actor.id,
+          manager.id,
+          requestId,
+        );
         return { membership: updated, history, refreshedCurrentDayRecordCount };
       },
     );
@@ -338,21 +329,18 @@ export class CommissionsService {
     const serviceDefaults = new Map(
       serviceItems.map((item) => [item.id, item.defaultCommissionBps]),
     );
-    const addonDefaults = new Map(
-      addonItems.map((item) => [item.id, item.defaultCommissionBps]),
-    );
+    const addonDefaults = new Map(addonItems.map((item) => [item.id, item.defaultCommissionBps]));
     const employeeItemCommissions = new Map(
-      activeItemCommissions.map((item) => [
-        `${item.itemType}:${item.itemId}`,
-        item.commissionBps,
-      ]),
+      activeItemCommissions.map((item) => [`${item.itemType}:${item.itemId}`, item.commissionBps]),
     );
     const settlementChanges: CashSettlementChange[] = [];
     for (const record of records) {
       const next = refreshWorkRecordCommission(record, {
         employeeDefaultBps: membership.defaultCommissionBps,
         storeDefaultBps: store.globalCommissionBps,
-        employeeItems: employeeItemCommissions, serviceItems: serviceDefaults, addonItems: addonDefaults,
+        employeeItems: employeeItemCommissions,
+        serviceItems: serviceDefaults,
+        addonItems: addonDefaults,
       });
       if (!next || !record.serviceSnapshot) continue;
       await transaction.workRecordServiceSnapshot.update({
@@ -392,16 +380,13 @@ export class CommissionsService {
           entityId: record.id,
           businessDate: record.businessDate,
           beforeJson: {
-            mainServiceCommissionBps:
-              record.serviceSnapshot.commissionBps,
-            totalLargeFeeWageCents:
-              record.totalLargeFeeWageCents.toString(),
+            mainServiceCommissionBps: record.serviceSnapshot.commissionBps,
+            totalLargeFeeWageCents: record.totalLargeFeeWageCents.toString(),
             version: record.version,
           },
           afterJson: {
             mainServiceCommissionBps: next.service.commissionBps,
-            totalLargeFeeWageCents:
-              next.wages.totalLargeFeeWageCents.toString(),
+            totalLargeFeeWageCents: next.wages.totalLargeFeeWageCents.toString(),
             version: record.version + 1,
           },
           reason: "当前营业日按最新员工提成设置重新计算",
@@ -411,10 +396,17 @@ export class CommissionsService {
       settlementChanges.push({ before: record, after: updated });
     }
 
-    await reopenChangedCashSettlements(transaction, {
-      storeId, actorUserId, actorMembershipId, requestId,
-      reason: "提成重算改变了员工当天应结金额，需要重新确认现金结算",
-    }, settlementChanges);
+    await reopenChangedCashSettlements(
+      transaction,
+      {
+        storeId,
+        actorUserId,
+        actorMembershipId,
+        requestId,
+        reason: "提成重算改变了员工当天应结金额，需要重新确认现金结算",
+      },
+      settlementChanges,
+    );
     return settlementChanges.length;
   }
 

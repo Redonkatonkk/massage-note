@@ -18,14 +18,21 @@ export class D1QueryBudget {
 
   use() {
     if (this.used >= this.limit) {
-      throw new ApiHttpError(503, "AI_QUERY_BUDGET_EXHAUSTED", "本轮读取的数据过多，请缩小查询或操作范围");
+      throw new ApiHttpError(
+        503,
+        "AI_QUERY_BUDGET_EXHAUSTED",
+        "本轮读取的数据过多，请缩小查询或操作范围",
+      );
     }
     this.used++;
   }
 }
 
 class CountedStatement {
-  constructor(readonly inner: D1PreparedStatement, private readonly budget: D1QueryBudget) {}
+  constructor(
+    readonly inner: D1PreparedStatement,
+    private readonly budget: D1QueryBudget,
+  ) {}
 
   bind(...values: unknown[]) {
     return new CountedStatement(this.inner.bind(...values), this.budget);
@@ -59,7 +66,8 @@ function unwrap(statement: D1PreparedStatement) {
 /** A D1 binding that counts each statement execution and each batch against `budget`. */
 export function countedDatabase(database: D1Database, budget: D1QueryBudget): D1Database {
   const counted = {
-    prepare: (query: string) => new CountedStatement(database.prepare(query), budget) as unknown as D1PreparedStatement,
+    prepare: (query: string) =>
+      new CountedStatement(database.prepare(query), budget) as unknown as D1PreparedStatement,
     batch: async <T = unknown,>(statements: D1PreparedStatement[]) => {
       budget.use();
       return database.batch<T>(statements.map(unwrap));

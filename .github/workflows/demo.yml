@@ -3,7 +3,16 @@ name: Portfolio demo
 on:
   push:
     branches: [main]
-    paths: ["apps/web/**", "packages/domain/**", "packages/contracts/**", "scripts/build-portfolio-demo.mjs", "pnpm-lock.yaml", ".github/workflows/demo.yml", "VERSION"]
+    paths:
+      [
+        "apps/web/**",
+        "packages/domain/**",
+        "packages/contracts/**",
+        "scripts/build-portfolio-demo.mjs",
+        "pnpm-lock.yaml",
+        ".github/workflows/demo.yml",
+        "VERSION",
+      ]
   workflow_dispatch:
 
 permissions:

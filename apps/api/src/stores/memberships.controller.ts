@@ -1,14 +1,4 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  Param,
-  Patch,
-  Post,
-  Res,
-  UseGuards,
-} from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, Patch, Post, Res, UseGuards } from "@nestjs/common";
 import {
   approveJoinRequestSchema,
   createEmployeeSchema,
@@ -31,14 +21,8 @@ export class MembershipsController {
   constructor(private readonly memberships: MembershipsService) {}
 
   @Get("join-requests")
-  listJoinRequests(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param("storeId") storeId: string,
-  ) {
-    return this.memberships.listJoinRequests(
-      user,
-      parseRequest(uuidSchema, storeId),
-    );
+  listJoinRequests(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string) {
+    return this.memberships.listJoinRequests(user, parseRequest(uuidSchema, storeId));
   }
 
   @Post("join-requests/:joinRequestId/approve")
@@ -76,10 +60,7 @@ export class MembershipsController {
   }
 
   @Get("members")
-  listMembers(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param("storeId") storeId: string,
-  ) {
+  listMembers(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string) {
     return this.memberships.listMembers(user, parseRequest(uuidSchema, storeId));
   }
 

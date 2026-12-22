@@ -45,90 +45,251 @@ export class BoardsService {
   async getWeeklyDispatch(actor: User, storeId: string, businessDate?: string) {
     await this.access.requireCapability(actor.id, storeId, "MEMBERSHIP_MANAGE");
     const store = await findBoardStore(this.prisma, storeId);
-    const date = businessDate ?? businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone) });
-    const board = await this.prisma.dailyBoard.findUnique({ where: { storeId_businessDate: { storeId, businessDate: dateAtUtc(date) } } });
-    const closing = await this.prisma.businessDayClosing.findFirst({ where: { storeId, businessDate: dateAtUtc(date), status: "CLOSED" } });
+    const date =
+      businessDate ??
+      businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone) });
+    const board = await this.prisma.dailyBoard.findUnique({
+      where: { storeId_businessDate: { storeId, businessDate: dateAtUtc(date) } },
+    });
+    const closing = await this.prisma.businessDayClosing.findFirst({
+      where: { storeId, businessDate: dateAtUtc(date), status: "CLOSED" },
+    });
     const rotationEnabled = usesFullTimeRotation(store);
     const context = rotationEnabled ? await fullTimeContext(this.prisma, storeId, date) : null;
-    const orderReadOnly = !!closing || date < businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone) });
-    const savedFullTimeOrder = !rotationEnabled || orderReadOnly ? null : orderIds(board?.fullTimeOrderOverride ?? null);
+    const orderReadOnly =
+      !!closing ||
+      date < businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone) });
+    const savedFullTimeOrder =
+      !rotationEnabled || orderReadOnly ? null : orderIds(board?.fullTimeOrderOverride ?? null);
     const automaticFullTimeOrder = savedFullTimeOrder
       ? (await fullTimeContext(this.prisma, storeId, date, { ignoreCurrentOverride: true })).order
       : null;
-    return { businessDate: date, boardVersion: board?.version ?? 0, rotationEnabled, fullTimeOrder: context?.order ?? null, savedFullTimeOrder, automaticFullTimeOrder, missingDate: context?.missingDate ?? null, orderReadOnly, version: store.version, effectiveFrom: store.weeklyDispatchEffectiveFrom?.toISOString().slice(0, 10) ?? null,
-      schedule: weeklyDispatchFromJson(store.weeklyDispatchJson) };
+    return {
+      businessDate: date,
+      boardVersion: board?.version ?? 0,
+      rotationEnabled,
+      fullTimeOrder: context?.order ?? null,
+      savedFullTimeOrder,
+      automaticFullTimeOrder,
+      missingDate: context?.missingDate ?? null,
+      orderReadOnly,
+      version: store.version,
+      effectiveFrom: store.weeklyDispatchEffectiveFrom?.toISOString().slice(0, 10) ?? null,
+      schedule: weeklyDispatchFromJson(store.weeklyDispatchJson),
+    };
   }
 
-  async saveWeeklyDispatch(actor: User, storeId: string, input: UpdateWeeklyDispatchInput, idempotencyKey: string, requestId: string) {
+  async saveWeeklyDispatch(
+    actor: User,
+    storeId: string,
+    input: UpdateWeeklyDispatchInput,
+    idempotencyKey: string,
+    requestId: string,
+  ) {
     const manager = await this.access.requireCapability(actor.id, storeId, "MEMBERSHIP_MANAGE");
-    return this.idempotency.execute({ storeId, userId: actor.id, key: idempotencyKey, route: "/api/v1/stores/:storeId/weekly-dispatch", payload: input, responseCode: 200 }, async (transaction) => {
-      if (input.businessDate) await lockBusinessDay(transaction, storeId, input.businessDate);
-      const store = await findBoardStore(transaction, storeId);
-      if (store.version !== input.version) throw new ConflictException({ code: "STORE_VERSION_CONFLICT", messageZh: "店铺设置已经变化，请刷新后重试" });
-      const ids = [...new Set(Object.values(input.schedule).flat())];
-      const members = await transaction.storeMembership.findMany({
-        where: { storeId, id: { in: ids }, status: "ACTIVE", deletedAt: null, isServiceProvider: true },
-        select: { id: true, displayName: true, employmentType: true },
-      });
-      if (members.length !== ids.length) throw new BadRequestException({ code: "WEEKLY_DISPATCH_MEMBER_INVALID", messageZh: "排工表中包含已停用或不可参与记工的员工，请刷新后重试" });
-      if (usesFullTimeRotation(store)) {
-        const missing = members.filter((member) => !member.employmentType);
-        if (missing.length) throw new ConflictException({ code: "DAILY_RANKING_EMPLOYMENT_TYPE_REQUIRED", messageZh: `请先设置全职或兼职：${missing.map((member) => member.displayName).join("、")}` });
-      }
-      const today = businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone) });
-      if (input.businessDate && input.fullTimeOrder !== undefined) {
-        if (!usesFullTimeRotation(store)) throw new ConflictException({ code: "DAILY_RANKING_DISABLED", messageZh: "每日开门排位尚未开启" });
-        if (input.businessDate < today) throw new ConflictException({ code: "DAILY_RANKING_PAST_DAY_NOT_ALLOWED", messageZh: "不能修改过去日期的全职内部顺序" });
-        const closing = await transaction.businessDayClosing.findFirst({ where: { storeId, businessDate: dateAtUtc(input.businessDate), status: "CLOSED" } });
-        if (closing) throw new ConflictException({ code: "BUSINESS_DAY_CLOSED", messageZh: "该营业日已经日结，不能修改内部顺序" });
-        const order = input.fullTimeOrder;
-        const previous = await transaction.dailyBoard.findUnique({ where: { storeId_businessDate: { storeId, businessDate: dateAtUtc(input.businessDate) } } });
-        if ((previous?.version ?? 0) !== input.boardVersion) throw new ConflictException({ code: "BOARD_VERSION_CONFLICT", messageZh: "表格已变化，请重新打开后保存" });
-        if (order === null) {
-          const automatic = await fullTimeContext(transaction, storeId, input.businessDate, { ignoreCurrentOverride: true });
-          if (!automatic.order) throw new ConflictException({ code: "DAILY_RANKING_SETUP_REQUIRED", messageZh: "历史排工不完整，暂时无法恢复自动轮转", missingDate: automatic.missingDate });
-        } else {
-          const full = await transaction.storeMembership.findMany({ where: { storeId, status: "ACTIVE", deletedAt: null, isServiceProvider: true, employmentType: "FULL_TIME" }, select: { id: true } });
-          const orderIds = new Set(order);
-          if (orderIds.size !== order.length || full.length !== order.length || full.some(member => !orderIds.has(member.id))) throw new ConflictException({ code: "FULL_TIME_ORDER_ROSTER_CHANGED", messageZh: "全职名单已变化，请重新打开每周排工后保存" });
+    return this.idempotency.execute(
+      {
+        storeId,
+        userId: actor.id,
+        key: idempotencyKey,
+        route: "/api/v1/stores/:storeId/weekly-dispatch",
+        payload: input,
+        responseCode: 200,
+      },
+      async (transaction) => {
+        if (input.businessDate) await lockBusinessDay(transaction, storeId, input.businessDate);
+        const store = await findBoardStore(transaction, storeId);
+        if (store.version !== input.version)
+          throw new ConflictException({
+            code: "STORE_VERSION_CONFLICT",
+            messageZh: "店铺设置已经变化，请刷新后重试",
+          });
+        const ids = [...new Set(Object.values(input.schedule).flat())];
+        const members = await transaction.storeMembership.findMany({
+          where: {
+            storeId,
+            id: { in: ids },
+            status: "ACTIVE",
+            deletedAt: null,
+            isServiceProvider: true,
+          },
+          select: { id: true, displayName: true, employmentType: true },
+        });
+        if (members.length !== ids.length)
+          throw new BadRequestException({
+            code: "WEEKLY_DISPATCH_MEMBER_INVALID",
+            messageZh: "排工表中包含已停用或不可参与记工的员工，请刷新后重试",
+          });
+        if (usesFullTimeRotation(store)) {
+          const missing = members.filter((member) => !member.employmentType);
+          if (missing.length)
+            throw new ConflictException({
+              code: "DAILY_RANKING_EMPLOYMENT_TYPE_REQUIRED",
+              messageZh: `请先设置全职或兼职：${missing.map((member) => member.displayName).join("、")}`,
+            });
         }
-        const fullTimeOrderOverride = order ?? Prisma.DbNull;
-        await transaction.dailyBoard.upsert({ where: { storeId_businessDate: { storeId, businessDate: dateAtUtc(input.businessDate) } }, create: { storeId, businessDate: dateAtUtc(input.businessDate), fullTimeOrderOverride, rankingPending: true }, update: { fullTimeOrderOverride, rankingPending: true, version: { increment: 1 } } });
-      }
-      const effectiveFrom = today;
-      const schedule = Object.fromEntries(weeklyDays.map((day) => [day, [...new Set(input.schedule[day])]]));
-      const changed = await transaction.store.updateMany({ where: { id: storeId, version: input.version, status: "ACTIVE", deletedAt: null }, data: {
-        weeklyDispatchJson: schedule,
-        weeklyDispatchEffectiveFrom: dateAtUtc(effectiveFrom),
-        version: { increment: 1 },
-      } });
-      if (changed.count !== 1) throw new ConflictException({ code: "STORE_VERSION_CONFLICT", messageZh: "店铺设置已经变化，请刷新后重试" });
-      const updated = await transaction.store.findUniqueOrThrow({ where: { id: storeId } });
-      await transaction.auditLog.create({ data: {
-        storeId, actorUserId: actor.id, actorMembershipId: manager.id, source: "api",
-        action: "board.weekly_dispatch_updated", entityType: "store", entityId: storeId,
-        beforeJson: { schedule: store.weeklyDispatchJson ?? weeklyDispatchFromJson(null), effectiveFrom: store.weeklyDispatchEffectiveFrom?.toISOString().slice(0, 10) ?? null },
-        afterJson: { schedule, effectiveFrom, version: updated.version, ...(input.businessDate ? { businessDate: input.businessDate, fullTimeOrder: input.fullTimeOrder } : {}) }, requestId,
-      } });
-      await transaction.domainOutbox.create({ data: { storeId, topic: "board.weekly_dispatch_updated", aggregateType: "store", aggregateId: storeId, payloadJson: { version: updated.version, effectiveFrom } } });
-      return { effectiveFrom, schedule };
-    });
+        const today = businessDateFor({
+          startAt: deviceNow(),
+          timezone: deviceTimezone(store.timezone),
+        });
+        if (input.businessDate && input.fullTimeOrder !== undefined) {
+          if (!usesFullTimeRotation(store))
+            throw new ConflictException({
+              code: "DAILY_RANKING_DISABLED",
+              messageZh: "每日开门排位尚未开启",
+            });
+          if (input.businessDate < today)
+            throw new ConflictException({
+              code: "DAILY_RANKING_PAST_DAY_NOT_ALLOWED",
+              messageZh: "不能修改过去日期的全职内部顺序",
+            });
+          const closing = await transaction.businessDayClosing.findFirst({
+            where: { storeId, businessDate: dateAtUtc(input.businessDate), status: "CLOSED" },
+          });
+          if (closing)
+            throw new ConflictException({
+              code: "BUSINESS_DAY_CLOSED",
+              messageZh: "该营业日已经日结，不能修改内部顺序",
+            });
+          const order = input.fullTimeOrder;
+          const previous = await transaction.dailyBoard.findUnique({
+            where: {
+              storeId_businessDate: { storeId, businessDate: dateAtUtc(input.businessDate) },
+            },
+          });
+          if ((previous?.version ?? 0) !== input.boardVersion)
+            throw new ConflictException({
+              code: "BOARD_VERSION_CONFLICT",
+              messageZh: "表格已变化，请重新打开后保存",
+            });
+          if (order === null) {
+            const automatic = await fullTimeContext(transaction, storeId, input.businessDate, {
+              ignoreCurrentOverride: true,
+            });
+            if (!automatic.order)
+              throw new ConflictException({
+                code: "DAILY_RANKING_SETUP_REQUIRED",
+                messageZh: "历史排工不完整，暂时无法恢复自动轮转",
+                missingDate: automatic.missingDate,
+              });
+          } else {
+            const full = await transaction.storeMembership.findMany({
+              where: {
+                storeId,
+                status: "ACTIVE",
+                deletedAt: null,
+                isServiceProvider: true,
+                employmentType: "FULL_TIME",
+              },
+              select: { id: true },
+            });
+            const orderIds = new Set(order);
+            if (
+              orderIds.size !== order.length ||
+              full.length !== order.length ||
+              full.some((member) => !orderIds.has(member.id))
+            )
+              throw new ConflictException({
+                code: "FULL_TIME_ORDER_ROSTER_CHANGED",
+                messageZh: "全职名单已变化，请重新打开每周排工后保存",
+              });
+          }
+          const fullTimeOrderOverride = order ?? Prisma.DbNull;
+          await transaction.dailyBoard.upsert({
+            where: {
+              storeId_businessDate: { storeId, businessDate: dateAtUtc(input.businessDate) },
+            },
+            create: {
+              storeId,
+              businessDate: dateAtUtc(input.businessDate),
+              fullTimeOrderOverride,
+              rankingPending: true,
+            },
+            update: { fullTimeOrderOverride, rankingPending: true, version: { increment: 1 } },
+          });
+        }
+        const effectiveFrom = today;
+        const schedule = Object.fromEntries(
+          weeklyDays.map((day) => [day, [...new Set(input.schedule[day])]]),
+        );
+        const changed = await transaction.store.updateMany({
+          where: { id: storeId, version: input.version, status: "ACTIVE", deletedAt: null },
+          data: {
+            weeklyDispatchJson: schedule,
+            weeklyDispatchEffectiveFrom: dateAtUtc(effectiveFrom),
+            version: { increment: 1 },
+          },
+        });
+        if (changed.count !== 1)
+          throw new ConflictException({
+            code: "STORE_VERSION_CONFLICT",
+            messageZh: "店铺设置已经变化，请刷新后重试",
+          });
+        const updated = await transaction.store.findUniqueOrThrow({ where: { id: storeId } });
+        await transaction.auditLog.create({
+          data: {
+            storeId,
+            actorUserId: actor.id,
+            actorMembershipId: manager.id,
+            source: "api",
+            action: "board.weekly_dispatch_updated",
+            entityType: "store",
+            entityId: storeId,
+            beforeJson: {
+              schedule: store.weeklyDispatchJson ?? weeklyDispatchFromJson(null),
+              effectiveFrom: store.weeklyDispatchEffectiveFrom?.toISOString().slice(0, 10) ?? null,
+            },
+            afterJson: {
+              schedule,
+              effectiveFrom,
+              version: updated.version,
+              ...(input.businessDate
+                ? { businessDate: input.businessDate, fullTimeOrder: input.fullTimeOrder }
+                : {}),
+            },
+            requestId,
+          },
+        });
+        await transaction.domainOutbox.create({
+          data: {
+            storeId,
+            topic: "board.weekly_dispatch_updated",
+            aggregateType: "store",
+            aggregateId: storeId,
+            payloadJson: { version: updated.version, effectiveFrom },
+          },
+        });
+        return { effectiveFrom, schedule };
+      },
+    );
   }
 
   async applyWeeklyDispatch(actor: User, storeId: string, businessDate: string, requestId: string) {
     const membership = await this.access.requireActiveMembership(actor.id, storeId);
     const store = await findBoardStore(this.prisma, storeId);
-    const currentDate = businessDateFor({ startAt: deviceNow(), timezone: deviceTimezone(store.timezone) });
+    const currentDate = businessDateFor({
+      startAt: deviceNow(),
+      timezone: deviceTimezone(store.timezone),
+    });
     if (businessDate < currentDate) {
       return { applied: false };
     }
-    if (membership.role === "EMPLOYEE" && businessDate > currentDate) throw new ForbiddenException({ code: "WEEKLY_DISPATCH_FUTURE_APPLY_FORBIDDEN", messageZh: "员工不能初始化未来营业日" });
-    return this.prisma.$transaction(async transaction => {
+    if (membership.role === "EMPLOYEE" && businessDate > currentDate)
+      throw new ForbiddenException({
+        code: "WEEKLY_DISPATCH_FUTURE_APPLY_FORBIDDEN",
+        messageZh: "员工不能初始化未来营业日",
+      });
+    return this.prisma.$transaction(async (transaction) => {
       await lockBusinessDay(transaction, storeId, businessDate);
       await transaction.$queryRaw`SELECT id FROM stores WHERE id = ${storeId}::uuid FOR SHARE`;
       const currentStore = await findBoardStore(transaction, storeId);
       const { rankingReady: _rankingReady, ...result } = await this.prepareWeeklyDispatch(
-        transaction, currentStore, businessDate, currentDate, { userId: actor.id, membershipId: membership.id }, requestId,
+        transaction,
+        currentStore,
+        businessDate,
+        currentDate,
+        { userId: actor.id, membershipId: membership.id },
+        requestId,
       );
       return result;
     });
@@ -150,20 +311,17 @@ export class BoardsService {
     return this.queries.getBoard(actor, storeId, businessDate);
   }
 
-  getCashBalanceWorkRecords(actor: User, storeId: string, businessDate: string, membershipId: string) {
+  getCashBalanceWorkRecords(
+    actor: User,
+    storeId: string,
+    businessDate: string,
+    membershipId: string,
+  ) {
     return this.queries.getCashBalanceWorkRecords(actor, storeId, businessDate, membershipId);
   }
 
-  async clockIn(
-    actor: User,
-    storeId: string,
-    idempotencyKey: string,
-    requestId: string,
-  ) {
-    const actorMembership = await this.access.requireActiveMembership(
-      actor.id,
-      storeId,
-    );
+  async clockIn(actor: User, storeId: string, idempotencyKey: string, requestId: string) {
+    const actorMembership = await this.access.requireActiveMembership(actor.id, storeId);
     if (!actorMembership.isServiceProvider) {
       throw new ConflictException({
         code: "SERVICE_PROVIDER_DISABLED",
@@ -286,10 +444,7 @@ export class BoardsService {
         },
       );
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      ) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         throw new ConflictException({
           code: "SHIFT_ALREADY_OPEN",
           messageZh: "你已经上班并加入今日表格，请刷新页面",
@@ -307,10 +462,7 @@ export class BoardsService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const actorMembership = await this.access.requireActiveMembership(
-      actor.id,
-      storeId,
-    );
+    const actorMembership = await this.access.requireActiveMembership(actor.id, storeId);
     return this.idempotency.execute(
       {
         storeId,
@@ -393,11 +545,7 @@ export class BoardsService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "MEMBERSHIP_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "MEMBERSHIP_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -470,11 +618,7 @@ export class BoardsService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "MEMBERSHIP_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "MEMBERSHIP_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -486,9 +630,12 @@ export class BoardsService {
       },
       async (transaction) => {
         const store = await findBoardStore(transaction, storeId);
-        const isPast = businessDate < businessDateFor({
-          startAt: deviceNow(), timezone: store.timezone,
-        });
+        const isPast =
+          businessDate <
+          businessDateFor({
+            startAt: deviceNow(),
+            timezone: store.timezone,
+          });
         // Historical attendance corrections leave records and closing snapshots intact.
         if (isPast) await lockBusinessDay(transaction, storeId, businessDate);
         else await this.assertDayOpen(transaction, storeId, businessDate);
@@ -506,17 +653,27 @@ export class BoardsService {
         // Historical rows remain restorable, including empty rows and shifts.
         // Only live service records require a current/future row to stay hidden.
         // Keep placeholders and deleted records intact when removing attendance.
-        const removed = !isPast && input.isHidden && await transaction.workRecord.count({
-          where: {
-            storeId,
-            employeeMembershipId: row.membershipId,
-            businessDate: dateAtUtc(businessDate),
-            deletedAt: null,
-            status: { not: "PLACEHOLDER" },
-          },
-        }) === 0;
-        const isFullTimeLeave = input.isHidden && !row.isHidden
-          && await this.qualifiesForFullTimeLeave(transaction, store, businessDate, row.membershipId);
+        const removed =
+          !isPast &&
+          input.isHidden &&
+          (await transaction.workRecord.count({
+            where: {
+              storeId,
+              employeeMembershipId: row.membershipId,
+              businessDate: dateAtUtc(businessDate),
+              deletedAt: null,
+              status: { not: "PLACEHOLDER" },
+            },
+          })) === 0;
+        const isFullTimeLeave =
+          input.isHidden &&
+          !row.isHidden &&
+          (await this.qualifiesForFullTimeLeave(
+            transaction,
+            store,
+            businessDate,
+            row.membershipId,
+          ));
         const changed = await transaction.dailyEmployeeRow.updateMany({
           where: { id: rowId, storeId, version: input.version },
           data: { isHidden: input.isHidden, version: { increment: 1 } },
@@ -530,7 +687,11 @@ export class BoardsService {
         let removedShiftCount = 0;
         if (removed) {
           const shifts = await transaction.shift.deleteMany({
-            where: { storeId, membershipId: row.membershipId, businessDate: dateAtUtc(businessDate) },
+            where: {
+              storeId,
+              membershipId: row.membershipId,
+              businessDate: dateAtUtc(businessDate),
+            },
           });
           removedShiftCount = shifts.count;
           await transaction.dailyEmployeeRow.delete({ where: { id: rowId } });
@@ -545,11 +706,19 @@ export class BoardsService {
             actorUserId: actor.id,
             actorMembershipId: manager.id,
             source: "api",
-            action: removed ? "board.row_removed" : input.isHidden ? "board.row_hidden" : "board.row_shown",
+            action: removed
+              ? "board.row_removed"
+              : input.isHidden
+                ? "board.row_hidden"
+                : "board.row_shown",
             entityType: "daily_employee_row",
             entityId: rowId,
             businessDate: dateAtUtc(businessDate),
-            beforeJson: { membershipId: row.membershipId, isHidden: row.isHidden, version: row.version },
+            beforeJson: {
+              membershipId: row.membershipId,
+              isHidden: row.isHidden,
+              version: row.version,
+            },
             afterJson: {
               removed,
               removedShiftCount,
@@ -575,11 +744,7 @@ export class BoardsService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "MEMBERSHIP_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "MEMBERSHIP_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -631,8 +796,14 @@ export class BoardsService {
             messageZh: "该员工今天已有打卡或记工，不能移除；可以改为隐藏",
           });
         }
-        const isFullTimeLeave = !row.isHidden
-          && await this.qualifiesForFullTimeLeave(transaction, store, businessDate, row.membershipId);
+        const isFullTimeLeave =
+          !row.isHidden &&
+          (await this.qualifiesForFullTimeLeave(
+            transaction,
+            store,
+            businessDate,
+            row.membershipId,
+          ));
         const board = await transaction.dailyBoard.findUniqueOrThrow({
           where: { id: row.boardId },
           include: {
@@ -670,7 +841,10 @@ export class BoardsService {
               membershipId: row.membershipId,
               version: row.version,
             },
-            afterJson: { boardVersion: updated.version, ...(isFullTimeLeave ? { isFullTimeLeave: true } : {}) },
+            afterJson: {
+              boardVersion: updated.version,
+              ...(isFullTimeLeave ? { isFullTimeLeave: true } : {}),
+            },
             requestId,
           },
         });
@@ -687,11 +861,7 @@ export class BoardsService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "MEMBERSHIP_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "MEMBERSHIP_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -781,17 +951,34 @@ export class BoardsService {
 
   private async qualifiesForFullTimeLeave(
     transaction: Prisma.TransactionClient,
-    store: Pick<Store, "id" | "timezone" | "businessCutoffLocal" | "weeklyDispatchJson" | "weeklyDispatchEffectiveFrom" | "automaticDispatchEnabled" | "dispatchRuleId">,
+    store: Pick<
+      Store,
+      | "id"
+      | "timezone"
+      | "businessCutoffLocal"
+      | "weeklyDispatchJson"
+      | "weeklyDispatchEffectiveFrom"
+      | "automaticDispatchEnabled"
+      | "dispatchRuleId"
+    >,
     businessDate: string,
     membershipId: string,
   ) {
     if (!usesFullTimeRotation(store)) return false;
     const today = businessDateFor({ startAt: deviceNow(), timezone: store.timezone });
-    if (businessDate < today || !scheduledMembershipIds(store, businessDate).includes(membershipId)) return false;
-    return !!await transaction.storeMembership.findFirst({
-      where: { id: membershipId, storeId: store.id, status: "ACTIVE", deletedAt: null, isServiceProvider: true, employmentType: "FULL_TIME" },
+    if (businessDate < today || !scheduledMembershipIds(store, businessDate).includes(membershipId))
+      return false;
+    return !!(await transaction.storeMembership.findFirst({
+      where: {
+        id: membershipId,
+        storeId: store.id,
+        status: "ACTIVE",
+        deletedAt: null,
+        isServiceProvider: true,
+        employmentType: "FULL_TIME",
+      },
       select: { id: true },
-    });
+    }));
   }
 
   private async assertDayOpen(

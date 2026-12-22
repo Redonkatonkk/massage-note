@@ -1,20 +1,37 @@
-import { financeAnalyticsQuerySchema, type FinanceAnalyticsQuery, type FinanceAnalyticsResponse } from "../../../packages/contracts/src/finance-analytics.ts";
+import {
+  financeAnalyticsQuerySchema,
+  type FinanceAnalyticsQuery,
+  type FinanceAnalyticsResponse,
+} from "../../../packages/contracts/src/finance-analytics.ts";
 import { shiftAnalyticsDate } from "../../../packages/domain/src/finance-analytics.ts";
 import { hasStoreCapability } from "../../../packages/domain/src/permission.ts";
 import { ApiHttpError, validate, type ApiContext } from "./api-http.mts";
 import {
-  aggregatedFinanceAnalytics, aggregatedFinanceTrends, aggregatedWeekdayRevenueComparison, timezoneSegments,
-  type TrendGroup, type TrendSaleGroup,
+  aggregatedFinanceAnalytics,
+  aggregatedFinanceTrends,
+  aggregatedWeekdayRevenueComparison,
+  timezoneSegments,
+  type TrendGroup,
+  type TrendSaleGroup,
 } from "./finance-query-analytics-values.mts";
-import { assertFinancePermission, financeReadScope, numberedStatement, storeToday } from "./finance-query-context.mts";
+import {
+  assertFinancePermission,
+  financeReadScope,
+  numberedStatement,
+  storeToday,
+} from "./finance-query-context.mts";
 import { confirmStoreScope, type StoreScope } from "./store-scope.mts";
 
 type Row = Record<string, unknown>;
-const cents = (row: Row, key: string) => row[key] == null ? 0n : BigInt(row[key] as string);
+const cents = (row: Row, key: string) => (row[key] == null ? 0n : BigInt(row[key] as string));
 const work = "w.store_id = ?1 AND w.status <> 'PLACEHOLDER' AND w.deleted_at IS NULL";
 
 function highlightSql(filter: FinanceAnalyticsQuery["highlightFilter"]) {
-  return filter === "ONLY_HIGHLIGHTED" ? " AND w.is_highlighted = 1" : filter === "EXCLUDE_HIGHLIGHTED" ? " AND w.is_highlighted = 0" : "";
+  return filter === "ONLY_HIGHLIGHTED"
+    ? " AND w.is_highlighted = 1"
+    : filter === "EXCLUDE_HIGHLIGHTED"
+      ? " AND w.is_highlighted = 0"
+      : "";
 }
 
 // Trend dates are the closed dates in the 60 days ending at the latest closing on or before ?3.
@@ -26,22 +43,48 @@ const trendDates = `trend AS (
 )`;
 
 /** Bounds read before the data batch: the earliest business dates and the record time zones to resolve hours. */
-function boundStatements(database: D1Database, scope: StoreScope, query: FinanceAnalyticsQuery, dateTo: string) {
-  const earliest = (table: string, condition: string) => `(SELECT MIN(business_date) FROM ${table} WHERE store_id = ?1 AND ${condition} AND business_date <= ?2)`;
+function boundStatements(
+  database: D1Database,
+  scope: StoreScope,
+  query: FinanceAnalyticsQuery,
+  dateTo: string,
+) {
+  const earliest = (table: string, condition: string) =>
+    `(SELECT MIN(business_date) FROM ${table} WHERE store_id = ?1 AND ${condition} AND business_date <= ?2)`;
   return [
     confirmStoreScope(database, scope),
-    numberedStatement(database, `SELECT ${earliest("work_records", "status <> 'PLACEHOLDER' AND deleted_at IS NULL")} AS records,
+    numberedStatement(
+      database,
+      `SELECT ${earliest("work_records", "status <> 'PLACEHOLDER' AND deleted_at IS NULL")} AS records,
       ${earliest("gift_card_sales", "deleted_at IS NULL")} AS sales, ${earliest("business_day_closings", "status = 'CLOSED'")} AS closings,
-      ${earliest("lost_customers", "deleted_at IS NULL")} AS lostCustomers`, [scope.storeId, dateTo]),
+      ${earliest("lost_customers", "deleted_at IS NULL")} AS lostCustomers`,
+      [scope.storeId, dateTo],
+    ),
     // Without an explicit start the range begins at the earliest business date, which covers every record.
-    numberedStatement(database, `SELECT w.store_timezone_snapshot AS timezone, MIN(w.start_at) AS first, MAX(w.start_at) AS last
+    numberedStatement(
+      database,
+      `SELECT w.store_timezone_snapshot AS timezone, MIN(w.start_at) AS first, MAX(w.start_at) AS last
       FROM work_records w WHERE ${work} AND w.business_date <= ?2 AND (?3 IS NULL OR w.business_date >= ?3)
-      GROUP BY w.store_timezone_snapshot`, [scope.storeId, dateTo, query.dateFrom ?? null]),
+      GROUP BY w.store_timezone_snapshot`,
+      [scope.storeId, dateTo, query.dateFrom ?? null],
+    ),
   ];
 }
 
-function dataStatements(database: D1Database, scope: StoreScope, query: FinanceAnalyticsQuery, range: { dateFrom: string; dateTo: string }, segments: string) {
-  const parameters = [scope.storeId, range.dateFrom, range.dateTo, shiftAnalyticsDate(range.dateFrom, -29), segments];
+function dataStatements(
+  database: D1Database,
+  scope: StoreScope,
+  query: FinanceAnalyticsQuery,
+  range: { dateFrom: string; dateTo: string },
+  segments: string,
+) {
+  const parameters = [
+    scope.storeId,
+    range.dateFrom,
+    range.dateTo,
+    shiftAnalyticsDate(range.dateFrom, -29),
+    segments,
+  ];
   const statement = (sql: string) => numberedStatement(database, sql, parameters);
   const highlight = highlightSql(query.highlightFilter);
   const cardAmount = "COALESCE(w.card_service_cents, 0) + COALESCE(w.card_tip_cents, 0)";
@@ -78,7 +121,9 @@ function dataStatements(database: D1Database, scope: StoreScope, query: FinanceA
       SELECT d AS businessDate, CAST(SUM(h) AS TEXT) AS highlighted, CAST(SUM(p) AS TEXT) AS plain, CAST(SUM(s) AS TEXT) AS sales,
         SUM(l) AS lost, MAX(c) AS closed, MAX(hours) AS hours, SUM(k) AS hourCount
       FROM entries GROUP BY d`),
-    statement(`SELECT COUNT(*) AS count FROM work_records w WHERE ${work} AND w.business_date BETWEEN ?2 AND ?3${highlight}`),
+    statement(
+      `SELECT COUNT(*) AS count FROM work_records w WHERE ${work} AND w.business_date BETWEEN ?2 AND ?3${highlight}`,
+    ),
     statement(`WITH ${trendDates}
       SELECT w.business_date AS businessDate, m.role, w.is_highlighted AS highlighted, COUNT(*) AS count,
         ${sum("discounted_fee_performance_cents", "discounted")}, ${sum("total_large_fee_wage_cents", "largeFee")},
@@ -87,78 +132,149 @@ function dataStatements(database: D1Database, scope: StoreScope, query: FinanceA
       FROM work_records w JOIN store_memberships m ON m.id = w.employee_membership_id
       WHERE ${work} AND w.business_date IN (SELECT d FROM trend)${highlight}
       GROUP BY w.business_date, m.role, w.is_highlighted`),
-    query.highlightFilter === "ONLY_HIGHLIGHTED" ? database.prepare("SELECT NULL AS none WHERE 0") : statement(`WITH ${trendDates}
+    query.highlightFilter === "ONLY_HIGHLIGHTED"
+      ? database.prepare("SELECT NULL AS none WHERE 0")
+      : statement(`WITH ${trendDates}
       SELECT business_date AS businessDate, CAST(SUM(amount_cents) AS TEXT) AS amount, CAST(SUM(cash_cents) AS TEXT) AS cash,
         CAST(SUM(card_cents) AS TEXT) AS card
       FROM gift_card_sales WHERE store_id = ?1 AND deleted_at IS NULL AND business_date IN (SELECT d FROM trend) GROUP BY business_date`),
   ];
 }
 
-const optionalCents = (row: Row, key: string) => row[key] == null ? null : BigInt(row[key] as string);
+const optionalCents = (row: Row, key: string) =>
+  row[key] == null ? null : BigInt(row[key] as string);
 
-function analyticsResponse(query: FinanceAnalyticsQuery, range: { dateFrom: string; dateTo: string }, daily: Row[], [, , trendRows, trendSaleRows]: D1Result<Row>[]): FinanceAnalyticsResponse {
+function analyticsResponse(
+  query: FinanceAnalyticsQuery,
+  range: { dateFrom: string; dateTo: string },
+  daily: Row[],
+  [, , trendRows, trendSaleRows]: D1Result<Row>[],
+): FinanceAnalyticsResponse {
   const { dateFrom, dateTo } = range;
   const inRange = (date: string) => date >= dateFrom && date <= dateTo;
   const highlightedOnly = query.highlightFilter === "ONLY_HIGHLIGHTED";
   const excludeHighlighted = query.highlightFilter === "EXCLUDE_HIGHLIGHTED";
-  const revenue = new Map<string, bigint>(), highlighted = new Map<string, bigint>(), nonHighlighted = new Map<string, bigint>();
-  const lostCustomers = new Map<string, number>(), hours = new Map<string, string>();
+  const revenue = new Map<string, bigint>(),
+    highlighted = new Map<string, bigint>(),
+    nonHighlighted = new Map<string, bigint>();
+  const lostCustomers = new Map<string, number>(),
+    hours = new Map<string, string>();
   const closedDates: string[] = [];
-  let hasData = false, hasComparisonData = false;
+  let hasData = false,
+    hasComparisonData = false;
   for (const row of daily) {
     const date = row.businessDate as string;
-    const highlightedRevenue = optionalCents(row, "highlighted"), plainRevenue = optionalCents(row, "plain"), sales = optionalCents(row, "sales");
+    const highlightedRevenue = optionalCents(row, "highlighted"),
+      plainRevenue = optionalCents(row, "plain"),
+      sales = optionalCents(row, "sales");
     if (row.closed) closedDates.push(date);
     if (row.lost != null) lostCustomers.set(date, Number(row.lost));
     if (row.hours != null) hours.set(date, row.hours as string);
     if (highlightedRevenue !== null) highlighted.set(date, highlightedRevenue);
-    if (plainRevenue !== null || sales !== null) nonHighlighted.set(date, (plainRevenue ?? 0n) + (sales ?? 0n));
-    const selectedRecords = highlightedOnly ? highlightedRevenue : excludeHighlighted ? plainRevenue
-      : highlightedRevenue === null && plainRevenue === null ? null : (highlightedRevenue ?? 0n) + (plainRevenue ?? 0n);
+    if (plainRevenue !== null || sales !== null)
+      nonHighlighted.set(date, (plainRevenue ?? 0n) + (sales ?? 0n));
+    const selectedRecords = highlightedOnly
+      ? highlightedRevenue
+      : excludeHighlighted
+        ? plainRevenue
+        : highlightedRevenue === null && plainRevenue === null
+          ? null
+          : (highlightedRevenue ?? 0n) + (plainRevenue ?? 0n);
     const selectedSales = highlightedOnly ? null : sales;
-    if (selectedRecords !== null || selectedSales !== null) revenue.set(date, (selectedRecords ?? 0n) + (selectedSales ?? 0n));
+    if (selectedRecords !== null || selectedSales !== null)
+      revenue.set(date, (selectedRecords ?? 0n) + (selectedSales ?? 0n));
     if (inRange(date)) {
-      hasData ||= selectedRecords !== null || selectedSales !== null || row.lost != null || Boolean(row.closed);
-      hasComparisonData ||= highlightedRevenue !== null || plainRevenue !== null || sales !== null || Boolean(row.closed);
+      hasData ||=
+        selectedRecords !== null ||
+        selectedSales !== null ||
+        row.lost != null ||
+        Boolean(row.closed);
+      hasComparisonData ||=
+        highlightedRevenue !== null ||
+        plainRevenue !== null ||
+        sales !== null ||
+        Boolean(row.closed);
     }
   }
-  const groups: TrendGroup[] = trendRows!.results.map(row => ({
-    businessDate: row.businessDate as string, role: row.role as string, isHighlighted: Boolean(row.highlighted), count: Number(row.count),
-    discountedFeePerformanceCents: cents(row, "discounted"), totalLargeFeeWageCents: cents(row, "largeFee"), giftCardServiceCents: cents(row, "giftService"),
-    cashTipCents: cents(row, "cashTip"), cardTipCents: cents(row, "cardTip"), giftCardTipCents: cents(row, "giftTip"),
-    cardAmountCents: cents(row, "cardAmount"), cardPaymentCount: Number(row.cardPayments),
+  const groups: TrendGroup[] = trendRows!.results.map((row) => ({
+    businessDate: row.businessDate as string,
+    role: row.role as string,
+    isHighlighted: Boolean(row.highlighted),
+    count: Number(row.count),
+    discountedFeePerformanceCents: cents(row, "discounted"),
+    totalLargeFeeWageCents: cents(row, "largeFee"),
+    giftCardServiceCents: cents(row, "giftService"),
+    cashTipCents: cents(row, "cashTip"),
+    cardTipCents: cents(row, "cardTip"),
+    giftCardTipCents: cents(row, "giftTip"),
+    cardAmountCents: cents(row, "cardAmount"),
+    cardPaymentCount: Number(row.cardPayments),
   }));
-  const trendSales: TrendSaleGroup[] = trendSaleRows!.results.map(row => ({ businessDate: row.businessDate as string,
-    amountCents: cents(row, "amount"), cashCents: cents(row, "cash"), cardCents: cents(row, "card") }));
+  const trendSales: TrendSaleGroup[] = trendSaleRows!.results.map((row) => ({
+    businessDate: row.businessDate as string,
+    amountCents: cents(row, "amount"),
+    cashCents: cents(row, "cash"),
+    cardCents: cents(row, "card"),
+  }));
   return {
-    ...aggregatedFinanceAnalytics({ dateFrom, dateTo, revenue, closedDates, lostCustomers, hasData, hours }),
+    ...aggregatedFinanceAnalytics({
+      dateFrom,
+      dateTo,
+      revenue,
+      closedDates,
+      lostCustomers,
+      hasData,
+      hours,
+    }),
     trends: aggregatedFinanceTrends({ dateTo, closedDates, groups, sales: trendSales }),
-    weekdayComparison: aggregatedWeekdayRevenueComparison({ dateFrom, dateTo, highlighted, nonHighlighted, closedDates, hasData: hasComparisonData }),
+    weekdayComparison: aggregatedWeekdayRevenueComparison({
+      dateFrom,
+      dateTo,
+      highlighted,
+      nonHighlighted,
+      closedDates,
+      hasData: hasComparisonData,
+    }),
   };
 }
 
 /** `FinanceAnalyticsService.analytics`: store-wide, closed-day analytics for managers. */
-export async function financeAnalyticsResult(context: ApiContext): Promise<FinanceAnalyticsResponse> {
-  const { scope, query } = await financeReadScope(context, input => validate(financeAnalyticsQuerySchema.safeParse(input)));
-  if (!hasStoreCapability(scope.role, "FINANCE_READ_STORE")) throw new ApiHttpError(403, "HTTP_403", "你没有执行此操作的权限");
+export async function financeAnalyticsResult(
+  context: ApiContext,
+): Promise<FinanceAnalyticsResponse> {
+  const { scope, query } = await financeReadScope(context, (input) =>
+    validate(financeAnalyticsQuerySchema.safeParse(input)),
+  );
+  if (!hasStoreCapability(scope.role, "FINANCE_READ_STORE"))
+    throw new ApiHttpError(403, "HTTP_403", "你没有执行此操作的权限");
   const today = storeToday(context, scope);
   const dateTo = query.dateTo ?? today;
   const { database } = context;
   // A record written between the two batches may use a time zone the first batch did not see; read again then.
   for (let attempt = 1; ; attempt++) {
-    const [permission, bounds, zones] = await database.batch<Row>(boundStatements(database, scope, query, dateTo));
+    const [permission, bounds, zones] = await database.batch<Row>(
+      boundStatements(database, scope, query, dateTo),
+    );
     assertFinancePermission(permission);
     const earliest = bounds!.results[0] ?? {};
-    const starts = ["records", "sales", "closings", "lostCustomers"].flatMap(key => typeof earliest[key] === "string" ? [earliest[key]] : []).sort();
+    const starts = ["records", "sales", "closings", "lostCustomers"]
+      .flatMap((key) => (typeof earliest[key] === "string" ? [earliest[key]] : []))
+      .sort();
     const dateFrom = query.dateFrom ?? starts[0] ?? dateTo;
-    if (dateFrom > dateTo || dateTo > today) throw new ApiHttpError(400, "HTTP_400", "请求内容不正确，请检查后重试");
-    const segments = zones!.results.flatMap(row => timezoneSegments(row.timezone as string, row.first as string, row.last as string));
+    if (dateFrom > dateTo || dateTo > today)
+      throw new ApiHttpError(400, "HTTP_400", "请求内容不正确，请检查后重试");
+    const segments = zones!.results.flatMap((row) =>
+      timezoneSegments(row.timezone as string, row.first as string, row.last as string),
+    );
     const range = { dateFrom, dateTo };
-    const [access, ...results] = await database.batch<Row>(dataStatements(database, scope, query, range, JSON.stringify(segments)));
+    const [access, ...results] = await database.batch<Row>(
+      dataStatements(database, scope, query, range, JSON.stringify(segments)),
+    );
     assertFinancePermission(access);
     const daily = results[0]!.results;
     const counted = daily.reduce((sum, row) => sum + Number(row.hourCount ?? 0), 0);
-    if (counted === Number(results[1]!.results[0]?.count ?? 0)) return analyticsResponse(query, range, daily, results);
+    if (counted === Number(results[1]!.results[0]?.count ?? 0))
+      return analyticsResponse(query, range, daily, results);
     if (attempt === 3) throw new Error("Finance analytics hours changed during the read");
   }
 }

@@ -38,40 +38,119 @@ const firstHandoff = "2026-09-29";
 const later = "2026-10-11";
 const nextMonth = "2026-11-01";
 
-async function record(date: string, employeeMembershipId = employee, hour = "16", confirmed = true) {
-  const saved = await work.create(owner, storeId, {
-    employeeMembershipId, serviceItemId, startAt: `${date}T${hour}:00:00Z`,
-  }, randomUUID(), randomUUID());
-  return confirmed ? work.confirmPayment(owner, storeId, saved.id, {
-    version: saved.version, cashServiceCents: 4000, cardServiceCents: 6000,
-    cashTipCents: 1000, cardTipCents: 2000, giftCardTipCents: 300, giftCardSerialNumber: "SNAPSHOT-TEST",
-  }, randomUUID(), randomUUID()) : saved;
+async function record(
+  date: string,
+  employeeMembershipId = employee,
+  hour = "16",
+  confirmed = true,
+) {
+  const saved = await work.create(
+    owner,
+    storeId,
+    {
+      employeeMembershipId,
+      serviceItemId,
+      startAt: `${date}T${hour}:00:00Z`,
+    },
+    randomUUID(),
+    randomUUID(),
+  );
+  return confirmed
+    ? work.confirmPayment(
+        owner,
+        storeId,
+        saved.id,
+        {
+          version: saved.version,
+          cashServiceCents: 4000,
+          cardServiceCents: 6000,
+          cashTipCents: 1000,
+          cardTipCents: 2000,
+          giftCardTipCents: 300,
+          giftCardSerialNumber: "SNAPSHOT-TEST",
+        },
+        randomUUID(),
+        randomUUID(),
+      )
+    : saved;
 }
 
 describe.skipIf(!enabled).sequential("Employee daily snapshot and text delivery", () => {
   let priorRecordId: string;
 
   beforeAll(async () => {
-    await prisma.user.create({ data: { id: owner.id, firebaseUid: `snapshot-${owner.id}`, phoneE164: `+1646${randomInt(10000000, 99999999)}` } });
-    await prisma.store.create({ data: {
-      id: storeId, name: "Snapshot test store", storeCode: String(randomInt(0, 1000000)).padStart(6, "0"),
-      timezone: "America/New_York", businessCutoffLocal: "22:00", globalCommissionBps: 6000, status: "ACTIVE",
-    } });
-    await prisma.storeMembership.createMany({ data: [
-      { id: ownerMembership, storeId, userId: owner.id, role: "OWNER", displayName: "Owner", displayNameNormalized: "owner" },
-      { id: employee, storeId, role: "EMPLOYEE", displayName: "Lily\u2028Test", displayNameNormalized: "lily test", closingDeliveryEnabled: true, closingDeliveryPhoneE164: phone },
-      { id: other, storeId, role: "EMPLOYEE", displayName: "Other Employee", displayNameNormalized: "other employee" },
-    ] });
-    await prisma.store.update({ where: { id: storeId }, data: { ownerMembershipId: ownerMembership } });
-    await prisma.serviceItem.create({ data: {
-      id: serviceItemId, storeId, fullName: "Body massage", shortName: "Body", durationMinutes: 60,
-      priceCents: 10000n, position: 0, priceOptions: { create: { durationMinutes: 60, priceCents: 10000n, position: 0 } },
-    } });
+    await prisma.user.create({
+      data: {
+        id: owner.id,
+        firebaseUid: `snapshot-${owner.id}`,
+        phoneE164: `+1646${randomInt(10000000, 99999999)}`,
+      },
+    });
+    await prisma.store.create({
+      data: {
+        id: storeId,
+        name: "Snapshot test store",
+        storeCode: String(randomInt(0, 1000000)).padStart(6, "0"),
+        timezone: "America/New_York",
+        businessCutoffLocal: "22:00",
+        globalCommissionBps: 6000,
+        status: "ACTIVE",
+      },
+    });
+    await prisma.storeMembership.createMany({
+      data: [
+        {
+          id: ownerMembership,
+          storeId,
+          userId: owner.id,
+          role: "OWNER",
+          displayName: "Owner",
+          displayNameNormalized: "owner",
+        },
+        {
+          id: employee,
+          storeId,
+          role: "EMPLOYEE",
+          displayName: "Lily\u2028Test",
+          displayNameNormalized: "lily test",
+          closingDeliveryEnabled: true,
+          closingDeliveryPhoneE164: phone,
+        },
+        {
+          id: other,
+          storeId,
+          role: "EMPLOYEE",
+          displayName: "Other Employee",
+          displayNameNormalized: "other employee",
+        },
+      ],
+    });
+    await prisma.store.update({
+      where: { id: storeId },
+      data: { ownerMembershipId: ownerMembership },
+    });
+    await prisma.serviceItem.create({
+      data: {
+        id: serviceItemId,
+        storeId,
+        fullName: "Body massage",
+        shortName: "Body",
+        durationMinutes: 60,
+        priceCents: 10000n,
+        position: 0,
+        priceOptions: { create: { durationMinutes: 60, priceCents: 10000n, position: 0 } },
+      },
+    });
     const handoff = await record(firstHandoff, other);
-    await prisma.workRecord.update({ where: { id: handoff.id }, data: {
-      handoffRecipientMembershipId: employee, handoffAmountCents: 500n, handoffPaidBusinessDate: dateAtUtc(firstHandoff),
-      handoffFromDrawer: true,
-    } });
+    await prisma.workRecord.update({
+      where: { id: handoff.id },
+      data: {
+        handoffRecipientMembershipId: employee,
+        handoffAmountCents: 500n,
+        handoffPaidBusinessDate: dateAtUtc(firstHandoff),
+        handoffFromDrawer: true,
+      },
+    });
     await record(first);
     priorRecordId = (await record(prior)).id;
     await record("2026-10-03", other);
@@ -105,44 +184,104 @@ describe.skipIf(!enabled).sequential("Employee daily snapshot and text delivery"
   it("creates one grant for the queued text and scopes snapshot history, calendar and receipts", async () => {
     vi.stubEnv("WEB_ORIGIN", "https://snapshot.example.test");
     try {
-      await cash.settle(owner, storeId, prior, employee, { version: 0 }, randomUUID(), randomUUID());
-      await closings.close(owner, storeId, prior, { force: false }, randomUUID(), randomUUID(), true);
+      await cash.settle(
+        owner,
+        storeId,
+        prior,
+        employee,
+        { version: 0 },
+        randomUUID(),
+        randomUUID(),
+      );
+      await closings.close(
+        owner,
+        storeId,
+        prior,
+        { force: false },
+        randomUUID(),
+        randomUUID(),
+        true,
+      );
       // Keep only the requested anchor queued, while preserving a closed historical day.
-      await prisma.employeeClosingDelivery.updateMany({ where: { storeId }, data: { status: "CANCELLED" } });
-      await closings.close(owner, storeId, anchor, { force: true, forceReason: "Pending sample record" }, randomUUID(), randomUUID());
+      await prisma.employeeClosingDelivery.updateMany({
+        where: { storeId },
+        data: { status: "CANCELLED" },
+      });
+      await closings.close(
+        owner,
+        storeId,
+        anchor,
+        { force: true, forceReason: "Pending sample record" },
+        randomUUID(),
+        randomUUID(),
+      );
       const agent = await deliveries.rotateAgentCredential(owner, storeId, randomUUID());
       const agentAuthorization = `Bearer ${agent.token}`;
       await expect(deliveries.claim(agentAuthorization)).resolves.toBeNull();
       const claim = await deliveries.claim(agentAuthorization, CLOSING_DELIVERY_TEXT_PROTOCOL);
       expect(claim).toMatchObject({ deliveryMode: "TEXT", phoneE164: phone });
-      await expect(deliveries.prepareText(agentAuthorization, claim!.id, randomUUID())).rejects.toThrow(ForbiddenException);
+      await expect(
+        deliveries.prepareText(agentAuthorization, claim!.id, randomUUID()),
+      ).rejects.toThrow(ForbiddenException);
 
       const beforeIssue = Date.now();
-      const prepared = await deliveries.prepareText(agentAuthorization, claim!.id, claim!.leaseToken);
+      const prepared = await deliveries.prepareText(
+        agentAuthorization,
+        claim!.id,
+        claim!.leaseToken,
+      );
       if (!prepared.authorized) throw new Error("Text preparation was refused");
       const line = prepared.text.split("\n");
       expect(line).toEqual([
-        "名字：Lily Test", "日期：2026-10-10", "今日总收入：$93.00",
-        expect.stringMatching(/^详情页面：https:\/\/snapshot\.example\.test\/share\/daily-snapshot#[A-Za-z0-9_-]{43}$/),
+        "名字：Lily Test",
+        "日期：2026-10-10",
+        "今日总收入：$93.00",
+        expect.stringMatching(
+          /^详情页面：https:\/\/snapshot\.example\.test\/share\/daily-snapshot#[A-Za-z0-9_-]{43}$/,
+        ),
       ]);
       const token = line[3]!.split("#")[1]!;
       const accessHeader = `Bearer ${token}`;
-      const grant = await prisma.employeeDailySnapshotShare.findUniqueOrThrow({ where: { deliveryId: claim!.id } });
+      const grant = await prisma.employeeDailySnapshotShare.findUniqueOrThrow({
+        where: { deliveryId: claim!.id },
+      });
       expect(grant.tokenHash).toBe(createHash("sha256").update(token).digest("hex"));
       expect(grant.expiresAt.getTime()).toBeGreaterThanOrEqual(beforeIssue + DAILY_SNAPSHOT_TTL_MS);
       expect(grant.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + DAILY_SNAPSHOT_TTL_MS);
-      const repeated = await deliveries.prepareText(agentAuthorization, claim!.id, claim!.leaseToken);
+      const repeated = await deliveries.prepareText(
+        agentAuthorization,
+        claim!.id,
+        claim!.leaseToken,
+      );
       expect(repeated).toEqual(prepared);
-      expect(await prisma.employeeDailySnapshotShare.findUnique({ where: { deliveryId: claim!.id } })).toEqual(grant);
+      expect(
+        await prisma.employeeDailySnapshotShare.findUnique({ where: { deliveryId: claim!.id } }),
+      ).toEqual(grant);
 
       const initial = await shares.read(accessHeader, undefined);
       const today = businessDateFor({ startAt: new Date(), timezone: "America/New_York" });
       expect(initial).toMatchObject({
-        snapshot: { businessDate: anchor, isClosed: true, employee: { confirmedIncomeCents: 9300 } },
-        minDate: firstHandoff, maxDate: today, locale: "zh_CN", expiresAt: grant.expiresAt.toISOString(),
-        monthToDate: { dateFrom: "2026-10-01", dateTo: anchor, cashIncomeCents: 6800, nonCashIncomeCents: 11800, totalIncomeCents: 18600 },
+        snapshot: {
+          businessDate: anchor,
+          isClosed: true,
+          employee: { confirmedIncomeCents: 9300 },
+        },
+        minDate: firstHandoff,
+        maxDate: today,
+        locale: "zh_CN",
+        expiresAt: grant.expiresAt.toISOString(),
+        monthToDate: {
+          dateFrom: "2026-10-01",
+          dateTo: anchor,
+          cashIncomeCents: 6800,
+          nonCashIncomeCents: 11800,
+          totalIncomeCents: 18600,
+        },
       });
-      expect(initial.snapshot.records.map(row => row.status)).toEqual(["CONFIRMED", "PENDING_PAYMENT"]);
+      expect(initial.snapshot.records.map((row) => row.status)).toEqual([
+        "CONFIRMED",
+        "PENDING_PAYMENT",
+      ]);
       expect(initial.snapshot).not.toHaveProperty("storeId");
       expect(initial.snapshot).not.toHaveProperty("activeClosing");
       expect(initial.snapshot.employee).not.toHaveProperty("membershipId");
@@ -151,69 +290,129 @@ describe.skipIf(!enabled).sequential("Employee daily snapshot and text delivery"
       expect(JSON.stringify(initial)).not.toContain(token);
       expect(JSON.stringify(initial)).not.toContain(phone);
 
-      const earlier = await deviceTimeContext.run({ now: new Date(0), timezone: "UTC" }, () => shares.read(accessHeader, prior));
-      expect(earlier.monthToDate).toMatchObject({ dateFrom: "2026-10-01", dateTo: prior, totalIncomeCents: 9300 });
+      const earlier = await deviceTimeContext.run({ now: new Date(0), timezone: "UTC" }, () =>
+        shares.read(accessHeader, prior),
+      );
+      expect(earlier.monthToDate).toMatchObject({
+        dateFrom: "2026-10-01",
+        dateTo: prior,
+        totalIncomeCents: 9300,
+      });
       expect(earlier.snapshot.records).toHaveLength(1);
       const empty = await shares.read(accessHeader, "2026-10-03");
       expect(empty.snapshot.records).toEqual([]);
       expect(empty.monthToDate.totalIncomeCents).toBe(9300);
       expect(await shares.read(accessHeader, firstHandoff)).toMatchObject({
-        snapshot: { records: [], employee: { confirmedIncomeCents: 500 }, handoffEarnings: [{ amountCents: 500 }] },
+        snapshot: {
+          records: [],
+          employee: { confirmedIncomeCents: 500 },
+          handoffEarnings: [{ amountCents: 500 }],
+        },
       });
-      expect((await shares.read(accessHeader, first)).monthToDate).toMatchObject({ dateFrom: "2026-09-01", totalIncomeCents: 9800 });
+      expect((await shares.read(accessHeader, first)).monthToDate).toMatchObject({
+        dateFrom: "2026-09-01",
+        totalIncomeCents: 9800,
+      });
 
       // Records added after issuing the SMS are available through the same token.
       await record(later);
       await record(later, other);
       await record("2026-10-12", other);
       await record(nextMonth);
-      await cash.settle(owner, storeId, nextMonth, employee, { version: 0 }, randomUUID(), randomUUID());
+      await cash.settle(
+        owner,
+        storeId,
+        nextMonth,
+        employee,
+        { version: 0 },
+        randomUUID(),
+        randomUUID(),
+      );
       await closings.close(owner, storeId, nextMonth, { force: false }, randomUUID(), randomUUID());
       const laterDay = await shares.read(accessHeader, later);
       expect(laterDay).toMatchObject({
-        snapshot: { businessDate: later, isClosed: false, employee: { confirmedIncomeCents: 9300 } },
+        snapshot: {
+          businessDate: later,
+          isClosed: false,
+          employee: { confirmedIncomeCents: 9300 },
+        },
         monthToDate: { dateTo: later, totalIncomeCents: 27900 },
       });
       expect(laterDay.snapshot.records).toHaveLength(1);
       expect(await shares.read(accessHeader, nextMonth)).toMatchObject({
-        snapshot: { businessDate: nextMonth, isClosed: true, employee: { confirmedIncomeCents: 9300 } },
+        snapshot: {
+          businessDate: nextMonth,
+          isClosed: true,
+          employee: { confirmedIncomeCents: 9300 },
+        },
         monthToDate: { dateFrom: nextMonth, dateTo: nextMonth, totalIncomeCents: 9300 },
       });
       await expect(shares.calendar(accessHeader, "2026-10")).resolves.toEqual({
         dates: ["2026-10-04", later],
-        closedDates: [{ date: prior, revenueCents: 9300 }, { date: anchor, revenueCents: 9300 }],
+        closedDates: [
+          { date: prior, revenueCents: 9300 },
+          { date: anchor, revenueCents: 9300 },
+        ],
       });
       await expect(shares.calendar(accessHeader, "2026-11")).resolves.toEqual({
-        dates: [], closedDates: [{ date: nextMonth, revenueCents: 9300 }],
+        dates: [],
+        closedDates: [{ date: nextMonth, revenueCents: 9300 }],
       });
       const future = dateAtUtc(today);
       future.setUTCDate(future.getUTCDate() + 1);
-      await expect(shares.read(accessHeader, future.toISOString().slice(0, 10))).rejects.toThrow(NotFoundException);
+      await expect(shares.read(accessHeader, future.toISOString().slice(0, 10))).rejects.toThrow(
+        NotFoundException,
+      );
       future.setUTCMonth(future.getUTCMonth() + 1, 1);
-      await expect(shares.calendar(accessHeader, future.toISOString().slice(0, 7))).rejects.toThrow(NotFoundException);
+      await expect(shares.calendar(accessHeader, future.toISOString().slice(0, 7))).rejects.toThrow(
+        NotFoundException,
+      );
       await expect(shares.read(accessHeader, "2026-09-28")).rejects.toThrow(NotFoundException);
       await expect(shares.read(token, undefined)).rejects.toThrow(NotFoundException);
-      await expect(shares.read(`Bearer ${"A".repeat(43)}`, undefined)).rejects.toThrow(NotFoundException);
+      await expect(shares.read(`Bearer ${"A".repeat(43)}`, undefined)).rejects.toThrow(
+        NotFoundException,
+      );
 
-      await prisma.workRecord.update({ where: { id: priorRecordId }, data: { deletedAt: new Date() } });
+      await prisma.workRecord.update({
+        where: { id: priorRecordId },
+        data: { deletedAt: new Date() },
+      });
       expect(await shares.read(accessHeader, undefined)).toEqual(initial);
       expect((await shares.read(accessHeader, prior)).monthToDate.totalIncomeCents).toBe(0);
       await deliveries.complete(agentAuthorization, claim!.id, claim!.leaseToken, {
-        messageGuid: "test-guid", state: "SENT", errorCode: 0, service: "SMS",
+        messageGuid: "test-guid",
+        state: "SENT",
+        errorCode: 0,
+        service: "SMS",
       });
       const receipts = await deliveries.receiptCandidates(agentAuthorization);
       expect(receipts).toContainEqual({
-        id: claim!.id, attemptCount: 1, recipientPhoneE164: phone, deliveryMode: "TEXT", deliveryMessageGuid: "test-guid",
+        id: claim!.id,
+        attemptCount: 1,
+        recipientPhoneE164: phone,
+        deliveryMode: "TEXT",
+        deliveryMessageGuid: "test-guid",
       });
       expect(JSON.stringify(receipts)).not.toContain(token);
 
-      await prisma.storeMembership.update({ where: { id: employee }, data: { closingDeliveryPhoneE164: "+12025550102" } });
+      await prisma.storeMembership.update({
+        where: { id: employee },
+        data: { closingDeliveryPhoneE164: "+12025550102" },
+      });
       await expect(shares.read(accessHeader, undefined)).rejects.toThrow(NotFoundException);
-      await prisma.storeMembership.update({ where: { id: employee }, data: { closingDeliveryPhoneE164: phone, closingDeliveryEnabled: false } });
+      await prisma.storeMembership.update({
+        where: { id: employee },
+        data: { closingDeliveryPhoneE164: phone, closingDeliveryEnabled: false },
+      });
       await expect(shares.calendar(accessHeader, "2026-10")).rejects.toThrow(NotFoundException);
-      await prisma.storeMembership.update({ where: { id: employee }, data: { closingDeliveryEnabled: true } });
+      await prisma.storeMembership.update({
+        where: { id: employee },
+        data: { closingDeliveryEnabled: true },
+      });
       await prisma.employeeDailySnapshotShare.delete({ where: { deliveryId: claim!.id } });
-      await prisma.employeeDailySnapshotShare.create({ data: { ...grant, expiresAt: new Date(0), monthToDateJson: initial.monthToDate } });
+      await prisma.employeeDailySnapshotShare.create({
+        data: { ...grant, expiresAt: new Date(0), monthToDateJson: initial.monthToDate },
+      });
       await expect(shares.read(accessHeader, undefined)).rejects.toThrow(NotFoundException);
     } finally {
       vi.unstubAllEnvs();

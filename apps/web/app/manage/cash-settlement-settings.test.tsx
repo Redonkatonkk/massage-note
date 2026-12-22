@@ -9,40 +9,106 @@ import { translateText } from "../../lib/i18n";
 import { cashSettlementDraft, cashSettlementPayload } from "./cash-settlement-settings";
 import { StorePanel } from "./manage-page-client";
 
-vi.mock("../../lib/api", () => ({ apiRequest: vi.fn(), errorMessage: (error: Error) => error.message }));
+vi.mock("../../lib/api", () => ({
+  apiRequest: vi.fn(),
+  errorMessage: (error: Error) => error.message,
+}));
 vi.mock("../decision-dialog", () => ({ useDecision: () => ({}) }));
-const store: StoreDetails = { id: "store", storeCode: "123456", name: "Test store", timezone: "America/New_York", businessCutoffLocal: "22:00", status: "ACTIVE", version: 3,
-  globalCommissionBps: 6000, mondayThursdayAutoDiscountEnabled: false, mondayThursdayAutoDiscountThresholdCents: 0, mondayThursdayAutoDiscountAmountCents: 0,
-  giftCardAutoDiscountEnabled: false, giftCardAutoDiscountThresholdCents: 0, giftCardAutoDiscountBps: 0, closingDefaultLocale: "zh_CN", automaticDispatchEnabled: false, excludeHighlightedFromDispatch: false, dispatchRuleId: null, availableDispatchRules: [fullTimePartTimeDispatchRule],
-  ownerMembershipId: "owner", ownerMembership: { id: "owner", displayName: "Owner", userId: "owner" },
-  cashSettlementEnabled: false, cashSettlementCycle: "WEEKLY", cashResetWeekday: 1, cashResetMonthDay: 1, cashResetAmountCents: 0 };
+const store: StoreDetails = {
+  id: "store",
+  storeCode: "123456",
+  name: "Test store",
+  timezone: "America/New_York",
+  businessCutoffLocal: "22:00",
+  status: "ACTIVE",
+  version: 3,
+  globalCommissionBps: 6000,
+  mondayThursdayAutoDiscountEnabled: false,
+  mondayThursdayAutoDiscountThresholdCents: 0,
+  mondayThursdayAutoDiscountAmountCents: 0,
+  giftCardAutoDiscountEnabled: false,
+  giftCardAutoDiscountThresholdCents: 0,
+  giftCardAutoDiscountBps: 0,
+  closingDefaultLocale: "zh_CN",
+  automaticDispatchEnabled: false,
+  excludeHighlightedFromDispatch: false,
+  dispatchRuleId: null,
+  availableDispatchRules: [fullTimePartTimeDispatchRule],
+  ownerMembershipId: "owner",
+  ownerMembership: { id: "owner", displayName: "Owner", userId: "owner" },
+  cashSettlementEnabled: false,
+  cashSettlementCycle: "WEEKLY",
+  cashResetWeekday: 1,
+  cashResetMonthDay: 1,
+  cashResetAmountCents: 0,
+};
 let root: Root, container: HTMLDivElement;
 const reload = vi.fn(async () => {});
 const request = vi.mocked(apiRequest);
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  request.mockReset().mockResolvedValue(null); reload.mockClear();
-  container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+  request.mockReset().mockResolvedValue(null);
+  reload.mockClear();
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+});
 async function mount(role: "OWNER" | "EMPLOYEE" = "OWNER", busy = false, details = store) {
-  await act(async () => root.render(<StorePanel store={details} timezones={["UTC", "America/New_York", "America/Los_Angeles"]} membership={{ id: "owner", role, displayName: "Owner", isServiceProvider: false, store: details }} members={[]} busy={busy} run={async action => action()} reload={reload} />));
+  await act(async () =>
+    root.render(
+      <StorePanel
+        store={details}
+        timezones={["UTC", "America/New_York", "America/Los_Angeles"]}
+        membership={{
+          id: "owner",
+          role,
+          displayName: "Owner",
+          isServiceProvider: false,
+          store: details,
+        }}
+        members={[]}
+        busy={busy}
+        run={async (action) => action()}
+        reload={reload}
+      />,
+    ),
+  );
 }
 const group = () => container.querySelector('[aria-label="店内现金余额"]')!;
 async function select(index: number, value: string) {
-  await act(async () => { const field = group().querySelectorAll("select")[index]!; field.value = value; field.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(async () => {
+    const field = group().querySelectorAll("select")[index]!;
+    field.value = value;
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  });
 }
-async function enable() { await act(async () => group().querySelector<HTMLInputElement>('input[type="checkbox"]')!.click()); }
+async function enable() {
+  await act(async () => group().querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+}
 
 it("saves the highlighted rotation default independently of daily opening order", async () => {
   await mount("OWNER", false, { ...store, availableDispatchRules: [] });
   const toggle = checkbox("高亮记工默认不算排工");
   expect(toggle.checked).toBe(false);
   await act(async () => toggle.click());
-  await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
-  expect(request).toHaveBeenCalledWith("/stores/store", expect.objectContaining({ method: "PATCH", body: expect.objectContaining({
-    version: store.version, automaticDispatchEnabled: false, excludeHighlightedFromDispatch: true,
-  }) }));
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(),
+  );
+  expect(request).toHaveBeenCalledWith(
+    "/stores/store",
+    expect.objectContaining({
+      method: "PATCH",
+      body: expect.objectContaining({
+        version: store.version,
+        automaticDispatchEnabled: false,
+        excludeHighlightedFromDispatch: true,
+      }),
+    }),
+  );
 });
 
 it("defaults off, retains both reset days across cycle changes, and saves with the store version", async () => {
@@ -58,21 +124,51 @@ it("defaults off, retains both reset days across cycle changes, and saves with t
   expect(group().querySelectorAll("select")[1]!.value).toBe("3");
   await act(async () => {
     const amount = group().querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(amount, "200.01");
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      amount,
+      "200.01",
+    );
     amount.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-  expect(request).toHaveBeenCalledWith("/stores/store", expect.objectContaining({ method: "PATCH", idempotent: true, body: expect.objectContaining({ version: 3,
-    cashSettlementEnabled: true, cashSettlementCycle: "WEEKLY", cashResetWeekday: 3, cashResetMonthDay: 31, cashResetAmountCents: 20001 }) }));
+  await act(async () =>
+    container
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
+  expect(request).toHaveBeenCalledWith(
+    "/stores/store",
+    expect.objectContaining({
+      method: "PATCH",
+      idempotent: true,
+      body: expect.objectContaining({
+        version: 3,
+        cashSettlementEnabled: true,
+        cashSettlementCycle: "WEEKLY",
+        cashResetWeekday: 3,
+        cashResetMonthDay: 31,
+        cashResetAmountCents: 20001,
+      }),
+    }),
+  );
   expect(reload).toHaveBeenCalledOnce();
 });
 it("keeps settings read-only for employees and while saving", async () => {
   await mount("EMPLOYEE", false, { ...store, cashSettlementEnabled: true });
-  expect([...group().querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select")].every(field => field.disabled)).toBe(true);
-  expect(container.querySelector<HTMLSelectElement>('select[name="timezone"]')!.disabled).toBe(true);
+  expect(
+    [...group().querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select")].every(
+      (field) => field.disabled,
+    ),
+  ).toBe(true);
+  expect(container.querySelector<HTMLSelectElement>('select[name="timezone"]')!.disabled).toBe(
+    true,
+  );
   expect(container.querySelector('button[type="submit"]')).toBeNull();
   await mount("OWNER", true);
-  expect([...group().querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select")].every(field => field.disabled)).toBe(true);
+  expect(
+    [...group().querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select")].every(
+      (field) => field.disabled,
+    ),
+  ).toBe(true);
 });
 it("keeps a saved time zone alias selected and saves the chosen time zone", async () => {
   await mount("OWNER", false, { ...store, timezone: "US/Eastern" });
@@ -82,19 +178,42 @@ it("keeps a saved time zone alias selected and saves the chosen time zone", asyn
     field.value = "America/Los_Angeles";
     field.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  await act(async () => field.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-  expect(request).toHaveBeenCalledWith("/stores/store", expect.objectContaining({ method: "PATCH", body: expect.objectContaining({ version: 3, timezone: "America/Los_Angeles" }) }));
+  await act(async () =>
+    field.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
+  expect(request).toHaveBeenCalledWith(
+    "/stores/store",
+    expect.objectContaining({
+      method: "PATCH",
+      body: expect.objectContaining({ version: 3, timezone: "America/Los_Angeles" }),
+    }),
+  );
 });
 it("accepts zero and rejects negative, fractional-cent and unsafe reset amounts", () => {
   const draft = { enabled: true, cycle: "WEEKLY" as const, weekday: 1, monthDay: 1, amount: "0" };
   expect(cashSettlementPayload(draft).cashResetAmountCents).toBe(0);
-  expect(cashSettlementDraft({ ...store, cashResetAmountCents: Number.MAX_SAFE_INTEGER }).amount).toBe("90071992547409.91");
-  expect(cashSettlementPayload({ ...draft, amount: "90071992547409.90" }).cashResetAmountCents).toBe(9007199254740990);
-  for (const amount of ["", "-1", "1.001", "90071992547410"]) expect(() => cashSettlementPayload({ ...draft, amount })).toThrow();
+  expect(
+    cashSettlementDraft({ ...store, cashResetAmountCents: Number.MAX_SAFE_INTEGER }).amount,
+  ).toBe("90071992547409.91");
+  expect(
+    cashSettlementPayload({ ...draft, amount: "90071992547409.90" }).cashResetAmountCents,
+  ).toBe(9007199254740990);
+  for (const amount of ["", "-1", "1.001", "90071992547410"])
+    expect(() => cashSettlementPayload({ ...draft, amount })).toThrow();
 });
 
 it("translates reset settings, weekdays and missing-history guidance", () => {
-  for (const text of ["店内现金结算", "按周结", "按月结", "每周重置日", "每月重置日", "重置为多少（美元）", "周一", "周日", "历史数据不足，请补充日结："]) {
+  for (const text of [
+    "店内现金结算",
+    "按周结",
+    "按月结",
+    "每周重置日",
+    "每月重置日",
+    "重置为多少（美元）",
+    "周一",
+    "周日",
+    "历史数据不足，请补充日结：",
+  ]) {
     expect(translateText(text, "en-US")).not.toMatch(/[\p{Script=Han}]/u);
   }
 });
@@ -102,14 +221,42 @@ it("translates reset settings, weekdays and missing-history guidance", () => {
 it("shows four individual wage rules and saves the store's cash and check settings together", async () => {
   await mount();
   const rows = [...container.querySelectorAll(".payroll-payout-row")];
-  expect(rows.map(row => row.querySelector("strong")?.textContent)).toEqual(["现金大费", "现金小费", "刷卡大费", "刷卡小费"]);
-  expect(rows.map(row => row.querySelector("select")?.value)).toEqual(["DAILY", "DAILY", "PERIOD", "PERIOD"]);
-  expect(rows.map(row => row.querySelector("input")?.value)).toEqual(["0", "0", "100", "100"]);
-  expect(rows.flatMap(row => [...row.querySelectorAll("option")].map(option => option.textContent))).not.toContain("沿用原规则");
-  expect(rows.map(row => row.textContent?.match(/现金 (0|100)%/))).toEqual([null, null, null, null]);
-  expect([...container.querySelectorAll(".payroll-payout-example dd")].map(amount => amount.textContent)).toEqual(["$60.00", "$70.00"]);
-  expect(container.querySelector(".payroll-payout-status")?.textContent).toBe("保存店铺设置后应用这组规则。");
-  const configured = [["PERIOD", "70"], ["DIRECT", "0"], ["PERIOD", "70"], ["PERIOD", "100"]];
+  expect(rows.map((row) => row.querySelector("strong")?.textContent)).toEqual([
+    "现金大费",
+    "现金小费",
+    "刷卡大费",
+    "刷卡小费",
+  ]);
+  expect(rows.map((row) => row.querySelector("select")?.value)).toEqual([
+    "DAILY",
+    "DAILY",
+    "PERIOD",
+    "PERIOD",
+  ]);
+  expect(rows.map((row) => row.querySelector("input")?.value)).toEqual(["0", "0", "100", "100"]);
+  expect(
+    rows.flatMap((row) => [...row.querySelectorAll("option")].map((option) => option.textContent)),
+  ).not.toContain("沿用原规则");
+  expect(rows.map((row) => row.textContent?.match(/现金 (0|100)%/))).toEqual([
+    null,
+    null,
+    null,
+    null,
+  ]);
+  expect(
+    [...container.querySelectorAll(".payroll-payout-example dd")].map(
+      (amount) => amount.textContent,
+    ),
+  ).toEqual(["$60.00", "$70.00"]);
+  expect(container.querySelector(".payroll-payout-status")?.textContent).toBe(
+    "保存店铺设置后应用这组规则。",
+  );
+  const configured = [
+    ["PERIOD", "70"],
+    ["DIRECT", "0"],
+    ["PERIOD", "70"],
+    ["PERIOD", "100"],
+  ];
   for (const [index, [timing, percent]] of configured.entries()) {
     const row = rows[index]!;
     await act(async () => {
@@ -119,32 +266,66 @@ it("shows four individual wage rules and saves the store's cash and check settin
     });
     await act(async () => {
       const input = row.querySelector("input")!;
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, percent);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        percent,
+      );
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   }
   expect(rows[3]!.querySelector("select")?.selectedOptions[0]?.textContent).toBe("随工资周期发");
-  expect([...container.querySelectorAll(".payroll-payout-example dd")].map(amount => amount.textContent)).toEqual(["$10.00", "$30.00", "$90.00"]);
-  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-  expect(request).toHaveBeenCalledWith("/stores/store", expect.objectContaining({ method: "PATCH", body: expect.objectContaining({ payrollPayoutRules: {
-    CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 7000 }, CASH_TIP: { cashTiming: "DIRECT", checkBps: 0 },
-    NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 7000 }, NON_CASH_TIP: { cashTiming: "PERIOD", checkBps: 10000 },
-  } }) }));
+  expect(
+    [...container.querySelectorAll(".payroll-payout-example dd")].map(
+      (amount) => amount.textContent,
+    ),
+  ).toEqual(["$10.00", "$30.00", "$90.00"]);
+  await act(async () =>
+    container
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
+  expect(request).toHaveBeenCalledWith(
+    "/stores/store",
+    expect.objectContaining({
+      method: "PATCH",
+      body: expect.objectContaining({
+        payrollPayoutRules: {
+          CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 7000 },
+          CASH_TIP: { cashTiming: "DIRECT", checkBps: 0 },
+          NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 7000 },
+          NON_CASH_TIP: { cashTiming: "PERIOD", checkBps: 10000 },
+        },
+      }),
+    }),
+  );
 });
 
 it("preserves saved rules while filling older unconfigured items with the new defaults", async () => {
-  await mount("OWNER", false, { ...store, payrollPayoutSettings: {
-    effectiveFrom: "2026-12-03",
-    rules: { CASH_SERVICE: null, CASH_TIP: { cashTiming: "DIRECT", checkBps: 0 },
-      NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 7000 }, NON_CASH_TIP: null },
-  } });
+  await mount("OWNER", false, {
+    ...store,
+    payrollPayoutSettings: {
+      effectiveFrom: "2026-12-03",
+      rules: {
+        CASH_SERVICE: null,
+        CASH_TIP: { cashTiming: "DIRECT", checkBps: 0 },
+        NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 7000 },
+        NON_CASH_TIP: null,
+      },
+    },
+  });
   const rows = [...container.querySelectorAll(".payroll-payout-row")];
-  expect(rows.map(row => row.querySelector("select")?.value)).toEqual(["DAILY", "DIRECT", "PERIOD", "PERIOD"]);
-  expect(rows.map(row => row.querySelector("input")?.value)).toEqual(["0", "0", "70", "100"]);
+  expect(rows.map((row) => row.querySelector("select")?.value)).toEqual([
+    "DAILY",
+    "DIRECT",
+    "PERIOD",
+    "PERIOD",
+  ]);
+  expect(rows.map((row) => row.querySelector("input")?.value)).toEqual(["0", "0", "70", "100"]);
 });
 
 const smsGroup = () => container.querySelector('[role="group"][aria-label="自动发送明日排工"]');
-const checkbox = (label: string) => container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+const checkbox = (label: string) =>
+  container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
 async function fillInput(name: string, value: string) {
   await act(async () => {
     const field = container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
@@ -156,44 +337,77 @@ async function fillInput(name: string, value: string) {
 it.each([
   ["6465550123", fullTimePartTimeDispatchRule, "兼职先占位"],
   ["+1 (646) 555-0123", firstToLastDispatchRule, "上次缺席者按各自最近的出勤名次追加"],
-] as const)("shows dispatch SMS controls and saves %s with +1 for %s", async (phone, ruleId, description) => {
-  await mount("OWNER", false, { ...store, availableDispatchRules: [ruleId] });
-  expect(smsGroup()).toBeNull();
-  await act(async () => checkbox("每日开门排位").click());
-  expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
-  const rule = container.querySelector<HTMLSelectElement>('select[name="dispatchRuleId"]')!;
-  await act(async () => {
-    rule.value = ruleId;
-    rule.dispatchEvent(new Event("change", { bubbles: true }));
-  });
-  expect(container.textContent).toContain(description);
-  expect(smsGroup()).not.toBeNull();
-  expect(smsGroup()!.querySelector('input[type="tel"]')).toBeNull();
-  await act(async () => checkbox("自动发送明日排工").click());
-  expect(smsGroup()!.querySelector<HTMLInputElement>('input[type="time"]')!.value).toBe("21:00");
-  const recipient = smsGroup()!.querySelector<HTMLInputElement>('input[type="tel"]')!;
-  expect(recipient.checkValidity()).toBe(false);
-  await fillInput("dispatchSmsPhone", "646555012");
-  expect(recipient.checkValidity()).toBe(false);
-  await fillInput("dispatchSmsPhone", phone);
-  expect(recipient.value).toBe("6465550123");
-  expect(recipient.checkValidity()).toBe(true);
-  await fillInput("dispatchSmsTime", "19:45");
-  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-  expect(request).toHaveBeenCalledWith("/stores/store", expect.objectContaining({ method: "PATCH", body: expect.objectContaining({
-    version: 3, automaticDispatchEnabled: true, dispatchRuleId: ruleId, dispatchSms: { enabled: true, sendTimeLocal: "19:45", phoneE164: "+16465550123" },
-  }) }));
-  expect(container.textContent).toContain("店铺设置已保存");
-});
+] as const)(
+  "shows dispatch SMS controls and saves %s with +1 for %s",
+  async (phone, ruleId, description) => {
+    await mount("OWNER", false, { ...store, availableDispatchRules: [ruleId] });
+    expect(smsGroup()).toBeNull();
+    await act(async () => checkbox("每日开门排位").click());
+    expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(
+      true,
+    );
+    const rule = container.querySelector<HTMLSelectElement>('select[name="dispatchRuleId"]')!;
+    await act(async () => {
+      rule.value = ruleId;
+      rule.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.textContent).toContain(description);
+    expect(smsGroup()).not.toBeNull();
+    expect(smsGroup()!.querySelector('input[type="tel"]')).toBeNull();
+    await act(async () => checkbox("自动发送明日排工").click());
+    expect(smsGroup()!.querySelector<HTMLInputElement>('input[type="time"]')!.value).toBe("21:00");
+    const recipient = smsGroup()!.querySelector<HTMLInputElement>('input[type="tel"]')!;
+    expect(recipient.checkValidity()).toBe(false);
+    await fillInput("dispatchSmsPhone", "646555012");
+    expect(recipient.checkValidity()).toBe(false);
+    await fillInput("dispatchSmsPhone", phone);
+    expect(recipient.value).toBe("6465550123");
+    expect(recipient.checkValidity()).toBe(true);
+    await fillInput("dispatchSmsTime", "19:45");
+    await act(async () =>
+      container
+        .querySelector("form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    expect(request).toHaveBeenCalledWith(
+      "/stores/store",
+      expect.objectContaining({
+        method: "PATCH",
+        body: expect.objectContaining({
+          version: 3,
+          automaticDispatchEnabled: true,
+          dispatchRuleId: ruleId,
+          dispatchSms: { enabled: true, sendTimeLocal: "19:45", phoneE164: "+16465550123" },
+        }),
+      }),
+    );
+    expect(container.textContent).toContain("店铺设置已保存");
+  },
+);
 
-it.each([["+16465550123", "6465550123"], ["+442079460123", "+442079460123"]])("preserves saved recipient %s when ranking is turned off", async (phoneE164, displayedPhone) => {
+it.each([
+  ["+16465550123", "6465550123"],
+  ["+442079460123", "+442079460123"],
+])("preserves saved recipient %s when ranking is turned off", async (phoneE164, displayedPhone) => {
   const dispatchSms = { enabled: true, sendTimeLocal: "20:00", phoneE164 };
-  request.mockImplementation(async path => {
-    if (path.endsWith("/dispatch-sms/status")) return { status: "CANCELLED", targetDate: "2026-11-25", lastErrorCode: "RANKING_NOT_READY" };
-    if (path.endsWith("/closing-delivery-agent/status")) return { tokenPrefix: "abc", lastSeenAt: new Date().toISOString(), revokedAt: null, lastStatusJson: { messagesAvailable: true } };
+  request.mockImplementation(async (path) => {
+    if (path.endsWith("/dispatch-sms/status"))
+      return { status: "CANCELLED", targetDate: "2026-11-25", lastErrorCode: "RANKING_NOT_READY" };
+    if (path.endsWith("/closing-delivery-agent/status"))
+      return {
+        tokenPrefix: "abc",
+        lastSeenAt: new Date().toISOString(),
+        revokedAt: null,
+        lastStatusJson: { messagesAvailable: true },
+      };
     return null;
   });
-  await mount("OWNER", false, { ...store, automaticDispatchEnabled: true, dispatchRuleId: fullTimePartTimeDispatchRule, dispatchSms });
+  await mount("OWNER", false, {
+    ...store,
+    automaticDispatchEnabled: true,
+    dispatchRuleId: fullTimePartTimeDispatchRule,
+    dispatchSms,
+  });
   const recipient = smsGroup()!.querySelector<HTMLInputElement>('input[type="tel"]')!;
   expect(recipient.value).toBe(displayedPhone);
   expect(recipient.checkValidity()).toBe(true);
@@ -202,10 +416,21 @@ it.each([["+16465550123", "6465550123"], ["+442079460123", "+442079460123"]])("p
   expect(container.querySelector(".store-device")!.textContent).toContain("需升级代理");
   await act(async () => checkbox("每日开门排位").click());
   expect(smsGroup()).toBeNull();
-  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-  expect(request).toHaveBeenCalledWith("/stores/store", expect.objectContaining({ method: "PATCH", body: expect.objectContaining({
-    automaticDispatchEnabled: false, dispatchSms: { ...dispatchSms, enabled: false },
-  }) }));
+  await act(async () =>
+    container
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
+  expect(request).toHaveBeenCalledWith(
+    "/stores/store",
+    expect.objectContaining({
+      method: "PATCH",
+      body: expect.objectContaining({
+        automaticDispatchEnabled: false,
+        dispatchSms: { ...dispatchSms, enabled: false },
+      }),
+    }),
+  );
 });
 
 it("hides recipient details and status requests from employees", async () => {
@@ -222,23 +447,42 @@ it("explains unavailable automatic ordering while allowing other store settings 
   expect(toggle.checked).toBe(false);
   expect(container.textContent).toContain("当前店铺暂无可用的自动排位规则");
   expect(container.querySelector('select[name="dispatchRuleId"]')).toBeNull();
-  await act(async () => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await act(async () =>
+    container
+      .querySelector("form")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+  );
   const write = request.mock.calls.find(([, options]) => options?.method === "PATCH")!;
   expect(write[1]!.body).toMatchObject({ automaticDispatchEnabled: false });
   expect(write[1]!.body).not.toHaveProperty("dispatchRuleId");
 });
 
 it("previews the available ordering rules and follows the unsaved selection without submitting settings", async () => {
-  await mount("OWNER", false, { ...store, automaticDispatchEnabled: true, availableDispatchRules: [fullTimePartTimeDispatchRule, firstToLastDispatchRule] });
+  await mount("OWNER", false, {
+    ...store,
+    automaticDispatchEnabled: true,
+    availableDispatchRules: [fullTimePartTimeDispatchRule, firstToLastDispatchRule],
+  });
   const field = container.querySelector<HTMLSelectElement>('select[name="dispatchRuleId"]')!;
   const trigger = container.querySelector<HTMLButtonElement>('[aria-label="查看排位规则说明"]')!;
   const dialog = container.querySelector<HTMLDialogElement>(".dispatch-rule-help-dialog")!;
   Object.defineProperties(dialog, {
-    showModal: { value: () => { dialog.open = true; } },
-    close: { value: () => { dialog.open = false; } },
+    showModal: {
+      value: () => {
+        dialog.open = true;
+      },
+    },
+    close: {
+      value: () => {
+        dialog.open = false;
+      },
+    },
   });
   const close = dialog.querySelector<HTMLButtonElement>(".close-button")!;
-  const queues = () => [...dialog.querySelectorAll("ol")].map(queue => [...queue.querySelectorAll("li")].map(item => item.textContent));
+  const queues = () =>
+    [...dialog.querySelectorAll("ol")].map((queue) =>
+      [...queue.querySelectorAll("li")].map((item) => item.textContent),
+    );
   expect(trigger.type).toBe("button");
   expect(field.value).toBe("");
   await act(async () => trigger.click());
@@ -248,7 +492,11 @@ it("previews the available ordering rules and follows the unsaved selection with
   expect(dialog.open).toBe(false);
 
   for (const [rule, title, lastOrder] of [
-    [fullTimePartTimeDispatchRule, "全职／兼职轮转", ["1 凯文", "2 莉莉", "3 米娅", "4 安娜", "5 博文"]],
+    [
+      fullTimePartTimeDispatchRule,
+      "全职／兼职轮转",
+      ["1 凯文", "2 莉莉", "3 米娅", "4 安娜", "5 博文"],
+    ],
     [firstToLastDispatchRule, "首位轮到队尾", ["1 安娜", "2 米娅", "3 凯文", "4 博文"]],
   ] as const) {
     await act(async () => {

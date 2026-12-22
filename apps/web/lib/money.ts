@@ -41,15 +41,20 @@ export function formatUsd(cents: number, locale: MoneyLocale = "zh-CN"): string 
 }
 
 /** 工资结算等需要对账的位置始终显示到美分，避免把真实小数四舍五入为整美元。 */
-export function formatUsdPrecise(cents: number | string | bigint, locale: MoneyLocale = "zh-CN"): string {
+export function formatUsdPrecise(
+  cents: number | string | bigint,
+  locale: MoneyLocale = "zh-CN",
+): string {
   const formatter = preciseUsdFormatters[locale];
   // Avoid a floating-point division once the spacing between dollar values approaches a cent.
   if (typeof cents === "number" && Math.abs(cents) < 2 ** 52) return formatter.format(cents / 100);
   const amount = BigInt(cents);
   const whole = amount / 100n;
   const fraction = (amount < 0n ? -amount : amount) % 100n;
-  return formatter.formatToParts(whole === 0n && amount < 0n ? -0 : whole)
-    .map(part => part.type === "fraction" ? String(fraction).padStart(2, "0") : part.value).join("");
+  return formatter
+    .formatToParts(whole === 0n && amount < 0n ? -0 : whole)
+    .map((part) => (part.type === "fraction" ? String(fraction).padStart(2, "0") : part.value))
+    .join("");
 }
 
 /** 今日卡片等不带货币符号的位置使用整美元数字。 */

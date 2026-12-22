@@ -1,5 +1,10 @@
 import {
-  checkedRecordingSeconds, SpeechInputError, speechErrors, speechProvider, transcriptionRequest, transcriptionText,
+  checkedRecordingSeconds,
+  SpeechInputError,
+  speechErrors,
+  speechProvider,
+  transcriptionRequest,
+  transcriptionText,
 } from "../../api/src/ai/speech-audio-values.ts";
 import { ApiHttpError, type ApiContext } from "./api-http.mts";
 import { aiSetting, openAiEndpoint, openAiKey } from "./ai-model.mts";
@@ -12,7 +17,11 @@ function badRequest(details: { code: string; messageZh: string }): never {
 }
 
 /** Streams a raw request body into memory and stops as soon as it exceeds `maximumBytes`. */
-export async function readVoiceRecording(request: Request, maximumBytes: number, limitError: { code: string; messageZh: string }) {
+export async function readVoiceRecording(
+  request: Request,
+  maximumBytes: number,
+  limitError: { code: string; messageZh: string },
+) {
   const declared = Number(request.headers.get("Content-Length"));
   if (Number.isFinite(declared) && declared > maximumBytes) badRequest(limitError);
   if (!request.body) return new Uint8Array(0);
@@ -54,7 +63,12 @@ function abortSignal(segment: { signal?: AbortSignal | undefined } | undefined) 
 }
 
 /** Sends one checked recording to OpenAI or MiniMax and returns `{ text, durationSeconds }`. */
-export async function transcribeRecording(context: ApiContext, audio: Uint8Array, locale: "zh-CN" | "en-US", segment: { signal?: AbortSignal | undefined } | undefined) {
+export async function transcribeRecording(
+  context: ApiContext,
+  audio: Uint8Array,
+  locale: "zh-CN" | "en-US",
+  segment: { signal?: AbortSignal | undefined } | undefined,
+) {
   const settings = {
     provider: aiSetting(context, "AI_TRANSCRIPTION_PROVIDER"),
     ownVoiceKey: aiSetting(context, "OPENAI_TRANSCRIPTION_API_KEY"),
@@ -63,7 +77,12 @@ export async function transcribeRecording(context: ApiContext, audio: Uint8Array
     openAiKey: openAiKey(context),
   };
   const { miniMax, key } = speechProvider(settings);
-  if (!key) throw new ApiHttpError(503, speechErrors.notConfigured.code, speechErrors.notConfigured.messageZh);
+  if (!key)
+    throw new ApiHttpError(
+      503,
+      speechErrors.notConfigured.code,
+      speechErrors.notConfigured.messageZh,
+    );
   let durationSeconds: number;
   try {
     durationSeconds = checkedRecordingSeconds(audio, Boolean(segment));
@@ -72,7 +91,14 @@ export async function transcribeRecording(context: ApiContext, audio: Uint8Array
     throw error;
   }
   try {
-    const { endpoint, payload } = transcriptionRequest(settings, miniMax, audio, locale, Boolean(segment), () => openAiEndpoint(context, "audio/transcriptions"));
+    const { endpoint, payload } = transcriptionRequest(
+      settings,
+      miniMax,
+      audio,
+      locale,
+      Boolean(segment),
+      () => openAiEndpoint(context, "audio/transcriptions"),
+    );
     const response = await fetch(endpoint, {
       method: "POST",
       // workerd throws a TypeError for `redirect: "error"` unless the fetch_redirect_error compatibility flag is on (its

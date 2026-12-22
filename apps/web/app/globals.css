@@ -59,8 +59,10 @@
   --shadow-work-card-hover: 0 3px 7px #13283221, 0 11px 18px -6px #13283240;
   --motion-fast: 140ms;
   --motion-enter: 180ms;
-  --ease-out: cubic-bezier(.22, 1, .36, 1);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
   --record-pending-glint: #5e7483;
   --record-pending-glint-teal: #4d7c79;
   --record-pending-glint-blue: #64728c;
@@ -122,10 +124,20 @@ textarea {
   font-size: 1rem;
   line-height: 1.5;
 }
-:where(input:not([type="checkbox"]):not([type="radio"]), select, textarea):disabled { background: var(--surface-soft); color: var(--muted); opacity: 1; }
-:where(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select) { height: var(--control-height); }
-input:is([type="month"], [type="date"], [type="time"]) { min-inline-size: 0; }
-input::-webkit-date-and-time-value { text-align: left; }
+:where(input:not([type="checkbox"]):not([type="radio"]), select, textarea):disabled {
+  background: var(--surface-soft);
+  color: var(--muted);
+  opacity: 1;
+}
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select) {
+  height: var(--control-height);
+}
+input:is([type="month"], [type="date"], [type="time"]) {
+  min-inline-size: 0;
+}
+input::-webkit-date-and-time-value {
+  text-align: left;
+}
 
 button,
 a {
@@ -201,31 +213,184 @@ textarea:focus-visible {
   font-size: 0.9rem;
 }
 
-.business-date-field { display: grid; width: min(260px, 100%); gap: 6px; color: var(--muted); font-size: .85rem; font-weight: 650; }
-.history-toolbar .business-date-field { display: flex; width: auto; align-items: center; gap: 10px; color: var(--ink); font-size: inherit; }
-.business-date-picker { position: relative; min-width: 172px; color: var(--ink); font-size: 0.9rem; }
-.business-date-picker__trigger { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 11px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
-.business-date-picker__trigger:hover, .business-date-picker__trigger[aria-expanded="true"] { border-color: var(--brand); }
-.business-date-picker__trigger:focus-visible, .business-date-picker__popover button:focus-visible { outline: 3px solid color-mix(in srgb, var(--brand) 28%, transparent); outline-offset: 2px; }
-.business-date-picker__popover { position: absolute; top: calc(100% + 8px); left: 0; z-index: 80; width: min(352px, calc(100vw - 32px)); padding: 14px; border: 1px solid color-mix(in srgb, var(--brand) 24%, var(--line)); background: var(--surface); box-shadow: var(--shadow-float); }
-.business-date-picker__popover header { display: grid; grid-template-columns: 38px 1fr 38px; align-items: center; gap: 8px; margin-bottom: 10px; }
-.business-date-picker__popover header strong { text-align: center; }
-.business-date-picker__popover header button { width: 38px; height: 38px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface-soft); color: var(--ink); font-size: 1.45rem; line-height: 1; cursor: pointer; }
-.business-date-picker__popover header button:disabled { opacity: 0.35; cursor: default; }
-.business-date-picker__weekdays, .business-date-picker__days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-.business-date-picker__weekdays { margin-bottom: 4px; color: var(--muted); font-size: .85rem; text-align: center; }
-.business-date-picker__days > span, .business-date-picker__days button { min-width: 0; min-height: 48px; }
-.business-date-picker__days button { position: relative; display: grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
-.business-date-picker__days button.has-closed-revenue { align-content: center; gap: 2px; }
-.business-date-picker__revenue { min-width: 0; max-width: 100%; color: var(--brand); font-size: .75rem; font-weight: 500; line-height: 1.1; font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: anywhere; letter-spacing: 0; }
-.business-date-picker__days button.selected .business-date-picker__revenue { color: inherit; }
-.business-date-picker__days button:hover:not(:disabled, .selected) { border-color: var(--brand); background: var(--brand-soft); }
-.business-date-picker__days button.selected { background: var(--brand); color: var(--surface); font-weight: 600; }
-.business-date-picker__days button:disabled { color: color-mix(in srgb, var(--muted) 45%, transparent); cursor: default; }
-.business-date-picker__days button i { position: absolute; right: 4px; bottom: 3px; width: 7px; height: 7px; border: 1px solid var(--surface); border-radius: 999px; background: var(--pending-ink); box-shadow: 0 0 0 1px var(--danger); }
-.business-date-picker__popover footer { display: flex; align-items: center; gap: 7px; margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--muted); font-size: .85rem; font-weight: 700; }
-.business-date-picker__popover footer em { margin-left: auto; font-style: normal; font-weight: 500; }
-.business-date-picker__legend-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--pending-ink); box-shadow: 0 0 0 1px var(--danger); }
+.business-date-field {
+  display: grid;
+  width: min(260px, 100%);
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+.history-toolbar .business-date-field {
+  display: flex;
+  width: auto;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font-size: inherit;
+}
+.business-date-picker {
+  position: relative;
+  min-width: 172px;
+  color: var(--ink);
+  font-size: 0.9rem;
+}
+.business-date-picker__trigger {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.business-date-picker__trigger:hover,
+.business-date-picker__trigger[aria-expanded="true"] {
+  border-color: var(--brand);
+}
+.business-date-picker__trigger:focus-visible,
+.business-date-picker__popover button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--brand) 28%, transparent);
+  outline-offset: 2px;
+}
+.business-date-picker__popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 80;
+  width: min(352px, calc(100vw - 32px));
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--brand) 24%, var(--line));
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+.business-date-picker__popover header {
+  display: grid;
+  grid-template-columns: 38px 1fr 38px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.business-date-picker__popover header strong {
+  text-align: center;
+}
+.business-date-picker__popover header button {
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface-soft);
+  color: var(--ink);
+  font-size: 1.45rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.business-date-picker__popover header button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.business-date-picker__weekdays,
+.business-date-picker__days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.business-date-picker__weekdays {
+  margin-bottom: 4px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+.business-date-picker__days > span,
+.business-date-picker__days button {
+  min-width: 0;
+  min-height: 48px;
+}
+.business-date-picker__days button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.business-date-picker__days button.has-closed-revenue {
+  align-content: center;
+  gap: 2px;
+}
+.business-date-picker__revenue {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--brand);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  letter-spacing: 0;
+}
+.business-date-picker__days button.selected .business-date-picker__revenue {
+  color: inherit;
+}
+.business-date-picker__days button:hover:not(:disabled, .selected) {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.business-date-picker__days button.selected {
+  background: var(--brand);
+  color: var(--surface);
+  font-weight: 600;
+}
+.business-date-picker__days button:disabled {
+  color: color-mix(in srgb, var(--muted) 45%, transparent);
+  cursor: default;
+}
+.business-date-picker__days button i {
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--surface);
+  border-radius: 999px;
+  background: var(--pending-ink);
+  box-shadow: 0 0 0 1px var(--danger);
+}
+.business-date-picker__popover footer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 11px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.business-date-picker__popover footer em {
+  margin-left: auto;
+  font-style: normal;
+  font-weight: 500;
+}
+.business-date-picker__legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--pending-ink);
+  box-shadow: 0 0 0 1px var(--danger);
+}
 
 .resolved-store {
   display: grid;
@@ -244,7 +409,7 @@ textarea:focus-visible {
 .eyebrow {
   margin: 0 0 5px;
   color: var(--brand);
-  font-size: .85rem;
+  font-size: 0.85rem;
   font-weight: 700;
   letter-spacing: 0.04em;
 }

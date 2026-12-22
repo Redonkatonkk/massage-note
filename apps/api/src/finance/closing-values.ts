@@ -1,11 +1,23 @@
-import type { CloseBusinessDayInput, DailyPayrollPayout, HandoffEarning, StoreRole } from "@massage-note/contracts";
+import type {
+  CloseBusinessDayInput,
+  DailyPayrollPayout,
+  HandoffEarning,
+  StoreRole,
+} from "@massage-note/contracts";
 import type { BusinessDayClosing, DailyCashSettlement, WorkRecord } from "@massage-note/database";
 import {
-  calculateCashChange, calculatePersonalClosingCashToSubmit, calculatePersonalClosingPaymentDividends, calculateStoreIncome,
-  type PayrollPayoutRules, type PersonalClosingPaymentRecord,
+  calculateCashChange,
+  calculatePersonalClosingCashToSubmit,
+  calculatePersonalClosingPaymentDividends,
+  calculateStoreIncome,
+  type PayrollPayoutRules,
+  type PersonalClosingPaymentRecord,
 } from "@massage-note/domain";
 import { netHandoffEarnings } from "./handoff-splits.js";
-import { personalClosingCashDue, personalClosingPaymentRecord } from "./personal-closing-payment.js";
+import {
+  personalClosingCashDue,
+  personalClosingPaymentRecord,
+} from "./personal-closing-payment.js";
 
 interface ClosingMember {
   id: string;
@@ -23,34 +35,82 @@ interface PreviewWarning {
 }
 
 type ClosingDecision =
-  { code: "CLOSING_WARNINGS_REQUIRE_FORCE" | "CLOSING_UNSETTLED_CASH_REQUIRE_CONFIRMATION"; messageZh: string } |
-  { isForced: boolean; forceReason: string | null };
+  | {
+      code: "CLOSING_WARNINGS_REQUIRE_FORCE" | "CLOSING_UNSETTLED_CASH_REQUIRE_CONFIRMATION";
+      messageZh: string;
+    }
+  | { isForced: boolean; forceReason: string | null };
 
-export function closingDecision(preview: { warnings: readonly PreviewWarning[] }, input: CloseBusinessDayInput, automatic: boolean): ClosingDecision {
-  const blocksClosing = preview.warnings.some(warning => warning.blocking && warning.code !== "CASH_UNSETTLED");
-  const hasUnsettledCash = preview.warnings.some(warning => warning.code === "CASH_UNSETTLED");
+export function closingDecision(
+  preview: { warnings: readonly PreviewWarning[] },
+  input: CloseBusinessDayInput,
+  automatic: boolean,
+): ClosingDecision {
+  const blocksClosing = preview.warnings.some(
+    (warning) => warning.blocking && warning.code !== "CASH_UNSETTLED",
+  );
+  const hasUnsettledCash = preview.warnings.some((warning) => warning.code === "CASH_UNSETTLED");
   if ((automatic && preview.warnings.length > 0) || (blocksClosing && !input.force)) {
-    return { code: "CLOSING_WARNINGS_REQUIRE_FORCE", messageZh: "日结检查发现异常，请处理后重试，或填写原因后强制日结" } as const;
+    return {
+      code: "CLOSING_WARNINGS_REQUIRE_FORCE",
+      messageZh: "日结检查发现异常，请处理后重试，或填写原因后强制日结",
+    } as const;
   }
   if (hasUnsettledCash && !input.force && !input.confirmUnsettledCash) {
-    return { code: "CLOSING_UNSETTLED_CASH_REQUIRE_CONFIRMATION", messageZh: "还有员工没有结现金，是否强制日结？" } as const;
+    return {
+      code: "CLOSING_UNSETTLED_CASH_REQUIRE_CONFIRMATION",
+      messageZh: "还有员工没有结现金，是否强制日结？",
+    } as const;
   }
-  return { isForced: input.force || hasUnsettledCash, forceReason: input.forceReason ?? (hasUnsettledCash ? "确认有员工未结现金后强制日结" : null) };
+  return {
+    isForced: input.force || hasUnsettledCash,
+    forceReason: input.forceReason ?? (hasUnsettledCash ? "确认有员工未结现金后强制日结" : null),
+  };
 }
 
-export type ClosingRecord = Pick<WorkRecord,
-  keyof PersonalClosingPaymentRecord | "id" | "status" | "startAt" | "endAt" | "manualPriceFlag" | "employeeMembershipId" |
-  "grossFeeBaseCents" | "discountTotalCents" | "discountedFeePerformanceCents" | "totalTipCents" | "customerTotalPaidCents" |
-  "cashAcquiredServiceWageCents" | "paymentDifferenceCents" | "giftCardServiceCents" | "isHighlighted" | "employeeTotalIncomeCents"
+export type ClosingRecord = Pick<
+  WorkRecord,
+  | keyof PersonalClosingPaymentRecord
+  | "id"
+  | "status"
+  | "startAt"
+  | "endAt"
+  | "manualPriceFlag"
+  | "employeeMembershipId"
+  | "grossFeeBaseCents"
+  | "discountTotalCents"
+  | "discountedFeePerformanceCents"
+  | "totalTipCents"
+  | "customerTotalPaidCents"
+  | "cashAcquiredServiceWageCents"
+  | "paymentDifferenceCents"
+  | "giftCardServiceCents"
+  | "isHighlighted"
+  | "employeeTotalIncomeCents"
 > & {
   employee: ClosingMember;
   serviceSnapshot: { name: string; shortName: string | null } | null;
   addonSnapshots: { name: string; shortName: string }[];
 };
-export type ClosingHandoffGroups = ReadonlyMap<string, { member: ClosingMember; entries: HandoffEarning[] }>;
-export type ClosingCashSettlement = Pick<DailyCashSettlement, "cashAllocatedServiceWageCents" | "status" | "version" | "settledAt" |
-  "dailySettlementEnabled" | "cashAcquiredServiceWageCents" | "additionalServiceWagePaidCents" | "nonCashTipPaidCents">;
-export type ClosingPreviewState = Pick<BusinessDayClosing, "id" | "cycleNo" | "status" | "isForced" | "version"> & {
+export type ClosingHandoffGroups = ReadonlyMap<
+  string,
+  { member: ClosingMember; entries: HandoffEarning[] }
+>;
+export type ClosingCashSettlement = Pick<
+  DailyCashSettlement,
+  | "cashAllocatedServiceWageCents"
+  | "status"
+  | "version"
+  | "settledAt"
+  | "dailySettlementEnabled"
+  | "cashAcquiredServiceWageCents"
+  | "additionalServiceWagePaidCents"
+  | "nonCashTipPaidCents"
+>;
+export type ClosingPreviewState = Pick<
+  BusinessDayClosing,
+  "id" | "cycleNo" | "status" | "isForced" | "version"
+> & {
   closedAt: Date | string;
 };
 
@@ -70,11 +130,26 @@ interface ClosingValuesInput<TClosing extends ClosingPreviewState> {
 }
 
 export function closingValues<TClosing extends ClosingPreviewState>({
-  storeId, businessDate, membershipId, records, giftCardSales, activeClosing, settlements, handoffGroups, drawerHandoffPaid,
-  payoutRules, payoutFor, safeNumber,
+  storeId,
+  businessDate,
+  membershipId,
+  records,
+  giftCardSales,
+  activeClosing,
+  settlements,
+  handoffGroups,
+  drawerHandoffPaid,
+  payoutRules,
+  payoutFor,
+  safeNumber,
 }: ClosingValuesInput<TClosing>) {
   function safeTotals<T extends Record<string, unknown>>(value: T) {
-    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, typeof entry === "bigint" ? safeNumber(entry) : entry])) as {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [
+        key,
+        typeof entry === "bigint" ? safeNumber(entry) : entry,
+      ]),
+    ) as {
       [K in keyof T]: T[K] extends bigint ? number : T[K];
     };
   }
@@ -100,8 +175,7 @@ export function closingValues<TClosing extends ClosingPreviewState>({
       code: "PAYMENT_MISMATCH",
       labelZh: "实收大费与折后大费不一致",
       blocking: true,
-      matches: (record) =>
-        record.status === "CONFIRMED" && record.paymentDifferenceCents !== 0n,
+      matches: (record) => record.status === "CONFIRMED" && record.paymentDifferenceCents !== 0n,
     },
     {
       code: "MANUAL_PRICE",
@@ -129,7 +203,12 @@ export function closingValues<TClosing extends ClosingPreviewState>({
     })
     .filter((warning) => warning.count > 0);
 
-  function emptyEmployee(member: { id: string; displayName: string; role: StoreRole; dailySettlementEnabled: boolean }) {
+  function emptyEmployee(member: {
+    id: string;
+    displayName: string;
+    role: StoreRole;
+    dailySettlementEnabled: boolean;
+  }) {
     return {
       membershipId: member.id,
       displayName: member.displayName,
@@ -143,7 +222,10 @@ export function closingValues<TClosing extends ClosingPreviewState>({
       customerTotalPaidCents: 0n,
       totalLargeFeeWageCents: 0n,
       employeeIncomeCents: 0n,
-      personalClosingCashRecords: [] as Array<{ grossFeeBaseCents: bigint; cashServiceCents: bigint }>,
+      personalClosingCashRecords: [] as Array<{
+        grossFeeBaseCents: bigint;
+        cashServiceCents: bigint;
+      }>,
       personalClosingPaymentRecords: [] as PersonalClosingPaymentRecord[],
       cashReceiptsCents: 0n,
       cashAcquiredWagesCents: 0n,
@@ -156,13 +238,11 @@ export function closingValues<TClosing extends ClosingPreviewState>({
     current.recordCount += 1;
     current.grossFeeBaseCents += record.grossFeeBaseCents;
     current.discountTotalCents += record.discountTotalCents;
-    current.discountedFeePerformanceCents +=
-      record.discountedFeePerformanceCents;
+    current.discountedFeePerformanceCents += record.discountedFeePerformanceCents;
     current.totalTipCents += record.totalTipCents ?? 0n;
     current.customerTotalPaidCents += record.customerTotalPaidCents ?? 0n;
     current.totalLargeFeeWageCents += record.totalLargeFeeWageCents;
-    current.employeeIncomeCents +=
-      record.totalLargeFeeWageCents + (record.totalTipCents ?? 0n);
+    current.employeeIncomeCents += record.totalLargeFeeWageCents + (record.totalTipCents ?? 0n);
     if (record.status === "CONFIRMED") {
       current.cashReceiptsCents += record.cashServiceCents ?? 0n;
       current.cashAcquiredWagesCents += record.cashAcquiredServiceWageCents ?? 0n;
@@ -178,23 +258,45 @@ export function closingValues<TClosing extends ClosingPreviewState>({
   for (const { member } of handoffGroups.values()) {
     if (!employeeMap.has(member.id)) employeeMap.set(member.id, emptyEmployee(member));
   }
-  const settledMemberships = new Set(settlements.map(settlement => settlement.membershipId));
+  const settledMemberships = new Set(settlements.map((settlement) => settlement.membershipId));
   let unsettledCashCount = 0;
   const entries = [...employeeMap.values()];
   const employees = entries.map(
-    ({ personalClosingCashRecords, personalClosingPaymentRecords, dailySettlementEnabled, cashReceiptsCents, cashAcquiredWagesCents, ...item }) => {
+    ({
+      personalClosingCashRecords,
+      personalClosingPaymentRecords,
+      dailySettlementEnabled,
+      cashReceiptsCents,
+      cashAcquiredWagesCents,
+      ...item
+    }) => {
       const paymentDividends = calculatePersonalClosingPaymentDividends(
         personalClosingPaymentRecords,
       );
-      const custom = payoutRules && item.role !== "OWNER" ? payoutFor(item.membershipId) : undefined;
-      const cashDue = personalClosingCashDue(paymentDividends, dailySettlementEnabled, custom ? payoutRules : undefined);
+      const custom =
+        payoutRules && item.role !== "OWNER" ? payoutFor(item.membershipId) : undefined;
+      const cashDue = personalClosingCashDue(
+        paymentDividends,
+        dailySettlementEnabled,
+        custom ? payoutRules : undefined,
+      );
       const payout = custom && {
-        ...custom, legacyDailyCashCents: safeNumber(cashDue),
+        ...custom,
+        legacyDailyCashCents: safeNumber(cashDue),
         inheritsDailySettlement: dailySettlementEnabled,
-        cashHandoffCents: safeNumber(cashReceiptsCents - (payoutRules?.CASH_SERVICE ? 0n : cashAcquiredWagesCents)
-          + (payoutRules?.CASH_TIP ? paymentDividends.cashTipDividendCents - BigInt(custom.directCents) : 0n)),
+        cashHandoffCents: safeNumber(
+          cashReceiptsCents -
+            (payoutRules?.CASH_SERVICE ? 0n : cashAcquiredWagesCents) +
+            (payoutRules?.CASH_TIP
+              ? paymentDividends.cashTipDividendCents - BigInt(custom.directCents)
+              : 0n),
+        ),
       };
-      if (item.role === "EMPLOYEE" && ((cashDue > 0n && !settledMemberships.has(item.membershipId)) || (custom?.dailyCashCents ?? 0) > 0)) {
+      if (
+        item.role === "EMPLOYEE" &&
+        ((cashDue > 0n && !settledMemberships.has(item.membershipId)) ||
+          (custom?.dailyCashCents ?? 0) > 0)
+      ) {
         unsettledCashCount += 1;
       }
       const handoffEarnings = handoffGroups.get(item.membershipId)?.entries;
@@ -202,54 +304,54 @@ export function closingValues<TClosing extends ClosingPreviewState>({
         ...item,
         employeeIncomeCents: item.employeeIncomeCents + netHandoffEarnings(handoffEarnings ?? []),
         ...(handoffEarnings?.length ? { handoffEarnings } : {}),
-        cashToSubmitToStoreCents:
-          calculatePersonalClosingCashToSubmit(
-            personalClosingCashRecords,
-          ),
+        cashToSubmitToStoreCents: calculatePersonalClosingCashToSubmit(personalClosingCashRecords),
         ...paymentDividends,
         ...(payout ? { payout } : {}),
       });
     },
   );
   if (unsettledCashCount > 0) {
-    warnings.push({ code: "CASH_UNSETTLED", labelZh: "员工现金尚未结清", blocking: true, count: unsettledCashCount, recordIds: [] });
+    warnings.push({
+      code: "CASH_UNSETTLED",
+      labelZh: "员工现金尚未结清",
+      blocking: true,
+      count: unsettledCashCount,
+      recordIds: [],
+    });
   }
-  const workRecordTotals = safeTotals([...employeeMap.values()].reduce(
-    (total, item) => ({
-      recordCount: total.recordCount + item.recordCount,
-      grossFeeBaseCents: total.grossFeeBaseCents + item.grossFeeBaseCents,
-      discountTotalCents: total.discountTotalCents + item.discountTotalCents,
-      discountedFeePerformanceCents:
-        total.discountedFeePerformanceCents + item.discountedFeePerformanceCents,
-      totalTipCents: total.totalTipCents + item.totalTipCents,
-      customerTotalPaidCents:
-        total.customerTotalPaidCents + item.customerTotalPaidCents,
-      totalLargeFeeWageCents:
-        total.totalLargeFeeWageCents + item.totalLargeFeeWageCents,
-      employeeIncomeCents:
-        total.employeeIncomeCents + item.employeeIncomeCents,
-      incompleteRecordCount:
-        total.incompleteRecordCount + item.incompleteRecordCount,
-    }),
-    {
-      recordCount: 0,
-      grossFeeBaseCents: 0n,
-      discountTotalCents: 0n,
-      discountedFeePerformanceCents: 0n,
-      totalTipCents: 0n,
-      customerTotalPaidCents: 0n,
-      totalLargeFeeWageCents: 0n,
-      employeeIncomeCents: 0n,
-      incompleteRecordCount: 0,
-    },
-  ));
+  const workRecordTotals = safeTotals(
+    [...employeeMap.values()].reduce(
+      (total, item) => ({
+        recordCount: total.recordCount + item.recordCount,
+        grossFeeBaseCents: total.grossFeeBaseCents + item.grossFeeBaseCents,
+        discountTotalCents: total.discountTotalCents + item.discountTotalCents,
+        discountedFeePerformanceCents:
+          total.discountedFeePerformanceCents + item.discountedFeePerformanceCents,
+        totalTipCents: total.totalTipCents + item.totalTipCents,
+        customerTotalPaidCents: total.customerTotalPaidCents + item.customerTotalPaidCents,
+        totalLargeFeeWageCents: total.totalLargeFeeWageCents + item.totalLargeFeeWageCents,
+        employeeIncomeCents: total.employeeIncomeCents + item.employeeIncomeCents,
+        incompleteRecordCount: total.incompleteRecordCount + item.incompleteRecordCount,
+      }),
+      {
+        recordCount: 0,
+        grossFeeBaseCents: 0n,
+        discountTotalCents: 0n,
+        discountedFeePerformanceCents: 0n,
+        totalTipCents: 0n,
+        customerTotalPaidCents: 0n,
+        totalLargeFeeWageCents: 0n,
+        employeeIncomeCents: 0n,
+        incompleteRecordCount: 0,
+      },
+    ),
+  );
   const giftCardSaleTotals = giftCardSales.reduce(
     (total, sale) => ({
       giftCardSaleCount: total.giftCardSaleCount + 1,
       giftCardSaleCashCents: total.giftCardSaleCashCents + sale.cashCents,
       giftCardSaleCardCents: total.giftCardSaleCardCents + sale.cardCents,
-      giftCardSalesAmountCents:
-        total.giftCardSalesAmountCents + sale.amountCents,
+      giftCardSalesAmountCents: total.giftCardSalesAmountCents + sale.amountCents,
     }),
     {
       giftCardSaleCount: 0,
@@ -260,101 +362,86 @@ export function closingValues<TClosing extends ClosingPreviewState>({
   );
   const safeGiftCardSaleTotals = safeTotals(giftCardSaleTotals);
   const personalRecords = membershipId
-    ? records.flatMap(record => record.status === "PLACEHOLDER" ? [] : [{
-        id: record.id,
-        status: record.status,
-        startAt: record.startAt.toISOString(),
-        endAt: record.endAt?.toISOString() ?? null,
-        serviceSelected: record.serviceSnapshot !== null,
-        serviceName: record.serviceSnapshot?.name ?? "待选项目",
-        serviceShortName:
-          record.serviceSnapshot?.shortName ??
-          record.serviceSnapshot?.name ??
-          "待选项目",
-        addons: record.addonSnapshots.map((addon) => ({
-          name: addon.name,
-          shortName: addon.shortName,
-        })),
-        grossFeeBaseCents: safeNumber(record.grossFeeBaseCents),
-        isHighlighted: record.isHighlighted,
-        discountTotalCents: safeNumber(record.discountTotalCents),
-        cashServiceCents:
-          record.cashServiceCents === null
-            ? null
-            : safeNumber(record.cashServiceCents),
-        cardServiceCents:
-          record.cardServiceCents === null
-            ? null
-            : safeNumber(record.cardServiceCents),
-        giftCardServiceCents:
-          record.giftCardServiceCents === null
-            ? null
-            : safeNumber(record.giftCardServiceCents),
-        cashTipCents:
-          record.cashTipCents === null
-            ? null
-            : safeNumber(record.cashTipCents),
-        cardTipCents:
-          record.cardTipCents === null
-            ? null
-            : safeNumber(record.cardTipCents),
-        giftCardTipCents:
-          record.giftCardTipCents === null
-            ? null
-            : safeNumber(record.giftCardTipCents),
-        totalLargeFeeWageCents: safeNumber(
-          record.totalLargeFeeWageCents,
-        ),
-        totalTipCents:
-          record.totalTipCents === null
-            ? null
-            : safeNumber(record.totalTipCents),
-        employeeIncomeCents:
-          record.employeeTotalIncomeCents === null
-            ? null
-            : safeNumber(record.employeeTotalIncomeCents),
-      }])
+    ? records.flatMap((record) =>
+        record.status === "PLACEHOLDER"
+          ? []
+          : [
+              {
+                id: record.id,
+                status: record.status,
+                startAt: record.startAt.toISOString(),
+                endAt: record.endAt?.toISOString() ?? null,
+                serviceSelected: record.serviceSnapshot !== null,
+                serviceName: record.serviceSnapshot?.name ?? "待选项目",
+                serviceShortName:
+                  record.serviceSnapshot?.shortName ?? record.serviceSnapshot?.name ?? "待选项目",
+                addons: record.addonSnapshots.map((addon) => ({
+                  name: addon.name,
+                  shortName: addon.shortName,
+                })),
+                grossFeeBaseCents: safeNumber(record.grossFeeBaseCents),
+                isHighlighted: record.isHighlighted,
+                discountTotalCents: safeNumber(record.discountTotalCents),
+                cashServiceCents:
+                  record.cashServiceCents === null ? null : safeNumber(record.cashServiceCents),
+                cardServiceCents:
+                  record.cardServiceCents === null ? null : safeNumber(record.cardServiceCents),
+                giftCardServiceCents:
+                  record.giftCardServiceCents === null
+                    ? null
+                    : safeNumber(record.giftCardServiceCents),
+                cashTipCents: record.cashTipCents === null ? null : safeNumber(record.cashTipCents),
+                cardTipCents: record.cardTipCents === null ? null : safeNumber(record.cardTipCents),
+                giftCardTipCents:
+                  record.giftCardTipCents === null ? null : safeNumber(record.giftCardTipCents),
+                totalLargeFeeWageCents: safeNumber(record.totalLargeFeeWageCents),
+                totalTipCents:
+                  record.totalTipCents === null ? null : safeNumber(record.totalTipCents),
+                employeeIncomeCents:
+                  record.employeeTotalIncomeCents === null
+                    ? null
+                    : safeNumber(record.employeeTotalIncomeCents),
+              },
+            ],
+      )
     : undefined;
   const giftCardRedemptionCents = safeNumber(
     records.reduce(
       (total, record) =>
-        total +
-        (record.giftCardServiceCents ?? 0n) +
-        (record.giftCardTipCents ?? 0n),
+        total + (record.giftCardServiceCents ?? 0n) + (record.giftCardTipCents ?? 0n),
       0n,
     ),
   );
   const storeTotals = {
     ...workRecordTotals,
     ...safeGiftCardSaleTotals,
-    cashChangeCents: safeNumber(calculateCashChange({
-      giftCardSaleCashCents: giftCardSaleTotals.giftCardSaleCashCents,
-      records: records.filter(record => record.status === "CONFIRMED").map(record => ({
-        role: record.employee.role,
-        dailySettlementEnabled: record.employee.dailySettlementEnabled,
-        cashServiceCents: record.cashServiceCents ?? 0n,
-        cashAllocatedServiceWageCents: record.cashAllocatedServiceWageCents ?? 0n,
-        totalLargeFeeWageCents: record.totalLargeFeeWageCents,
-        cardTipCents: record.cardTipCents ?? 0n,
-        giftCardTipCents: record.giftCardTipCents ?? 0n,
-      })),
-    }) - drawerHandoffPaid),
-    itemCount:
-      workRecordTotals.recordCount + safeGiftCardSaleTotals.giftCardSaleCount,
-    customerTotalPaidCents:
-      safeNumber(BigInt(workRecordTotals.customerTotalPaidCents) +
-      giftCardSaleTotals.giftCardSalesAmountCents),
+    cashChangeCents: safeNumber(
+      calculateCashChange({
+        giftCardSaleCashCents: giftCardSaleTotals.giftCardSaleCashCents,
+        records: records
+          .filter((record) => record.status === "CONFIRMED")
+          .map((record) => ({
+            role: record.employee.role,
+            dailySettlementEnabled: record.employee.dailySettlementEnabled,
+            cashServiceCents: record.cashServiceCents ?? 0n,
+            cashAllocatedServiceWageCents: record.cashAllocatedServiceWageCents ?? 0n,
+            totalLargeFeeWageCents: record.totalLargeFeeWageCents,
+            cardTipCents: record.cardTipCents ?? 0n,
+            giftCardTipCents: record.giftCardTipCents ?? 0n,
+          })),
+      }) - drawerHandoffPaid,
+    ),
+    itemCount: workRecordTotals.recordCount + safeGiftCardSaleTotals.giftCardSaleCount,
+    customerTotalPaidCents: safeNumber(
+      BigInt(workRecordTotals.customerTotalPaidCents) + giftCardSaleTotals.giftCardSalesAmountCents,
+    ),
     giftCardRedemptionCents,
     storeIncomeCents: safeNumber(
       calculateStoreIncome({
-        discountedFeePerformanceCents: BigInt(
-          workRecordTotals.discountedFeePerformanceCents,
-        ),
+        discountedFeePerformanceCents: BigInt(workRecordTotals.discountedFeePerformanceCents),
         totalTipCents: BigInt(workRecordTotals.totalTipCents),
         employeeIncomeCents: BigInt(workRecordTotals.employeeIncomeCents),
-        giftCardSalesAmountCents: BigInt(
-          safeGiftCardSaleTotals.giftCardSalesAmountCents,
-        ),
+        giftCardSalesAmountCents: BigInt(safeGiftCardSaleTotals.giftCardSalesAmountCents),
         giftCardRedemptionCents: BigInt(giftCardRedemptionCents),
       }),
     ),
@@ -410,22 +497,32 @@ export function memberClosingValues<TClosing extends ClosingPreviewState>(
         closedAt: preview.activeClosing.closedAt,
       }
     : null;
-  const confirmedLargeFeeWageCents =
-    safeNumber(BigInt(employee.cashLargeFeeDividendCents) + BigInt(employee.cardLargeFeeDividendCents));
-  const confirmedTipWageCents =
-    safeNumber(BigInt(employee.cashTipDividendCents) + BigInt(employee.cardTipDividendCents));
+  const confirmedLargeFeeWageCents = safeNumber(
+    BigInt(employee.cashLargeFeeDividendCents) + BigInt(employee.cardLargeFeeDividendCents),
+  );
+  const confirmedTipWageCents = safeNumber(
+    BigInt(employee.cashTipDividendCents) + BigInt(employee.cardTipDividendCents),
+  );
   const handoffEarnings = preview.employees[0]?.handoffEarnings ?? [];
   const handoffNet = netHandoffEarnings(handoffEarnings);
   const payout = preview.employees[0]?.payout;
-  const dailySettlementEnabled = cashSettlement?.status === "SETTLED" ? cashSettlement.dailySettlementEnabled
-    : payout?.inheritsDailySettlement ?? target.dailySettlementEnabled;
-  const dailySettlementPayoutCents = cashSettlement?.status === "SETTLED" && dailySettlementEnabled
-    ? safeNumber(cashSettlement.cashAcquiredServiceWageCents + cashSettlement.additionalServiceWagePaidCents + cashSettlement.nonCashTipPaidCents)
-    : safeNumber(BigInt(confirmedLargeFeeWageCents) + BigInt(employee.cardTipDividendCents));
+  const dailySettlementEnabled =
+    cashSettlement?.status === "SETTLED"
+      ? cashSettlement.dailySettlementEnabled
+      : (payout?.inheritsDailySettlement ?? target.dailySettlementEnabled);
+  const dailySettlementPayoutCents =
+    cashSettlement?.status === "SETTLED" && dailySettlementEnabled
+      ? safeNumber(
+          cashSettlement.cashAcquiredServiceWageCents +
+            cashSettlement.additionalServiceWagePaidCents +
+            cashSettlement.nonCashTipPaidCents,
+        )
+      : safeNumber(BigInt(confirmedLargeFeeWageCents) + BigInt(employee.cardTipDividendCents));
   let settledCashCents: number | undefined;
   if (cashSettlement?.status === "SETTLED") {
     const inherited = dailySettlementEnabled
-      ? BigInt(dailySettlementPayoutCents) : cashSettlement.cashAllocatedServiceWageCents;
+      ? BigInt(dailySettlementPayoutCents)
+      : cashSettlement.cashAllocatedServiceWageCents;
     settledCashCents = safeNumber(inherited + handoffPayrollCents);
   }
   return {
@@ -444,11 +541,20 @@ export function memberClosingValues<TClosing extends ClosingPreviewState>(
       ...employee,
       confirmedLargeFeeWageCents,
       confirmedTipWageCents,
-      confirmedIncomeCents:
-        safeNumber(BigInt(confirmedLargeFeeWageCents) + BigInt(confirmedTipWageCents) + handoffNet),
+      confirmedIncomeCents: safeNumber(
+        BigInt(confirmedLargeFeeWageCents) + BigInt(confirmedTipWageCents) + handoffNet,
+      ),
       ...(handoffEarnings.length ? { handoffNetCents: safeNumber(handoffNet) } : {}),
     },
-    cashSettlement: cashSettlement ? { ...(settledCashCents !== undefined && { settledCashCents }), status: cashSettlement.status, version: cashSettlement.version, settledAt: cashSettlement.settledAt, dailySettlementEnabled: cashSettlement.dailySettlementEnabled } : { status: "UNSETTLED" as const, version: 0, settledAt: null },
+    cashSettlement: cashSettlement
+      ? {
+          ...(settledCashCents !== undefined && { settledCashCents }),
+          status: cashSettlement.status,
+          version: cashSettlement.version,
+          settledAt: cashSettlement.settledAt,
+          dailySettlementEnabled: cashSettlement.dailySettlementEnabled,
+        }
+      : { status: "UNSETTLED" as const, version: 0, settledAt: null },
     ...(payout ? { payout } : {}),
     records: preview.personalRecords ?? [],
     ...(handoffEarnings.length ? { handoffEarnings } : {}),

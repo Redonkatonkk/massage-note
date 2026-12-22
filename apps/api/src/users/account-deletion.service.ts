@@ -7,7 +7,10 @@ import { membershipSnapshot } from "../stores/memberships.service.js";
 export const accountDeletedReason = "ACCOUNT_DELETED";
 
 function accountChanged(): never {
-  throw new ConflictException({ code: "ACCOUNT_CHANGED", messageZh: "账号资料已被修改，请刷新后重试" });
+  throw new ConflictException({
+    code: "ACCOUNT_CHANGED",
+    messageZh: "账号资料已被修改，请刷新后重试",
+  });
 }
 
 /**
@@ -31,7 +34,11 @@ export class AccountDeletionService {
     // Realtime: each audit adds its store.changed outbox event (audit_log_domain_event), which wakes open pages.
     await this.prisma.$transaction(async (transaction) => {
       const stores = await transaction.store.findMany({
-        where: { status: "ACTIVE", deletedAt: null, memberships: { some: { userId: user.id, role: "OWNER", status: "ACTIVE" } } },
+        where: {
+          status: "ACTIVE",
+          deletedAt: null,
+          memberships: { some: { userId: user.id, role: "OWNER", status: "ACTIVE" } },
+        },
         select: { id: true, name: true, version: true },
         orderBy: [{ name: "asc" }, { id: "asc" }],
       });
@@ -51,12 +58,20 @@ export class AccountDeletionService {
         const changed = await transaction.storeMembership.updateMany({
           where: { id: member.id, userId: user.id, status: "ACTIVE", version: member.version },
           data: {
-            status: "INACTIVE", leftAt: now, deletedBy: user.id, deleteReason: accountDeletedReason, userId: null,
-            closingDeliveryEnabled: false, closingDeliveryPhoneE164: null, version: { increment: 1 },
+            status: "INACTIVE",
+            leftAt: now,
+            deletedBy: user.id,
+            deleteReason: accountDeletedReason,
+            userId: null,
+            closingDeliveryEnabled: false,
+            closingDeliveryPhoneE164: null,
+            version: { increment: 1 },
           },
         });
         if (changed.count !== 1) accountChanged();
-        const updated = await transaction.storeMembership.findUniqueOrThrow({ where: { id: member.id } });
+        const updated = await transaction.storeMembership.findUniqueOrThrow({
+          where: { id: member.id },
+        });
         await transaction.auditLog.create({
           data: {
             storeId: member.storeId,
@@ -75,16 +90,28 @@ export class AccountDeletionService {
       }
       await transaction.storeMembership.updateMany({
         where: { userId: user.id },
-        data: { userId: null, closingDeliveryEnabled: false, closingDeliveryPhoneE164: null, version: { increment: 1 } },
+        data: {
+          userId: null,
+          closingDeliveryEnabled: false,
+          closingDeliveryPhoneE164: null,
+          version: { increment: 1 },
+        },
       });
       await transaction.aiChangePreview.deleteMany({ where: { userId: user.id } });
       await transaction.storeDataImportPreview.deleteMany({ where: { userId: user.id } });
-      await transaction.storeJoinRequest.deleteMany({ where: { userId: user.id, status: "PENDING" } });
+      await transaction.storeJoinRequest.deleteMany({
+        where: { userId: user.id, status: "PENDING" },
+      });
       const tombstone = `deleted:${user.id}`;
       const removed = await transaction.user.updateMany({
         where: { id: user.id, firebaseUid: user.firebaseUid, status: "ACTIVE" },
         data: {
-          firebaseUid: tombstone, phoneE164: tombstone, firstName: null, lastName: null, passwordHash: null, status: "DISABLED",
+          firebaseUid: tombstone,
+          phoneE164: tombstone,
+          firstName: null,
+          lastName: null,
+          passwordHash: null,
+          status: "DISABLED",
         },
       });
       if (removed.count !== 1) accountChanged();
@@ -93,7 +120,9 @@ export class AccountDeletionService {
       await this.firebase.deleteUser(user.firebaseUid);
     } catch (error) {
       // Never the phone number or uid: the request ID finds the request, and the database no longer holds the account.
-      this.logger.warn(`Firebase account deletion failed after DELETE /me, request ${requestId}: ${error instanceof Error ? error.name : "unknown"}`);
+      this.logger.warn(
+        `Firebase account deletion failed after DELETE /me, request ${requestId}: ${error instanceof Error ? error.name : "unknown"}`,
+      );
     }
     return { deleted: true };
   }

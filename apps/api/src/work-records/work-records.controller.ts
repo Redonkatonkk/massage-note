@@ -58,18 +58,18 @@ export class WorkRecordsController {
     @Body() body: unknown,
     @Res({ passthrough: true }) response: Response,
   ) {
-    return this.workRecords.createDetailed(user, parseRequest(uuidSchema, storeId), parseRequest(createDetailedWorkRecordSchema, body), parseRequest(idempotencyKeySchema, idempotencyKey), response.locals.requestId as string);
+    return this.workRecords.createDetailed(
+      user,
+      parseRequest(uuidSchema, storeId),
+      parseRequest(createDetailedWorkRecordSchema, body),
+      parseRequest(idempotencyKeySchema, idempotencyKey),
+      response.locals.requestId as string,
+    );
   }
 
   @Get("deleted")
-  listDeleted(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param("storeId") storeId: string,
-  ) {
-    return this.workRecords.listDeleted(
-      user,
-      parseRequest(uuidSchema, storeId),
-    );
+  listDeleted(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string) {
+    return this.workRecords.listDeleted(user, parseRequest(uuidSchema, storeId));
   }
 
   @Get(":recordId")
@@ -113,7 +113,14 @@ export class WorkRecordsController {
     @Body() body: unknown,
     @Res({ passthrough: true }) response: Response,
   ) {
-    return this.workRecords.save(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, recordId), parseRequest(saveWorkRecordSchema, body), parseRequest(idempotencyKeySchema, idempotencyKey), response.locals.requestId as string);
+    return this.workRecords.save(
+      user,
+      parseRequest(uuidSchema, storeId),
+      parseRequest(uuidSchema, recordId),
+      parseRequest(saveWorkRecordSchema, body),
+      parseRequest(idempotencyKeySchema, idempotencyKey),
+      response.locals.requestId as string,
+    );
   }
 
   @Post(":recordId/confirm-payment")

@@ -12,8 +12,6 @@ describe("Cookie 解析", () => {
   });
 
   it("忽略编码损坏的 Cookie 而不是抛出异常", () => {
-    expect(parseCookieHeader("broken=%E0%A4%A; valid=ok")).toEqual(
-      new Map([["valid", "ok"]]),
-    );
+    expect(parseCookieHeader("broken=%E0%A4%A; valid=ok")).toEqual(new Map([["valid", "ok"]]));
   });
 });

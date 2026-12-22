@@ -10,8 +10,16 @@ import type { SettlementRangeConfirmation } from "../../../packages/domain/src/s
 import type { StoreRole } from "../../../packages/domain/src/permission.ts";
 import { camelize, moneyProjection, prismaDate, restoreMoneyColumns } from "./d1-values.mts";
 
-const workCents = ["cash_allocated_service_wage_cents", "total_large_fee_wage_cents", "cash_service_cents", "card_service_cents",
-  "gift_card_service_cents", "cash_tip_cents", "card_tip_cents", "gift_card_tip_cents"];
+const workCents = [
+  "cash_allocated_service_wage_cents",
+  "total_large_fee_wage_cents",
+  "cash_service_cents",
+  "card_service_cents",
+  "gift_card_service_cents",
+  "cash_tip_cents",
+  "card_tip_cents",
+  "gift_card_tip_cents",
+];
 
 // Extend each member's requested dates through connected amount-based payroll periods.
 // The allocation must see the earlier work in a payment's period before assigning it to the visible dates.
@@ -55,40 +63,70 @@ function connectedPeriods(exclude: string) {
 )`;
 }
 
-
-export function boardPayrollQueries(database: D1Database, storeId: string, from: string, date: string, reset: string | null, personalId: string | null) {
+export function boardPayrollQueries(
+  database: D1Database,
+  storeId: string,
+  from: string,
+  date: string,
+  reset: string | null,
+  personalId: string | null,
+) {
   return payrollQueries(database, boardScope, [storeId, from, date, reset, personalId]);
 }
 
-export function memberPayrollQueries(database: D1Database, storeId: string, memberId: string, from: string, to: string, excludeId?: string) {
+export function memberPayrollQueries(
+  database: D1Database,
+  storeId: string,
+  memberId: string,
+  from: string,
+  to: string,
+  excludeId?: string,
+) {
   const exclude = "AND p.id IS NOT a.exclude_id";
   const scope = `WITH params(store_id, member_id, date_from, date_to, exclude_id) AS (VALUES (?, ?, ?, ?, ?)),
   members AS (SELECT member_id AS id, date_from AS from_date, date_to FROM params)${connectedPeriods(exclude)}`;
   return payrollQueries(database, scope, [storeId, memberId, from, to, excludeId ?? null], exclude);
 }
 
-function payrollQueries(database: D1Database, scope: string, args: (string | null)[], exclude = "") {
+function payrollQueries(
+  database: D1Database,
+  scope: string,
+  args: (string | null)[],
+  exclude = "",
+) {
   return [
-    database.prepare(`${scope}
+    database
+      .prepare(
+        `${scope}
       SELECT w.employee_membership_id AS membershipId, w.id, w.updated_at, w.business_date, m.display_name AS displayName, m.role,
         m.daily_settlement_enabled AS memberDailyMode, ${moneyProjection("w", workCents)}
       FROM params a JOIN work_records w ON w.store_id = a.store_id JOIN ranges r ON r.id = w.employee_membership_id
       JOIN store_memberships m ON m.id = r.id
-      WHERE w.status = 'CONFIRMED' AND w.deleted_at IS NULL AND w.business_date BETWEEN r.from_date AND r.to_date ORDER BY w.id`).bind(...args),
-    database.prepare(`${scope}
+      WHERE w.status = 'CONFIRMED' AND w.deleted_at IS NULL AND w.business_date BETWEEN r.from_date AND r.to_date ORDER BY w.id`,
+      )
+      .bind(...args),
+    database
+      .prepare(
+        `${scope}
       SELECT c.membership_id AS membershipId, c.business_date, c.daily_settlement_enabled, c.version,
         ${moneyProjection("c", ["cash_retained_cents", "cash_tip_cents"])}
       FROM params a JOIN daily_cash_settlements c ON c.store_id = a.store_id JOIN ranges r ON r.id = c.membership_id
       WHERE c.status = 'SETTLED' AND c.deleted_at IS NULL AND c.business_date BETWEEN r.from_date AND r.to_date
-      ORDER BY c.business_date`).bind(...args),
-    database.prepare(`${scope}
+      ORDER BY c.business_date`,
+      )
+      .bind(...args),
+    database
+      .prepare(
+        `${scope}
       SELECT p.membership_id AS membershipId, p.id, p.version, p.period_start, p.period_end, p.payment_scope, p.amount_type, p.settlement_date,
         c.payroll_settlement_id, c.created_at AS confirmation_created_at, c.payout_channel, c.amount_based, c.daily_cash_only, c.from_cash_handoff,
         ${moneyProjection("p", ["total_paid_cents"])}, ${moneyProjection("c", ["deduction_cents", "unsettled_cents"])}
       FROM params a JOIN payroll_settlements p ON p.store_id = a.store_id JOIN ranges r ON r.id = p.membership_id
       LEFT JOIN payroll_settlement_confirmations c ON c.payroll_settlement_id = p.id
       WHERE p.deleted_at IS NULL AND p.period_start <= r.to_date AND p.period_end >= r.from_date ${exclude}
-      ORDER BY p.created_at, p.id`).bind(...args),
+      ORDER BY p.created_at, p.id`,
+      )
+      .bind(...args),
   ];
 }
 
@@ -148,63 +186,122 @@ export interface MemberBoardPayroll {
 }
 
 function readPayrollInputs(results: D1Result<Record<string, unknown>>[]) {
-  const work = (results[0]?.results ?? []).map(({ memberDailyMode, ...row }) => ({
-    ...camelize(restoreMoneyColumns(row)), employee: { dailySettlementEnabled: Boolean(memberDailyMode) },
-  } as unknown as SalaryRow));
-  const cash = (results[1]?.results ?? []).map(row => ({
-    ...camelize(restoreMoneyColumns(row)), dailySettlementEnabled: Boolean(row.daily_settlement_enabled),
-  } as unknown as CashSettlementRow));
-  const payroll = (results[2]?.results ?? []).map(row => camelize(restoreMoneyColumns(row)) as unknown as PayrollRow);
+  const work = (results[0]?.results ?? []).map(
+    ({ memberDailyMode, ...row }) =>
+      ({
+        ...camelize(restoreMoneyColumns(row)),
+        employee: { dailySettlementEnabled: Boolean(memberDailyMode) },
+      }) as unknown as SalaryRow,
+  );
+  const cash = (results[1]?.results ?? []).map(
+    (row) =>
+      ({
+        ...camelize(restoreMoneyColumns(row)),
+        dailySettlementEnabled: Boolean(row.daily_settlement_enabled),
+      }) as unknown as CashSettlementRow,
+  );
+  const payroll = (results[2]?.results ?? []).map(
+    (row) => camelize(restoreMoneyColumns(row)) as unknown as PayrollRow,
+  );
   return { work, cash, payroll };
 }
 
-function payrollDays(records: SalaryRow[], cash: CashSettlementRow[], payroll: PayrollRow[],
-  rules: readonly PayrollPayoutRevision[], amountType: PayrollRow["amountType"] = "ALL", handoffs?: readonly HandoffEarning[]) {
-  const confirmations = payroll.flatMap((row): SettlementRangeConfirmation[] => row.payrollSettlementId && row.paymentScope ? [{
-    periodStart: row.periodStart, periodEnd: row.periodEnd, paymentScope: row.paymentScope, amountType: row.amountType,
-    payoutChannel: row.payoutChannel ?? undefined, dailyCashOnly: Boolean(row.dailyCashOnly),
-    ...(row.amountBased ? {
-      appliedCents: row.totalPaidCents + (row.deductionCents ?? 0n),
-      ...(row.payoutChannel === "CASH" ? { cashPaidCents: row.totalPaidCents, cashPaymentDate: row.settlementDate } : {}),
-    } : {}),
-  }] : []);
+function payrollDays(
+  records: SalaryRow[],
+  cash: CashSettlementRow[],
+  payroll: PayrollRow[],
+  rules: readonly PayrollPayoutRevision[],
+  amountType: PayrollRow["amountType"] = "ALL",
+  handoffs?: readonly HandoffEarning[],
+) {
+  const confirmations = payroll.flatMap((row): SettlementRangeConfirmation[] =>
+    row.payrollSettlementId && row.paymentScope
+      ? [
+          {
+            periodStart: row.periodStart,
+            periodEnd: row.periodEnd,
+            paymentScope: row.paymentScope,
+            amountType: row.amountType,
+            payoutChannel: row.payoutChannel ?? undefined,
+            dailyCashOnly: Boolean(row.dailyCashOnly),
+            ...(row.amountBased
+              ? {
+                  appliedCents: row.totalPaidCents + (row.deductionCents ?? 0n),
+                  ...(row.payoutChannel === "CASH"
+                    ? { cashPaidCents: row.totalPaidCents, cashPaymentDate: row.settlementDate }
+                    : {}),
+                }
+              : {}),
+          },
+        ]
+      : [],
+  );
   return settlementDaysForMember(records, rules, confirmations, cash, amountType, handoffs);
 }
 
-function payrollRevision(query: EmployeeSettlementQuery, records: SalaryRow[], cash: CashSettlementRow[], payroll: PayrollRow[],
-  rules: readonly PayrollPayoutRevision[]) {
+function payrollRevision(
+  query: EmployeeSettlementQuery,
+  records: SalaryRow[],
+  cash: CashSettlementRow[],
+  payroll: PayrollRow[],
+  rules: readonly PayrollPayoutRevision[],
+) {
   const { membershipId, dateFrom, dateTo, paymentScope, amountType = "ALL" } = query;
   return idempotencyRequestHash({
     selection: { membershipId, dateFrom, dateTo, paymentScope, amountType },
     records: records.map(({ membershipId: _member, displayName: _name, role: _role, ...row }) => ({
-      ...row, businessDate: prismaDate(row.businessDate as string),
+      ...row,
+      businessDate: prismaDate(row.businessDate as string),
     })),
-    cash: cash.map(({ membershipId: _member, ...row }) => ({ ...row, businessDate: prismaDate(row.businessDate) })),
-    payroll: payroll.map(row => ({
-      id: row.id, periodStart: prismaDate(row.periodStart), periodEnd: prismaDate(row.periodEnd), paymentScope: row.paymentScope,
-      amountType: row.amountType, version: row.version, totalPaidCents: row.totalPaidCents,
-      confirmation: row.payrollSettlementId ? {
-        payrollSettlementId: row.payrollSettlementId, unsettledCents: row.unsettledCents, deductionCents: row.deductionCents,
-        amountBased: Boolean(row.amountBased), payoutChannel: row.payoutChannel, dailyCashOnly: Boolean(row.dailyCashOnly),
-        fromCashHandoff: Boolean(row.fromCashHandoff), createdAt: row.confirmationCreatedAt,
-      } : null,
+    cash: cash.map(({ membershipId: _member, ...row }) => ({
+      ...row,
+      businessDate: prismaDate(row.businessDate),
+    })),
+    payroll: payroll.map((row) => ({
+      id: row.id,
+      periodStart: prismaDate(row.periodStart),
+      periodEnd: prismaDate(row.periodEnd),
+      paymentScope: row.paymentScope,
+      amountType: row.amountType,
+      version: row.version,
+      totalPaidCents: row.totalPaidCents,
+      confirmation: row.payrollSettlementId
+        ? {
+            payrollSettlementId: row.payrollSettlementId,
+            unsettledCents: row.unsettledCents,
+            deductionCents: row.deductionCents,
+            amountBased: Boolean(row.amountBased),
+            payoutChannel: row.payoutChannel,
+            dailyCashOnly: Boolean(row.dailyCashOnly),
+            fromCashHandoff: Boolean(row.fromCashHandoff),
+            createdAt: row.confirmationCreatedAt,
+          }
+        : null,
     })),
     rules,
   });
 }
 
-export function calculateMemberPayroll(results: D1Result<Record<string, unknown>>[], rules: readonly PayrollPayoutRevision[],
-  query: EmployeeSettlementQuery, handoffs?: readonly HandoffEarning[]) {
+export function calculateMemberPayroll(
+  results: D1Result<Record<string, unknown>>[],
+  rules: readonly PayrollPayoutRevision[],
+  query: EmployeeSettlementQuery,
+  handoffs?: readonly HandoffEarning[],
+) {
   const { work, cash, payroll } = readPayrollInputs(results);
   const { amountType, dateFrom, dateTo } = query;
   return {
-    days: payrollDays(work, cash, payroll, rules, amountType, handoffs)
-      .filter(day => day.businessDate >= dateFrom && day.businessDate <= dateTo),
+    days: payrollDays(work, cash, payroll, rules, amountType, handoffs).filter(
+      (day) => day.businessDate >= dateFrom && day.businessDate <= dateTo,
+    ),
     revision: () => payrollRevision(query, work, cash, payroll, rules),
   };
 }
 
-export function calculateBoardPayroll(results: D1Result<Record<string, unknown>>[], rules: readonly PayrollPayoutRevision[]) {
+export function calculateBoardPayroll(
+  results: D1Result<Record<string, unknown>>[],
+  rules: readonly PayrollPayoutRevision[],
+) {
   const { work, cash, payroll } = readPayrollInputs(results);
   const cashByMember = groupMembers(cash);
   const payrollByMember = groupMembers(payroll);
@@ -215,15 +312,27 @@ export function calculateBoardPayroll(results: D1Result<Record<string, unknown>>
     const first = records[0]!;
     const days = payrollDays(records, settlements, entries, rules);
     result.set(id, {
-      role: first.role, name: first.displayName, dailySettlementEnabled: first.employee.dailySettlementEnabled,
+      role: first.role,
+      name: first.displayName,
+      dailySettlementEnabled: first.employee.dailySettlementEnabled,
       days,
-      settled: new Map(settlements.map(row => [row.businessDate, row.dailySettlementEnabled])),
+      settled: new Map(settlements.map((row) => [row.businessDate, row.dailySettlementEnabled])),
       dailyPayout(date) {
-        const totals = sumConfiguredPayroll(days.filter(day => day.businessDate === date), "ALL", () => {
-          throw new RangeError("结算金额超出系统允许范围");
-        });
+        const totals = sumConfiguredPayroll(
+          days.filter((day) => day.businessDate === date),
+          "ALL",
+          () => {
+            throw new RangeError("结算金额超出系统允许范围");
+          },
+        );
         if (!totals) return undefined;
-        const revision = payrollRevision({ membershipId: id, dateFrom: date, dateTo: date, paymentScope: "ALL" }, records, settlements, entries, rules);
+        const revision = payrollRevision(
+          { membershipId: id, dateFrom: date, dateTo: date, paymentScope: "ALL" },
+          records,
+          settlements,
+          entries,
+          rules,
+        );
         return { ...totals, revision };
       },
     });
@@ -231,18 +340,31 @@ export function calculateBoardPayroll(results: D1Result<Record<string, unknown>>
   return result;
 }
 
-export function boardDrawerWorkDays(payroll: ReadonlyMap<string, MemberBoardPayroll>, first: string, last: string, memberIds?: Set<string>) {
+export function boardDrawerWorkDays(
+  payroll: ReadonlyMap<string, MemberBoardPayroll>,
+  first: string,
+  last: string,
+  memberIds?: Set<string>,
+) {
   const rows: DrawerWorkDay[] = [];
   for (const [membershipId, member] of payroll) {
     if (memberIds && !memberIds.has(membershipId)) continue;
     for (const day of member.days) {
       if (day.businessDate < first || day.businessDate > last) continue;
       const daily = member.settled.get(day.businessDate) ?? member.dailySettlementEnabled;
-      const row: DrawerWorkDay = { membershipId, name: member.name, businessDate: day.businessDate,
-        paid: 0n, unpaid: 0n, deducted: 0n, paidByDate: new Map() };
+      const row: DrawerWorkDay = {
+        membershipId,
+        name: member.name,
+        businessDate: day.businessDate,
+        paid: 0n,
+        unpaid: 0n,
+        deducted: 0n,
+        paidByDate: new Map(),
+      };
       for (const item of day.payoutItems) {
         const fromDrawer = item.scope === "CASH" ? item.kind === "SERVICE" : daily;
-        row.unpaid += item.cashCents + (member.role === "EMPLOYEE" && fromDrawer ? item.legacyCents : 0n);
+        row.unpaid +=
+          item.cashCents + (member.role === "EMPLOYEE" && fromDrawer ? item.legacyCents : 0n);
         row.paid += item.cashPaidCents;
         row.deducted += item.cashDeductedCents;
         for (const [date, amount] of item.cashPaidByDate ?? []) {

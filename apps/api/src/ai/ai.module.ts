@@ -13,6 +13,12 @@ import { SpeechToTextProvider } from "./speech-to-text.provider.js";
 @Module({
   imports: [AuthModule, StoresModule, FinanceModule, WorkRecordsModule],
   controllers: [AiController],
-  providers: [AiService, StoreChatService, AiStoreActionService, OpenAiLanguageModelProvider, SpeechToTextProvider],
+  providers: [
+    AiService,
+    StoreChatService,
+    AiStoreActionService,
+    OpenAiLanguageModelProvider,
+    SpeechToTextProvider,
+  ],
 })
 export class AiModule {}

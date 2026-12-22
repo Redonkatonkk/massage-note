@@ -8,6 +8,8 @@
     "docs:check": "node scripts/check-doc-links.mjs && node scripts/check-doc-languages.mjs && node scripts/check-api-routes.mjs",
     "ui:check": "node scripts/check-ui-styles.mjs",
     "ui:mobile": "node scripts/check-mobile-ui.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test:tooling": "node --test scripts/test/*.test.mjs",
     "predev": "pnpm --filter @massage-note/domain --filter @massage-note/contracts --filter @massage-note/database build",
     "dev": "pnpm --parallel --filter @massage-note/api --filter @massage-note/web dev",
@@ -35,6 +37,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261208.1",
     "@types/node": "24.10.0",
+    "prettier": "3.10.3",
     "typescript": "5.9.3",
     "vitest": "4.1.7",
     "wrangler": "4.173.1"

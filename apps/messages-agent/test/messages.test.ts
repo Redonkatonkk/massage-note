@@ -22,7 +22,9 @@ describe("Messages AppleScript", () => {
 
   it("结算长图优先沿用该号码现有会话路由", () => {
     expect(messagesAttachmentScript).toContain('if attachmentKind is "CONVERSATION_IMAGE" then');
-    expect(messagesAttachmentScript).toContain('set serviceUsed to sendToExistingChat(phoneE164, filePath)');
+    expect(messagesAttachmentScript).toContain(
+      "set serviceUsed to sendToExistingChat(phoneE164, filePath)",
+    );
     expect(messagesAttachmentScript).toContain('set requestedTypes to {"SMS", "RCS", "iMessage"}');
     expect(messagesAttachmentScript).not.toContain("DOCUMENT");
     expect(messagesAttachmentScript).not.toContain("PDF");

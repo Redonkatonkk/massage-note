@@ -15,14 +15,25 @@ export interface StoreActionRoute {
   body?: true;
 }
 
-const get = (path: string, query?: StoreActionRoute["query"]): StoreActionRoute => ({ method: "GET", path, ...(query && { query }) });
-const send = (method: Exclude<InternalApiCall["method"], "GET">, path: string, body = true): StoreActionRoute =>
-  ({ method, path, ...(body && { body: true as const }) });
+const get = (path: string, query?: StoreActionRoute["query"]): StoreActionRoute => ({
+  method: "GET",
+  path,
+  ...(query && { query }),
+});
+const send = (
+  method: Exclude<InternalApiCall["method"], "GET">,
+  path: string,
+  body = true,
+): StoreActionRoute => ({ method, path, ...(body && { body: true as const }) });
 
 export const storeActionRoutes: Record<StoreAction, StoreActionRoute> = {
   schedule_get_weekly_dispatch: get("/weekly-dispatch", "businessDate"),
   schedule_save_weekly_dispatch: send("PUT", "/weekly-dispatch"),
-  schedule_apply_weekly_dispatch: send("POST", "/boards/:businessDate/apply-weekly-dispatch", false),
+  schedule_apply_weekly_dispatch: send(
+    "POST",
+    "/boards/:businessDate/apply-weekly-dispatch",
+    false,
+  ),
   schedule_current_business_day: get("/business-days/current"),
   schedule_open_work_dates: get("/business-days/open-work-dates", "data"),
   schedule_get_board: get("/boards/:businessDate"),
@@ -122,11 +133,19 @@ export const storeActionRoutes: Record<StoreAction, StoreActionRoute> = {
   settlement_share: send("POST", "/employee-settlements/shares"),
   settlement_cancel: send("DELETE", "/employee-settlements/deliveries/:deliveryId", false),
   settlement_retry: send("POST", "/employee-settlements/deliveries/:deliveryId/retry", false),
-  settlement_retry_detail: send("POST", "/employee-settlements/deliveries/:deliveryId/retry-detail", false),
+  settlement_retry_detail: send(
+    "POST",
+    "/employee-settlements/deliveries/:deliveryId/retry-detail",
+    false,
+  ),
 
   closing_delivery_list: get("/closings/:businessDate/deliveries"),
   closing_delivery_batch: send("POST", "/closings/:businessDate/deliveries/batch", false),
-  closing_delivery_member: send("POST", "/closings/:businessDate/deliveries/members/:membershipId", false),
+  closing_delivery_member: send(
+    "POST",
+    "/closings/:businessDate/deliveries/members/:membershipId",
+    false,
+  ),
   closing_delivery_cancel: send("DELETE", "/closings/:businessDate/deliveries/:deliveryId", false),
 
   dispatch_sms_status: get("/dispatch-sms/status"),
@@ -145,20 +164,35 @@ export const storeActionRoutes: Record<StoreAction, StoreActionRoute> = {
 
 function queryValue(value: unknown): string | string[] | undefined {
   if (value === undefined || value === null) return undefined;
-  if (Array.isArray(value)) return value.map(item => typeof item === "string" ? item : JSON.stringify(item));
+  if (Array.isArray(value))
+    return value.map((item) => (typeof item === "string" ? item : JSON.stringify(item)));
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
 
 /** The in-process call that runs `action` with the validated parameters and data. */
-export function storeActionCall(storeId: string, action: StoreAction, params: Record<string, string>, data: Record<string, unknown>) {
+export function storeActionCall(
+  storeId: string,
+  action: StoreAction,
+  params: Record<string, string>,
+  data: Record<string, unknown>,
+) {
   const route = storeActionRoutes[action];
-  const path = route.path.replace(/:([A-Za-z]+)/g, (_match, name: string) => encodeURIComponent(params[name]!));
-  const source = route.query === "businessDate" ? { businessDate: data.businessDate } : route.query === "data" ? data : {};
-  const query = Object.fromEntries(Object.entries(source).flatMap(([name, value]) => {
-    const text = queryValue(value);
-    return text === undefined ? [] : [[name, text]];
-  }));
+  const path = route.path.replace(/:([A-Za-z]+)/g, (_match, name: string) =>
+    encodeURIComponent(params[name]!),
+  );
+  const source =
+    route.query === "businessDate"
+      ? { businessDate: data.businessDate }
+      : route.query === "data"
+        ? data
+        : {};
+  const query = Object.fromEntries(
+    Object.entries(source).flatMap(([name, value]) => {
+      const text = queryValue(value);
+      return text === undefined ? [] : [[name, text]];
+    }),
+  );
   return {
     method: route.method,
     path: `/stores/${encodeURIComponent(storeId)}${path}`,

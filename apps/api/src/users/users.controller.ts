@@ -1,5 +1,9 @@
 import { Body, Controller, Delete, Get, Patch, Res, UseGuards } from "@nestjs/common";
-import { deleteAccountSchema, updatePasswordSchema, updateProfileSchema } from "@massage-note/contracts";
+import {
+  deleteAccountSchema,
+  updatePasswordSchema,
+  updateProfileSchema,
+} from "@massage-note/contracts";
 import type { Response } from "express";
 import { sessionCookieName } from "../auth/auth.constants.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
@@ -41,18 +45,12 @@ export class UsersController {
   }
 
   @Patch("profile")
-  updateProfile(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: unknown,
-  ) {
+  updateProfile(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
     return this.users.updateProfile(user, parseRequest(updateProfileSchema, body));
   }
 
   @Patch("password")
-  updatePassword(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() body: unknown,
-  ) {
+  updatePassword(@CurrentUser() user: AuthenticatedUser, @Body() body: unknown) {
     return this.users.updatePassword(user, parseRequest(updatePasswordSchema, body));
   }
 }

@@ -10,9 +10,7 @@ describe("JSON 金额序列化", () => {
   });
 
   it("拒绝静默丢失超大整数精度", () => {
-    expect(() => toJsonSafe(BigInt(Number.MAX_SAFE_INTEGER) + 1n)).toThrow(
-      RangeError,
-    );
+    expect(() => toJsonSafe(BigInt(Number.MAX_SAFE_INTEGER) + 1n)).toThrow(RangeError);
   });
 
   it("尊重 Decimal 等对象自己的 JSON 表示", () => {

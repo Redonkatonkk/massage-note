@@ -40,55 +40,70 @@ describe("创建店铺", () => {
     [undefined, undefined],
     [firstToLastDispatchRule, undefined],
     [fullTimePartTimeDispatchRule, "FULL_TIME"],
-  ] as const)("创建店铺时保留店铺代码和所选排位规则 %s", async (dispatchRuleId, ownerEmploymentType) => {
-    const store = { id: "00000000-0000-4000-8000-000000000111", ...input, version: 1 };
-    const membership = {
-      id: "00000000-0000-4000-8000-000000000112",
-      storeId: store.id,
-      userId: user.id,
-      role: "OWNER",
-      displayName: "测试 店主",
-    };
-    const storeCreate = vi.fn().mockResolvedValue(store);
-    const membershipCreate = vi.fn().mockResolvedValue(membership);
-    const storeUpdate = vi.fn().mockResolvedValue({
-      ...store,
-      ownerMembershipId: membership.id,
-    });
-    const auditCreate = vi.fn().mockResolvedValue({});
-    const transaction = {
-      store: { create: storeCreate, update: storeUpdate },
-      storeMembership: { create: membershipCreate },
-      auditLog: { create: auditCreate },
-    };
-    const service = new StoresService({
-      $transaction: vi.fn(async (callback) => callback(transaction)),
-    } as unknown as PrismaService);
+  ] as const)(
+    "创建店铺时保留店铺代码和所选排位规则 %s",
+    async (dispatchRuleId, ownerEmploymentType) => {
+      const store = { id: "00000000-0000-4000-8000-000000000111", ...input, version: 1 };
+      const membership = {
+        id: "00000000-0000-4000-8000-000000000112",
+        storeId: store.id,
+        userId: user.id,
+        role: "OWNER",
+        displayName: "测试 店主",
+      };
+      const storeCreate = vi.fn().mockResolvedValue(store);
+      const membershipCreate = vi.fn().mockResolvedValue(membership);
+      const storeUpdate = vi.fn().mockResolvedValue({
+        ...store,
+        ownerMembershipId: membership.id,
+      });
+      const auditCreate = vi.fn().mockResolvedValue({});
+      const transaction = {
+        store: { create: storeCreate, update: storeUpdate },
+        storeMembership: { create: membershipCreate },
+        auditLog: { create: auditCreate },
+      };
+      const service = new StoresService({
+        $transaction: vi.fn(async (callback) => callback(transaction)),
+      } as unknown as PrismaService);
 
-    const result = await service.create(user, { ...input, dispatchRuleId, ownerEmploymentType }, "create-store-request");
+      const result = await service.create(
+        user,
+        { ...input, dispatchRuleId, ownerEmploymentType },
+        "create-store-request",
+      );
 
-    expect(result.store.storeCode).toBe("120034");
-    expect(storeCreate).toHaveBeenCalledWith({ data: expect.objectContaining({
-      storeCode: "120034",
-      dispatchRuleId: dispatchRuleId ?? null,
-      automaticDispatchEnabled: dispatchRuleId !== undefined,
-      payrollPayoutRules: [{
-        effectiveFrom: businessDateFor({ startAt: new Date(), timezone: input.timezone }),
-        rules: {
-          CASH_SERVICE: { cashTiming: "DAILY", checkBps: 0 },
-          CASH_TIP: { cashTiming: "DAILY", checkBps: 0 },
-          NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 10000 },
-          NON_CASH_TIP: { cashTiming: "PERIOD", checkBps: 10000 },
-        },
-      }],
-    }) });
-    expect(membershipCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ role: "OWNER", isServiceProvider: true, employmentType: ownerEmploymentType ?? null }),
-      }),
-    );
-    expect(auditCreate).toHaveBeenCalledOnce();
-  });
+      expect(result.store.storeCode).toBe("120034");
+      expect(storeCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          storeCode: "120034",
+          dispatchRuleId: dispatchRuleId ?? null,
+          automaticDispatchEnabled: dispatchRuleId !== undefined,
+          payrollPayoutRules: [
+            {
+              effectiveFrom: businessDateFor({ startAt: new Date(), timezone: input.timezone }),
+              rules: {
+                CASH_SERVICE: { cashTiming: "DAILY", checkBps: 0 },
+                CASH_TIP: { cashTiming: "DAILY", checkBps: 0 },
+                NON_CASH_SERVICE: { cashTiming: "PERIOD", checkBps: 10000 },
+                NON_CASH_TIP: { cashTiming: "PERIOD", checkBps: 10000 },
+              },
+            },
+          ],
+        }),
+      });
+      expect(membershipCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            role: "OWNER",
+            isServiceProvider: true,
+            employmentType: ownerEmploymentType ?? null,
+          }),
+        }),
+      );
+      expect(auditCreate).toHaveBeenCalledOnce();
+    },
+  );
 
   it("重复代码返回明确的中文冲突，而不是静默换号", async () => {
     const service = new StoresService({
@@ -133,13 +148,29 @@ describe("创建店铺", () => {
       storeMembership: { findFirst: vi.fn().mockResolvedValue(existingMembership) },
     } as unknown as PrismaService);
 
-    const selection = { ...input, dispatchRuleId: fullTimePartTimeDispatchRule, ownerEmploymentType: "FULL_TIME" } as const;
+    const selection = {
+      ...input,
+      dispatchRuleId: fullTimePartTimeDispatchRule,
+      ownerEmploymentType: "FULL_TIME",
+    } as const;
     await expect(service.create(user, selection, "replayed-create-request")).resolves.toEqual({
       store: existingStore,
       membership: existingMembership,
     });
-    await expect(service.create(user, { ...selection, dispatchRuleId: firstToLastDispatchRule }, "changed-rule")).rejects.toBeInstanceOf(ConflictException);
-    await expect(service.create(user, { ...selection, ownerEmploymentType: "PART_TIME" }, "changed-employment-type")).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.create(
+        user,
+        { ...selection, dispatchRuleId: firstToLastDispatchRule },
+        "changed-rule",
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      service.create(
+        user,
+        { ...selection, ownerEmploymentType: "PART_TIME" },
+        "changed-employment-type",
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 });
 
@@ -150,9 +181,7 @@ describe("用户店铺列表", () => {
       storeMembership: { findMany },
     } as unknown as PrismaService);
 
-    await expect(
-      service.listForUser("00000000-0000-4000-8000-000000000201"),
-    ).resolves.toEqual([]);
+    await expect(service.listForUser("00000000-0000-4000-8000-000000000201")).resolves.toEqual([]);
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -185,10 +214,7 @@ describe("加入店铺申请", () => {
     } as const;
     const storeFindFirst = vi.fn().mockResolvedValue({ id: pending.storeId });
     const membershipFindFirst = vi.fn().mockResolvedValue(null);
-    const joinRequestFindFirst = vi
-      .fn()
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(pending);
+    const joinRequestFindFirst = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(pending);
     const transaction = vi.fn().mockRejectedValue(uniqueConflict());
     const service = new StoresService({
       store: { findFirst: storeFindFirst },
@@ -198,12 +224,7 @@ describe("加入店铺申请", () => {
     } as unknown as PrismaService);
 
     await expect(
-      service.requestToJoin(
-        user,
-        pending.storeId,
-        { displayName: "小林" },
-        "request-1",
-      ),
+      service.requestToJoin(user, pending.storeId, { displayName: "小林" }, "request-1"),
     ).resolves.toEqual({ ...pending, autoMatched: false });
     expect(transaction).toHaveBeenCalledOnce();
   });

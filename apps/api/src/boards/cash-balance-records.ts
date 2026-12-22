@@ -10,8 +10,11 @@ interface WorkRecordTips {
   employee: { dailySettlementEnabled: boolean };
 }
 
-export function cashBalanceRecordRows<T extends WorkRecordTips>(records: T[], settlementMode: boolean | undefined,
-  rules: PayrollPayoutRules | undefined) {
+export function cashBalanceRecordRows<T extends WorkRecordTips>(
+  records: T[],
+  settlementMode: boolean | undefined,
+  rules: PayrollPayoutRules | undefined,
+) {
   let cashTips = 0n;
   let directTips = 0n;
   return records.map(({ employee, ...record }) => {
@@ -26,7 +29,9 @@ export function cashBalanceRecordRows<T extends WorkRecordTips>(records: T[], se
       cashTipForSettlementCents = cashTip - (directTipsThroughRecord - directTips);
       directTips = directTipsThroughRecord;
     }
-    const tipsForSettlement = settlesTips ? cashTipForSettlementCents + (record.cardTipCents ?? 0n) + (record.giftCardTipCents ?? 0n) : 0n;
+    const tipsForSettlement = settlesTips
+      ? cashTipForSettlementCents + (record.cardTipCents ?? 0n) + (record.giftCardTipCents ?? 0n)
+      : 0n;
     return {
       ...record,
       dailySettlementEnabled,

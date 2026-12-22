@@ -31,8 +31,8 @@ const releaseFiles = [
 ];
 for (const [file, pattern] of releaseFiles) {
   const contents = await readFile(resolve(root, file), "utf8");
-  const versions = Array.from(contents.matchAll(pattern), match => match[1]);
-  if (!versions.length || versions.some(version => version !== expected)) {
+  const versions = Array.from(contents.matchAll(pattern), (match) => match[1]);
+  if (!versions.length || versions.some((version) => version !== expected)) {
     mismatches.push(`${file}: ${versions.join(", ") || "未设置"}`);
   }
 }

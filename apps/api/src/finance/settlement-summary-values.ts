@@ -13,20 +13,35 @@ export function summaryRequestHash(input: CreateEmployeeSummaryDeliveryInput) {
 }
 
 /** Jobs queued before snapshots stored a request hash keep the original filters in the audit log. */
-export function legacySummaryRequestHash(snapshot: Record<string, unknown>, auditAfter: Record<string, unknown> | null | undefined) {
-  return snapshot.requestHash ?? (auditAfter ? sortedRequestHash(auditAfter, auditAfter.membershipIds as string[]) : null);
+export function legacySummaryRequestHash(
+  snapshot: Record<string, unknown>,
+  auditAfter: Record<string, unknown> | null | undefined,
+) {
+  return (
+    snapshot.requestHash ??
+    (auditAfter ? sortedRequestHash(auditAfter, auditAfter.membershipIds as string[]) : null)
+  );
 }
 
 export function isSameSummaryRequest(
-  existing: { documentType: string; periodStart: string; periodEnd: string; paymentScope: string; recipientPhoneE164: string },
+  existing: {
+    documentType: string;
+    periodStart: string;
+    periodEnd: string;
+    paymentScope: string;
+    recipientPhoneE164: string;
+  },
   input: CreateEmployeeSummaryDeliveryInput,
   previousHash: unknown,
 ) {
-  return previousHash === summaryRequestHash(input) && existing.documentType === "EMPLOYEE_SUMMARY"
-    && existing.periodStart === input.dateFrom
-    && existing.periodEnd === input.dateTo
-    && existing.paymentScope === input.paymentMethod
-    && existing.recipientPhoneE164 === input.recipientPhoneE164;
+  return (
+    previousHash === summaryRequestHash(input) &&
+    existing.documentType === "EMPLOYEE_SUMMARY" &&
+    existing.periodStart === input.dateFrom &&
+    existing.periodEnd === input.dateTo &&
+    existing.paymentScope === input.paymentMethod &&
+    existing.recipientPhoneE164 === input.recipientPhoneE164
+  );
 }
 
 export function summaryAuditAfter(input: CreateEmployeeSummaryDeliveryInput) {
@@ -61,7 +76,10 @@ export function buildSummarySnapshot(
     requestHash: string;
     storeName: string;
     storeTimezone: string;
-    filters: Pick<CreateEmployeeSummaryDeliveryInput, "dateFrom" | "dateTo" | "paymentMethod" | "amountType" | "highlightFilter">;
+    filters: Pick<
+      CreateEmployeeSummaryDeliveryInput,
+      "dateFrom" | "dateTo" | "paymentMethod" | "amountType" | "highlightFilter"
+    >;
     generatedAt: string;
   },
   employees: readonly SummaryEmployeeTotals[],

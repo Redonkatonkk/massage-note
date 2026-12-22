@@ -5,12 +5,20 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { apiRequest } from "../lib/api";
 import { StoreAiChat } from "./store-ai-chat";
 
-vi.mock("../lib/api", async importOriginal => ({ ...await importOriginal<typeof import("../lib/api")>(), apiRequest: vi.fn() }));
+vi.mock("../lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/api")>()),
+  apiRequest: vi.fn(),
+}));
 
 const track = { stop: vi.fn(), addEventListener: vi.fn() };
 const stream = { getTracks: () => [track], getAudioTracks: () => [track] };
 const getUserMedia = vi.fn<() => Promise<typeof stream>>();
-const uploads: { url: URL; init: RequestInit; resolve: (response: Response) => void; reject: (error: Error) => void }[] = [];
+const uploads: {
+  url: URL;
+  init: RequestInit;
+  resolve: (response: Response) => void;
+  reject: (error: Error) => void;
+}[] = [];
 const addModule = vi.fn();
 
 class Worklet {
@@ -22,14 +30,18 @@ class Worklet {
   connect = vi.fn();
   disconnect = vi.fn();
 
-  constructor() { worklet = this; }
+  constructor() {
+    worklet = this;
+  }
 }
 
 let host: HTMLDivElement;
 let root: Root;
 let worklet: Worklet;
 
-function frame(value: number) { return new Float32Array(960).fill(value); }
+function frame(value: number) {
+  return new Float32Array(960).fill(value);
+}
 
 function feed(count: number, amplitude: number) {
   for (let index = 0; index < count; index++) worklet.port.onmessage?.({ data: frame(amplitude) });
@@ -41,12 +53,20 @@ function speak() {
 }
 
 function mount(storeId = "store") {
-  return act(async () => root.render(<StoreAiChat storeId={storeId} timezone="America/New_York" />));
+  return act(async () =>
+    root.render(<StoreAiChat storeId={storeId} timezone="America/New_York" />),
+  );
 }
 
-function voiceButton() { return host.querySelector<HTMLButtonElement>(".voice-button")!; }
-function sendButton() { return host.querySelector<HTMLButtonElement>('button[type="submit"]')!; }
-function draft() { return host.querySelector<HTMLTextAreaElement>("textarea")!; }
+function voiceButton() {
+  return host.querySelector<HTMLButtonElement>(".voice-button")!;
+}
+function sendButton() {
+  return host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+}
+function draft() {
+  return host.querySelector<HTMLTextAreaElement>("textarea")!;
+}
 
 function typeDraft(value: string) {
   const field = draft();
@@ -56,22 +76,31 @@ function typeDraft(value: string) {
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("AudioContext", class {
-    sampleRate = 48_000;
-    state = "running";
-    audioWorklet = { addModule };
-    destination = {};
-    resume = vi.fn().mockResolvedValue(undefined);
-    close = vi.fn().mockResolvedValue(undefined);
-    createMediaStreamSource = () => ({ connect: (node: Worklet) => node });
-  });
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      sampleRate = 48_000;
+      state = "running";
+      audioWorklet = { addModule };
+      destination = {};
+      resume = vi.fn().mockResolvedValue(undefined);
+      close = vi.fn().mockResolvedValue(undefined);
+      createMediaStreamSource = () => ({ connect: (node: Worklet) => node });
+    },
+  );
   vi.stubGlobal("AudioWorkletNode", Worklet);
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia } });
   getUserMedia.mockResolvedValue(stream);
   vi.mocked(apiRequest).mockResolvedValue([]);
-  vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) => new Promise<Response>((resolve, reject) => {
-    uploads.push({ url: new URL(url, "http://localhost"), init, resolve, reject });
-  })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      (url: string, init: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          uploads.push({ url: new URL(url, "http://localhost"), init, resolve, reject });
+        }),
+    ),
+  );
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -90,7 +119,10 @@ it("appends pause-delimited transcripts in order while still recording, preserve
   await act(async () => typeDraft("Details: "));
   await act(async () => voiceButton().click());
   expect(addModule).toHaveBeenCalledWith("/voice-capture.js");
-  await act(async () => { speak(); speak(); });
+  await act(async () => {
+    speak();
+    speak();
+  });
   expect(uploads).toHaveLength(2);
   expect(uploads[0]?.url.pathname).toBe("/api/v1/stores/store/ai/work/transcribe-segment");
   expect(uploads[0]?.init.body).toMatchObject({ type: "audio/wav" });
@@ -107,7 +139,10 @@ it("appends pause-delimited transcripts in order while still recording, preserve
   expect(draft().selectionStart).toBe(1);
   expect(draft().selectionEnd).toBe(2);
 
-  await act(async () => { feed(25, 0.04); voiceButton().click(); });
+  await act(async () => {
+    feed(25, 0.04);
+    voiceButton().click();
+  });
   expect(uploads).toHaveLength(3);
   expect(track.stop).toHaveBeenCalledTimes(1);
   expect(sendButton().disabled).toBe(true);
@@ -118,8 +153,13 @@ it("appends pause-delimited transcripts in order while still recording, preserve
 
 it("retries a network interruption once and keeps later text when a segment fails", async () => {
   await mount();
-  await act(async () => { voiceButton().click(); });
-  await act(async () => { speak(); speak(); });
+  await act(async () => {
+    voiceButton().click();
+  });
+  await act(async () => {
+    speak();
+    speak();
+  });
   await act(async () => uploads[0]?.reject(new TypeError("Network interrupted")));
   expect(uploads).toHaveLength(3);
   expect(uploads[2]?.init.body).toBe(uploads[0]?.init.body);
@@ -144,7 +184,9 @@ it("waits for a Chinese input method to commit before appending recognized text"
   });
   expect(draft().value).toBe("备");
   await act(async () => {
-    draft().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "备注：" }));
+    draft().dispatchEvent(
+      new CompositionEvent("compositionend", { bubbles: true, data: "备注：" }),
+    );
     typeDraft("备注：");
   });
   expect(draft().value).toBe("备注：现金六十。");
@@ -156,7 +198,10 @@ it("joins speech across a forced cut without inserting a sentence break into an 
   await act(async () => feed(225, 0.04));
   await act(async () => uploads[0]?.resolve(Response.json({ text: "刷卡。" })));
   expect(draft().value).toBe("刷卡");
-  await act(async () => { feed(20, 0.04); voiceButton().click(); });
+  await act(async () => {
+    feed(20, 0.04);
+    voiceButton().click();
+  });
   await act(async () => uploads[1]?.resolve(Response.json({ text: "四十美元。" })));
   expect(draft().value).toBe("刷卡四十美元。");
 });
@@ -176,7 +221,11 @@ it("discards outstanding uploads on a store change even when a canceled response
 
 it("releases a late microphone grant after the user cancels startup", async () => {
   let grant!: (value: typeof stream) => void;
-  getUserMedia.mockReturnValueOnce(new Promise(resolve => { grant = resolve; }));
+  getUserMedia.mockReturnValueOnce(
+    new Promise((resolve) => {
+      grant = resolve;
+    }),
+  );
   await mount();
   await act(async () => voiceButton().click());
   expect(voiceButton().textContent).toBe("取消录音");

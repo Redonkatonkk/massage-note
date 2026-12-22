@@ -29,9 +29,7 @@ describe("项目初始化契约", () => {
       addonItems: [],
       discountItems: [],
     });
-    expect(initializeCatalogSchema.safeParse({ serviceItems: [] }).success).toBe(
-      false,
-    );
+    expect(initializeCatalogSchema.safeParse({ serviceItems: [] }).success).toBe(false);
   });
 
   it("逐项维护时按项目类型校验字段", () => {
@@ -57,13 +55,17 @@ describe("项目初始化契约", () => {
         ],
       }).success,
     ).toBe(true);
-    expect(createCatalogItemSchema.safeParse({
-      type: "SERVICE", fullName: "重复原价", shortName: "重复",
-      priceOptions: [
-        { durationMinutes: 60, priceCents: 10_000 },
-        { durationMinutes: 60, priceCents: 10_000, priceOptionLabel: "另一档" },
-      ],
-    }).success).toBe(false);
+    expect(
+      createCatalogItemSchema.safeParse({
+        type: "SERVICE",
+        fullName: "重复原价",
+        shortName: "重复",
+        priceOptions: [
+          { durationMinutes: 60, priceCents: 10_000 },
+          { durationMinutes: 60, priceCents: 10_000, priceOptionLabel: "另一档" },
+        ],
+      }).success,
+    ).toBe(false);
     expect(
       createCatalogItemSchema.safeParse({
         type: "DISCOUNT",
@@ -80,25 +82,46 @@ describe("项目初始化契约", () => {
   });
 
   it("折扣项目可以保存百分比比例", () => {
-    expect(createCatalogItemSchema.safeParse({
-      type: "DISCOUNT", name: "会员优惠", shortName: "会员", amountCents: 0, rateBps: 1250,
-    }).success).toBe(true);
-    expect(createCatalogItemSchema.safeParse({
-      type: "DISCOUNT", name: "超限优惠", shortName: "超限", amountCents: 0, rateBps: 10001,
-    }).success).toBe(false);
-    expect(updateCatalogItemSchema.safeParse({ type: "DISCOUNT", version: 1, rateBps: 1250 }).success).toBe(true);
+    expect(
+      createCatalogItemSchema.safeParse({
+        type: "DISCOUNT",
+        name: "会员优惠",
+        shortName: "会员",
+        amountCents: 0,
+        rateBps: 1250,
+      }).success,
+    ).toBe(true);
+    expect(
+      createCatalogItemSchema.safeParse({
+        type: "DISCOUNT",
+        name: "超限优惠",
+        shortName: "超限",
+        amountCents: 0,
+        rateBps: 10001,
+      }).success,
+    ).toBe(false);
+    expect(
+      updateCatalogItemSchema.safeParse({ type: "DISCOUNT", version: 1, rateBps: 1250 }).success,
+    ).toBe(true);
   });
 
   it("按时长验证固定减免和百分比", () => {
     const base = { durationMinutes: 60, priceCents: 8_000 };
-    const valid = (fields: object) => updateCatalogItemSchema.safeParse({
-      type: "SERVICE", version: 1, priceOptions: [{ ...base, ...fields }],
-    }).success;
+    const valid = (fields: object) =>
+      updateCatalogItemSchema.safeParse({
+        type: "SERVICE",
+        version: 1,
+        priceOptions: [{ ...base, ...fields }],
+      }).success;
     expect(valid({ automaticDiscountAmountCents: 8_000 })).toBe(true);
-    expect(valid({ automaticDiscountAmountCents: null, automaticDiscountRateBps: 10_000 })).toBe(true);
+    expect(valid({ automaticDiscountAmountCents: null, automaticDiscountRateBps: 10_000 })).toBe(
+      true,
+    );
     expect(valid({ automaticDiscountAmountCents: 8_001 })).toBe(false);
     expect(valid({ automaticDiscountRateBps: 10_001 })).toBe(false);
-    expect(valid({ automaticDiscountAmountCents: 500, automaticDiscountRateBps: 1_000 })).toBe(false);
+    expect(valid({ automaticDiscountAmountCents: 500, automaticDiscountRateBps: 1_000 })).toBe(
+      false,
+    );
   });
 
   it("排序必须包含不重复的项目版本", () => {
@@ -112,7 +135,10 @@ describe("项目初始化契约", () => {
     expect(
       reorderCatalogItemsSchema.safeParse({
         type: "SERVICE",
-        items: [{ id, version: 1 }, { id, version: 2 }],
+        items: [
+          { id, version: 1 },
+          { id, version: 2 },
+        ],
       }).success,
     ).toBe(false);
   });

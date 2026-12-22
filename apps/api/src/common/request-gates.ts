@@ -1,6 +1,10 @@
 import type { NextFunction, Request, Response } from "express";
 import {
-  clientUpgradeRequired, clientUpgradeRequiredError, nativeClientHeader, parseNativeClient, sessionCredential,
+  clientUpgradeRequired,
+  clientUpgradeRequiredError,
+  nativeClientHeader,
+  parseNativeClient,
+  sessionCredential,
 } from "../auth/native-client.js";
 
 const unsafeMethods = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -12,9 +16,14 @@ export function requestNativeClient(request: Request) {
 
 /** The request's session string: `Authorization: Bearer` for a native request, otherwise the session cookie. */
 export function requestSessionCredential(request: Request, cookieName: string) {
-  return sessionCredential({
-    client: request.header(nativeClientHeader), authorization: request.header("authorization"), cookie: request.headers.cookie,
-  }, cookieName);
+  return sessionCredential(
+    {
+      client: request.header(nativeClientHeader),
+      authorization: request.header("authorization"),
+      cookie: request.headers.cookie,
+    },
+    cookieName,
+  );
 }
 
 /**
@@ -25,7 +34,9 @@ export function clientVersionGate(minimum: () => string | undefined) {
   return (request: Request, response: Response, next: NextFunction) => {
     if (!clientUpgradeRequired(requestNativeClient(request), minimum())) return next();
     response.status(clientUpgradeRequiredError.status).json({
-      code: clientUpgradeRequiredError.code, messageZh: clientUpgradeRequiredError.messageZh, requestId: response.locals.requestId,
+      code: clientUpgradeRequiredError.code,
+      messageZh: clientUpgradeRequiredError.messageZh,
+      requestId: response.locals.requestId,
     });
   };
 }
@@ -38,19 +49,30 @@ export function clientVersionGate(minimum: () => string | undefined) {
 export function originGate(webOrigin: string) {
   return (request: Request, response: Response, next: NextFunction) => {
     if (!unsafeMethods.has(request.method)) return next();
-    const isSessionBootstrap = request.path === "/api/v1/auth/session" || request.path === "/api/v1/auth/dev-session";
-    const isMessagesAgent = (
-      request.path.startsWith("/api/v1/closing-delivery-agent/")
-      || request.path.startsWith("/api/v1/employee-settlement-delivery-agent/")
-      || request.path.startsWith("/api/v1/dispatch-sms-agent/jobs/")
-    ) && request.header("authorization")?.startsWith("Bearer mna_");
-    const isLangBotWorkRequest = (
-      request.path === "/api/v1/integrations/langbot/work-context"
-      || request.path === "/api/v1/integrations/langbot/work-events"
-    ) && request.header("authorization")?.startsWith("Bearer mnw_");
+    const isSessionBootstrap =
+      request.path === "/api/v1/auth/session" || request.path === "/api/v1/auth/dev-session";
+    const isMessagesAgent =
+      (request.path.startsWith("/api/v1/closing-delivery-agent/") ||
+        request.path.startsWith("/api/v1/employee-settlement-delivery-agent/") ||
+        request.path.startsWith("/api/v1/dispatch-sms-agent/jobs/")) &&
+      request.header("authorization")?.startsWith("Bearer mna_");
+    const isLangBotWorkRequest =
+      (request.path === "/api/v1/integrations/langbot/work-context" ||
+        request.path === "/api/v1/integrations/langbot/work-events") &&
+      request.header("authorization")?.startsWith("Bearer mnw_");
     const origin = request.header("origin");
-    if (!isSessionBootstrap && !isMessagesAgent && !isLangBotWorkRequest && !requestNativeClient(request) && origin !== webOrigin) {
-      return response.status(403).json({ code: "CSRF_ORIGIN_REJECTED", messageZh: "请求来源不受信任，请刷新页面后重试", requestId: response.locals.requestId });
+    if (
+      !isSessionBootstrap &&
+      !isMessagesAgent &&
+      !isLangBotWorkRequest &&
+      !requestNativeClient(request) &&
+      origin !== webOrigin
+    ) {
+      return response.status(403).json({
+        code: "CSRF_ORIGIN_REJECTED",
+        messageZh: "请求来源不受信任，请刷新页面后重试",
+        requestId: response.locals.requestId,
+      });
     }
     next();
   };

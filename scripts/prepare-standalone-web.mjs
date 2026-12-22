@@ -6,5 +6,11 @@ const webRoot = resolve(workspaceRoot, "apps/web");
 const standaloneWebRoot = resolve(webRoot, ".next/standalone/apps/web");
 
 await mkdir(resolve(standaloneWebRoot, ".next"), { recursive: true });
-await cp(resolve(webRoot, ".next/static"), resolve(standaloneWebRoot, ".next/static"), { recursive: true, force: true });
-await cp(resolve(webRoot, "public"), resolve(standaloneWebRoot, "public"), { recursive: true, force: true });
+await cp(resolve(webRoot, ".next/static"), resolve(standaloneWebRoot, ".next/static"), {
+  recursive: true,
+  force: true,
+});
+await cp(resolve(webRoot, "public"), resolve(standaloneWebRoot, "public"), {
+  recursive: true,
+  force: true,
+});

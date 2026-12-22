@@ -6,9 +6,7 @@ import {
   versionSchema,
 } from "./common.js";
 
-export const storeCodeSchema = z
-  .string()
-  .regex(/^\d{6}$/, "店铺代码必须是 6 位数字");
+export const storeCodeSchema = z.string().regex(/^\d{6}$/, "店铺代码必须是 6 位数字");
 
 export const timezoneSchema = z
   .string()
@@ -41,18 +39,25 @@ export const optionalE164PhoneSchema = z
   .regex(/^\+[1-9]\d{7,14}$/, "短信号码必须使用国际格式，例如 +16465551234")
   .nullable();
 
-export const createStoreSchema = z.object({
-  storeCode: storeCodeSchema,
-  name: z.string().trim().min(1, "店铺名称不能为空").max(100),
-  timezone: timezoneSchema,
-  businessCutoffLocal: businessCutoffSchema.default("22:00"),
-  globalCommissionBps: commissionBpsSchema,
-  dispatchRuleId: dispatchRuleIdSchema.nullable().optional(),
-  ownerEmploymentType: employmentTypeSchema.optional(),
-}).refine(value => value.dispatchRuleId !== fullTimePartTimeDispatchRule || value.ownerEmploymentType !== undefined, {
-  path: ["ownerEmploymentType"],
-  message: "请选择店主用工类型",
-});
+export const createStoreSchema = z
+  .object({
+    storeCode: storeCodeSchema,
+    name: z.string().trim().min(1, "店铺名称不能为空").max(100),
+    timezone: timezoneSchema,
+    businessCutoffLocal: businessCutoffSchema.default("22:00"),
+    globalCommissionBps: commissionBpsSchema,
+    dispatchRuleId: dispatchRuleIdSchema.nullable().optional(),
+    ownerEmploymentType: employmentTypeSchema.optional(),
+  })
+  .refine(
+    (value) =>
+      value.dispatchRuleId !== fullTimePartTimeDispatchRule ||
+      value.ownerEmploymentType !== undefined,
+    {
+      path: ["ownerEmploymentType"],
+      message: "请选择店主用工类型",
+    },
+  );
 
 export const createJoinRequestSchema = z.object({
   displayName: z.string().trim().min(1, "店内显示名称不能为空").max(80),
@@ -66,25 +71,40 @@ export const cashSettlementSettingsSchema = z.object({
   cashResetAmountCents: moneyCentsSchema,
 });
 
-const payrollPayoutRuleSchema = z.object({
-  cashTiming: z.enum(["DAILY", "PERIOD", "DIRECT"]),
-  checkBps: commissionBpsSchema,
-}).strict();
+const payrollPayoutRuleSchema = z
+  .object({
+    cashTiming: z.enum(["DAILY", "PERIOD", "DIRECT"]),
+    checkBps: commissionBpsSchema,
+  })
+  .strict();
 
-const deferredPayoutRule = payrollPayoutRuleSchema.extend({ cashTiming: z.enum(["DAILY", "PERIOD"]) }).nullable();
+const deferredPayoutRule = payrollPayoutRuleSchema
+  .extend({ cashTiming: z.enum(["DAILY", "PERIOD"]) })
+  .nullable();
 
-export const payrollPayoutRulesSchema = z.object({
-  CASH_SERVICE: deferredPayoutRule,
-  CASH_TIP: payrollPayoutRuleSchema.nullable(),
-  NON_CASH_SERVICE: deferredPayoutRule,
-  NON_CASH_TIP: deferredPayoutRule,
-}).strict();
+export const payrollPayoutRulesSchema = z
+  .object({
+    CASH_SERVICE: deferredPayoutRule,
+    CASH_TIP: payrollPayoutRuleSchema.nullable(),
+    NON_CASH_SERVICE: deferredPayoutRule,
+    NON_CASH_TIP: deferredPayoutRule,
+  })
+  .strict();
 
-export const payrollPayoutHistorySchema = z.array(z.object({
-  effectiveFrom: businessDateSchema,
-  rules: payrollPayoutRulesSchema,
-}).strict()).refine(entries => entries.every((entry, index) =>
-  index === 0 || entries[index - 1]!.effectiveFrom < entry.effectiveFrom));
+export const payrollPayoutHistorySchema = z
+  .array(
+    z
+      .object({
+        effectiveFrom: businessDateSchema,
+        rules: payrollPayoutRulesSchema,
+      })
+      .strict(),
+  )
+  .refine((entries) =>
+    entries.every(
+      (entry, index) => index === 0 || entries[index - 1]!.effectiveFrom < entry.effectiveFrom,
+    ),
+  );
 export type PayrollPayoutRules = z.infer<typeof payrollPayoutRulesSchema>;
 export type PayrollPayoutRevision = z.infer<typeof payrollPayoutHistorySchema>[number];
 
@@ -95,14 +115,16 @@ export const defaultPayrollPayoutRules = {
   NON_CASH_TIP: { cashTiming: "PERIOD", checkBps: 10_000 },
 } as const satisfies PayrollPayoutRules;
 
-export const dispatchSmsSettingsSchema = z.object({
-  enabled: z.boolean(),
-  sendTimeLocal: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "发送时间必须使用 HH:mm 格式"),
-  phoneE164: optionalE164PhoneSchema,
-}).refine(value => !value.enabled || value.phoneE164 !== null, {
-  message: "请填写排工短信接收号码",
-  path: ["phoneE164"],
-});
+export const dispatchSmsSettingsSchema = z
+  .object({
+    enabled: z.boolean(),
+    sendTimeLocal: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "发送时间必须使用 HH:mm 格式"),
+    phoneE164: optionalE164PhoneSchema,
+  })
+  .refine((value) => !value.enabled || value.phoneE164 !== null, {
+    message: "请填写排工短信接收号码",
+    path: ["phoneE164"],
+  });
 
 export type DispatchSmsSettings = z.infer<typeof dispatchSmsSettingsSchema>;
 
@@ -128,21 +150,26 @@ export const updateStoreSchema = z
     dispatchSms: dispatchSmsSettingsSchema.optional(),
   })
   .superRefine((value, context) => {
-    const cashFields = Object.keys(cashSettlementSettingsSchema.shape) as Array<keyof typeof cashSettlementSettingsSchema.shape>;
-    if (cashFields.some(key => value[key] !== undefined) && cashFields.some(key => value[key] === undefined)) {
-      context.addIssue({ code: "custom", message: "现金结算开关、周期、重置日和金额必须一起保存", path: ["cashSettlementEnabled"] });
+    const cashFields = Object.keys(cashSettlementSettingsSchema.shape) as Array<
+      keyof typeof cashSettlementSettingsSchema.shape
+    >;
+    if (
+      cashFields.some((key) => value[key] !== undefined) &&
+      cashFields.some((key) => value[key] === undefined)
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "现金结算开关、周期、重置日和金额必须一起保存",
+        path: ["cashSettlementEnabled"],
+      });
     }
     const fields = [
       value.mondayThursdayAutoDiscountEnabled,
       value.mondayThursdayAutoDiscountThresholdCents,
       value.mondayThursdayAutoDiscountAmountCents,
     ];
-    const hasAnyAutomaticDiscountField = fields.some(
-      (field) => field !== undefined,
-    );
-    const hasAllAutomaticDiscountFields = fields.every(
-      (field) => field !== undefined,
-    );
+    const hasAnyAutomaticDiscountField = fields.some((field) => field !== undefined);
+    const hasAllAutomaticDiscountFields = fields.every((field) => field !== undefined);
     if (hasAnyAutomaticDiscountField && !hasAllAutomaticDiscountFields) {
       context.addIssue({
         code: "custom",
@@ -181,12 +208,8 @@ export const updateStoreSchema = z
       value.giftCardAutoDiscountThresholdCents,
       value.giftCardAutoDiscountBps,
     ];
-    const hasAnyGiftCardDiscountField = giftCardFields.some(
-      (field) => field !== undefined,
-    );
-    const hasAllGiftCardDiscountFields = giftCardFields.every(
-      (field) => field !== undefined,
-    );
+    const hasAnyGiftCardDiscountField = giftCardFields.some((field) => field !== undefined);
+    const hasAllGiftCardDiscountFields = giftCardFields.every((field) => field !== undefined);
     if (hasAnyGiftCardDiscountField && !hasAllGiftCardDiscountFields) {
       context.addIssue({
         code: "custom",

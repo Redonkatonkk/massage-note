@@ -5,13 +5,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import {
-  applicationDefault,
-  cert,
-  getApps,
-  initializeApp,
-  type App,
-} from "firebase-admin/app";
+import { applicationDefault, cert, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getAuth, type DecodedIdToken } from "firebase-admin/auth";
 import { isFirebaseCredentialRejection } from "./firebase-errors.js";
 
@@ -20,10 +14,7 @@ const SESSION_DURATION_MS = 14 * 24 * 60 * 60 * 1_000;
 @Injectable()
 export class FirebaseAdminService {
   developmentAuthEnabled(): boolean {
-    return (
-      process.env.NODE_ENV !== "production" &&
-      process.env.DEV_AUTH_ENABLED === "true"
-    );
+    return process.env.NODE_ENV !== "production" && process.env.DEV_AUTH_ENABLED === "true";
   }
 
   private app(): App {
@@ -133,7 +124,10 @@ export class FirebaseAdminService {
     if (error instanceof ServiceUnavailableException) return error;
     return isFirebaseCredentialRejection(error)
       ? new UnauthorizedException({ code, messageZh })
-      : new ServiceUnavailableException({ code: "AUTH_UNAVAILABLE", messageZh: "登录服务暂时不可用，请稍后重试" });
+      : new ServiceUnavailableException({
+          code: "AUTH_UNAVAILABLE",
+          messageZh: "登录服务暂时不可用，请稍后重试",
+        });
   }
 
   async revokeAllSessions(uid: string): Promise<void> {

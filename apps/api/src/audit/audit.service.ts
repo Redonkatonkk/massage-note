@@ -20,8 +20,12 @@ export class AuditService {
 
   async undo(actor: User, storeId: string, auditLogId: string) {
     await this.access.requireCapability(actor.id, storeId, "AUDIT_READ_STORE");
-    const audit = await this.prisma.auditLog.findFirst({ where: { id: auditLogId, storeId }, include: { undoTransaction: true } });
-    if (!audit) throw new NotFoundException({ code: "AUDIT_NOT_FOUND", messageZh: "找不到这条操作记录" });
+    const audit = await this.prisma.auditLog.findFirst({
+      where: { id: auditLogId, storeId },
+      include: { undoTransaction: true },
+    });
+    if (!audit)
+      throw new NotFoundException({ code: "AUDIT_NOT_FOUND", messageZh: "找不到这条操作记录" });
     const completed = await this.prisma.auditUndo.findUnique({
       where: { storeId_transactionId: { storeId, transactionId: previousUndoKey(audit) } },
     });
@@ -46,9 +50,7 @@ export class AuditService {
           : {}),
         ...(query.action ? { action: query.action } : {}),
         ...(query.entityType ? { entityType: query.entityType } : {}),
-        ...(query.actorMembershipId
-          ? { actorMembershipId: query.actorMembershipId }
-          : {}),
+        ...(query.actorMembershipId ? { actorMembershipId: query.actorMembershipId } : {}),
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       include: { undoTransaction: true },
@@ -57,7 +59,9 @@ export class AuditService {
     });
     const hasMore = rows.length > query.limit;
     const page = hasMore ? rows.slice(0, query.limit) : rows;
-    const actorIds = [...new Set(page.flatMap((row) => row.actorMembershipId ? [row.actorMembershipId] : []))];
+    const actorIds = [
+      ...new Set(page.flatMap((row) => (row.actorMembershipId ? [row.actorMembershipId] : []))),
+    ];
     const memberships = actorIds.length
       ? await this.prisma.storeMembership.findMany({
           where: { storeId, id: { in: actorIds } },
@@ -68,22 +72,28 @@ export class AuditService {
     const transactionIds = [...new Set(page.map(previousUndoKey))];
     const undos = transactionIds.length
       ? await this.prisma.auditUndo.findMany({
-        where: { storeId, transactionId: { in: transactionIds } },
-        select: { transactionId: true },
-      })
+          where: { storeId, transactionId: { in: transactionIds } },
+          select: { transactionId: true },
+        })
       : [];
-    const undone = new Set(undos.map(row => row.transactionId));
-    const items = page.map(row => {
+    const undone = new Set(undos.map((row) => row.transactionId));
+    const items = page.map((row) => {
       const { undoTransaction: _undoTransaction, ...entry } = row;
       const wasUndone = undone.has(previousUndoKey(row));
       return {
         ...entry,
         undo: { available: false, undone: wasUndone, reason: wasUndone ? null : unavailableReason },
-        actor: row.actorSnapshotJson && typeof row.actorSnapshotJson === "object" && !Array.isArray(row.actorSnapshotJson) && typeof row.actorSnapshotJson.displayName === "string"
-          ? row.actorSnapshotJson
-          : row.actorMembershipId ? actorById.get(row.actorMembershipId) ?? null : null,
+        actor:
+          row.actorSnapshotJson &&
+          typeof row.actorSnapshotJson === "object" &&
+          !Array.isArray(row.actorSnapshotJson) &&
+          typeof row.actorSnapshotJson.displayName === "string"
+            ? row.actorSnapshotJson
+            : row.actorMembershipId
+              ? (actorById.get(row.actorMembershipId) ?? null)
+              : null,
       };
     });
-    return { items, nextCursor: hasMore ? page.at(-1)?.id ?? null : null };
+    return { items, nextCursor: hasMore ? (page.at(-1)?.id ?? null) : null };
   }
 }

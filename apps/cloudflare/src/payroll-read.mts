@@ -5,7 +5,13 @@ import { ApiHttpError, apiResponse, readQuery, validate, type ApiContext } from 
 import { camelize, moneyProjection, prismaDate, restoreMoneyColumns } from "./d1-values.mts";
 import { activeMembershipRequired, confirmStoreScope, currentStoreScope } from "./store-scope.mts";
 
-const payrollMoney = ["service_wage_cents", "cash_tip_cents", "card_tip_cents", "adjustment_cents", "total_paid_cents"];
+const payrollMoney = [
+  "service_wage_cents",
+  "cash_tip_cents",
+  "card_tip_cents",
+  "adjustment_cents",
+  "total_paid_cents",
+];
 export const payrollProjection = `p.*, ${moneyProjection("p", payrollMoney)},
   m.display_name AS memberName, m.role AS memberRole, m.status AS memberState,
   c.payroll_settlement_id AS confirmationId, c.created_at AS confirmationAt,
@@ -24,21 +30,51 @@ type Row = Record<string, unknown>;
 export type PayrollConfirmation = NonNullable<ReturnType<typeof payrollParts>["confirmation"]>;
 
 export function payrollParts(row: Row) {
-  const { memberName, memberRole, memberState, confirmationId, confirmationAt, confirmationUnsettled, confirmationDeduction,
-    amountBased, payoutChannel, dailyCashOnly, fromCashHandoff, historyChangedAfterSettlement: _changed,
-    createdByDisplayName: _created, updatedByDisplayName: _updated, ...columns } = restoreMoneyColumns(row);
-  const membership = { id: columns.membership_id, displayName: memberName, role: memberRole, status: memberState };
-  const confirmation = confirmationId ? {
-    payrollSettlementId: confirmationId, createdAt: confirmationAt, unsettledCents: BigInt(confirmationUnsettled as string),
-    deductionCents: BigInt(confirmationDeduction as string), amountBased: Boolean(amountBased), payoutChannel: payoutChannel as "CASH" | "CHECK" | null,
-    dailyCashOnly: Boolean(dailyCashOnly), fromCashHandoff: Boolean(fromCashHandoff),
-  } : null;
+  const {
+    memberName,
+    memberRole,
+    memberState,
+    confirmationId,
+    confirmationAt,
+    confirmationUnsettled,
+    confirmationDeduction,
+    amountBased,
+    payoutChannel,
+    dailyCashOnly,
+    fromCashHandoff,
+    historyChangedAfterSettlement: _changed,
+    createdByDisplayName: _created,
+    updatedByDisplayName: _updated,
+    ...columns
+  } = restoreMoneyColumns(row);
+  const membership = {
+    id: columns.membership_id,
+    displayName: memberName,
+    role: memberRole,
+    status: memberState,
+  };
+  const confirmation = confirmationId
+    ? {
+        payrollSettlementId: confirmationId,
+        createdAt: confirmationAt,
+        unsettledCents: BigInt(confirmationUnsettled as string),
+        deductionCents: BigInt(confirmationDeduction as string),
+        amountBased: Boolean(amountBased),
+        payoutChannel: payoutChannel as "CASH" | "CHECK" | null,
+        dailyCashOnly: Boolean(dailyCashOnly),
+        fromCashHandoff: Boolean(fromCashHandoff),
+      }
+    : null;
   return { columns, membership, confirmation };
 }
 
 export function payrollDateFields(columns: Row) {
-  return camelize({ ...columns, settlement_date: prismaDate(columns.settlement_date as string),
-    period_start: prismaDate(columns.period_start as string), period_end: prismaDate(columns.period_end as string) });
+  return camelize({
+    ...columns,
+    settlement_date: prismaDate(columns.settlement_date as string),
+    period_start: prismaDate(columns.period_start as string),
+    period_end: prismaDate(columns.period_end as string),
+  });
 }
 
 export function payrollNotFound(): never {
@@ -51,14 +87,18 @@ function payrollReadForbidden(): never {
 
 export async function listPayrollSettlements(context: ApiContext) {
   const scope = await currentStoreScope(context);
-  const { membershipId, includeDeleted } = validate(payrollListQuerySchema.safeParse(readQuery(context.request)));
+  const { membershipId, includeDeleted } = validate(
+    payrollListQuerySchema.safeParse(readQuery(context.request)),
+  );
   const manager = hasStoreCapability(scope.role, "PAYROLL_MANAGE");
   if (!manager && membershipId && membershipId !== scope.id) payrollReadForbidden();
   const { database } = context;
   const member = manager ? membershipId : scope.id;
   const [permission, rows] = await database.batch<Row>([
     confirmStoreScope(database, scope),
-    database.prepare(`WITH selected AS (
+    database
+      .prepare(
+        `WITH selected AS (
       SELECT * FROM payroll_settlements WHERE store_id = ? ${member ? "AND membership_id = ?" : ""}
         ${manager && includeDeleted ? "" : "AND deleted_at IS NULL"} ORDER BY settlement_date DESC, created_at DESC, id DESC LIMIT 1000
     )
@@ -66,15 +106,25 @@ export async function listPayrollSettlements(context: ApiContext) {
       SELECT 1 FROM work_records w WHERE w.store_id = p.store_id AND w.employee_membership_id = p.membership_id
         AND w.status <> 'PLACEHOLDER' AND w.business_date BETWEEN p.period_start AND p.period_end AND w.updated_at > p.updated_at
     ) AS historyChangedAfterSettlement FROM selected p ${payrollJoin}
-    ORDER BY p.settlement_date DESC, p.created_at DESC, p.id DESC`).bind(scope.storeId, ...(member ? [member] : [])),
+    ORDER BY p.settlement_date DESC, p.created_at DESC, p.id DESC`,
+      )
+      .bind(scope.storeId, ...(member ? [member] : [])),
   ]);
   if (!permission?.results.length) activeMembershipRequired();
-  return apiResponse(rows!.results.map(row => {
-    const { columns, membership, confirmation } = payrollParts(row);
-    return { ...payrollDateFields(columns), membership, confirmation,
-      createdByDisplayName: row.createdByDisplayName, updatedByDisplayName: row.updatedByDisplayName,
-      historyChangedAfterSettlement: Boolean(row.historyChangedAfterSettlement) };
-  }), 200);
+  return apiResponse(
+    rows!.results.map((row) => {
+      const { columns, membership, confirmation } = payrollParts(row);
+      return {
+        ...payrollDateFields(columns),
+        membership,
+        confirmation,
+        createdByDisplayName: row.createdByDisplayName,
+        updatedByDisplayName: row.updatedByDisplayName,
+        historyChangedAfterSettlement: Boolean(row.historyChangedAfterSettlement),
+      };
+    }),
+    200,
+  );
 }
 
 export async function getPayrollSettlement(context: ApiContext) {
@@ -83,14 +133,27 @@ export async function getPayrollSettlement(context: ApiContext) {
   const { database } = context;
   const [permission, rows] = await database.batch<Row>([
     confirmStoreScope(database, scope),
-    database.prepare(`SELECT ${payrollProjection}, ${actorNames} FROM payroll_settlements p ${payrollJoin}
-      WHERE p.store_id = ? AND p.id = ?`).bind(scope.storeId, id),
+    database
+      .prepare(
+        `SELECT ${payrollProjection}, ${actorNames} FROM payroll_settlements p ${payrollJoin}
+      WHERE p.store_id = ? AND p.id = ?`,
+      )
+      .bind(scope.storeId, id),
   ]);
   if (!permission?.results.length) activeMembershipRequired();
   const row = rows?.results[0];
   if (!row) payrollNotFound();
-  if (row.membership_id !== scope.id && !hasStoreCapability(scope.role, "PAYROLL_MANAGE")) payrollReadForbidden();
+  if (row.membership_id !== scope.id && !hasStoreCapability(scope.role, "PAYROLL_MANAGE"))
+    payrollReadForbidden();
   const { columns, membership, confirmation } = payrollParts(row);
-  return apiResponse({ ...payrollDateFields(columns), membership, confirmation,
-    createdByDisplayName: row.createdByDisplayName, updatedByDisplayName: row.updatedByDisplayName }, 200);
+  return apiResponse(
+    {
+      ...payrollDateFields(columns),
+      membership,
+      confirmation,
+      createdByDisplayName: row.createdByDisplayName,
+      updatedByDisplayName: row.updatedByDisplayName,
+    },
+    200,
+  );
 }

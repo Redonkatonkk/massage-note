@@ -4,7 +4,8 @@ import type { ClosingPreview } from "./types";
 export function closedRecordBusinessDate(resource: unknown, fallback: string): string {
   const date = (resource as { businessDate?: unknown } | null)?.businessDate;
   return typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
-    ? date : fallback.slice(0, 10);
+    ? date
+    : fallback.slice(0, 10);
 }
 
 export async function reopenRecordBusinessDay(storeId: string, businessDate: string) {

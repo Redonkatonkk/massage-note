@@ -37,10 +37,7 @@ import { StoreDataModule } from "./store-data/store-data.module.js";
     WorkBotModule,
   ],
   controllers: [HealthController],
-  providers: [
-    RateLimitService,
-    { provide: APP_INTERCEPTOR, useClass: JsonSafeInterceptor },
-  ],
+  providers: [RateLimitService, { provide: APP_INTERCEPTOR, useClass: JsonSafeInterceptor }],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

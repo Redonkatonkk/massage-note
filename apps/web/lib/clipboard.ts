@@ -4,7 +4,9 @@ export async function copyText(value: string): Promise<void> {
       await navigator.clipboard.writeText(value);
       return;
     }
-  } catch { /* Older browsers may still allow copying with a selected field. */ }
+  } catch {
+    /* Older browsers may still allow copying with a selected field. */
+  }
   const field = document.createElement("textarea");
   field.value = value;
   field.style.position = "fixed";

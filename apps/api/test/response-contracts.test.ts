@@ -9,9 +9,15 @@ import type { FinanceQueriesService } from "../src/finance/finance-queries.servi
 import type { GiftCardsService } from "../src/gift-cards/gift-cards.service.js";
 
 // Mirror the global JsonSafeInterceptor, including dates nested in arrays.
-type Wire<T> = T extends Date ? string : T extends bigint ? number :
-  T extends { toJSON(): infer U } ? Wire<U> :
-  T extends object ? { [K in keyof T]: Wire<T[K]> } : T;
+type Wire<T> = T extends Date
+  ? string
+  : T extends bigint
+    ? number
+    : T extends { toJSON(): infer U }
+      ? Wire<U>
+      : T extends object
+        ? { [K in keyof T]: Wire<T[K]> }
+        : T;
 type ResponseOf<F extends (...args: never[]) => unknown> = Wire<Awaited<ReturnType<F>>>;
 
 type Matches<Contract, Actual extends Contract> = Actual;
@@ -21,7 +27,10 @@ export type CheckedResponses = [
   Matches<Api.CashSettlementResponse, ResponseOf<CashSettlementsService["list"]>>,
   Matches<Api.ClosingPreview, ResponseOf<ClosingsService["preview"]>>,
   Matches<Api.EmployeeClosingPreview, ResponseOf<ClosingsService["previewMember"]>>,
-  Matches<Api.EmployeeSettlementCalendar, ResponseOf<EmployeeSettlementPaymentsService["calendar"]>>,
+  Matches<
+    Api.EmployeeSettlementCalendar,
+    ResponseOf<EmployeeSettlementPaymentsService["calendar"]>
+  >,
   Matches<Api.EmployeeSettlementPreview, ResponseOf<EmployeeSettlementPaymentsService["preview"]>>,
   Matches<Api.FinanceSummaryResponse, ResponseOf<FinanceQueriesService["summary"]>>,
   Matches<Api.FinanceDetailsResponse, ResponseOf<FinanceQueriesService["details"]>>,

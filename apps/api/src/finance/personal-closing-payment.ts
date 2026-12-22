@@ -1,5 +1,9 @@
 import type { WorkRecord } from "@massage-note/database";
-import type { PayrollPayoutRules, PersonalClosingPaymentDividends, PersonalClosingPaymentRecord } from "@massage-note/domain";
+import type {
+  PayrollPayoutRules,
+  PersonalClosingPaymentDividends,
+  PersonalClosingPaymentRecord,
+} from "@massage-note/domain";
 
 export function personalClosingPaymentRecord(
   record: Pick<WorkRecord, keyof PersonalClosingPaymentRecord>,
@@ -23,5 +27,9 @@ export function personalClosingCashDue(
   const { cashLargeFeeDividendCents, cardLargeFeeDividendCents, cardTipDividendCents } = dividends;
   const cashWage = rules?.CASH_SERVICE ? 0n : cashLargeFeeDividendCents;
   if (!dailySettlementEnabled) return cashWage;
-  return cashWage + (rules?.NON_CASH_SERVICE ? 0n : cardLargeFeeDividendCents) + (rules?.NON_CASH_TIP ? 0n : cardTipDividendCents);
+  return (
+    cashWage +
+    (rules?.NON_CASH_SERVICE ? 0n : cardLargeFeeDividendCents) +
+    (rules?.NON_CASH_TIP ? 0n : cardTipDividendCents)
+  );
 }

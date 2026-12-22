@@ -35,13 +35,26 @@ it("requires the exact store name and a fresh nonblank reason, and never acts on
     const decision = useDecision();
     async function requestRemoval() {
       const store = "店铺 A";
-      if (await decision.prompt("Enter the store name", { exact: store, danger: true }) !== store) return;
+      if ((await decision.prompt("Enter the store name", { exact: store, danger: true })) !== store)
+        return;
       const reason = await decision.prompt("Enter the reason", { required: true, danger: true });
       if (reason !== null) remove(reason.trim());
     }
-    return <button type="button" onClick={() => void requestRemoval()}>Delete store</button>;
+    return (
+      <button type="button" onClick={() => void requestRemoval()}>
+        Delete store
+      </button>
+    );
   }
-  await act(async () => root.render(<LanguageProvider initialLocale="en-US"><DecisionProvider><StoreAction /></DecisionProvider></LanguageProvider>));
+  await act(async () =>
+    root.render(
+      <LanguageProvider initialLocale="en-US">
+        <DecisionProvider>
+          <StoreAction />
+        </DecisionProvider>
+      </LanguageProvider>,
+    ),
+  );
   const open = () => act(async () => host.querySelector("button")!.click());
   const modal = () => host.querySelector<HTMLDialogElement>(".decision-dialog")!;
   const submit = () => modal().querySelector<HTMLButtonElement>('button[type="submit"]')!;
@@ -61,6 +74,11 @@ it("requires the exact store name and a fresh nonblank reason, and never acts on
   await act(async () => edit(reason, "  "));
   expect(submit().disabled).toBe(true);
   await act(async () => edit(reason, "  Closed permanently  "));
-  await act(async () => { submit().click(); host.querySelector('button[type="submit"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+  await act(async () => {
+    submit().click();
+    host
+      .querySelector('button[type="submit"]')
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
   expect(remove).toHaveBeenCalledExactlyOnceWith("Closed permanently");
 });

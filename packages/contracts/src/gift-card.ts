@@ -1,10 +1,5 @@
 import { z } from "zod";
-import {
-  businessDateSchema,
-  moneyCentsSchema,
-  uuidSchema,
-  versionSchema,
-} from "./common.js";
+import { businessDateSchema, moneyCentsSchema, uuidSchema, versionSchema } from "./common.js";
 
 export const giftCardSerialNumberSchema = z.string().trim().min(1).max(120);
 
@@ -43,7 +38,7 @@ export const createGiftCardSaleSchema = z
       });
     }
   })
-  .transform(value => ({ ...value, isOnline: isGiftCardUsername(value.serialNumber) }));
+  .transform((value) => ({ ...value, isOnline: isGiftCardUsername(value.serialNumber) }));
 
 export const updateGiftCardSaleSchema = z
   .object({
@@ -59,7 +54,10 @@ export const updateGiftCardSaleSchema = z
     (value) => Object.keys(value).some((key) => key !== "version" && key !== "isOnline"),
     "至少需要修改一个礼物卡字段",
   )
-  .transform(value => ({ ...value, isOnline: value.serialNumber === undefined ? undefined : isGiftCardUsername(value.serialNumber) }));
+  .transform((value) => ({
+    ...value,
+    isOnline: value.serialNumber === undefined ? undefined : isGiftCardUsername(value.serialNumber),
+  }));
 
 export const deleteGiftCardSaleSchema = z.object({
   version: versionSchema,
@@ -68,7 +66,10 @@ export const deleteGiftCardSaleSchema = z.object({
 
 export const restoreGiftCardSaleSchema = z.object({ version: versionSchema });
 
-export type CreateGiftCardSaleInput = Omit<z.output<typeof createGiftCardSaleSchema>, "isOnline"> & { isOnline?: boolean };
+export type CreateGiftCardSaleInput = Omit<
+  z.output<typeof createGiftCardSaleSchema>,
+  "isOnline"
+> & { isOnline?: boolean };
 export type UpdateGiftCardSaleInput = z.input<typeof updateGiftCardSaleSchema>;
 export type DeleteGiftCardSaleInput = z.input<typeof deleteGiftCardSaleSchema>;
 export type RestoreGiftCardSaleInput = z.input<typeof restoreGiftCardSaleSchema>;

@@ -1,14 +1,6 @@
 import { usesFullTimeRotation } from "./dispatch-rules.js";
-import {
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from "@nestjs/common";
-import {
-  Prisma,
-  type StoreMembership,
-  type User,
-} from "@massage-note/database";
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { Prisma, type StoreMembership, type User } from "@massage-note/database";
 import type {
   ApproveJoinRequest,
   CreateEmployeeInput,
@@ -167,14 +159,11 @@ export class MembershipsService {
           },
         });
         if (existing?.role === "OWNER") this.throwOwnerTransferRequired();
-        const normalizedName = normalizeDisplayName(
-          joinRequest.requestedDisplayName,
-        );
+        const normalizedName = normalizeDisplayName(joinRequest.requestedDisplayName);
         await this.assertDailyRankingEmploymentType(transaction, storeId, {
           isActive: true,
           isServiceProvider: input.isServiceProvider,
-          employmentType:
-            input.employmentType ?? existing?.employmentType ?? null,
+          employmentType: input.employmentType ?? existing?.employmentType ?? null,
         });
         const membership = existing
           ? await transaction.storeMembership.update({
@@ -184,7 +173,9 @@ export class MembershipsService {
                 displayName: joinRequest.requestedDisplayName,
                 displayNameNormalized: normalizedName,
                 isServiceProvider: input.isServiceProvider,
-                ...(input.employmentType === undefined ? {} : { employmentType: input.employmentType }),
+                ...(input.employmentType === undefined
+                  ? {}
+                  : { employmentType: input.employmentType }),
                 status: "ACTIVE",
                 joinedAt: new Date(),
                 leftAt: null,
@@ -202,7 +193,9 @@ export class MembershipsService {
                 displayName: joinRequest.requestedDisplayName,
                 displayNameNormalized: normalizedName,
                 isServiceProvider: input.isServiceProvider,
-                ...(input.employmentType === undefined ? {} : { employmentType: input.employmentType }),
+                ...(input.employmentType === undefined
+                  ? {}
+                  : { employmentType: input.employmentType }),
               },
             });
 
@@ -212,14 +205,10 @@ export class MembershipsService {
             actorUserId: actor.id,
             actorMembershipId: actorMembership.id,
             source: "api",
-            action: existing
-              ? "membership.join_approved_and_restored"
-              : "membership.join_approved",
+            action: existing ? "membership.join_approved_and_restored" : "membership.join_approved",
             entityType: "store_membership",
             entityId: membership.id,
-            ...(existing
-              ? { beforeJson: membershipSnapshot(existing) }
-              : {}),
+            ...(existing ? { beforeJson: membershipSnapshot(existing) } : {}),
             afterJson: membershipSnapshot(membership),
             requestId,
           },
@@ -311,11 +300,7 @@ export class MembershipsService {
     );
     try {
       return await this.prisma.$transaction(async (transaction) => {
-        const current = await this.findMemberOrThrow(
-          transaction,
-          storeId,
-          membershipId,
-        );
+        const current = await this.findMemberOrThrow(transaction, storeId, membershipId);
         if (current.role === "OWNER" && input.role !== undefined) {
           this.throwOwnerTransferRequired();
         }
@@ -335,19 +320,15 @@ export class MembershipsService {
           if (!linkedUser?.phoneE164) {
             throw new ConflictException({
               code: "CLOSING_DELIVERY_PHONE_REQUIRED",
-              messageZh:
-                "此成员没有注册手机号，请先填写短信接收号码，再开启接收个人日结短信",
+              messageZh: "此成员没有注册手机号，请先填写短信接收号码，再开启接收个人日结短信",
             });
           }
         }
         await this.assertDailyRankingEmploymentType(transaction, storeId, {
           isActive: current.status === "ACTIVE" && current.deletedAt === null,
-          isServiceProvider:
-            input.isServiceProvider ?? current.isServiceProvider,
+          isServiceProvider: input.isServiceProvider ?? current.isServiceProvider,
           employmentType:
-            input.employmentType === undefined
-              ? current.employmentType
-              : input.employmentType,
+            input.employmentType === undefined ? current.employmentType : input.employmentType,
         });
 
         const changed = await transaction.storeMembership.updateMany({
@@ -363,9 +344,7 @@ export class MembershipsService {
             ...(input.isServiceProvider === undefined
               ? {}
               : { isServiceProvider: input.isServiceProvider }),
-            ...(input.employmentType === undefined
-              ? {}
-              : { employmentType: input.employmentType }),
+            ...(input.employmentType === undefined ? {} : { employmentType: input.employmentType }),
             ...(input.defaultCommissionBps === undefined
               ? {}
               : { defaultCommissionBps: input.defaultCommissionBps }),
@@ -387,11 +366,7 @@ export class MembershipsService {
         if (changed.count !== 1) {
           await this.throwMembershipConflict(transaction, membershipId, storeId);
         }
-        const updated = await this.findMemberOrThrow(
-          transaction,
-          storeId,
-          membershipId,
-        );
+        const updated = await this.findMemberOrThrow(transaction, storeId, membershipId);
         await transaction.auditLog.create({
           data: {
             storeId,
@@ -426,11 +401,7 @@ export class MembershipsService {
       "MEMBERSHIP_MANAGE",
     );
     return this.prisma.$transaction(async (transaction) => {
-      const current = await this.findMemberOrThrow(
-        transaction,
-        storeId,
-        membershipId,
-      );
+      const current = await this.findMemberOrThrow(transaction, storeId, membershipId);
       if (current.role === "OWNER") this.throwOwnerTransferRequired();
       if (current.status !== "ACTIVE" || current.deletedAt !== null) {
         throw new ConflictException({
@@ -459,11 +430,7 @@ export class MembershipsService {
       if (changed.count !== 1) {
         await this.throwMembershipConflict(transaction, membershipId, storeId);
       }
-      const updated = await this.findMemberOrThrow(
-        transaction,
-        storeId,
-        membershipId,
-      );
+      const updated = await this.findMemberOrThrow(transaction, storeId, membershipId);
       await transaction.auditLog.create({
         data: {
           storeId,
@@ -497,11 +464,7 @@ export class MembershipsService {
     );
     try {
       return await this.prisma.$transaction(async (transaction) => {
-        const current = await this.findMemberOrThrow(
-          transaction,
-          storeId,
-          membershipId,
-        );
+        const current = await this.findMemberOrThrow(transaction, storeId, membershipId);
         if (current.role === "OWNER") this.throwOwnerTransferRequired();
         if (current.status === "ACTIVE" && current.deletedAt === null) {
           throw new ConflictException({
@@ -514,12 +477,9 @@ export class MembershipsService {
         const displayName = input.displayName ?? current.displayName;
         await this.assertDailyRankingEmploymentType(transaction, storeId, {
           isActive: true,
-          isServiceProvider:
-            input.isServiceProvider ?? current.isServiceProvider,
+          isServiceProvider: input.isServiceProvider ?? current.isServiceProvider,
           employmentType:
-            input.employmentType === undefined
-              ? current.employmentType
-              : input.employmentType,
+            input.employmentType === undefined ? current.employmentType : input.employmentType,
         });
         const changed = await transaction.storeMembership.updateMany({
           where: { id: membershipId, storeId, version: input.version },
@@ -528,12 +488,9 @@ export class MembershipsService {
             role: input.role ?? current.role,
             displayName,
             displayNameNormalized: normalizeDisplayName(displayName),
-            isServiceProvider:
-              input.isServiceProvider ?? current.isServiceProvider,
+            isServiceProvider: input.isServiceProvider ?? current.isServiceProvider,
             employmentType:
-              input.employmentType === undefined
-                ? current.employmentType
-                : input.employmentType,
+              input.employmentType === undefined ? current.employmentType : input.employmentType,
             joinedAt: new Date(),
             leftAt: null,
             deletedAt: null,
@@ -545,11 +502,7 @@ export class MembershipsService {
         if (changed.count !== 1) {
           await this.throwMembershipConflict(transaction, membershipId, storeId);
         }
-        const updated = await this.findMemberOrThrow(
-          transaction,
-          storeId,
-          membershipId,
-        );
+        const updated = await this.findMemberOrThrow(transaction, storeId, membershipId);
         await transaction.auditLog.create({
           data: {
             storeId,
@@ -583,11 +536,7 @@ export class MembershipsService {
     await transaction.$queryRaw`
       SELECT id FROM stores WHERE id = ${storeId}::uuid FOR UPDATE
     `;
-    if (
-      !membership.isActive ||
-      !membership.isServiceProvider ||
-      membership.employmentType
-    ) return;
+    if (!membership.isActive || !membership.isServiceProvider || membership.employmentType) return;
     const store = await transaction.store.findFirst({
       where: { id: storeId, status: "ACTIVE", deletedAt: null },
       select: { id: true, automaticDispatchEnabled: true, dispatchRuleId: true },
@@ -669,10 +618,7 @@ export class MembershipsService {
   }
 
   private rethrowDisplayNameConflict(error: unknown): never {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       throw new ConflictException({
         code: "DISPLAY_NAME_ALREADY_USED",
         messageZh: "该店内显示名称已被在职成员使用",

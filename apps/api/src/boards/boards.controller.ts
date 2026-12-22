@@ -42,8 +42,16 @@ export class BoardsController {
   ) {}
 
   @Get("weekly-dispatch")
-  getWeeklyDispatch(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Query("businessDate") businessDate?: string) {
-    return this.boards.getWeeklyDispatch(user, parseRequest(uuidSchema, storeId), businessDate ? parseRequest(boardDateSchema, businessDate) : undefined);
+  getWeeklyDispatch(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("storeId") storeId: string,
+    @Query("businessDate") businessDate?: string,
+  ) {
+    return this.boards.getWeeklyDispatch(
+      user,
+      parseRequest(uuidSchema, storeId),
+      businessDate ? parseRequest(boardDateSchema, businessDate) : undefined,
+    );
   }
 
   @Put("weekly-dispatch")
@@ -54,19 +62,32 @@ export class BoardsController {
     @Body() body: unknown,
     @Res({ passthrough: true }) response: Response,
   ) {
-    return this.boards.saveWeeklyDispatch(user, parseRequest(uuidSchema, storeId), parseRequest(updateWeeklyDispatchSchema, body), parseRequest(idempotencyKeySchema, idempotencyKey), response.locals.requestId as string);
+    return this.boards.saveWeeklyDispatch(
+      user,
+      parseRequest(uuidSchema, storeId),
+      parseRequest(updateWeeklyDispatchSchema, body),
+      parseRequest(idempotencyKeySchema, idempotencyKey),
+      response.locals.requestId as string,
+    );
   }
 
   @Post("boards/:businessDate/apply-weekly-dispatch")
-  applyWeeklyDispatch(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("businessDate") businessDate: string, @Res({ passthrough: true }) response: Response) {
-    return this.boards.applyWeeklyDispatch(user, parseRequest(uuidSchema, storeId), parseRequest(boardDateSchema, businessDate), response.locals.requestId as string);
+  applyWeeklyDispatch(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("storeId") storeId: string,
+    @Param("businessDate") businessDate: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.boards.applyWeeklyDispatch(
+      user,
+      parseRequest(uuidSchema, storeId),
+      parseRequest(boardDateSchema, businessDate),
+      response.locals.requestId as string,
+    );
   }
 
   @Get("business-days/current")
-  currentBusinessDay(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param("storeId") storeId: string,
-  ) {
+  currentBusinessDay(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string) {
     return this.boards.currentBusinessDay(user, parseRequest(uuidSchema, storeId));
   }
 

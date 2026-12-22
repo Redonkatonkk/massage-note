@@ -1,8 +1,4 @@
-import {
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from "@nestjs/common";
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, type User } from "@massage-note/database";
 import type {
   CreateCatalogItemInput,
@@ -34,11 +30,7 @@ export class CatalogService {
     private readonly idempotency: IdempotencyService,
   ) {}
 
-  async list(
-    actor: User,
-    storeId: string,
-    query: CatalogListQuery = { includeDeleted: false },
-  ) {
+  async list(actor: User, storeId: string, query: CatalogListQuery = { includeDeleted: false }) {
     await this.access.requireActiveMembership(actor.id, storeId);
     const [serviceItems, addonItems, discountItems] = await Promise.all([
       this.prisma.serviceItem.findMany({
@@ -80,106 +72,108 @@ export class CatalogService {
         responseCode: 201,
       },
       async (transaction) => {
-      const lockedStore = await transaction.$queryRaw<Array<{ id: string }>>`
+        const lockedStore = await transaction.$queryRaw<Array<{ id: string }>>`
         SELECT id
         FROM stores
         WHERE id = ${storeId}::uuid AND status = 'ACTIVE' AND deleted_at IS NULL
         FOR UPDATE
       `;
-      if (lockedStore.length !== 1) {
-        throw new ConflictException({
-          code: "STORE_NOT_ACTIVE",
-          messageZh: "店铺不存在或已经停用",
-        });
-      }
-      const [serviceCount, addonCount, discountCount] = await Promise.all([
-        transaction.serviceItem.count({ where: { storeId } }),
-        transaction.addonItem.count({ where: { storeId } }),
-        transaction.discountItem.count({ where: { storeId } }),
-      ]);
-      if (serviceCount + addonCount + discountCount > 0) {
-        throw new ConflictException({
-          code: "CATALOG_ALREADY_INITIALIZED",
-          messageZh: "店铺项目已经初始化，请在项目管理中逐项修改",
-        });
-      }
+        if (lockedStore.length !== 1) {
+          throw new ConflictException({
+            code: "STORE_NOT_ACTIVE",
+            messageZh: "店铺不存在或已经停用",
+          });
+        }
+        const [serviceCount, addonCount, discountCount] = await Promise.all([
+          transaction.serviceItem.count({ where: { storeId } }),
+          transaction.addonItem.count({ where: { storeId } }),
+          transaction.discountItem.count({ where: { storeId } }),
+        ]);
+        if (serviceCount + addonCount + discountCount > 0) {
+          throw new ConflictException({
+            code: "CATALOG_ALREADY_INITIALIZED",
+            messageZh: "店铺项目已经初始化，请在项目管理中逐项修改",
+          });
+        }
 
-      for (const [position, item] of input.serviceItems.entries()) {
-        const firstOption = item.priceOptions[0]!;
-        await transaction.serviceItem.create({
+        for (const [position, item] of input.serviceItems.entries()) {
+          const firstOption = item.priceOptions[0]!;
+          await transaction.serviceItem.create({
+            data: {
+              storeId,
+              fullName: item.fullName,
+              shortName: item.shortName,
+              // 兼容滚动部署中的旧容器；新业务读取 priceOptions。
+              durationMinutes: firstOption.durationMinutes,
+              priceCents: BigInt(firstOption.priceCents),
+              defaultCommissionBps: item.defaultCommissionBps ?? null,
+              position,
+              priceOptions: {
+                create: item.priceOptions.map(priceOptionData),
+              },
+            },
+          });
+        }
+        if (input.addonItems.length > 0) {
+          await transaction.addonItem.createMany({
+            data: input.addonItems.map((item, position) => ({
+              storeId,
+              name: item.name,
+              shortName: item.shortName,
+              amountCents: BigInt(item.amountCents),
+              durationMinutes: item.durationMinutes ?? null,
+              defaultCommissionBps: item.defaultCommissionBps ?? null,
+              position,
+            })),
+          });
+        }
+        if (input.discountItems.length > 0) {
+          await transaction.discountItem.createMany({
+            data: input.discountItems.map((item, position) => ({
+              storeId,
+              name: item.name,
+              shortName: item.shortName,
+              amountCents: BigInt(item.amountCents),
+              rateBps: item.rateBps ?? null,
+              position,
+            })),
+          });
+        }
+        await transaction.auditLog.create({
           data: {
             storeId,
-            fullName: item.fullName,
-            shortName: item.shortName,
-            // 兼容滚动部署中的旧容器；新业务读取 priceOptions。
-            durationMinutes: firstOption.durationMinutes,
-            priceCents: BigInt(firstOption.priceCents),
-            defaultCommissionBps: item.defaultCommissionBps ?? null,
-            position,
-            priceOptions: {
-              create: item.priceOptions.map(priceOptionData),
+            actorUserId: actor.id,
+            actorMembershipId: actorMembership.id,
+            source: "api",
+            action: "catalog.initialized",
+            entityType: "store",
+            entityId: storeId,
+            afterJson: {
+              serviceItemCount: input.serviceItems.length,
+              addonItemCount: input.addonItems.length,
+              discountItemCount: input.discountItems.length,
             },
+            requestId,
           },
         });
-      }
-      if (input.addonItems.length > 0) {
-        await transaction.addonItem.createMany({
-          data: input.addonItems.map((item, position) => ({
-            storeId,
-            name: item.name,
-            shortName: item.shortName,
-            amountCents: BigInt(item.amountCents),
-            durationMinutes: item.durationMinutes ?? null,
-            defaultCommissionBps: item.defaultCommissionBps ?? null,
-            position,
-          })),
-        });
-      }
-      if (input.discountItems.length > 0) {
-        await transaction.discountItem.createMany({
-          data: input.discountItems.map((item, position) => ({
-            storeId,
-            name: item.name,
-            shortName: item.shortName,
-            amountCents: BigInt(item.amountCents),
-            rateBps: item.rateBps ?? null,
-            position,
-          })),
-        });
-      }
-      await transaction.auditLog.create({
-        data: {
-          storeId,
-          actorUserId: actor.id,
-          actorMembershipId: actorMembership.id,
-          source: "api",
-          action: "catalog.initialized",
-          entityType: "store",
-          entityId: storeId,
-          afterJson: {
-            serviceItemCount: input.serviceItems.length,
-            addonItemCount: input.addonItems.length,
-            discountItemCount: input.discountItems.length,
-          },
-          requestId,
-        },
-      });
 
-      const [serviceItems, addonItems, discountItems] = await Promise.all([
-        transaction.serviceItem.findMany({
-          where: { storeId, deletedAt: null },
-          orderBy: { position: "asc" },
-          include: { priceOptions: { orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] } },
-        }),
-        transaction.addonItem.findMany({
-          where: { storeId, deletedAt: null },
-          orderBy: { position: "asc" },
-        }),
-        transaction.discountItem.findMany({
-          where: { storeId, deletedAt: null },
-          orderBy: { position: "asc" },
-        }),
-      ]);
+        const [serviceItems, addonItems, discountItems] = await Promise.all([
+          transaction.serviceItem.findMany({
+            where: { storeId, deletedAt: null },
+            orderBy: { position: "asc" },
+            include: {
+              priceOptions: { orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] },
+            },
+          }),
+          transaction.addonItem.findMany({
+            where: { storeId, deletedAt: null },
+            orderBy: { position: "asc" },
+          }),
+          transaction.discountItem.findMany({
+            where: { storeId, deletedAt: null },
+            orderBy: { position: "asc" },
+          }),
+        ]);
         return { serviceItems, addonItems, discountItems };
       },
     );
@@ -192,11 +186,7 @@ export class CatalogService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "CATALOG_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "CATALOG_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -228,7 +218,9 @@ export class CatalogService {
                 create: input.priceOptions.map(priceOptionData),
               },
             },
-            include: { priceOptions: { orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] } },
+            include: {
+              priceOptions: { orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] },
+            },
           });
           entityType = "service_item";
         } else if (input.type === "ADDON") {
@@ -291,11 +283,7 @@ export class CatalogService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "CATALOG_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "CATALOG_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -328,9 +316,7 @@ export class CatalogService {
                 ? {}
                 : { defaultCommissionBps: input.defaultCommissionBps }),
               ...(input.position === undefined ? {} : { position: input.position }),
-              ...(input.isEnabled === undefined
-                ? {}
-                : { isEnabled: input.isEnabled }),
+              ...(input.isEnabled === undefined ? {} : { isEnabled: input.isEnabled }),
               version: { increment: 1 },
             },
           });
@@ -338,25 +324,41 @@ export class CatalogService {
             await this.throwItemConflict(transaction, storeId, itemId, input.type);
           }
           if (input.priceOptions) {
-            const previous = await transaction.serviceItemPriceOption.findMany({ where: { serviceItemId: itemId } });
+            const previous = await transaction.serviceItemPriceOption.findMany({
+              where: { serviceItemId: itemId },
+            });
             const desired = input.priceOptions.map(priceOptionData).map((data) => ({
               data,
               existing: previous.find((option) => matchesPriceOption(option, data)),
             }));
             await transaction.serviceItemPriceOption.deleteMany({
-              where: { serviceItemId: itemId, id: { in: previous.filter((option) =>
-                !desired.some(({ existing }) => existing?.id === option.id)).map((option) => option.id) } },
+              where: {
+                serviceItemId: itemId,
+                id: {
+                  in: previous
+                    .filter((option) => !desired.some(({ existing }) => existing?.id === option.id))
+                    .map((option) => option.id),
+                },
+              },
             });
             for (const { data, existing } of desired) {
-              if (!existing) await transaction.serviceItemPriceOption.create({ data: { serviceItemId: itemId, ...data } });
+              if (!existing)
+                await transaction.serviceItemPriceOption.create({
+                  data: { serviceItemId: itemId, ...data },
+                });
               else if (existing.position !== data.position) {
-                await transaction.serviceItemPriceOption.update({ where: { id: existing.id }, data: { position: data.position } });
+                await transaction.serviceItemPriceOption.update({
+                  where: { id: existing.id },
+                  data: { position: data.position },
+                });
               }
             }
           }
           updated = await transaction.serviceItem.findUniqueOrThrow({
             where: { id: itemId },
-            include: { priceOptions: { orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] } },
+            include: {
+              priceOptions: { orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] },
+            },
           });
           entityType = "service_item";
         } else if (input.type === "ADDON") {
@@ -376,9 +378,7 @@ export class CatalogService {
                 ? {}
                 : { defaultCommissionBps: input.defaultCommissionBps }),
               ...(input.position === undefined ? {} : { position: input.position }),
-              ...(input.isEnabled === undefined
-                ? {}
-                : { isEnabled: input.isEnabled }),
+              ...(input.isEnabled === undefined ? {} : { isEnabled: input.isEnabled }),
               version: { increment: 1 },
             },
           });
@@ -401,9 +401,7 @@ export class CatalogService {
                 : { amountCents: BigInt(input.amountCents) }),
               ...(input.rateBps === undefined ? {} : { rateBps: input.rateBps }),
               ...(input.position === undefined ? {} : { position: input.position }),
-              ...(input.isEnabled === undefined
-                ? {}
-                : { isEnabled: input.isEnabled }),
+              ...(input.isEnabled === undefined ? {} : { isEnabled: input.isEnabled }),
               version: { increment: 1 },
             },
           });
@@ -441,11 +439,7 @@ export class CatalogService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "CATALOG_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "CATALOG_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -462,23 +456,24 @@ export class CatalogService {
           FOR UPDATE
         `;
 
-        const current = input.type === "SERVICE"
-          ? await transaction.serviceItem.findMany({
-              where: { storeId, deletedAt: null },
-              orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
-              select: { id: true, version: true },
-            })
-          : input.type === "ADDON"
-            ? await transaction.addonItem.findMany({
+        const current =
+          input.type === "SERVICE"
+            ? await transaction.serviceItem.findMany({
                 where: { storeId, deletedAt: null },
                 orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
                 select: { id: true, version: true },
               })
-            : await transaction.discountItem.findMany({
-                where: { storeId, deletedAt: null },
-                orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
-                select: { id: true, version: true },
-              });
+            : input.type === "ADDON"
+              ? await transaction.addonItem.findMany({
+                  where: { storeId, deletedAt: null },
+                  orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+                  select: { id: true, version: true },
+                })
+              : await transaction.discountItem.findMany({
+                  where: { storeId, deletedAt: null },
+                  orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+                  select: { id: true, version: true },
+                });
         const currentVersions = new Map(current.map((item) => [item.id, item.version]));
         const requestedIds = input.items.map((item) => item.id);
         if (
@@ -500,11 +495,12 @@ export class CatalogService {
             version: requested.version,
           };
           const data = { position, version: { increment: 1 as const } };
-          const changed = input.type === "SERVICE"
-            ? await transaction.serviceItem.updateMany({ where, data })
-            : input.type === "ADDON"
-              ? await transaction.addonItem.updateMany({ where, data })
-              : await transaction.discountItem.updateMany({ where, data });
+          const changed =
+            input.type === "SERVICE"
+              ? await transaction.serviceItem.updateMany({ where, data })
+              : input.type === "ADDON"
+                ? await transaction.addonItem.updateMany({ where, data })
+                : await transaction.discountItem.updateMany({ where, data });
           if (changed.count !== 1) {
             throw new ConflictException({
               code: "CATALOG_ORDER_CONFLICT",
@@ -513,21 +509,24 @@ export class CatalogService {
           }
         }
 
-        const items = input.type === "SERVICE"
-          ? await transaction.serviceItem.findMany({
-              where: { storeId, deletedAt: null },
-              orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
-              include: { priceOptions: { orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] } },
-            })
-          : input.type === "ADDON"
-            ? await transaction.addonItem.findMany({
+        const items =
+          input.type === "SERVICE"
+            ? await transaction.serviceItem.findMany({
                 where: { storeId, deletedAt: null },
                 orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+                include: {
+                  priceOptions: { orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] },
+                },
               })
-            : await transaction.discountItem.findMany({
-                where: { storeId, deletedAt: null },
-                orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
-              });
+            : input.type === "ADDON"
+              ? await transaction.addonItem.findMany({
+                  where: { storeId, deletedAt: null },
+                  orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+                })
+              : await transaction.discountItem.findMany({
+                  where: { storeId, deletedAt: null },
+                  orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+                });
         await transaction.auditLog.create({
           data: {
             storeId,
@@ -555,15 +554,7 @@ export class CatalogService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    return this.changeDeletedState(
-      actor,
-      storeId,
-      itemId,
-      input,
-      true,
-      idempotencyKey,
-      requestId,
-    );
+    return this.changeDeletedState(actor, storeId, itemId, input, true, idempotencyKey, requestId);
   }
 
   async restoreItem(
@@ -574,15 +565,7 @@ export class CatalogService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    return this.changeDeletedState(
-      actor,
-      storeId,
-      itemId,
-      input,
-      false,
-      idempotencyKey,
-      requestId,
-    );
+    return this.changeDeletedState(actor, storeId, itemId, input, false, idempotencyKey, requestId);
   }
 
   private async changeDeletedState(
@@ -594,11 +577,7 @@ export class CatalogService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "CATALOG_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "CATALOG_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -617,8 +596,7 @@ export class CatalogService {
               isEnabled: false,
               deletedAt: new Date(),
               deletedBy: actor.id,
-              deleteReason:
-                "reason" in input ? input.reason : "由项目管理删除",
+              deleteReason: "reason" in input ? input.reason : "由项目管理删除",
               version: { increment: 1 as const },
             }
           : {
@@ -642,7 +620,9 @@ export class CatalogService {
           }
           updated = await transaction.serviceItem.findUniqueOrThrow({
             where: { id: itemId },
-            include: { priceOptions: { orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] } },
+            include: {
+              priceOptions: { orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] },
+            },
           });
           entityType = "service_item";
         } else if (input.type === "ADDON") {
@@ -738,7 +718,9 @@ export class CatalogService {
       type === "SERVICE"
         ? await transaction.serviceItem.findFirst({
             where: { id: itemId, storeId },
-            include: { priceOptions: { orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] } },
+            include: {
+              priceOptions: { orderBy: [{ position: "asc" }, { durationMinutes: "asc" }] },
+            },
           })
         : type === "ADDON"
           ? await transaction.addonItem.findFirst({ where: { id: itemId, storeId } })

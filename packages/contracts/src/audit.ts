@@ -13,12 +13,16 @@ export const auditLogQuerySchema = z
     entityType: optionalTrimmed,
     actorMembershipId: uuidSchema.optional(),
   })
-  .refine(
-    (value) => !value.dateFrom || !value.dateTo || value.dateFrom <= value.dateTo,
-    { message: "开始日期不能晚于结束日期", path: ["dateTo"] },
-  );
+  .refine((value) => !value.dateFrom || !value.dateTo || value.dateFrom <= value.dateTo, {
+    message: "开始日期不能晚于结束日期",
+    path: ["dateTo"],
+  });
 
 export type AuditLogQuery = z.output<typeof auditLogQuerySchema>;
 
-export const auditUndoStatusSchema = z.object({ available: z.boolean(), undone: z.boolean(), reason: z.string().nullable() });
+export const auditUndoStatusSchema = z.object({
+  available: z.boolean(),
+  undone: z.boolean(),
+  reason: z.string().nullable(),
+});
 export type AuditUndoStatus = z.infer<typeof auditUndoStatusSchema>;

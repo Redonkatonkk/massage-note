@@ -45,22 +45,36 @@ export function closingJobsForWindow(stores: readonly StoreSchedule[], time: num
       console.error("Could not schedule day closing for a store timezone");
     }
   }
-  return stores.flatMap(store => (byTimezone.get(store.timezone) ?? []).map(match => ({ ...store, ...match })));
+  return stores.flatMap((store) =>
+    (byTimezone.get(store.timezone) ?? []).map((match) => ({ ...store, ...match })),
+  );
 }
 
 export async function scheduleClosings(namespace: DurableObjectNamespace) {
-  const response = await namespace.getByName(scheduleKey).fetch("https://closing-scheduler.internal/plan", { method: "POST" });
+  const response = await namespace
+    .getByName(scheduleKey)
+    .fetch("https://closing-scheduler.internal/plan", { method: "POST" });
   if (!response.ok) throw new Error("Day closing schedule was not persisted");
 }
 
-async function runClosing(database: D1Database, job: ClosingJob, now: number, realtime?: DurableObjectNamespace): Promise<boolean> {
-  const scope = await database.prepare(`SELECT s.id AS storeId, s.timezone, s.business_cutoff_local AS businessCutoffLocal,
-    m.id, m.role, u.id AS actorId, u.firebase_uid AS firebaseUid ${activeClosingOwner} AND s.id = ? AND s.timezone = ?`)
-    .bind(job.storeId, job.timezone).first<StoreScope>();
+async function runClosing(
+  database: D1Database,
+  job: ClosingJob,
+  now: number,
+  realtime?: DurableObjectNamespace,
+): Promise<boolean> {
+  const scope = await database
+    .prepare(
+      `SELECT s.id AS storeId, s.timezone, s.business_cutoff_local AS businessCutoffLocal,
+    m.id, m.role, u.id AS actorId, u.firebase_uid AS firebaseUid ${activeClosingOwner} AND s.id = ? AND s.timezone = ?`,
+    )
+    .bind(job.storeId, job.timezone)
+    .first<StoreScope>();
   if (!scope) return true;
   const context: ApiContext = {
     request: new Request("https://closing-scheduler.internal/close", {
-      method: "POST", headers: { "Idempotency-Key": `automatic-closing:${job.date}` },
+      method: "POST",
+      headers: { "Idempotency-Key": `automatic-closing:${job.date}` },
     }),
     requestId: `automatic-closing:${job.storeId}:${job.date}`,
     params: { storeId: job.storeId, businessDate: job.date },
@@ -76,8 +90,16 @@ async function runClosing(database: D1Database, job: ClosingJob, now: number, re
     if (error instanceof ApiHttpError) {
       // Warnings (unpaid work, cash discrepancies) need a person, as on the NAS: retrying them only re-read the whole
       // closing snapshot up to four times a minute.
-      if (["BUSINESS_DAY_ALREADY_CLOSED", "AUTOMATIC_CLOSING_ALREADY_PROCESSED", "ACTIVE_MEMBERSHIP_REQUIRED", "UPDATE_FENCED",
-        "CLOSING_WARNINGS_REQUIRE_FORCE"].includes(error.code)) return true;
+      if (
+        [
+          "BUSINESS_DAY_ALREADY_CLOSED",
+          "AUTOMATIC_CLOSING_ALREADY_PROCESSED",
+          "ACTIVE_MEMBERSHIP_REQUIRED",
+          "UPDATE_FENCED",
+          "CLOSING_WARNINGS_REQUIRE_FORCE",
+        ].includes(error.code)
+      )
+        return true;
       if (error.code === "SETTLEMENT_DATA_CHANGED") return false;
     }
     throw error;
@@ -88,7 +110,11 @@ function expiry(job: ClosingJob) {
   return job.startsAt + minuteMs;
 }
 
-async function armNext(storage: DurableObjectTransaction, jobs: ReadonlyMap<string, ClosingJob>, now: number) {
+async function armNext(
+  storage: DurableObjectTransaction,
+  jobs: ReadonlyMap<string, ClosingJob>,
+  now: number,
+) {
   let next = Infinity;
   for (const job of jobs.values()) {
     if (job.retryAt !== null && expiry(job) > now) next = Math.min(next, job.retryAt);
@@ -105,18 +131,24 @@ async function armNext(storage: DurableObjectTransaction, jobs: ReadonlyMap<stri
 export class ClosingScheduler {
   private processing?: Promise<void>;
 
-  constructor(private readonly state: DurableObjectState, private readonly env: { DB: D1Database; REALTIME?: DurableObjectNamespace }) {}
+  constructor(
+    private readonly state: DurableObjectState,
+    private readonly env: { DB: D1Database; REALTIME?: DurableObjectNamespace },
+  ) {}
 
   protected now() {
     return Date.now();
   }
 
   async fetch(request: Request) {
-    if (request.method !== "POST" || new URL(request.url).pathname !== "/plan") return new Response(null, { status: 404 });
-    const stores = await this.env.DB.prepare(`SELECT s.id AS storeId, s.timezone ${activeClosingOwner}`).all<StoreSchedule>();
+    if (request.method !== "POST" || new URL(request.url).pathname !== "/plan")
+      return new Response(null, { status: 404 });
+    const stores = await this.env.DB.prepare(
+      `SELECT s.id AS storeId, s.timezone ${activeClosingOwner}`,
+    ).all<StoreSchedule>();
     const now = this.now();
     const jobs = closingJobsForWindow(stores.results, now);
-    await this.state.storage.transaction(async storage => {
+    await this.state.storage.transaction(async (storage) => {
       const current = await storage.list<ClosingJob>({ prefix: jobPrefix });
       for (const [key, job] of current) {
         if (expiry(job) <= now) {
@@ -137,30 +169,38 @@ export class ClosingScheduler {
   }
 
   alarm() {
-    this.processing ??= this.drain().finally(() => { delete this.processing; });
+    this.processing ??= this.drain().finally(() => {
+      delete this.processing;
+    });
     return this.processing;
   }
 
   private async drain() {
     const now = this.now();
     const scheduled = await this.state.storage.list<ClosingJob>({ prefix: jobPrefix });
-    const due = [...scheduled].filter(([, job]) => job.retryAt !== null && job.retryAt <= now && expiry(job) > now);
+    const due = [...scheduled].filter(
+      ([, job]) => job.retryAt !== null && job.retryAt <= now && expiry(job) > now,
+    );
     const results = new Map<string, ClosingJob>();
     // Bound parallel D1 calls without allowing one store failure to stop the others.
     for (let i = 0; i < due.length; i += 8) {
-      await Promise.all(due.slice(i, i + 8).map(async ([key, job]) => {
-        let done = false;
-        try {
-          const startedAt = this.now();
-          done = startedAt >= expiry(job) || await runClosing(this.env.DB, job, startedAt, this.env.REALTIME);
-        } catch {
-          console.error(`Automatic closing failed for store ${job.storeId}`);
-        }
-        const next = this.now() + retryMs;
-        results.set(key, { ...job, retryAt: done || next >= expiry(job) ? null : next });
-      }));
+      await Promise.all(
+        due.slice(i, i + 8).map(async ([key, job]) => {
+          let done = false;
+          try {
+            const startedAt = this.now();
+            done =
+              startedAt >= expiry(job) ||
+              (await runClosing(this.env.DB, job, startedAt, this.env.REALTIME));
+          } catch {
+            console.error(`Automatic closing failed for store ${job.storeId}`);
+          }
+          const next = this.now() + retryMs;
+          results.set(key, { ...job, retryAt: done || next >= expiry(job) ? null : next });
+        }),
+      );
     }
-    await this.state.storage.transaction(async storage => {
+    await this.state.storage.transaction(async (storage) => {
       const current = await storage.list<ClosingJob>({ prefix: jobPrefix });
       for (const [key, updated] of results) {
         const job = current.get(key);

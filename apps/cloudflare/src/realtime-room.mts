@@ -18,12 +18,16 @@ interface StoreHead {
   eventId: string | null;
 }
 
-const headFields = "h.revision, h.entity_type AS entityType, h.business_date AS businessDate, h.event_id AS eventId";
+const headFields =
+  "h.revision, h.entity_type AS entityType, h.business_date AS businessDate, h.event_id AS eventId";
 const subscriberWindow = 300_000;
 // Every frame carries the store's committed revision. A page that reconnects with the revision it last saw, as it does
 // every five minutes to verify its session, receives `store.synced` instead of a resync and keeps its data, so an idle
 // open page does not reload the board's payroll and cash history twelve times an hour.
-const resync = (revision: number) => ({ type: "store.changed", data: { reason: "resync", revision } });
+const resync = (revision: number) => ({
+  type: "store.changed",
+  data: { reason: "resync", revision },
+});
 const ping = "ping";
 const pong = "pong";
 
@@ -33,7 +37,10 @@ export class StoreRealtime {
   private pending?: Promise<void>;
   private refreshRequested = false;
 
-  constructor(private readonly state: DurableObjectState, private readonly env: { DB: D1Database }) {
+  constructor(
+    private readonly state: DurableObjectState,
+    private readonly env: { DB: D1Database },
+  ) {
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair(ping, pong));
   }
 
@@ -43,28 +50,47 @@ export class StoreRealtime {
       await this.refresh();
       return new Response(null, { status: 204 });
     }
-    if (pathname !== "/subscribe" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response(null, { status: 404 });
+    if (pathname !== "/subscribe" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
+      return new Response(null, { status: 404 });
     const scope = JSON.parse(request.headers.get("X-Massage-Store-Scope") ?? "null") as
       (StoreScope & { authTime: number; expiresAt: number }) | null;
-    if (!scope || !Number.isFinite(scope.authTime) || !Number.isFinite(scope.expiresAt)) return new Response(null, { status: 403 });
+    if (!scope || !Number.isFinite(scope.authTime) || !Number.isFinite(scope.expiresAt))
+      return new Response(null, { status: 403 });
     const expiresAt = Math.min(scope.expiresAt * 1000, Date.now() + subscriberWindow);
     const knownHeader = request.headers.get("X-Massage-Known-Revision");
-    const known = knownHeader !== null && /^\d{1,15}$/.test(knownHeader) ? Number(knownHeader) : null;
+    const known =
+      knownHeader !== null && /^\d{1,15}$/.test(knownHeader) ? Number(knownHeader) : null;
     try {
-      const head = await this.env.DB.prepare(`SELECT ${headFields}
+      const head = await this.env.DB.prepare(
+        `SELECT ${headFields}
         FROM store_memberships m JOIN stores s ON s.id = m.store_id JOIN users u ON u.id = m.user_id
         LEFT JOIN realtime_store_heads h ON h.store_id = s.id LEFT JOIN realtime_user_revocations r ON r.user_id = u.id
         WHERE s.id = ? AND m.id = ? AND m.role = ? AND u.id = ? AND u.firebase_uid = ? AND ${activeMembership}
-          AND ? > COALESCE(r.revoked_at_seconds, 0)`)
-        .bind(scope.storeId, scope.id, scope.role, scope.actorId, scope.firebaseUid, scope.authTime).first<StoreHead>();
+          AND ? > COALESCE(r.revoked_at_seconds, 0)`,
+      )
+        .bind(scope.storeId, scope.id, scope.role, scope.actorId, scope.firebaseUid, scope.authTime)
+        .first<StoreHead>();
       if (!head) throw new InvalidConnection();
       const pair = new WebSocketPair();
       const [client, server] = [pair[0], pair[1]];
       const { id, role, actorId, firebaseUid, storeId, authTime } = scope;
       this.state.acceptWebSocket(server);
       const revision = head.revision ?? 0;
-      server.serializeAttachment({ id, role, actorId, firebaseUid, storeId, authTime, expiresAt, revision } satisfies LiveConnection);
-      server.send(JSON.stringify(known === revision ? { type: "store.synced", data: { revision } } : resync(revision)));
+      server.serializeAttachment({
+        id,
+        role,
+        actorId,
+        firebaseUid,
+        storeId,
+        authTime,
+        expiresAt,
+        revision,
+      } satisfies LiveConnection);
+      server.send(
+        JSON.stringify(
+          known === revision ? { type: "store.synced", data: { revision } } : resync(revision),
+        ),
+      );
       // Catch a commit between the initial database read and registering the socket.
       this.state.waitUntil(this.refresh().catch(() => undefined));
       return new Response(null, { status: 101, webSocket: client });
@@ -79,7 +105,8 @@ export class StoreRealtime {
   }
 
   webSocketClose(socket: WebSocket, code: number, reason: string) {
-    if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code)) socket.close(code, reason);
+    if (code >= 1000 && code < 5000 && ![1004, 1005, 1006, 1015].includes(code))
+      socket.close(code, reason);
     else socket.close();
   }
 
@@ -91,22 +118,28 @@ export class StoreRealtime {
     const alive = this.liveConnections(Date.now());
     if (!alive.length) return;
     await this.state.storage.setAlarm(Date.now() + this.repairDelay());
-    const head = await this.env.DB.prepare("SELECT revision FROM realtime_store_heads WHERE store_id = ?")
-      .bind(alive[0]!.data.storeId).first<{ revision: number }>();
+    const head = await this.env.DB.prepare(
+      "SELECT revision FROM realtime_store_heads WHERE store_id = ?",
+    )
+      .bind(alive[0]!.data.storeId)
+      .first<{ revision: number }>();
     const revision = head?.revision ?? 0;
     if (alive.some(({ data }) => data.revision !== revision)) await this.refresh();
   }
 
   /** Open sockets whose session window has not ended; expired ones are closed so the page reconnects and re-verifies. */
   private liveConnections(now: number) {
-    return this.state.getWebSockets().filter(socket => socket.readyState === WebSocket.OPEN).flatMap(socket => {
-      const data = socket.deserializeAttachment() as LiveConnection | null;
-      if (!data || data.expiresAt <= now) {
-        socket.close(1001, "Reconnect to verify session");
-        return [];
-      }
-      return [{ socket, data }];
-    });
+    return this.state
+      .getWebSockets()
+      .filter((socket) => socket.readyState === WebSocket.OPEN)
+      .flatMap((socket) => {
+        const data = socket.deserializeAttachment() as LiveConnection | null;
+        if (!data || data.expiresAt <= now) {
+          socket.close(1001, "Reconnect to verify session");
+          return [];
+        }
+        return [{ socket, data }];
+      });
   }
 
   protected repairDelay() {
@@ -115,7 +148,9 @@ export class StoreRealtime {
 
   private refresh(): Promise<void> {
     this.refreshRequested = true;
-    this.pending ??= this.broadcastPending().finally(() => { delete this.pending; });
+    this.pending ??= this.broadcastPending().finally(() => {
+      delete this.pending;
+    });
     return this.pending;
   }
 
@@ -132,13 +167,18 @@ export class StoreRealtime {
     if (!alive.length) return;
     const storeId = alive[0]!.data.storeId;
     // Read authorizations and the committed head in one D1 snapshot.
-    type SessionMember = Pick<LiveConnection, "id" | "role" | "actorId" | "firebaseUid" | "authTime">;
-    const memberKey = (data: SessionMember) => JSON.stringify([data.id, data.role, data.actorId, data.firebaseUid, data.authTime]);
+    type SessionMember = Pick<
+      LiveConnection,
+      "id" | "role" | "actorId" | "firebaseUid" | "authTime"
+    >;
+    const memberKey = (data: SessionMember) =>
+      JSON.stringify([data.id, data.role, data.actorId, data.firebaseUid, data.authTime]);
     const unique = new Map(alive.map(({ data }) => [memberKey(data), data]));
     // Keep the watchdog armed even if D1 is briefly unavailable during a push.
     const alarm = await this.state.storage.getAlarm();
     if (alarm === null) await this.state.storage.setAlarm(now + this.repairDelay());
-    const rows = await this.env.DB.prepare(`WITH known AS (
+    const rows = await this.env.DB.prepare(
+      `WITH known AS (
       SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.role') AS role,
         json_extract(value, '$.actorId') AS actorId, json_extract(value, '$.firebaseUid') AS firebaseUid, json_extract(value, '$.authTime') AS authTime
         FROM json_each(?)
@@ -146,9 +186,11 @@ export class StoreRealtime {
     FROM known k JOIN store_memberships m ON m.id = k.id AND m.role = k.role
     JOIN stores s ON s.id = m.store_id JOIN users u ON u.id = k.actorId AND u.id = m.user_id AND u.firebase_uid = k.firebaseUid
     LEFT JOIN realtime_store_heads h ON h.store_id = s.id LEFT JOIN realtime_user_revocations r ON r.user_id = u.id
-    WHERE s.id = ? AND ${activeMembership} AND k.authTime > COALESCE(r.revoked_at_seconds, 0)`)
-      .bind(JSON.stringify([...unique.values()]), storeId).all<SessionMember & StoreHead>();
-    const eligible = new Map(rows.results.map(row => [memberKey(row), row]));
+    WHERE s.id = ? AND ${activeMembership} AND k.authTime > COALESCE(r.revoked_at_seconds, 0)`,
+    )
+      .bind(JSON.stringify([...unique.values()]), storeId)
+      .all<SessionMember & StoreHead>();
+    const eligible = new Map(rows.results.map((row) => [memberKey(row), row]));
     for (const { socket, data } of alive) {
       const head = eligible.get(memberKey(data));
       if (!head) {
@@ -160,9 +202,14 @@ export class StoreRealtime {
       }
       const revision = head.revision ?? 0;
       if (revision === data.revision) continue;
-      const message = revision === data.revision + 1 && head.entityType && head.eventId
-        ? { id: head.eventId, type: "store.changed", data: { entityType: head.entityType, businessDate: head.businessDate, revision } }
-        : resync(revision);
+      const message =
+        revision === data.revision + 1 && head.entityType && head.eventId
+          ? {
+              id: head.eventId,
+              type: "store.changed",
+              data: { entityType: head.entityType, businessDate: head.businessDate, revision },
+            }
+          : resync(revision);
       if (socket.readyState !== WebSocket.OPEN) continue;
       try {
         socket.send(JSON.stringify(message));

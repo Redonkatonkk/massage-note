@@ -4,7 +4,10 @@
  */
 export type RefreshOutcome = void | "superseded";
 
-interface Waiter { resolve: () => void; reject: (error: unknown) => void }
+interface Waiter {
+  resolve: () => void;
+  reject: (error: unknown) => void;
+}
 
 /** Serialize refreshes and collapse a burst into one trailing refresh.
  * A notification received during a read must still trigger a later read.
@@ -23,17 +26,19 @@ export function createRefreshQueue(refresh: () => Promise<RefreshOutcome>) {
         try {
           while (pending && !disposed) {
             pending = false;
-            reading = queued; queued = [];
+            reading = queued;
+            queued = [];
             let failure: { error: unknown } | undefined;
             let superseded = false;
             try {
-              superseded = await refresh() === "superseded";
+              superseded = (await refresh()) === "superseded";
             } catch (error) {
               failure = { error };
             }
-            const finished = reading; reading = [];
+            const finished = reading;
+            reading = [];
             if (disposed) {
-              finished.forEach(waiter => waiter.resolve());
+              finished.forEach((waiter) => waiter.resolve());
               if (failure) throw failure.error;
               break;
             }
@@ -42,9 +47,9 @@ export function createRefreshQueue(refresh: () => Promise<RefreshOutcome>) {
               queued = [...finished, ...queued];
               if (finished.length) pending = true;
             } else if (failure) {
-              finished.forEach(waiter => waiter.reject(failure.error));
+              finished.forEach((waiter) => waiter.reject(failure.error));
             } else {
-              finished.forEach(waiter => waiter.resolve());
+              finished.forEach((waiter) => waiter.resolve());
             }
             // A later request still needs its own read, even if the current one failed.
             if (failure && !pending) throw failure.error;
@@ -80,13 +85,20 @@ export function createRefreshQueue(refresh: () => Promise<RefreshOutcome>) {
      * finished; at once when the queue is idle. It requests no read itself.
      */
     settled(): Promise<void> {
-      return running ? running.then(() => undefined, () => undefined) : Promise.resolve();
+      return running
+        ? running.then(
+            () => undefined,
+            () => undefined,
+          )
+        : Promise.resolve();
     },
     dispose() {
-      disposed = true; pending = false;
+      disposed = true;
+      pending = false;
       const waiters = [...reading, ...queued];
-      reading = []; queued = [];
-      waiters.forEach(waiter => waiter.resolve());
+      reading = [];
+      queued = [];
+      waiters.forEach((waiter) => waiter.resolve());
     },
   };
 }

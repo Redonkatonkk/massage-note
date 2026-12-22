@@ -26,13 +26,31 @@ const visibilityCases = [
   { name: "已确认记工", records: [{ status: "CONFIRMED", deleted: false }], removed: false },
   { name: "仅占位", records: [{ status: "PLACEHOLDER", deleted: false }], removed: true },
   { name: "仅已删除记工", records: [{ status: "CONFIRMED", deleted: true }], removed: true },
-  { name: "占位和删除历史", records: [{ status: "PLACEHOLDER", deleted: false }, { status: "PENDING_PAYMENT", deleted: true }], removed: true },
-  { name: "实际记工和占位及删除历史", records: [{ status: "PENDING_PAYMENT", deleted: false }, { status: "PLACEHOLDER", deleted: false }, { status: "CONFIRMED", deleted: true }], removed: false },
+  {
+    name: "占位和删除历史",
+    records: [
+      { status: "PLACEHOLDER", deleted: false },
+      { status: "PENDING_PAYMENT", deleted: true },
+    ],
+    removed: true,
+  },
+  {
+    name: "实际记工和占位及删除历史",
+    records: [
+      { status: "PENDING_PAYMENT", deleted: false },
+      { status: "PLACEHOLDER", deleted: false },
+      { status: "CONFIRMED", deleted: true },
+    ],
+    removed: false,
+  },
 ] as const;
 
 describe.skipIf(!enabled).sequential("打卡与今日表格", () => {
   it("今日日期使用设备时间和时区，不受店铺关门时间影响", async () => {
-    const day = await deviceTimeContext.run({ timezone: "Asia/Tokyo", now: new Date("2026-09-14T03:30:00Z") }, () => boards.currentBusinessDay(actor(ownerId), storeId));
+    const day = await deviceTimeContext.run(
+      { timezone: "Asia/Tokyo", now: new Date("2026-09-14T03:30:00Z") },
+      () => boards.currentBusinessDay(actor(ownerId), storeId),
+    );
     expect(day.businessDate).toBe("2026-09-14");
     expect(day.timezone).toBe("Asia/Tokyo");
   });
@@ -119,18 +137,8 @@ describe.skipIf(!enabled).sequential("打卡与今日表格", () => {
     const current = await boards.currentBusinessDay(actor(employeeId), storeId);
     businessDate = current.businessDate;
     const [first, replay] = await Promise.all([
-      boards.clockIn(
-        actor(employeeId),
-        storeId,
-        "board-clock-in-key-0001",
-        "clock-in-1",
-      ),
-      boards.clockIn(
-        actor(employeeId),
-        storeId,
-        "board-clock-in-key-0001",
-        "clock-in-2",
-      ),
+      boards.clockIn(actor(employeeId), storeId, "board-clock-in-key-0001", "clock-in-1"),
+      boards.clockIn(actor(employeeId), storeId, "board-clock-in-key-0001", "clock-in-2"),
     ]);
     shiftId = first.shift.id;
     employeeRowId = first.row.id;
@@ -141,16 +149,9 @@ describe.skipIf(!enabled).sequential("打卡与今日表格", () => {
     await expect(
       prisma.shift.count({ where: { storeId, membershipId: employeeMembershipId } }),
     ).resolves.toBe(1);
+    await expect(prisma.dailyEmployeeRow.count({ where: { storeId } })).resolves.toBe(1);
     await expect(
-      prisma.dailyEmployeeRow.count({ where: { storeId } }),
-    ).resolves.toBe(1);
-    await expect(
-      boards.clockIn(
-        actor(employeeId),
-        storeId,
-        "board-clock-in-key-0002",
-        "clock-in-again",
-      ),
+      boards.clockIn(actor(employeeId), storeId, "board-clock-in-key-0002", "clock-in-again"),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
@@ -203,7 +204,9 @@ describe.skipIf(!enabled).sequential("打卡与今日表格", () => {
     );
     expect(result.row.id).toBe(ownerRowId);
     expect(result.shift.businessDate.toISOString().slice(0, 10)).toBe(businessDate);
-    await expect(prisma.shift.findUniqueOrThrow({ where: { id: stale.id } })).resolves.toMatchObject({
+    await expect(
+      prisma.shift.findUniqueOrThrow({ where: { id: stale.id } }),
+    ).resolves.toMatchObject({
       clockOutAt: expect.any(Date),
       version: 2,
     });
@@ -219,20 +222,26 @@ describe.skipIf(!enabled).sequential("打卡与今日表格", () => {
       "reorder",
     );
     boardVersion = reordered.version;
-    expect(reordered.rows.map((row) => row.id)).toEqual([
-      ownerRowId,
-      employeeRowId,
-    ]);
+    expect(reordered.rows.map((row) => row.id)).toEqual([ownerRowId, employeeRowId]);
 
     const employeeRow = reordered.rows.find((row) => row.id === employeeRowId);
     if (!employeeRow) throw new Error("缺少员工行");
     await prisma.workRecord.create({
       data: {
-        storeId, employeeMembershipId, businessDate: new Date(`${businessDate}T00:00:00.000Z`),
-        storeTimezoneSnapshot: "America/New_York", businessCutoffSnapshot: "22:00",
-        startAt: new Date(), status: "PENDING_PAYMENT",
-        mainServiceAmountCents: 0, grossFeeBaseCents: 0, discountedFeePerformanceCents: 0,
-        mainServiceWageCents: 0, totalLargeFeeWageCents: 0, createdBy: employeeId, updatedBy: employeeId,
+        storeId,
+        employeeMembershipId,
+        businessDate: new Date(`${businessDate}T00:00:00.000Z`),
+        storeTimezoneSnapshot: "America/New_York",
+        businessCutoffSnapshot: "22:00",
+        startAt: new Date(),
+        status: "PENDING_PAYMENT",
+        mainServiceAmountCents: 0,
+        grossFeeBaseCents: 0,
+        discountedFeePerformanceCents: 0,
+        mainServiceWageCents: 0,
+        totalLargeFeeWageCents: 0,
+        createdBy: employeeId,
+        updatedBy: employeeId,
       },
     });
     const hidden = await boards.updateRow(
@@ -262,22 +271,64 @@ describe.skipIf(!enabled).sequential("打卡与今日表格", () => {
 
   it("隐藏无记工员工会移除当日行和班次，可幂等重试及重新添加", async () => {
     const date = "2026-01-15";
-    const added = await boards.addRow(actor(ownerId), storeId, date,
-      { membershipId: employeeMembershipId }, "empty-row-add-0001", "empty-add");
-    const shift = await prisma.shift.create({ data: {
-      storeId, membershipId: employeeMembershipId, businessDate: new Date(`${date}T00:00:00Z`),
-      clockInAt: new Date(`${date}T12:00:00Z`), clockOutAt: new Date(`${date}T13:00:00Z`),
-      createdBy: employeeId, updatedBy: employeeId,
-    } });
-    await expect(boards.updateRow(actor(employeeId), storeId, date, added.row.id,
-      { version: added.row.version, isHidden: true }, "empty-forbidden-0001", "empty-forbidden"))
-      .rejects.toBeInstanceOf(ForbiddenException);
-    await expect(boards.updateRow(actor(ownerId), storeId, date, added.row.id,
-      { version: added.row.version + 1, isHidden: true }, "empty-stale-0001", "empty-stale"))
-      .rejects.toBeInstanceOf(ConflictException);
-    const onDate = <T>(task: () => T) => deviceTimeContext.run({ timezone: "America/New_York", now: new Date(`${date}T18:00:00Z`) }, task);
-    const hide = () => onDate(() => boards.updateRow(actor(ownerId), storeId, date, added.row.id,
-      { version: added.row.version, isHidden: true }, "empty-hide-0001", "empty-hide"));
+    const added = await boards.addRow(
+      actor(ownerId),
+      storeId,
+      date,
+      { membershipId: employeeMembershipId },
+      "empty-row-add-0001",
+      "empty-add",
+    );
+    const shift = await prisma.shift.create({
+      data: {
+        storeId,
+        membershipId: employeeMembershipId,
+        businessDate: new Date(`${date}T00:00:00Z`),
+        clockInAt: new Date(`${date}T12:00:00Z`),
+        clockOutAt: new Date(`${date}T13:00:00Z`),
+        createdBy: employeeId,
+        updatedBy: employeeId,
+      },
+    });
+    await expect(
+      boards.updateRow(
+        actor(employeeId),
+        storeId,
+        date,
+        added.row.id,
+        { version: added.row.version, isHidden: true },
+        "empty-forbidden-0001",
+        "empty-forbidden",
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      boards.updateRow(
+        actor(ownerId),
+        storeId,
+        date,
+        added.row.id,
+        { version: added.row.version + 1, isHidden: true },
+        "empty-stale-0001",
+        "empty-stale",
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    const onDate = <T>(task: () => T) =>
+      deviceTimeContext.run(
+        { timezone: "America/New_York", now: new Date(`${date}T18:00:00Z`) },
+        task,
+      );
+    const hide = () =>
+      onDate(() =>
+        boards.updateRow(
+          actor(ownerId),
+          storeId,
+          date,
+          added.row.id,
+          { version: added.row.version, isHidden: true },
+          "empty-hide-0001",
+          "empty-hide",
+        ),
+      );
     const removed = await hide();
     expect(removed.removed).toBe(true);
     expect(removed.board.version).toBe(added.board.version + 1);
@@ -286,119 +337,302 @@ describe.skipIf(!enabled).sequential("打卡与今日表格", () => {
     expect(await prisma.shift.findUnique({ where: { id: shift.id } })).toBeNull();
     expect(await prisma.shift.findUnique({ where: { id: shiftId } })).not.toBeNull();
     expect((await boards.getBoard(actor(ownerId), storeId, date)).rows).toHaveLength(0);
-    expect(await prisma.auditLog.count({ where: { storeId, entityId: added.row.id, action: "board.row_removed" } })).toBe(1);
-    const again = await boards.addRow(actor(ownerId), storeId, date,
-      { membershipId: employeeMembershipId }, "empty-row-readd-0001", "empty-readd");
+    expect(
+      await prisma.auditLog.count({
+        where: { storeId, entityId: added.row.id, action: "board.row_removed" },
+      }),
+    ).toBe(1);
+    const again = await boards.addRow(
+      actor(ownerId),
+      storeId,
+      date,
+      { membershipId: employeeMembershipId },
+      "empty-row-readd-0001",
+      "empty-readd",
+    );
     expect(again.row.id).not.toBe(added.row.id);
     expect(again.row.isHidden).toBe(false);
-    await prisma.businessDayClosing.create({ data: {
-      storeId, businessDate: new Date(`${date}T00:00:00Z`), cycleNo: 1,
-      warningSnapshotJson: {}, totalsSnapshotJson: {}, closedBy: ownerId,
-    } });
-    await expect(onDate(() => boards.updateRow(actor(ownerId), storeId, date, again.row.id,
-      { version: again.row.version, isHidden: true }, "empty-hide-closed-today", "empty-hide-closed-today")))
-      .rejects.toMatchObject({ response: { code: "BUSINESS_DAY_CLOSED" } });
-    expect(await prisma.dailyEmployeeRow.findUniqueOrThrow({ where: { id: again.row.id } })).toMatchObject({ isHidden: false, version: again.row.version });
+    await prisma.businessDayClosing.create({
+      data: {
+        storeId,
+        businessDate: new Date(`${date}T00:00:00Z`),
+        cycleNo: 1,
+        warningSnapshotJson: {},
+        totalsSnapshotJson: {},
+        closedBy: ownerId,
+      },
+    });
+    await expect(
+      onDate(() =>
+        boards.updateRow(
+          actor(ownerId),
+          storeId,
+          date,
+          again.row.id,
+          { version: again.row.version, isHidden: true },
+          "empty-hide-closed-today",
+          "empty-hide-closed-today",
+        ),
+      ),
+    ).rejects.toMatchObject({ response: { code: "BUSINESS_DAY_CLOSED" } });
+    expect(
+      await prisma.dailyEmployeeRow.findUniqueOrThrow({ where: { id: again.row.id } }),
+    ).toMatchObject({ isHidden: false, version: again.row.version });
   });
 
-  it.each(visibilityCases.flatMap((scenario, index) => ["今天", "未来"].map((timing, offset) => ({
-    ...scenario, timing, date: `2026-02-${String(index * 2 + offset + 1).padStart(2, "0")}`,
-  }))))("$timing 隐藏 $name 时按有效记工分流，记录保留且可重新加入或恢复", async ({ name, records, removed, timing, date }) => {
-    const onDate = <T>(task: () => T, nowDate = timing === "今天" ? date : "2026-01-31") =>
-      deviceTimeContext.run({ timezone: "America/New_York", now: new Date(`${nowDate}T18:00:00Z`) }, task);
-    const added = await boards.addRow(actor(ownerId), storeId, date,
-      { membershipId: employeeMembershipId }, randomUUID(), randomUUID());
-    const shift = await prisma.shift.create({ data: {
-      storeId, membershipId: employeeMembershipId, businessDate: new Date(`${date}T00:00:00Z`),
-      clockInAt: new Date(`${date}T15:00:00Z`), clockOutAt: new Date(`${date}T16:00:00Z`),
-      createdBy: employeeId, updatedBy: employeeId,
-    } });
-    const saved = await Promise.all(records.map((record, index) => prisma.workRecord.create({ data: {
-      storeId, employeeMembershipId, businessDate: new Date(`${date}T00:00:00Z`),
-      storeTimezoneSnapshot: "America/New_York", businessCutoffSnapshot: "22:00",
-      startAt: new Date(`${date}T${16 + index}:00:00Z`), status: record.status,
-      mainServiceAmountCents: record.status === "PLACEHOLDER" ? 0 : 10000,
-      grossFeeBaseCents: record.status === "PLACEHOLDER" ? 0 : 10000,
-      discountedFeePerformanceCents: record.status === "PLACEHOLDER" ? 0 : 10000,
-      mainServiceWageCents: record.status === "PLACEHOLDER" ? 0 : 5000,
-      totalLargeFeeWageCents: record.status === "PLACEHOLDER" ? 0 : 5000,
-      createdBy: employeeId, updatedBy: employeeId,
-      ...(record.status === "CONFIRMED" ? {
-        cashServiceCents: 10000, cardServiceCents: 0, giftCardServiceCents: 0,
-        cashTipCents: 0, cardTipCents: 0, giftCardTipCents: 0, totalTipCents: 0,
-        actualServiceCollectedCents: 10000, customerTotalPaidCents: 10000, paymentDifferenceCents: 0,
-        employeeTotalIncomeCents: 5000, cashAllocatedServiceWageCents: 5000,
-        cashAcquiredServiceWageCents: 5000, cashWageShortfallCents: 0,
-      } : {}),
-      ...(record.deleted ? { deletedAt: new Date(`${date}T17:00:00Z`), deletedBy: ownerId, deleteReason: "测试删除历史" } : {}),
-    } })));
-    const before = await boards.getBoard(actor(ownerId), storeId, date);
-    const key = randomUUID();
-    const hide = () => onDate(() => boards.updateRow(actor(ownerId), storeId, date, added.row.id,
-      { version: added.row.version, isHidden: true }, key, randomUUID()));
-    const result = await hide();
-    expect(result.removed).toBe(removed);
-    expect(result.board.version).toBe(added.board.version + 1);
-    expect((await hide()).removed).toBe(removed);
-    for (const record of saved) {
-      expect(await prisma.workRecord.findUniqueOrThrow({ where: { id: record.id } })).toEqual(record);
-    }
-    expect(await prisma.auditLog.count({ where: { storeId, entityId: added.row.id,
-      action: removed ? "board.row_removed" : "board.row_hidden" } })).toBe(1);
-    const after = await boards.getBoard(actor(ownerId), storeId, date);
-    expect(after.statistics).toEqual(before.statistics);
-    if (removed) {
-      expect(after.rows).toHaveLength(0);
-      expect(await prisma.dailyEmployeeRow.findUnique({ where: { id: added.row.id } })).toBeNull();
-      expect(await prisma.shift.findUnique({ where: { id: shift.id } })).toBeNull();
-      if (name === "仅已删除记工") {
-        const workRecords = new WorkRecordsService(prisma, access, idempotency);
-        const record = saved[0]!;
-        const restored = await onDate(() => workRecords.restore(actor(ownerId), storeId, record.id,
-          { version: record.version }, randomUUID(), randomUUID()), date);
-        expect(restored).toMatchObject({ id: record.id, deletedAt: null, version: record.version + 1 });
-      } else {
-        await boards.addRow(actor(ownerId), storeId, date, { membershipId: employeeMembershipId }, randomUUID(), randomUUID());
-      }
-      const rejoined = (await boards.getBoard(actor(ownerId), storeId, date)).rows[0]!;
-      expect(rejoined.id).not.toBe(added.row.id);
-      expect(rejoined.isHidden).toBe(false);
-      expect(rejoined.workRecords.map(record => record.id).sort()).toEqual(
-        saved.filter(record => !record.deletedAt || name === "仅已删除记工").map(record => record.id).sort(),
+  it.each(
+    visibilityCases.flatMap((scenario, index) =>
+      ["今天", "未来"].map((timing, offset) => ({
+        ...scenario,
+        timing,
+        date: `2026-02-${String(index * 2 + offset + 1).padStart(2, "0")}`,
+      })),
+    ),
+  )(
+    "$timing 隐藏 $name 时按有效记工分流，记录保留且可重新加入或恢复",
+    async ({ name, records, removed, timing, date }) => {
+      const onDate = <T>(task: () => T, nowDate = timing === "今天" ? date : "2026-01-31") =>
+        deviceTimeContext.run(
+          { timezone: "America/New_York", now: new Date(`${nowDate}T18:00:00Z`) },
+          task,
+        );
+      const added = await boards.addRow(
+        actor(ownerId),
+        storeId,
+        date,
+        { membershipId: employeeMembershipId },
+        randomUUID(),
+        randomUUID(),
       );
-    } else {
-      expect(after.rows[0]).toMatchObject({ id: added.row.id, isHidden: true });
-      expect(await prisma.shift.findUniqueOrThrow({ where: { id: shift.id } })).toEqual(shift);
-      const restored = await onDate(() => boards.updateRow(actor(ownerId), storeId, date, added.row.id,
-        { version: result.row.version, isHidden: false }, randomUUID(), randomUUID()));
-      expect(restored).toMatchObject({ removed: false, row: { id: added.row.id, isHidden: false } });
-    }
-  });
+      const shift = await prisma.shift.create({
+        data: {
+          storeId,
+          membershipId: employeeMembershipId,
+          businessDate: new Date(`${date}T00:00:00Z`),
+          clockInAt: new Date(`${date}T15:00:00Z`),
+          clockOutAt: new Date(`${date}T16:00:00Z`),
+          createdBy: employeeId,
+          updatedBy: employeeId,
+        },
+      });
+      const saved = await Promise.all(
+        records.map((record, index) =>
+          prisma.workRecord.create({
+            data: {
+              storeId,
+              employeeMembershipId,
+              businessDate: new Date(`${date}T00:00:00Z`),
+              storeTimezoneSnapshot: "America/New_York",
+              businessCutoffSnapshot: "22:00",
+              startAt: new Date(`${date}T${16 + index}:00:00Z`),
+              status: record.status,
+              mainServiceAmountCents: record.status === "PLACEHOLDER" ? 0 : 10000,
+              grossFeeBaseCents: record.status === "PLACEHOLDER" ? 0 : 10000,
+              discountedFeePerformanceCents: record.status === "PLACEHOLDER" ? 0 : 10000,
+              mainServiceWageCents: record.status === "PLACEHOLDER" ? 0 : 5000,
+              totalLargeFeeWageCents: record.status === "PLACEHOLDER" ? 0 : 5000,
+              createdBy: employeeId,
+              updatedBy: employeeId,
+              ...(record.status === "CONFIRMED"
+                ? {
+                    cashServiceCents: 10000,
+                    cardServiceCents: 0,
+                    giftCardServiceCents: 0,
+                    cashTipCents: 0,
+                    cardTipCents: 0,
+                    giftCardTipCents: 0,
+                    totalTipCents: 0,
+                    actualServiceCollectedCents: 10000,
+                    customerTotalPaidCents: 10000,
+                    paymentDifferenceCents: 0,
+                    employeeTotalIncomeCents: 5000,
+                    cashAllocatedServiceWageCents: 5000,
+                    cashAcquiredServiceWageCents: 5000,
+                    cashWageShortfallCents: 0,
+                  }
+                : {}),
+              ...(record.deleted
+                ? {
+                    deletedAt: new Date(`${date}T17:00:00Z`),
+                    deletedBy: ownerId,
+                    deleteReason: "测试删除历史",
+                  }
+                : {}),
+            },
+          }),
+        ),
+      );
+      const before = await boards.getBoard(actor(ownerId), storeId, date);
+      const key = randomUUID();
+      const hide = () =>
+        onDate(() =>
+          boards.updateRow(
+            actor(ownerId),
+            storeId,
+            date,
+            added.row.id,
+            { version: added.row.version, isHidden: true },
+            key,
+            randomUUID(),
+          ),
+        );
+      const result = await hide();
+      expect(result.removed).toBe(removed);
+      expect(result.board.version).toBe(added.board.version + 1);
+      expect((await hide()).removed).toBe(removed);
+      for (const record of saved) {
+        expect(await prisma.workRecord.findUniqueOrThrow({ where: { id: record.id } })).toEqual(
+          record,
+        );
+      }
+      expect(
+        await prisma.auditLog.count({
+          where: {
+            storeId,
+            entityId: added.row.id,
+            action: removed ? "board.row_removed" : "board.row_hidden",
+          },
+        }),
+      ).toBe(1);
+      const after = await boards.getBoard(actor(ownerId), storeId, date);
+      expect(after.statistics).toEqual(before.statistics);
+      if (removed) {
+        expect(after.rows).toHaveLength(0);
+        expect(
+          await prisma.dailyEmployeeRow.findUnique({ where: { id: added.row.id } }),
+        ).toBeNull();
+        expect(await prisma.shift.findUnique({ where: { id: shift.id } })).toBeNull();
+        if (name === "仅已删除记工") {
+          const workRecords = new WorkRecordsService(prisma, access, idempotency);
+          const record = saved[0]!;
+          const restored = await onDate(
+            () =>
+              workRecords.restore(
+                actor(ownerId),
+                storeId,
+                record.id,
+                { version: record.version },
+                randomUUID(),
+                randomUUID(),
+              ),
+            date,
+          );
+          expect(restored).toMatchObject({
+            id: record.id,
+            deletedAt: null,
+            version: record.version + 1,
+          });
+        } else {
+          await boards.addRow(
+            actor(ownerId),
+            storeId,
+            date,
+            { membershipId: employeeMembershipId },
+            randomUUID(),
+            randomUUID(),
+          );
+        }
+        const rejoined = (await boards.getBoard(actor(ownerId), storeId, date)).rows[0]!;
+        expect(rejoined.id).not.toBe(added.row.id);
+        expect(rejoined.isHidden).toBe(false);
+        expect(rejoined.workRecords.map((record) => record.id).sort()).toEqual(
+          saved
+            .filter((record) => !record.deletedAt || name === "仅已删除记工")
+            .map((record) => record.id)
+            .sort(),
+        );
+      } else {
+        expect(after.rows[0]).toMatchObject({ id: added.row.id, isHidden: true });
+        expect(await prisma.shift.findUniqueOrThrow({ where: { id: shift.id } })).toEqual(shift);
+        const restored = await onDate(() =>
+          boards.updateRow(
+            actor(ownerId),
+            storeId,
+            date,
+            added.row.id,
+            { version: result.row.version, isHidden: false },
+            randomUUID(),
+            randomUUID(),
+          ),
+        );
+        expect(restored).toMatchObject({
+          removed: false,
+          row: { id: added.row.id, isHidden: false },
+        });
+      }
+    },
+  );
 
-  it.each([false, true])("历史无实际记工行只隐藏并可恢复，已日结=%s", async closed => {
+  it.each([false, true])("历史无实际记工行只隐藏并可恢复，已日结=%s", async (closed) => {
     const date = closed ? "2026-03-02" : "2026-03-01";
-    const added = await boards.addRow(actor(ownerId), storeId, date,
-      { membershipId: employeeMembershipId }, randomUUID(), randomUUID());
-    const shift = await prisma.shift.create({ data: {
-      storeId, membershipId: employeeMembershipId, businessDate: new Date(`${date}T00:00:00Z`),
-      clockInAt: new Date(`${date}T15:00:00Z`), clockOutAt: new Date(`${date}T16:00:00Z`),
-      createdBy: employeeId, updatedBy: employeeId,
-    } });
-    const closing = closed ? await prisma.businessDayClosing.create({ data: {
-      storeId, businessDate: new Date(`${date}T00:00:00Z`), cycleNo: 1,
-      warningSnapshotJson: {}, totalsSnapshotJson: {}, closedBy: ownerId,
-    } }) : null;
-    const onDate = <T>(task: () => T) => deviceTimeContext.run({
-      timezone: "America/New_York", now: new Date("2026-03-03T18:00:00Z"),
-    }, task);
-    const hidden = await onDate(() => boards.updateRow(actor(ownerId), storeId, date, added.row.id,
-      { version: added.row.version, isHidden: true }, randomUUID(), randomUUID()));
+    const added = await boards.addRow(
+      actor(ownerId),
+      storeId,
+      date,
+      { membershipId: employeeMembershipId },
+      randomUUID(),
+      randomUUID(),
+    );
+    const shift = await prisma.shift.create({
+      data: {
+        storeId,
+        membershipId: employeeMembershipId,
+        businessDate: new Date(`${date}T00:00:00Z`),
+        clockInAt: new Date(`${date}T15:00:00Z`),
+        clockOutAt: new Date(`${date}T16:00:00Z`),
+        createdBy: employeeId,
+        updatedBy: employeeId,
+      },
+    });
+    const closing = closed
+      ? await prisma.businessDayClosing.create({
+          data: {
+            storeId,
+            businessDate: new Date(`${date}T00:00:00Z`),
+            cycleNo: 1,
+            warningSnapshotJson: {},
+            totalsSnapshotJson: {},
+            closedBy: ownerId,
+          },
+        })
+      : null;
+    const onDate = <T>(task: () => T) =>
+      deviceTimeContext.run(
+        {
+          timezone: "America/New_York",
+          now: new Date("2026-03-03T18:00:00Z"),
+        },
+        task,
+      );
+    const hidden = await onDate(() =>
+      boards.updateRow(
+        actor(ownerId),
+        storeId,
+        date,
+        added.row.id,
+        { version: added.row.version, isHidden: true },
+        randomUUID(),
+        randomUUID(),
+      ),
+    );
     expect(hidden).toMatchObject({ removed: false, row: { id: added.row.id, isHidden: true } });
-    const restored = await onDate(() => boards.updateRow(actor(ownerId), storeId, date, added.row.id,
-      { version: hidden.row.version, isHidden: false }, randomUUID(), randomUUID()));
+    const restored = await onDate(() =>
+      boards.updateRow(
+        actor(ownerId),
+        storeId,
+        date,
+        added.row.id,
+        { version: hidden.row.version, isHidden: false },
+        randomUUID(),
+        randomUUID(),
+      ),
+    );
     expect(restored).toMatchObject({ removed: false, row: { id: added.row.id, isHidden: false } });
     expect(await prisma.shift.findUniqueOrThrow({ where: { id: shift.id } })).toEqual(shift);
-    if (closing) expect(await prisma.businessDayClosing.findUniqueOrThrow({ where: { id: closing.id } })).toEqual(closing);
+    if (closing)
+      expect(
+        await prisma.businessDayClosing.findUniqueOrThrow({ where: { id: closing.id } }),
+      ).toEqual(closing);
   });
 
   it("员工只能结束自己的未结束班次，旧版本不能重复下班", async () => {
@@ -557,11 +791,7 @@ describe.skipIf(!enabled).sequential("打卡与今日表格", () => {
       },
     });
 
-    const employeeView = await boards.getBoard(
-      actor(employeeId),
-      storeId,
-      historicalBusinessDate,
-    );
+    const employeeView = await boards.getBoard(actor(employeeId), storeId, historicalBusinessDate);
     expect(employeeView.rows).toHaveLength(1);
     expect(employeeView.rows[0]).toMatchObject({
       membershipId: employeeMembershipId,
@@ -591,11 +821,7 @@ describe.skipIf(!enabled).sequential("打卡与今日表格", () => {
       ownerRecord.id,
     );
 
-    const ownerView = await boards.getBoard(
-      actor(ownerId),
-      storeId,
-      historicalBusinessDate,
-    );
+    const ownerView = await boards.getBoard(actor(ownerId), storeId, historicalBusinessDate);
     expect(ownerView.rows).toHaveLength(2);
     expect(ownerView.statistics).toMatchObject({
       recordCount: 2,
@@ -627,20 +853,43 @@ describe.skipIf(!enabled).sequential("打卡与今日表格", () => {
       "restore-hidden-closed-row",
     );
     expect(restored).toMatchObject({ removed: false, row: { isHidden: false } });
-    await expect(boards.updateRow(
-      actor(employeeId), storeId, historicalBusinessDate, hiddenEmployeeRow.id,
-      { version: restored.row.version, isHidden: true }, "employee-hide-history-01", "employee-hide-history",
-    )).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(boards.updateRow(
-      actor(ownerId), storeId, historicalBusinessDate, hiddenEmployeeRow.id,
-      { version: hiddenEmployeeRow.version, isHidden: true }, "stale-hide-history-01", "stale-hide-history",
-    )).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      boards.updateRow(
+        actor(employeeId),
+        storeId,
+        historicalBusinessDate,
+        hiddenEmployeeRow.id,
+        { version: restored.row.version, isHidden: true },
+        "employee-hide-history-01",
+        "employee-hide-history",
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      boards.updateRow(
+        actor(ownerId),
+        storeId,
+        historicalBusinessDate,
+        hiddenEmployeeRow.id,
+        { version: hiddenEmployeeRow.version, isHidden: true },
+        "stale-hide-history-01",
+        "stale-hide-history",
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
     await boards.updateRow(
-      actor(ownerId), storeId, historicalBusinessDate, hiddenEmployeeRow.id,
-      { version: restored.row.version, isHidden: true }, "hide-closed-history-01", "hide-closed-history",
+      actor(ownerId),
+      storeId,
+      historicalBusinessDate,
+      hiddenEmployeeRow.id,
+      { version: restored.row.version, isHidden: true },
+      "hide-closed-history-01",
+      "hide-closed-history",
     );
-    expect((await boards.getBoard(actor(ownerId), storeId, historicalBusinessDate)).statistics).toEqual(ownerView.statistics);
-    await expect(prisma.workRecord.findUniqueOrThrow({ where: { id: employeeRecord.id } })).resolves.toEqual(employeeRecord);
+    expect(
+      (await boards.getBoard(actor(ownerId), storeId, historicalBusinessDate)).statistics,
+    ).toEqual(ownerView.statistics);
+    await expect(
+      prisma.workRecord.findUniqueOrThrow({ where: { id: employeeRecord.id } }),
+    ).resolves.toEqual(employeeRecord);
     await expect(
       prisma.businessDayClosing.findFirstOrThrow({
         where: { storeId, businessDate: date, status: "CLOSED" },
@@ -650,21 +899,67 @@ describe.skipIf(!enabled).sequential("打卡与今日表格", () => {
   it("支出新增、修改、删除和恢复均不影响看板总收入", async () => {
     const date = new Date(`${businessDate}T00:00:00.000Z`);
     date.setUTCDate(date.getUTCDate() - 2);
-    const selectedDate = date.toISOString().slice(0, 10), month = selectedDate.slice(0, 7);
+    const selectedDate = date.toISOString().slice(0, 10),
+      month = selectedDate.slice(0, 7);
     const read = () => boards.getBoard(actor(ownerId), storeId, selectedDate);
     const before = (await read()).statistics;
     expect(before.totalIncomeCents).toBe(25000n);
     expect(before).not.toHaveProperty("dailyExpenseCents");
     const expenses = new ExpensesService(prisma, access, idempotency);
-    const recurring = await expenses.create(actor(ownerId), storeId, { kind: "RECURRING", name: "周期支出", note: "", rule: { startDate: `${month}-01`, unit: "MONTH", interval: 1, amountCents: 90000 } }, randomUUID(), randomUUID());
-    let once = await expenses.create(actor(ownerId), storeId, { kind: "ONCE", name: "一次性", note: "", occurredOn: selectedDate, amountCents: 2801 }, randomUUID(), randomUUID());
-    expect(BigInt((await expenses.month(actor(ownerId), storeId, month)).dailyAverageCents)).toBeGreaterThan(0n);
+    const recurring = await expenses.create(
+      actor(ownerId),
+      storeId,
+      {
+        kind: "RECURRING",
+        name: "周期支出",
+        note: "",
+        rule: { startDate: `${month}-01`, unit: "MONTH", interval: 1, amountCents: 90000 },
+      },
+      randomUUID(),
+      randomUUID(),
+    );
+    let once = await expenses.create(
+      actor(ownerId),
+      storeId,
+      { kind: "ONCE", name: "一次性", note: "", occurredOn: selectedDate, amountCents: 2801 },
+      randomUUID(),
+      randomUUID(),
+    );
+    expect(
+      BigInt((await expenses.month(actor(ownerId), storeId, month)).dailyAverageCents),
+    ).toBeGreaterThan(0n);
     expect((await read()).statistics).toEqual(before);
-    await expenses.period(actor(ownerId), storeId, recurring.id, { version: recurring.version, ruleId: recurring.rules[0]!.id, periodStart: `${month}-01`, amountCents: 1000000 }, randomUUID(), randomUUID());
+    await expenses.period(
+      actor(ownerId),
+      storeId,
+      recurring.id,
+      {
+        version: recurring.version,
+        ruleId: recurring.rules[0]!.id,
+        periodStart: `${month}-01`,
+        amountCents: 1000000,
+      },
+      randomUUID(),
+      randomUUID(),
+    );
     expect((await read()).statistics).toEqual(before);
-    once = await expenses.remove(actor(ownerId), storeId, once.id, { version: once.version }, randomUUID(), randomUUID());
+    once = await expenses.remove(
+      actor(ownerId),
+      storeId,
+      once.id,
+      { version: once.version },
+      randomUUID(),
+      randomUUID(),
+    );
     expect((await read()).statistics).toEqual(before);
-    await expenses.restore(actor(ownerId), storeId, once.id, { version: once.version }, randomUUID(), randomUUID());
+    await expenses.restore(
+      actor(ownerId),
+      storeId,
+      once.id,
+      { version: once.version },
+      randomUUID(),
+      randomUUID(),
+    );
     expect((await read()).statistics).toEqual(before);
   });
 
@@ -673,62 +968,154 @@ describe.skipIf(!enabled).sequential("打卡与今日表格", () => {
     const firstId = randomUUID();
     const secondId = randomUUID();
     const fields = {
-      storeId, employeeMembershipId, businessDate: new Date(`${date}T00:00:00Z`),
-      storeTimezoneSnapshot: "America/New_York", businessCutoffSnapshot: "22:00",
-      mainServiceAmountCents: 0, grossFeeBaseCents: 0, discountedFeePerformanceCents: 0,
-      mainServiceWageCents: 0, totalLargeFeeWageCents: 0,
-      createdBy: employeeId, updatedBy: employeeId,
+      storeId,
+      employeeMembershipId,
+      businessDate: new Date(`${date}T00:00:00Z`),
+      storeTimezoneSnapshot: "America/New_York",
+      businessCutoffSnapshot: "22:00",
+      mainServiceAmountCents: 0,
+      grossFeeBaseCents: 0,
+      discountedFeePerformanceCents: 0,
+      mainServiceWageCents: 0,
+      totalLargeFeeWageCents: 0,
+      createdBy: employeeId,
+      updatedBy: employeeId,
     };
-    await prisma.workRecord.createMany({ data: [
-      { ...fields, id: secondId, startAt: new Date(`${date}T17:00:00Z`), status: "PENDING_PAYMENT" },
-      { ...fields, id: firstId, startAt: new Date(`${date}T16:00:00Z`), status: "CONFIRMED",
-        mainServiceAmountCents: 10000, grossFeeBaseCents: 10000, discountTotalCents: 1000, discountedFeePerformanceCents: 9000,
-        mainServiceWageCents: 4500, totalLargeFeeWageCents: 4500,
-        cashServiceCents: 0, cardServiceCents: 8500, giftCardServiceCents: 0, giftCardSerialNumber: "TEST",
-        cashTipCents: 500, cardTipCents: 1200, giftCardTipCents: 300, totalTipCents: 2000,
-        actualServiceCollectedCents: 8500, customerTotalPaidCents: 10500, paymentDifferenceCents: -500, employeeTotalIncomeCents: 6500,
-        cashAllocatedServiceWageCents: 0, cashAcquiredServiceWageCents: 0, cashWageShortfallCents: 0 },
-      { ...fields, startAt: new Date(`${date}T13:00:00Z`), status: "PLACEHOLDER" },
-      { ...fields, startAt: new Date(`${date}T14:00:00Z`), deletedAt: new Date() },
-      { ...fields, startAt: new Date(`${date}T15:00:00Z`), employeeMembershipId: ownerMembershipId },
-      { ...fields, startAt: new Date("2025-01-11T16:00:00Z"), businessDate: new Date("2025-01-11T00:00:00Z") },
-    ] });
-    await expect(boards.getCashBalanceWorkRecords(actor(employeeId), storeId, date, employeeMembershipId))
-      .rejects.toBeInstanceOf(ForbiddenException);
-    const read = () => boards.getCashBalanceWorkRecords(actor(ownerId), storeId, date, employeeMembershipId);
+    await prisma.workRecord.createMany({
+      data: [
+        {
+          ...fields,
+          id: secondId,
+          startAt: new Date(`${date}T17:00:00Z`),
+          status: "PENDING_PAYMENT",
+        },
+        {
+          ...fields,
+          id: firstId,
+          startAt: new Date(`${date}T16:00:00Z`),
+          status: "CONFIRMED",
+          mainServiceAmountCents: 10000,
+          grossFeeBaseCents: 10000,
+          discountTotalCents: 1000,
+          discountedFeePerformanceCents: 9000,
+          mainServiceWageCents: 4500,
+          totalLargeFeeWageCents: 4500,
+          cashServiceCents: 0,
+          cardServiceCents: 8500,
+          giftCardServiceCents: 0,
+          giftCardSerialNumber: "TEST",
+          cashTipCents: 500,
+          cardTipCents: 1200,
+          giftCardTipCents: 300,
+          totalTipCents: 2000,
+          actualServiceCollectedCents: 8500,
+          customerTotalPaidCents: 10500,
+          paymentDifferenceCents: -500,
+          employeeTotalIncomeCents: 6500,
+          cashAllocatedServiceWageCents: 0,
+          cashAcquiredServiceWageCents: 0,
+          cashWageShortfallCents: 0,
+        },
+        { ...fields, startAt: new Date(`${date}T13:00:00Z`), status: "PLACEHOLDER" },
+        { ...fields, startAt: new Date(`${date}T14:00:00Z`), deletedAt: new Date() },
+        {
+          ...fields,
+          startAt: new Date(`${date}T15:00:00Z`),
+          employeeMembershipId: ownerMembershipId,
+        },
+        {
+          ...fields,
+          startAt: new Date("2025-01-11T16:00:00Z"),
+          businessDate: new Date("2025-01-11T00:00:00Z"),
+        },
+      ],
+    });
+    await expect(
+      boards.getCashBalanceWorkRecords(actor(employeeId), storeId, date, employeeMembershipId),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const read = () =>
+      boards.getCashBalanceWorkRecords(actor(ownerId), storeId, date, employeeMembershipId);
     expect((await read())[0]?.dailySettlementEnabled).toBe(false);
-    await prisma.dailyCashSettlement.create({ data: {
-      storeId, businessDate: fields.businessDate, membershipId: employeeMembershipId,
-      status: "SETTLED", settledBy: ownerId, settledAt: new Date(), dailySettlementEnabled: true,
-      cashServiceCents: 0, cashTipCents: 500, cashReceivedCents: 500, cashAllocatedServiceWageCents: 0,
-      cashAcquiredServiceWageCents: 0, cashWageShortfallCents: 0, cashRetainedCents: 500, cashToSubmitToStoreCents: 0,
-      additionalServiceWagePaidCents: 4500, nonCashTipPaidCents: 1500,
-    } });
-    await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { status: "INACTIVE", dailySettlementEnabled: false } });
+    await prisma.dailyCashSettlement.create({
+      data: {
+        storeId,
+        businessDate: fields.businessDate,
+        membershipId: employeeMembershipId,
+        status: "SETTLED",
+        settledBy: ownerId,
+        settledAt: new Date(),
+        dailySettlementEnabled: true,
+        cashServiceCents: 0,
+        cashTipCents: 500,
+        cashReceivedCents: 500,
+        cashAllocatedServiceWageCents: 0,
+        cashAcquiredServiceWageCents: 0,
+        cashWageShortfallCents: 0,
+        cashRetainedCents: 500,
+        cashToSubmitToStoreCents: 0,
+        additionalServiceWagePaidCents: 4500,
+        nonCashTipPaidCents: 1500,
+      },
+    });
+    await prisma.storeMembership.update({
+      where: { id: employeeMembershipId },
+      data: { status: "INACTIVE", dailySettlementEnabled: false },
+    });
     const records = await read();
-    expect(records.map(record => [record.id, record.status])).toEqual([
-      [firstId, "CONFIRMED"], [secondId, "PENDING_PAYMENT"],
+    expect(records.map((record) => [record.id, record.status])).toEqual([
+      [firstId, "CONFIRMED"],
+      [secondId, "PENDING_PAYMENT"],
     ]);
     expect(records[0]).toMatchObject({
-      dailySettlementEnabled: true, discountedFeePerformanceCents: 9000n, actualServiceCollectedCents: 8500n,
-      totalLargeFeeWageCents: 4500n, cashTipCents: 500n, cardTipCents: 1200n, giftCardTipCents: 300n,
-      cashTipForSettlementCents: 0n, commissionForSettlementCents: 6000n,
+      dailySettlementEnabled: true,
+      discountedFeePerformanceCents: 9000n,
+      actualServiceCollectedCents: 8500n,
+      totalLargeFeeWageCents: 4500n,
+      cashTipCents: 500n,
+      cardTipCents: 1200n,
+      giftCardTipCents: 300n,
+      cashTipForSettlementCents: 0n,
+      commissionForSettlementCents: 6000n,
     });
     expect(records[1]).toMatchObject({
-      dailySettlementEnabled: true, actualServiceCollectedCents: null,
-      cashTipCents: null, cardTipCents: null, giftCardTipCents: null,
-      cashTipForSettlementCents: 0n, commissionForSettlementCents: 0n,
+      dailySettlementEnabled: true,
+      actualServiceCollectedCents: null,
+      cashTipCents: null,
+      cardTipCents: null,
+      giftCardTipCents: null,
+      cashTipForSettlementCents: 0n,
+      commissionForSettlementCents: 0n,
     });
     const cashTipRule = async (cashTiming: "DIRECT" | "DAILY", checkBps: number) => {
-      await prisma.store.update({ where: { id: storeId }, data: { payrollPayoutRules: [
-        { effectiveFrom: date, rules: {
-          CASH_SERVICE: null, CASH_TIP: { cashTiming, checkBps }, NON_CASH_SERVICE: null, NON_CASH_TIP: null,
-        } },
-      ] } });
+      await prisma.store.update({
+        where: { id: storeId },
+        data: {
+          payrollPayoutRules: [
+            {
+              effectiveFrom: date,
+              rules: {
+                CASH_SERVICE: null,
+                CASH_TIP: { cashTiming, checkBps },
+                NON_CASH_SERVICE: null,
+                NON_CASH_TIP: null,
+              },
+            },
+          ],
+        },
+      });
       return (await read())[0];
     };
-    expect(await cashTipRule("DIRECT", 0)).toMatchObject({ cashTipForSettlementCents: 0n, commissionForSettlementCents: 6000n });
-    expect(await cashTipRule("DIRECT", 3333)).toMatchObject({ cashTipForSettlementCents: 167n, commissionForSettlementCents: 6167n });
-    expect(await cashTipRule("DAILY", 0)).toMatchObject({ cashTipForSettlementCents: 500n, commissionForSettlementCents: 6500n });
+    expect(await cashTipRule("DIRECT", 0)).toMatchObject({
+      cashTipForSettlementCents: 0n,
+      commissionForSettlementCents: 6000n,
+    });
+    expect(await cashTipRule("DIRECT", 3333)).toMatchObject({
+      cashTipForSettlementCents: 167n,
+      commissionForSettlementCents: 6167n,
+    });
+    expect(await cashTipRule("DAILY", 0)).toMatchObject({
+      cashTipForSettlementCents: 500n,
+      commissionForSettlementCents: 6500n,
+    });
   });
 });

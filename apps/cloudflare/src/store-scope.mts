@@ -1,5 +1,9 @@
 import { uuidSchema } from "../../../packages/contracts/src/common.ts";
-import { hasStoreCapability, type StoreCapability, type StoreRole } from "../../../packages/domain/src/permission.ts";
+import {
+  hasStoreCapability,
+  type StoreCapability,
+  type StoreRole,
+} from "../../../packages/domain/src/permission.ts";
 import { ApiHttpError, validate, type ApiContext } from "./api-http.mts";
 import { accountDisabled, verifiedIdentity } from "./identity-d1.mts";
 import type { FirebaseIdentity } from "./auth-processor.ts";
@@ -46,11 +50,24 @@ async function workBotScope(context: ApiContext): Promise<StoreScope> {
   const bot = context.trustedWorkBot!;
   const storeId = validate(uuidSchema.safeParse(context.params.storeId));
   if (storeId !== bot.storeId) activeMembershipRequired();
-  const row = await context.database.prepare(workBotScopeSql).bind(bot.bindingId, storeId, bot.membershipId)
-    .first<Omit<StoreScope, "actorId" | "firebaseUid" | "storeId" | "isServiceProvider"> & { isServiceProvider: number }>();
+  const row = await context.database
+    .prepare(workBotScopeSql)
+    .bind(bot.bindingId, storeId, bot.membershipId)
+    .first<
+      Omit<StoreScope, "actorId" | "firebaseUid" | "storeId" | "isServiceProvider"> & {
+        isServiceProvider: number;
+      }
+    >();
   if (!row) throw new ApiHttpError(403, "ACTIVE_MEMBERSHIP_REQUIRED", "微信绑定已失效，请重新绑定");
   const { isServiceProvider, ...membership } = row;
-  return { ...membership, actorId: row.id, firebaseUid: "", storeId, workBotBindingId: bot.bindingId, isServiceProvider: isServiceProvider === 1 };
+  return {
+    ...membership,
+    actorId: row.id,
+    firebaseUid: "",
+    storeId,
+    workBotBindingId: bot.bindingId,
+    isServiceProvider: isServiceProvider === 1,
+  };
 }
 
 /**
@@ -107,10 +124,22 @@ function storeActorFrom(context: ApiContext, row: StoreActorRow | null | undefin
     firebaseUid: row.firebaseUid,
     scope() {
       const storeId = validate(uuidSchema.safeParse(context.params.storeId));
-      if (row.id === null || row.role === null || row.timezone === null || row.businessCutoffLocal === null) activeMembershipRequired();
+      if (
+        row.id === null ||
+        row.role === null ||
+        row.timezone === null ||
+        row.businessCutoffLocal === null
+      )
+        activeMembershipRequired();
       return {
-        id: row.id, role: row.role, timezone: row.timezone, businessCutoffLocal: row.businessCutoffLocal,
-        actorId: row.actorId, firebaseUid: row.firebaseUid, storeId, isServiceProvider: row.isServiceProvider === 1,
+        id: row.id,
+        role: row.role,
+        timezone: row.timezone,
+        businessCutoffLocal: row.businessCutoffLocal,
+        actorId: row.actorId,
+        firebaseUid: row.firebaseUid,
+        storeId,
+        isServiceProvider: row.isServiceProvider === 1,
       };
     },
   };
@@ -122,9 +151,16 @@ function storeActorFrom(context: ApiContext, row: StoreActorRow | null | undefin
  * ID and membership verdicts wait for `scope()`. Routes whose NAS twin validates parameters between the account check
  * and the membership check call this, run their validations, then call `scope()`. Never takes the work-bot path.
  */
-export async function loadStoreActor(context: ApiContext, verified?: FirebaseIdentity): Promise<StoreActor> {
-  const identity = verified ?? await verifiedIdentity(context);
-  const row = await storeActorStatement(context.database, context.params.storeId ?? "", identity.uid).first<StoreActorRow>();
+export async function loadStoreActor(
+  context: ApiContext,
+  verified?: FirebaseIdentity,
+): Promise<StoreActor> {
+  const identity = verified ?? (await verifiedIdentity(context));
+  const row = await storeActorStatement(
+    context.database,
+    context.params.storeId ?? "",
+    identity.uid,
+  ).first<StoreActorRow>();
   return storeActorFrom(context, row);
 }
 
@@ -132,7 +168,10 @@ export async function loadStoreActor(context: ApiContext, verified?: FirebaseIde
  * Error precedence (as NAS): session, 401 ACCOUNT_NOT_INITIALIZED, 403 ACCOUNT_DISABLED, 400 store ID,
  * 403 ACTIVE_MEMBERSHIP_REQUIRED. One D1 round trip after the session check.
  */
-export async function currentStoreScope(context: ApiContext, verified?: FirebaseIdentity): Promise<StoreScope> {
+export async function currentStoreScope(
+  context: ApiContext,
+  verified?: FirebaseIdentity,
+): Promise<StoreScope> {
   if (context.trustedWorkBot && !verified) return workBotScope(context);
   return (await loadStoreActor(context, verified)).scope();
 }
@@ -175,17 +214,24 @@ export const storeRevisionHeader = "X-Massage-Store-Revision";
 
 /** The realtime revision statement behind `storeRevisionHeader`; bind it only to a store ID already validated. */
 export function storeRevisionStatement(database: D1Database, storeId: string) {
-  return database.prepare("SELECT COALESCE((SELECT revision FROM realtime_store_heads WHERE store_id = ?), 0) AS revision").bind(storeId);
+  return database
+    .prepare(
+      "SELECT COALESCE((SELECT revision FROM realtime_store_heads WHERE store_id = ?), 0) AS revision",
+    )
+    .bind(storeId);
 }
 
 export function storeRevisionFrom(result: D1Result<Record<string, unknown>> | undefined): number {
   const revision = result?.results[0]?.revision;
-  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) throw new Error("Unreadable store revision");
+  if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0)
+    throw new Error("Unreadable store revision");
   return revision;
 }
 
 /** The response headers for a revision read with the data; none when no revision was read. */
-export function storeRevisionHeaders(revision: number | undefined): Record<string, string> | undefined {
+export function storeRevisionHeaders(
+  revision: number | undefined,
+): Record<string, string> | undefined {
   return revision === undefined ? undefined : { [storeRevisionHeader]: String(revision) };
 }
 
@@ -222,38 +268,61 @@ export interface ScopedReadOptions<T> {
  * `results` holds the data statements' results in order.
  */
 export async function readInStoreScope<T = undefined>(
-  context: ApiContext, options: ScopedReadOptions<T>,
+  context: ApiContext,
+  options: ScopedReadOptions<T>,
   statements: (binding: ScopedReadBinding, input: T) => D1PreparedStatement[],
-): Promise<{ scope: StoreScope; input: T; results: D1Result<Record<string, unknown>>[]; revision: number | undefined }> {
+): Promise<{
+  scope: StoreScope;
+  input: T;
+  results: D1Result<Record<string, unknown>>[];
+  revision: number | undefined;
+}> {
   const { database } = context;
   // The revision statement goes last, so `results` keeps the data statements' order.
   const withRevision = (storeId: string, data: D1PreparedStatement[]) =>
     options.revision ? [...data, storeRevisionStatement(database, storeId)] : data;
-  const split = (results: D1Result<Record<string, unknown>>[]) => options.revision
-    ? { results: results.slice(0, -1), revision: storeRevisionFrom(results.at(-1)) } : { results, revision: undefined };
+  const split = (results: D1Result<Record<string, unknown>>[]) =>
+    options.revision
+      ? { results: results.slice(0, -1), revision: storeRevisionFrom(results.at(-1)) }
+      : { results, revision: undefined };
   if (context.trustedWorkBot && !options.verified) {
     const scope = await workBotScope(context);
     requireCapability(scope, options.capability);
-    const input = options.input ? options.input() : undefined as T;
-    const membership = { sql: "SELECT ? AS id, ? AS role, ? AS store_id", args: [scope.id, scope.role, scope.storeId] };
+    const input = options.input ? options.input() : (undefined as T);
+    const membership = {
+      sql: "SELECT ? AS id, ? AS role, ? AS store_id",
+      args: [scope.id, scope.role, scope.storeId],
+    };
     const [confirmed, ...results] = await database.batch<Record<string, unknown>>([
-      confirmStoreScope(database, scope), ...withRevision(scope.storeId, statements({ storeId: scope.storeId, firebaseUid: "", membership }, input)),
+      confirmStoreScope(database, scope),
+      ...withRevision(
+        scope.storeId,
+        statements({ storeId: scope.storeId, firebaseUid: "", membership }, input),
+      ),
     ]);
     if (!confirmed?.results.length) activeMembershipRequired();
     return { scope, input, ...split(results) };
   }
-  const identity = options.verified ?? await verifiedIdentity(context);
+  const identity = options.verified ?? (await verifiedIdentity(context));
   const storeId = context.params.storeId ?? "";
   let parsed: { input: T } | { error: unknown };
   try {
-    parsed = { input: options.input ? options.input() : undefined as T };
+    parsed = { input: options.input ? options.input() : (undefined as T) };
   } catch (error) {
     parsed = { error };
   }
   const membership = { sql: sessionMembershipSql, args: [storeId, identity.uid] };
-  const data = "input" in parsed && uuidSchema.safeParse(storeId).success
-    ? withRevision(storeId, statements({ storeId, firebaseUid: identity.uid, membership }, parsed.input)) : [];
-  const [account, ...results] = await database.batch<Record<string, unknown>>([storeActorStatement(database, storeId, identity.uid), ...data]);
+  const data =
+    "input" in parsed && uuidSchema.safeParse(storeId).success
+      ? withRevision(
+          storeId,
+          statements({ storeId, firebaseUid: identity.uid, membership }, parsed.input),
+        )
+      : [];
+  const [account, ...results] = await database.batch<Record<string, unknown>>([
+    storeActorStatement(database, storeId, identity.uid),
+    ...data,
+  ]);
   const scope = storeActorFrom(context, account?.results[0] as StoreActorRow | undefined).scope();
   requireCapability(scope, options.capability);
   if ("error" in parsed) throw parsed.error;
@@ -269,17 +338,27 @@ const confirmWorkBotScopeSql = `SELECT 1 FROM (${workBotScopeSql}) WHERE role = 
 
 export function confirmStoreScope(database: D1Database, scope: StoreScope) {
   if (scope.workBotBindingId) {
-    return database.prepare(confirmWorkBotScopeSql).bind(scope.workBotBindingId, scope.storeId, scope.id, scope.role);
+    return database
+      .prepare(confirmWorkBotScopeSql)
+      .bind(scope.workBotBindingId, scope.storeId, scope.id, scope.role);
   }
-  return database.prepare(confirmStoreScopeSql).bind(scope.storeId, scope.id, scope.actorId, scope.firebaseUid, scope.role);
+  return database
+    .prepare(confirmStoreScopeSql)
+    .bind(scope.storeId, scope.id, scope.actorId, scope.firebaseUid, scope.role);
 }
 
 export function assertStoreScope(database: D1Database, scope: StoreScope) {
   if (scope.workBotBindingId) {
-    return database.prepare(`INSERT INTO command_preconditions (kind, ok) VALUES ('membership', EXISTS (${confirmWorkBotScopeSql}))`)
+    return database
+      .prepare(
+        `INSERT INTO command_preconditions (kind, ok) VALUES ('membership', EXISTS (${confirmWorkBotScopeSql}))`,
+      )
       .bind(scope.workBotBindingId, scope.storeId, scope.id, scope.role);
   }
-  return database.prepare(`INSERT INTO command_preconditions (kind, ok) VALUES ('membership', EXISTS (${confirmStoreScopeSql}))`)
+  return database
+    .prepare(
+      `INSERT INTO command_preconditions (kind, ok) VALUES ('membership', EXISTS (${confirmStoreScopeSql}))`,
+    )
     .bind(scope.storeId, scope.id, scope.actorId, scope.firebaseUid, scope.role);
 }
 

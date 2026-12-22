@@ -1,7 +1,10 @@
 import { formatWholeDollarAmount } from "./money";
 
 /** API records are chronological; excluded records read from right to left. */
-export function recordTrackItems<T extends { isDispatchExcluded?: boolean }>(records: readonly T[], canAdd: boolean): Array<T | null> {
+export function recordTrackItems<T extends { isDispatchExcluded?: boolean }>(
+  records: readonly T[],
+  canAdd: boolean,
+): Array<T | null> {
   return [
     ...records.filter((record) => !record.isDispatchExcluded),
     ...(canAdd ? [null] : []),
@@ -34,11 +37,13 @@ export function canShowEmployeeClockIn(input: {
   isClosed: boolean;
   hasOwnRow: boolean;
 }): boolean {
-  return input.role === "EMPLOYEE" &&
+  return (
+    input.role === "EMPLOYEE" &&
     input.isServiceProvider &&
     input.isCurrentBusinessDay &&
     !input.isClosed &&
-    !input.hasOwnRow;
+    !input.hasOwnRow
+  );
 }
 
 export function canViewEmployeeTotals(input: {
@@ -78,9 +83,7 @@ export function recordPaymentDisplay(input: {
     { method: "GIFT_CARD" as const, cents: input.giftCardCents ?? 0 },
   ].filter((part) => part.cents > 0);
 
-  return parts.length > 0
-    ? { kind: "PAID", parts }
-    : { kind: "ZERO", parts: [] };
+  return parts.length > 0 ? { kind: "PAID", parts } : { kind: "ZERO", parts: [] };
 }
 
 export function compactPaymentAmount(cents: number): string {

@@ -2,7 +2,13 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-export function AutoCloseDetails({ className, children }: { className: string; children: ReactNode }) {
+export function AutoCloseDetails({
+  className,
+  children,
+}: {
+  className: string;
+  children: ReactNode;
+}) {
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
 
@@ -18,5 +24,13 @@ export function AutoCloseDetails({ className, children }: { className: string; c
     return () => window.clearTimeout(timeout);
   }, [open]);
 
-  return <details ref={detailsRef} className={className} onToggle={(event) => setOpen(event.currentTarget.open)}>{children}</details>;
+  return (
+    <details
+      ref={detailsRef}
+      className={className}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      {children}
+    </details>
+  );
 }

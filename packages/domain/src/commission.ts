@@ -1,10 +1,7 @@
 import { basisPoints, type BasisPoints } from "./money.js";
 
 export type CommissionSource =
-  | "EMPLOYEE_ITEM"
-  | "ITEM_DEFAULT"
-  | "EMPLOYEE_DEFAULT"
-  | "STORE_DEFAULT";
+  "EMPLOYEE_ITEM" | "ITEM_DEFAULT" | "EMPLOYEE_DEFAULT" | "STORE_DEFAULT";
 
 export interface CommissionResolution {
   bps: BasisPoints;
@@ -18,9 +15,7 @@ export interface ResolveCommissionInput {
   storeDefaultBps: BasisPoints;
 }
 
-export function resolveCommission(
-  input: ResolveCommissionInput,
-): CommissionResolution {
+export function resolveCommission(input: ResolveCommissionInput): CommissionResolution {
   if (input.employeeItemBps != null) {
     return {
       bps: basisPoints(input.employeeItemBps),

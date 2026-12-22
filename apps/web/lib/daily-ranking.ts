@@ -13,9 +13,11 @@ export function canGenerateDailyRanking(input: {
   isClosed: boolean;
   activeRowCount: number;
 }) {
-  return input.canManage &&
+  return (
+    input.canManage &&
     input.enabled &&
     (input.isCurrentBusinessDay || input.isFutureBusinessDay === true) &&
     !input.isClosed &&
-    input.activeRowCount > 0;
+    input.activeRowCount > 0
+  );
 }

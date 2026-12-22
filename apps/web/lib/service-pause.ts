@@ -10,12 +10,15 @@ let current: ServicePause = null;
 
 function publish(next: ServicePause) {
   current = next;
-  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<ServicePause>(SERVICE_PAUSE_EVENT, { detail: next }));
+  if (typeof window !== "undefined")
+    window.dispatchEvent(new CustomEvent<ServicePause>(SERVICE_PAUSE_EVENT, { detail: next }));
 }
 
 export function reportDatabaseQuotaExhausted(resumesAt: unknown, now = new Date()) {
   const parsed = typeof resumesAt === "string" ? new Date(resumesAt) : null;
-  const fallback = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  const fallback = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
+  );
   const at = parsed && Number.isFinite(parsed.getTime()) && parsed > now ? parsed : fallback;
   if (current?.resumesAt.getTime() !== at.getTime()) publish({ resumesAt: at });
 }
@@ -31,7 +34,11 @@ export function currentServicePause(): ServicePause {
 
 /** Local 24-hour time of the reset, so staff in any timezone read when to come back. */
 export function formatResumeTime(resumesAt: Date) {
-  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(resumesAt);
+  return new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(resumesAt);
 }
 
 export function servicePauseMessage(resumesAt: Date) {

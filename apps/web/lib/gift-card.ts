@@ -14,6 +14,6 @@ export function giftCardSerialNumberForCreate(
 export function giftCardActualDiscount(faceValueCents: number, receivedCents: number): string {
   if (faceValueCents <= 0 || receivedCents >= faceValueCents) return "无折扣";
   const discountCents = faceValueCents - receivedCents;
-  const percent = (discountCents / faceValueCents * 100).toFixed(2).replace(/\.?0+$/, "");
+  const percent = ((discountCents / faceValueCents) * 100).toFixed(2).replace(/\.?0+$/, "");
   return `折扣 ${percent}% · -${formatUsd(discountCents)}`;
 }

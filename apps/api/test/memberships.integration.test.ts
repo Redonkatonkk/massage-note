@@ -16,11 +16,7 @@ const prisma = new PrismaService();
 const access = new StoreAccessService(prisma);
 const memberships = new MembershipsService(prisma, access);
 const idempotency = new IdempotencyService(prisma);
-const storeManagement = new StoreManagementService(
-  prisma,
-  access,
-  idempotency,
-);
+const storeManagement = new StoreManagementService(prisma, access, idempotency);
 const stores = new StoresService(prisma);
 const storeId = randomUUID();
 const otherStoreId = randomUUID();
@@ -34,28 +30,23 @@ const ownerMembershipId = randomUUID();
 const managerMembershipId = randomUUID();
 const outsiderMembershipId = randomUUID();
 const joinRequestId = randomUUID();
-const actor = (id: string) => ({
-  id,
-  firstName: id === claimantId
-    ? "待认领员工"
-    : id === impostorId
-      ? "其他名字"
-      : null,
-}) as User;
+const actor = (id: string) =>
+  ({
+    id,
+    firstName: id === claimantId ? "待认领员工" : id === impostorId ? "其他名字" : null,
+  }) as User;
 
 describe.skipIf(!enabled).sequential("成员审批与跨店隔离", () => {
   beforeAll(async () => {
     await prisma.user.createMany({
-      data: [ownerId, managerId, applicantId, claimantId, impostorId, outsiderId].map((id, index) => ({
-        id,
-        firebaseUid: `membership-test-${id}`,
-        phoneE164: `+1646${(randomInt(10_000_000, 99_000_000) + index).toString()}`,
-        firstName: id === claimantId
-          ? "待认领员工"
-          : id === impostorId
-            ? "其他名字"
-            : null,
-      })),
+      data: [ownerId, managerId, applicantId, claimantId, impostorId, outsiderId].map(
+        (id, index) => ({
+          id,
+          firebaseUid: `membership-test-${id}`,
+          phoneE164: `+1646${(randomInt(10_000_000, 99_000_000) + index).toString()}`,
+          firstName: id === claimantId ? "待认领员工" : id === impostorId ? "其他名字" : null,
+        }),
+      ),
     });
     const firstCode = randomInt(0, 500_000);
     await prisma.store.createMany({
@@ -154,7 +145,9 @@ describe.skipIf(!enabled).sequential("成员审批与跨店隔离", () => {
         where: { id: { in: [storeId, otherStoreId] } },
       });
       await prisma.user.deleteMany({
-        where: { id: { in: [ownerId, managerId, applicantId, claimantId, impostorId, outsiderId] } },
+        where: {
+          id: { in: [ownerId, managerId, applicantId, claimantId, impostorId, outsiderId] },
+        },
       });
     }
     await prisma.$disconnect();
@@ -184,15 +177,13 @@ describe.skipIf(!enabled).sequential("成员审批与跨店隔离", () => {
   });
 
   it("经理可管理本店，普通员工和外店店主均不可管理本店", async () => {
-    await expect(
-      memberships.listMembers(actor(managerId), storeId),
-    ).resolves.toHaveLength(3);
-    await expect(
-      memberships.listMembers(actor(applicantId), storeId),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(
-      memberships.listMembers(actor(outsiderId), storeId),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(memberships.listMembers(actor(managerId), storeId)).resolves.toHaveLength(3);
+    await expect(memberships.listMembers(actor(applicantId), storeId)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(memberships.listMembers(actor(outsiderId), storeId)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
   });
 
   it("经理只填名字创建员工，同名账号加入时自动认领原成员关系", async () => {
@@ -234,9 +225,7 @@ describe.skipIf(!enabled).sequential("成员审批与跨店隔离", () => {
       version: unclaimed.version + 1,
     });
     await expect(stores.listForUser(claimantId)).resolves.toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: unclaimed.id }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ id: unclaimed.id })]),
     );
     await expect(
       prisma.storeJoinRequest.count({
@@ -390,18 +379,37 @@ describe.skipIf(!enabled).sequential("成员审批与跨店隔离", () => {
   });
 
   it("店主可修改自己的名字与默认提成，但不能直接变更店主角色", async () => {
-    const current = await prisma.storeMembership.findUniqueOrThrow({ where: { id: ownerMembershipId } });
-    const renamed = await memberships.updateMember(actor(ownerId), storeId, ownerMembershipId,
-      { version: current.version, displayName: "店主新名字" }, "owner-rename");
+    const current = await prisma.storeMembership.findUniqueOrThrow({
+      where: { id: ownerMembershipId },
+    });
+    const renamed = await memberships.updateMember(
+      actor(ownerId),
+      storeId,
+      ownerMembershipId,
+      { version: current.version, displayName: "店主新名字" },
+      "owner-rename",
+    );
     expect(renamed.displayName).toBe("店主新名字");
     const commissions = new CommissionsService(prisma, access, idempotency);
-    const result = await commissions.setDefault(actor(ownerId), storeId, ownerMembershipId,
-      { version: renamed.version, commissionBps: 5500 }, randomUUID(), "owner-commission");
+    const result = await commissions.setDefault(
+      actor(ownerId),
+      storeId,
+      ownerMembershipId,
+      { version: renamed.version, commissionBps: 5500 },
+      randomUUID(),
+      "owner-commission",
+    );
     expect(result.membership.defaultCommissionBps).toBe(5500);
     expect(result.membership.role).toBe("OWNER");
-    await expect(memberships.updateMember(actor(ownerId), storeId, ownerMembershipId,
-      { version: result.membership.version, role: "EMPLOYEE" }, "owner-role-change"))
-      .rejects.toMatchObject({ response: { code: "OWNER_TRANSFER_REQUIRED" } });
+    await expect(
+      memberships.updateMember(
+        actor(ownerId),
+        storeId,
+        ownerMembershipId,
+        { version: result.membership.version, role: "EMPLOYEE" },
+        "owner-role-change",
+      ),
+    ).rejects.toMatchObject({ response: { code: "OWNER_TRANSFER_REQUIRED" } });
   });
 
   it("经理可修改店铺设置，但只有当前 Owner 可以原子转移店主", async () => {
@@ -436,9 +444,24 @@ describe.skipIf(!enabled).sequential("成员审批与跨店隔离", () => {
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
 
-    const unclaimed = await prisma.storeMembership.create({ data: { storeId, displayName: "未认领店主", displayNameNormalized: "未认领店主", role: "EMPLOYEE", userId: null } });
-    await expect(storeManagement.transferOwner(actor(ownerId), storeId, { version: 2, newOwnerMembershipId: unclaimed.id }, randomUUID(), "unclaimed-owner"))
-      .rejects.toMatchObject({ response: { code: "NEW_OWNER_ACCOUNT_REQUIRED" } });
+    const unclaimed = await prisma.storeMembership.create({
+      data: {
+        storeId,
+        displayName: "未认领店主",
+        displayNameNormalized: "未认领店主",
+        role: "EMPLOYEE",
+        userId: null,
+      },
+    });
+    await expect(
+      storeManagement.transferOwner(
+        actor(ownerId),
+        storeId,
+        { version: 2, newOwnerMembershipId: unclaimed.id },
+        randomUUID(),
+        "unclaimed-owner",
+      ),
+    ).rejects.toMatchObject({ response: { code: "NEW_OWNER_ACCOUNT_REQUIRED" } });
 
     const transferred = await storeManagement.transferOwner(
       actor(ownerId),
@@ -453,10 +476,15 @@ describe.skipIf(!enabled).sequential("成员审批与跨店隔离", () => {
     });
     expect(transferred.previousOwner.role).toBe("MANAGER");
     expect(transferred.newOwner.role).toBe("OWNER");
-    await expect(storeManagement.transferOwner(actor(ownerId), storeId,
-      { version: 2, newOwnerMembershipId: managerMembershipId }, "owner-transfer-key-0001", "owner-transfer-retry"))
-      .resolves.toEqual(toJsonSafe(transferred));
-
+    await expect(
+      storeManagement.transferOwner(
+        actor(ownerId),
+        storeId,
+        { version: 2, newOwnerMembershipId: managerMembershipId },
+        "owner-transfer-key-0001",
+        "owner-transfer-retry",
+      ),
+    ).resolves.toEqual(toJsonSafe(transferred));
 
     await expect(
       storeManagement.transferOwner(
@@ -484,8 +512,15 @@ describe.skipIf(!enabled).sequential("成员审批与跨店隔离", () => {
       "delete-store-request",
     );
     expect(deleted).toMatchObject({ status: "DELETED", version: 4 });
-    await expect(storeManagement.delete(actor(managerId), storeId, { version: 3, reason: "集成测试删除" },
-      "delete-store-key-0001", "delete-store-retry")).resolves.toEqual(toJsonSafe(deleted));
+    await expect(
+      storeManagement.delete(
+        actor(managerId),
+        storeId,
+        { version: 3, reason: "集成测试删除" },
+        "delete-store-key-0001",
+        "delete-store-retry",
+      ),
+    ).resolves.toEqual(toJsonSafe(deleted));
 
     await expect(stores.listForUser(managerId)).resolves.not.toEqual(
       expect.arrayContaining([

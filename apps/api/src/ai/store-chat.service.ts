@@ -1,4 +1,10 @@
-import { ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import type { storeAiTurnSchema } from "@massage-note/contracts";
 import { Prisma, type AiQueryLog, type StoreMembership, type User } from "@massage-note/database";
 import { z } from "zod";
@@ -8,13 +14,36 @@ import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 import { AiService } from "./ai.service.js";
 import { OpenAiLanguageModelProvider, type ModelInput } from "./language-model.provider.js";
-import { aiScope, AiStoreActionService, explicitStoreWrite, modelBusinessData } from "./store-action.service.js";
+import {
+  aiScope,
+  AiStoreActionService,
+  explicitStoreWrite,
+  modelBusinessData,
+} from "./store-action.service.js";
 import { storeImportEvidence } from "./store-action-values.js";
 import {
-  storeChatActionArgument, storeChatImportArgument, storeChatInstructions, storeChatJson, storeChatLookup, storeChatModelAttempts,
-  storeChatModelOutput as modelOutput, storeChatModelTurn, storeChatPageSize as pageSize, storeChatPrivateScope,
-  storeChatProcessingTimeoutMs, storeChatSummaryChunkLength, storeChatSummaryInstructions, storeChatSummaryMessage, storeChatText,
-  storeChatTools as tools, storeChatTranscript, storeChatWindowStart, storedTurn, type ContextSummary, type StoreChatResult, type StoredTurn,
+  storeChatActionArgument,
+  storeChatImportArgument,
+  storeChatInstructions,
+  storeChatJson,
+  storeChatLookup,
+  storeChatModelAttempts,
+  storeChatModelOutput as modelOutput,
+  storeChatModelTurn,
+  storeChatPageSize as pageSize,
+  storeChatPrivateScope,
+  storeChatProcessingTimeoutMs,
+  storeChatSummaryChunkLength,
+  storeChatSummaryInstructions,
+  storeChatSummaryMessage,
+  storeChatText,
+  storeChatTools as tools,
+  storeChatTranscript,
+  storeChatWindowStart,
+  storedTurn,
+  type ContextSummary,
+  type StoreChatResult,
+  type StoredTurn,
 } from "./store-chat-values.js";
 
 const order = [{ createdAt: "asc" }, { id: "asc" }] as const;
@@ -34,7 +63,11 @@ function publicError(error: unknown, english = false) {
     const response = error.getResponse();
     if (typeof response === "object") {
       const problem = response as Record<string, unknown>;
-      return { code: typeof problem.code === "string" ? problem.code : "AI_OPERATION_FAILED", fieldErrors: problem.fieldErrors, message: english ? problem.messageEn ?? problem.messageZh : problem.messageZh };
+      return {
+        code: typeof problem.code === "string" ? problem.code : "AI_OPERATION_FAILED",
+        fieldErrors: problem.fieldErrors,
+        message: english ? (problem.messageEn ?? problem.messageZh) : problem.messageZh,
+      };
     }
   }
   return { code: "AI_OPERATION_FAILED" };
@@ -61,20 +94,35 @@ export class StoreChatService {
 
   async open(actor: User, storeId: string, startNew: boolean) {
     await this.access.requireActiveMembership(actor.id, storeId);
-    return this.prisma.$transaction(async tx => {
+    return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`ai-store:${storeId}:${actor.id}`}, 0))`;
-      const existing = !startNew && await tx.aiConversation.findFirst({
-        where: { storeId, userId: actor.id }, orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }],
-        select: { id: true },
-      });
-      return existing || tx.aiConversation.create({ data: { storeId, userId: actor.id, assistantType: "STORE" }, select: { id: true } });
+      const existing =
+        !startNew &&
+        (await tx.aiConversation.findFirst({
+          where: { storeId, userId: actor.id },
+          orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }],
+          select: { id: true },
+        }));
+      return (
+        existing ||
+        tx.aiConversation.create({
+          data: { storeId, userId: actor.id, assistantType: "STORE" },
+          select: { id: true },
+        })
+      );
     });
   }
 
   private async conversation(actor: User, storeId: string, id: string) {
     const member = await this.access.requireActiveMembership(actor.id, storeId);
-    const chat = await this.prisma.aiConversation.findFirst({ where: { id, storeId, userId: actor.id } });
-    if (!chat) throw new NotFoundException({ code: "AI_CONVERSATION_NOT_FOUND", messageZh: "没有找到这段 AI 对话" });
+    const chat = await this.prisma.aiConversation.findFirst({
+      where: { id, storeId, userId: actor.id },
+    });
+    if (!chat)
+      throw new NotFoundException({
+        code: "AI_CONVERSATION_NOT_FOUND",
+        messageZh: "没有找到这段 AI 对话",
+      });
     return { member, chat };
   }
 
@@ -82,45 +130,82 @@ export class StoreChatService {
     return storeChatPrivateScope(row, member);
   }
 
-  private async rows(storeId: string, actorId: string, conversationId: string, member: StoreMembership, before?: string, query?: string) {
+  private async rows(
+    storeId: string,
+    actorId: string,
+    conversationId: string,
+    member: StoreMembership,
+    before?: string,
+    query?: string,
+  ) {
     const where: Prisma.AiQueryLogWhereInput = {
-      storeId, userId: actorId, conversationId,
+      storeId,
+      userId: actorId,
+      conversationId,
       AND: [
         { OR: [{ permissionScope: aiScope(member) }, { permissionScope: null }] },
-        ...(query ? [{ OR: [
-          { inputText: { contains: query, mode: "insensitive" as const } },
-          { toolResultsRedactedJson: { path: ["answer"], string_contains: query } },
-        ] }] : []),
+        ...(query
+          ? [
+              {
+                OR: [
+                  { inputText: { contains: query, mode: "insensitive" as const } },
+                  { toolResultsRedactedJson: { path: ["answer"], string_contains: query } },
+                ],
+              },
+            ]
+          : []),
       ],
     };
     if (before) {
-      const boundary = await this.prisma.aiQueryLog.findFirst({ where: { ...where, id: before }, select: { createdAt: true, id: true } });
+      const boundary = await this.prisma.aiQueryLog.findFirst({
+        where: { ...where, id: before },
+        select: { createdAt: true, id: true },
+      });
       if (!boundary) throw new NotFoundException({ code: "AI_MESSAGE_NOT_FOUND" });
-      where.OR = [{ createdAt: { lt: boundary.createdAt } }, { createdAt: boundary.createdAt, id: { lt: boundary.id } }];
+      where.OR = [
+        { createdAt: { lt: boundary.createdAt } },
+        { createdAt: boundary.createdAt, id: { lt: boundary.id } },
+      ];
     }
     const rows = await this.prisma.aiQueryLog.findMany({
-      where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: pageSize + 1,
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: pageSize + 1,
     });
     return {
-      rows: rows.slice(0, pageSize).reverse().filter(row => this.privateScope(row, member) === aiScope(member)),
+      rows: rows
+        .slice(0, pageSize)
+        .reverse()
+        .filter((row) => this.privateScope(row, member) === aiScope(member)),
       nextBefore: rows.length > pageSize ? rows[pageSize - 1]!.id : null,
     };
   }
 
-  private async transcript(row: AiQueryLog, member: StoreMembership, previews: Map<string, Prisma.AiChangePreviewGetPayload<object>>) {
+  private async transcript(
+    row: AiQueryLog,
+    member: StoreMembership,
+    previews: Map<string, Prisma.AiChangePreviewGetPayload<object>>,
+  ) {
     return storeChatTranscript(row, member, previews);
   }
 
   async history(actor: User, storeId: string, conversationId: string, before?: string) {
     const { member } = await this.conversation(actor, storeId, conversationId);
     const { rows, nextBefore } = await this.rows(storeId, actor.id, conversationId, member, before);
-    const ids = rows.flatMap(row => {
+    const ids = rows.flatMap((row) => {
       const id = objectValue(row.toolResultsRedactedJson).preview?.previewId;
       return id ? [id] : [];
     });
-    const previews = ids.length ? await this.prisma.aiChangePreview.findMany({ where: { id: { in: ids }, storeId, userId: actor.id } }) : [];
-    const byId = new Map(previews.map(row => [row.id, row]));
-    return { turns: await Promise.all(rows.map(row => this.transcript(row, member, byId))), nextBefore };
+    const previews = ids.length
+      ? await this.prisma.aiChangePreview.findMany({
+          where: { id: { in: ids }, storeId, userId: actor.id },
+        })
+      : [];
+    const byId = new Map(previews.map((row) => [row.id, row]));
+    return {
+      turns: await Promise.all(rows.map((row) => this.transcript(row, member, byId))),
+      nextBefore,
+    };
   }
 
   async select(actor: User, storeId: string, id: string) {
@@ -129,23 +214,66 @@ export class StoreChatService {
     return { id };
   }
 
-  private async reserve(actor: User, storeId: string, conversationId: string, member: StoreMembership, input: TurnInput) {
-    return this.prisma.$transaction(async tx => {
+  private async reserve(
+    actor: User,
+    storeId: string,
+    conversationId: string,
+    member: StoreMembership,
+    input: TurnInput,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`ai-chat:${conversationId}`}, 0))`;
-      const existing = await tx.aiQueryLog.findUnique({ where: { conversationId_clientMessageId: { conversationId, clientMessageId: input.clientMessageId } } });
+      const existing = await tx.aiQueryLog.findUnique({
+        where: {
+          conversationId_clientMessageId: {
+            conversationId,
+            clientMessageId: input.clientMessageId,
+          },
+        },
+      });
       if (existing) {
-        if (existing.inputText !== input.text || existing.permissionScope !== aiScope(member)) throw new ConflictException({ code: "AI_MESSAGE_ID_REUSED" });
+        if (existing.inputText !== input.text || existing.permissionScope !== aiScope(member))
+          throw new ConflictException({ code: "AI_MESSAGE_ID_REUSED" });
         if (existing.outcome !== "PROCESSING") return { row: existing, replay: true };
-        throw new ConflictException({ code: "AI_MESSAGE_PROCESSING", messageZh: "这条消息已收到，请刷新聊天查看状态" });
+        throw new ConflictException({
+          code: "AI_MESSAGE_PROCESSING",
+          messageZh: "这条消息已收到，请刷新聊天查看状态",
+        });
       }
-      const inFlight = await tx.aiQueryLog.findFirst({ where: { conversationId, outcome: "PROCESSING", createdAt: { gt: new Date(Date.now() - storeChatProcessingTimeoutMs) } } });
-      if (inFlight) throw new ConflictException({ code: "AI_MESSAGE_PROCESSING", messageZh: "请等待这段聊天的上一条消息处理完成" });
-      await tx.aiQueryLog.updateMany({ where: { conversationId, outcome: "PROCESSING" }, data: { outcome: "INTERRUPTED" } });
-      const row = await tx.aiQueryLog.create({ data: {
-        conversationId, storeId, userId: actor.id, clientMessageId: input.clientMessageId, permissionScope: aiScope(member),
-        inputText: input.text, outcome: "PROCESSING", modelProvider: this.model.provider, modelName: this.model.model, latencyMs: 0,
-      } });
-      await tx.aiConversation.update({ where: { id: conversationId }, data: { lastMessageAt: new Date() } });
+      const inFlight = await tx.aiQueryLog.findFirst({
+        where: {
+          conversationId,
+          outcome: "PROCESSING",
+          createdAt: { gt: new Date(Date.now() - storeChatProcessingTimeoutMs) },
+        },
+      });
+      if (inFlight)
+        throw new ConflictException({
+          code: "AI_MESSAGE_PROCESSING",
+          messageZh: "请等待这段聊天的上一条消息处理完成",
+        });
+      await tx.aiQueryLog.updateMany({
+        where: { conversationId, outcome: "PROCESSING" },
+        data: { outcome: "INTERRUPTED" },
+      });
+      const row = await tx.aiQueryLog.create({
+        data: {
+          conversationId,
+          storeId,
+          userId: actor.id,
+          clientMessageId: input.clientMessageId,
+          permissionScope: aiScope(member),
+          inputText: input.text,
+          outcome: "PROCESSING",
+          modelProvider: this.model.provider,
+          modelName: this.model.model,
+          latencyMs: 0,
+        },
+      });
+      await tx.aiConversation.update({
+        where: { id: conversationId },
+        data: { lastMessageAt: new Date() },
+      });
       return { row, replay: false };
     });
   }
@@ -154,17 +282,29 @@ export class StoreChatService {
     return storeChatModelTurn(row, member);
   }
 
-  private async context(conversationId: string, member: StoreMembership, currentId: string, storedValue: Prisma.JsonValue | null): Promise<ModelInput[]> {
+  private async context(
+    conversationId: string,
+    member: StoreMembership,
+    currentId: string,
+    storedValue: Prisma.JsonValue | null,
+  ): Promise<ModelInput[]> {
     const records = await this.prisma.aiQueryLog.findMany({
-      where: { conversationId, id: { not: currentId }, outcome: { not: "PROCESSING" }, OR: [
-        { permissionScope: aiScope(member) }, { permissionScope: null },
-      ] }, orderBy: [...order],
+      where: {
+        conversationId,
+        id: { not: currentId },
+        outcome: { not: "PROCESSING" },
+        OR: [{ permissionScope: aiScope(member) }, { permissionScope: null }],
+      },
+      orderBy: [...order],
     });
     const saved = storedValue as ContextSummary | null;
     const scope = aiScope(member);
     const remembered = saved?.scope === scope ? saved : null;
-    const since = remembered ? records.findIndex(row => row.id === remembered.through) + 1 : 0;
-    const available = records.slice(since).map(row => ({ row, items: this.format(row, member) })).filter(item => item.items.length);
+    const since = remembered ? records.findIndex((row) => row.id === remembered.through) + 1 : 0;
+    const available = records
+      .slice(since)
+      .map((row) => ({ row, items: this.format(row, member) }))
+      .filter((item) => item.items.length);
     const start = storeChatWindowStart(available);
     let summary = remembered?.text ?? "";
     if (start > 0 && this.model.isConfigured()) {
@@ -173,20 +313,20 @@ export class StoreChatService {
         const item = available[index]!;
         chunk += JSON.stringify(item.items) + "\n";
         if (chunk.length < storeChatSummaryChunkLength && index + 1 < start) continue;
-        const compacted = await this.model.respond(
-          storeChatSummaryInstructions,
-          [{ role: "user", content: JSON.stringify({ summary, history: chunk }) }],
-        );
+        const compacted = await this.model.respond(storeChatSummaryInstructions, [
+          { role: "user", content: JSON.stringify({ summary, history: chunk }) },
+        ]);
         summary = compacted.content;
         chunk = "";
       }
       await this.prisma.aiConversation.update({
-        where: { id: conversationId }, data: { contextSummary: { scope, through: available[start - 1]!.row.id, text: summary } },
+        where: { id: conversationId },
+        data: { contextSummary: { scope, through: available[start - 1]!.row.id, text: summary } },
       });
     }
     return [
       ...storeChatSummaryMessage(summary),
-      ...available.slice(start).flatMap(item => item.items),
+      ...available.slice(start).flatMap((item) => item.items),
     ];
   }
 
@@ -204,122 +344,278 @@ export class StoreChatService {
         outcome = "ERROR";
       }
       await this.prisma.aiQueryLog.update({
-        where: { id: row.id }, data: { outcome, latencyMs: Date.now() - row.createdAt.getTime(), toolResultsRedactedJson: safeJson(result) },
+        where: { id: row.id },
+        data: {
+          outcome,
+          latencyMs: Date.now() - row.createdAt.getTime(),
+          toolResultsRedactedJson: safeJson(result),
+        },
       });
     }
     const finished = await this.prisma.aiQueryLog.findUniqueOrThrow({ where: { id: row.id } });
     const previewId = objectValue(finished.toolResultsRedactedJson).preview?.previewId;
-    const preview = previewId ? await this.prisma.aiChangePreview.findFirst({ where: { id: previewId, storeId, userId: actor.id } }) : null;
+    const preview = previewId
+      ? await this.prisma.aiChangePreview.findFirst({
+          where: { id: previewId, storeId, userId: actor.id },
+        })
+      : null;
     const current = await this.access.requireActiveMembership(actor.id, storeId);
-    if (aiScope(current) !== aiScope(member)) throw new ForbiddenException({ code: "STORE_CAPABILITY_REQUIRED" });
+    if (aiScope(current) !== aiScope(member))
+      throw new ForbiddenException({ code: "STORE_CAPABILITY_REQUIRED" });
     return this.transcript(finished, current, new Map(preview ? [[preview.id, preview]] : []));
   }
 
-  private async run(actor: User, storeId: string, member: StoreMembership, row: AiQueryLog, summary: Prisma.JsonValue | null, input: TurnInput): Promise<Result> {
+  private async run(
+    actor: User,
+    storeId: string,
+    member: StoreMembership,
+    row: AiQueryLog,
+    summary: Prisma.JsonValue | null,
+    input: TurnInput,
+  ): Promise<Result> {
     const english = input.locale === "en-US";
     const text = storeChatText(english);
     if (!this.model.isConfigured()) return { answer: text.unavailable };
-    const store = await this.prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { timezone: true } });
+    const store = await this.prisma.store.findUniqueOrThrow({
+      where: { id: storeId },
+      select: { timezone: true },
+    });
     const timezone = deviceTimezone(store.timezone);
     const now = deviceNow();
     const businessDate = businessDateFor({ startAt: now, timezone });
-    const instructions = storeChatInstructions({ english, catalog: this.actions.catalog(), businessDate, now, timezone, member });
-    const modelInput: ModelInput[] = [...await this.context(row.conversationId, member, row.id, summary), { role: "user", content: input.text }];
+    const instructions = storeChatInstructions({
+      english,
+      catalog: this.actions.catalog(),
+      businessDate,
+      now,
+      timezone,
+      member,
+    });
+    const modelInput: ModelInput[] = [
+      ...(await this.context(row.conversationId, member, row.id, summary)),
+      { role: "user", content: input.text },
+    ];
     const reads: Array<{ tool: string; args: unknown; value: unknown }> = [];
     for (let attempt = 0; attempt < storeChatModelAttempts; attempt++) {
-      const step = await this.model.respond(instructions, modelInput, attempt === storeChatModelAttempts - 1 ? [] : tools);
+      const step = await this.model.respond(
+        instructions,
+        modelInput,
+        attempt === storeChatModelAttempts - 1 ? [] : tools,
+      );
       const call = step.calls[0];
-      if (!call) return { answer: step.content, reads: reads.map(read => ({ ...read, value: modelOutput(read.value) })) };
+      if (!call)
+        return {
+          answer: step.content,
+          reads: reads.map((read) => ({ ...read, value: modelOutput(read.value) })),
+        };
       let value: unknown;
       try {
         if (call.name === "describe_store_action") {
-          value = this.actions.describe(parseRequest(storeChatActionArgument, call.arguments).action);
+          value = this.actions.describe(
+            parseRequest(storeChatActionArgument, call.arguments).action,
+          );
         } else if (call.name === "call_store_action") {
           const current = await this.access.requireActiveMembership(actor.id, storeId);
-          if (aiScope(current) !== aiScope(member)) throw new ForbiddenException({ code: "STORE_CAPABILITY_REQUIRED" });
-          const outcome = await this.actions.request(actor, storeId, current, input.text, row.id, call.arguments);
+          if (aiScope(current) !== aiScope(member))
+            throw new ForbiddenException({ code: "STORE_CAPABILITY_REQUIRED" });
+          const outcome = await this.actions.request(
+            actor,
+            storeId,
+            current,
+            input.text,
+            row.id,
+            call.arguments,
+          );
           if ("preview" in outcome && outcome.preview) {
             return { preview: outcome.preview, answer: text.preview };
           }
           if ("changed" in outcome && outcome.changed) {
-            return { answer: text.saved, result: { operation: outcome.operation, record: outcome.data } };
+            return {
+              answer: text.saved,
+              result: { operation: outcome.operation, record: outcome.data },
+            };
           }
           value = outcome.data;
         } else if (call.name === "search_chat_history") {
           const current = await this.access.requireActiveMembership(actor.id, storeId);
-          if (aiScope(current) !== aiScope(member)) throw new ForbiddenException({ code: "STORE_CAPABILITY_REQUIRED" });
+          if (aiScope(current) !== aiScope(member))
+            throw new ForbiddenException({ code: "STORE_CAPABILITY_REQUIRED" });
           const search = parseRequest(storeChatLookup, call.arguments);
-          const page = await this.rows(storeId, actor.id, row.conversationId, member, search.before, search.query);
-          value = { nextBefore: page.nextBefore, turns: page.rows.flatMap(item => this.format(item, member)) };
+          const page = await this.rows(
+            storeId,
+            actor.id,
+            row.conversationId,
+            member,
+            search.before,
+            search.query,
+          );
+          value = {
+            nextBefore: page.nextBefore,
+            turns: page.rows.flatMap((item) => this.format(item, member)),
+          };
         } else if (call.name === "open_store_import") {
           const evidence = parseRequest(storeChatImportArgument, call.arguments).evidence;
           const current = await this.access.requireActiveMembership(actor.id, storeId);
-          if (current.role !== "OWNER" || aiScope(current) !== aiScope(member)) throw new ForbiddenException({ code: "STORE_DATA_OWNER_REQUIRED" });
-          if (!explicitStoreWrite(input.text, evidence) || !storeImportEvidence.test(evidence)) throw new ConflictException({ code: "AI_EXPLICIT_WRITE_REQUIRED" });
+          if (current.role !== "OWNER" || aiScope(current) !== aiScope(member))
+            throw new ForbiddenException({ code: "STORE_DATA_OWNER_REQUIRED" });
+          if (!explicitStoreWrite(input.text, evidence) || !storeImportEvidence.test(evidence))
+            throw new ConflictException({ code: "AI_EXPLICIT_WRITE_REQUIRED" });
           return { workflow: "store_import", answer: text.importWorkflow };
         } else {
           value = { code: "AI_OPERATION_UNSUPPORTED" };
         }
       } catch (error) {
         const failure = publicError(error, english);
-        if (failure.code === "SERVICE_PRICE_OPTION_AMBIGUOUS" && typeof failure.message === "string") {
+        if (
+          failure.code === "SERVICE_PRICE_OPTION_AMBIGUOUS" &&
+          typeof failure.message === "string"
+        ) {
           return { answer: failure.message };
         }
         value = failure;
       }
       reads.push({ tool: call.name, args: modelBusinessData(call.arguments), value });
-      modelInput.push(...step.items, { type: "function_call_output", call_id: call.id, output: modelOutput(value) });
+      modelInput.push(...step.items, {
+        type: "function_call_output",
+        call_id: call.id,
+        output: modelOutput(value),
+      });
     }
     return { answer: text.unfinished };
   }
 
-  async resolve(actor: User, storeId: string, conversationId: string, previewId: string, decision: "confirm" | "cancel", locale: TurnInput["locale"], confirmName?: string) {
+  async resolve(
+    actor: User,
+    storeId: string,
+    conversationId: string,
+    previewId: string,
+    decision: "confirm" | "cancel",
+    locale: TurnInput["locale"],
+    confirmName?: string,
+  ) {
     const { member } = await this.conversation(actor, storeId, conversationId);
     const scope = aiScope(member);
     const source = await this.prisma.aiQueryLog.findFirst({
-      where: { conversationId, storeId, userId: actor.id, toolResultsRedactedJson: { path: ["preview", "previewId"], equals: previewId } },
+      where: {
+        conversationId,
+        storeId,
+        userId: actor.id,
+        toolResultsRedactedJson: { path: ["preview", "previewId"], equals: previewId },
+      },
     });
-    if (!source || this.privateScope(source, member) !== scope || !(source.permissionScope ?? objectValue(source.toolResultsRedactedJson).scope)) {
+    if (
+      !source ||
+      this.privateScope(source, member) !== scope ||
+      !(source.permissionScope ?? objectValue(source.toolResultsRedactedJson).scope)
+    ) {
       throw new NotFoundException({ code: "AI_PREVIEW_NOT_FOUND" });
     }
-    const row = await this.prisma.aiChangePreview.findFirst({ where: { id: previewId, storeId, userId: actor.id } });
+    const row = await this.prisma.aiChangePreview.findFirst({
+      where: { id: previewId, storeId, userId: actor.id },
+    });
     if (!row) throw new NotFoundException({ code: "AI_PREVIEW_NOT_FOUND" });
     const text = storeChatText(locale === "en-US");
     let result: unknown;
     try {
-      result = row.operation === "STORE_ACTION"
-        ? await this.actions.resolve(actor, storeId, previewId, decision, confirmName)
-        : decision === "confirm" ? await this.legacy.confirmPreview(actor, storeId, previewId, previewId)
-          : await this.legacy.cancelPreview(actor, storeId, previewId);
+      result =
+        row.operation === "STORE_ACTION"
+          ? await this.actions.resolve(actor, storeId, previewId, decision, confirmName)
+          : decision === "confirm"
+            ? await this.legacy.confirmPreview(actor, storeId, previewId, previewId)
+            : await this.legacy.cancelPreview(actor, storeId, previewId);
     } catch (error) {
-      await this.event(actor, storeId, conversationId, scope, "", { previewId, error: publicError(error).code }, "ERROR");
+      await this.event(
+        actor,
+        storeId,
+        conversationId,
+        scope,
+        "",
+        { previewId, error: publicError(error).code },
+        "ERROR",
+      );
       throw error;
     }
-    const operation = result && typeof result === "object" && "operation" in result ? result.operation : undefined;
+    const operation =
+      result && typeof result === "object" && "operation" in result ? result.operation : undefined;
     const transferred = decision === "confirm" && operation === "store_transfer_owner";
-    const eventScope = transferred ? aiScope(await this.access.requireActiveMembership(actor.id, storeId)) : scope;
-    const answer = transferred ? text.transferred : decision === "confirm" ? text.confirmed : text.cancelled;
-    const recorded = transferred ? { previewId, decision, operation } : { previewId, decision, result };
-    await this.event(actor, storeId, conversationId, eventScope, answer, recorded, decision === "confirm" ? "CONFIRMED" : "CANCELLED", previewId);
+    const eventScope = transferred
+      ? aiScope(await this.access.requireActiveMembership(actor.id, storeId))
+      : scope;
+    const answer = transferred
+      ? text.transferred
+      : decision === "confirm"
+        ? text.confirmed
+        : text.cancelled;
+    const recorded = transferred
+      ? { previewId, decision, operation }
+      : { previewId, decision, result };
+    await this.event(
+      actor,
+      storeId,
+      conversationId,
+      eventScope,
+      answer,
+      recorded,
+      decision === "confirm" ? "CONFIRMED" : "CANCELLED",
+      previewId,
+    );
     return result;
   }
 
-  async importCompleted(actor: User, storeId: string, conversationId: string, previewId: string, locale: TurnInput["locale"]) {
+  async importCompleted(
+    actor: User,
+    storeId: string,
+    conversationId: string,
+    previewId: string,
+    locale: TurnInput["locale"],
+  ) {
     const { member } = await this.conversation(actor, storeId, conversationId);
-    if (member.role !== "OWNER") throw new ForbiddenException({ code: "STORE_DATA_OWNER_REQUIRED" });
-    const imported = await this.prisma.storeDataImportPreview.findFirst({ where: { id: previewId, storeId, userId: actor.id } });
-    if (!imported?.resultJson) throw new NotFoundException({ code: "STORE_IMPORT_PREVIEW_INVALID" });
-    await this.event(actor, storeId, conversationId, aiScope(member), storeChatText(locale === "en-US").imported, { previewId, imported: true }, "CONFIRMED", previewId);
+    if (member.role !== "OWNER")
+      throw new ForbiddenException({ code: "STORE_DATA_OWNER_REQUIRED" });
+    const imported = await this.prisma.storeDataImportPreview.findFirst({
+      where: { id: previewId, storeId, userId: actor.id },
+    });
+    if (!imported?.resultJson)
+      throw new NotFoundException({ code: "STORE_IMPORT_PREVIEW_INVALID" });
+    await this.event(
+      actor,
+      storeId,
+      conversationId,
+      aiScope(member),
+      storeChatText(locale === "en-US").imported,
+      { previewId, imported: true },
+      "CONFIRMED",
+      previewId,
+    );
   }
 
-  private async event(actor: User, storeId: string, conversationId: string, scope: string, answer: string, result: unknown, outcome: string, clientMessageId?: string) {
+  private async event(
+    actor: User,
+    storeId: string,
+    conversationId: string,
+    scope: string,
+    answer: string,
+    result: unknown,
+    outcome: string,
+    clientMessageId?: string,
+  ) {
     const data = {
-      conversationId, storeId, userId: actor.id, permissionScope: scope, inputText: "",
-      modelProvider: "system", modelName: "store-actions", latencyMs: 0, outcome, toolResultsRedactedJson: safeJson({ answer, result }),
+      conversationId,
+      storeId,
+      userId: actor.id,
+      permissionScope: scope,
+      inputText: "",
+      modelProvider: "system",
+      modelName: "store-actions",
+      latencyMs: 0,
+      outcome,
+      toolResultsRedactedJson: safeJson({ answer, result }),
     };
     if (clientMessageId) {
       await this.prisma.aiQueryLog.upsert({
-        where: { conversationId_clientMessageId: { conversationId, clientMessageId } }, update: {}, create: { ...data, clientMessageId },
+        where: { conversationId_clientMessageId: { conversationId, clientMessageId } },
+        update: {},
+        create: { ...data, clientMessageId },
       });
     } else {
       await this.prisma.aiQueryLog.create({ data });

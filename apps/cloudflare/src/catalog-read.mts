@@ -14,19 +14,40 @@ export function serializeCatalogFields(row: Record<string, unknown>) {
 export async function listCatalog(context: ApiContext) {
   const order = "ORDER BY i.deleted_at ASC NULLS LAST, i.position, i.id";
   const { database } = context;
-  const { results: result, revision } = await readInStoreScope(context,
-    { input: () => validate(catalogListQuerySchema.safeParse(readQuery(context.request))), revision: true },
+  const { results: result, revision } = await readInStoreScope(
+    context,
+    {
+      input: () => validate(catalogListQuerySchema.safeParse(readQuery(context.request))),
+      revision: true,
+    },
     ({ storeId }, { includeDeleted }) => {
       const onlyActive = includeDeleted ? "" : "AND i.deleted_at IS NULL";
       return [
-        database.prepare(`SELECT i.*, ${moneyProjection("i", ["price_cents"])} FROM service_items i WHERE i.store_id = ? ${onlyActive} ${order}`).bind(storeId),
-        database.prepare(`SELECT p.*, ${moneyProjection("p", ["price_cents", "automatic_discount_amount_cents"])}
+        database
+          .prepare(
+            `SELECT i.*, ${moneyProjection("i", ["price_cents"])} FROM service_items i WHERE i.store_id = ? ${onlyActive} ${order}`,
+          )
+          .bind(storeId),
+        database
+          .prepare(
+            `SELECT p.*, ${moneyProjection("p", ["price_cents", "automatic_discount_amount_cents"])}
           FROM service_item_price_options p JOIN service_items i ON i.id = p.service_item_id WHERE i.store_id = ? ${onlyActive}
-          ORDER BY p.position, p.duration_minutes, p.id`).bind(storeId),
-        database.prepare(`SELECT i.*, ${moneyProjection("i", ["amount_cents"])} FROM addon_items i WHERE i.store_id = ? ${onlyActive} ${order}`).bind(storeId),
-        database.prepare(`SELECT i.*, ${moneyProjection("i", ["amount_cents"])} FROM discount_items i WHERE i.store_id = ? ${onlyActive} ${order}`).bind(storeId),
+          ORDER BY p.position, p.duration_minutes, p.id`,
+          )
+          .bind(storeId),
+        database
+          .prepare(
+            `SELECT i.*, ${moneyProjection("i", ["amount_cents"])} FROM addon_items i WHERE i.store_id = ? ${onlyActive} ${order}`,
+          )
+          .bind(storeId),
+        database
+          .prepare(
+            `SELECT i.*, ${moneyProjection("i", ["amount_cents"])} FROM discount_items i WHERE i.store_id = ? ${onlyActive} ${order}`,
+          )
+          .bind(storeId),
       ];
-    });
+    },
+  );
   const priceOptions = new Map<unknown, Record<string, unknown>[]>();
   for (const row of result[1]!.results) {
     const owner = row.service_item_id;
@@ -34,9 +55,16 @@ export async function listCatalog(context: ApiContext) {
     options.push(serializeCatalogFields(row));
     priceOptions.set(owner, options);
   }
-  return apiResponse({
-    serviceItems: result[0]!.results.map(row => ({ ...serializeCatalogFields(row), priceOptions: priceOptions.get(row.id) ?? [] })),
-    addonItems: result[2]!.results.map(serializeCatalogFields),
-    discountItems: result[3]!.results.map(serializeCatalogFields),
-  }, 200, storeRevisionHeaders(revision));
+  return apiResponse(
+    {
+      serviceItems: result[0]!.results.map((row) => ({
+        ...serializeCatalogFields(row),
+        priceOptions: priceOptions.get(row.id) ?? [],
+      })),
+      addonItems: result[2]!.results.map(serializeCatalogFields),
+      discountItems: result[3]!.results.map(serializeCatalogFields),
+    },
+    200,
+    storeRevisionHeaders(revision),
+  );
 }

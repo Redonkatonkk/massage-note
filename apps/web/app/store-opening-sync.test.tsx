@@ -9,25 +9,40 @@ import { apiRequest } from "../lib/api";
 import type { MeResponse } from "../lib/types";
 import { MassageNoteApp } from "./massage-note-app";
 
-vi.mock("../lib/api", async original => ({ ...await original<typeof import("../lib/api")>(), apiRequest: vi.fn() }));
+vi.mock("../lib/api", async (original) => ({
+  ...(await original<typeof import("../lib/api")>()),
+  apiRequest: vi.fn(),
+}));
 vi.mock("./floating-ai-assistant", () => ({ FloatingAiAssistant: () => null }));
 
 class FakeSocket {
   static OPEN = 1;
   static instances: FakeSocket[] = [];
   readyState = FakeSocket.OPEN;
-  onopen?: () => void; onerror?: () => void; onclose?: () => void;
+  onopen?: () => void;
+  onerror?: () => void;
+  onclose?: () => void;
   onmessage?: (event: MessageEvent<string>) => void;
   send = vi.fn();
-  constructor(public url: string) { FakeSocket.instances.push(this); }
-  close() { this.readyState = 3; this.onclose?.(); }
-  emit(data: object) { this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(data) })); }
+  constructor(public url: string) {
+    FakeSocket.instances.push(this);
+  }
+  close() {
+    this.readyState = 3;
+    this.onclose?.();
+  }
+  emit(data: object) {
+    this.onmessage?.(new MessageEvent("message", { data: JSON.stringify(data) }));
+  }
 }
 /** The room's verdict on connect: `store.synced` when the known revision is the head, a resync otherwise. */
 function roomAnswer(socket: FakeSocket, head: number) {
   const known = new URL(socket.url, "https://fixture.test").searchParams.get("revision");
-  socket.emit(known !== null && Number(known) === head ? { type: "store.synced", data: { revision: head } }
-    : { type: "store.changed", data: { reason: "resync", revision: head } });
+  socket.emit(
+    known !== null && Number(known) === head
+      ? { type: "store.synced", data: { revision: head } }
+      : { type: "store.changed", data: { reason: "resync", revision: head } },
+  );
 }
 
 const request = vi.mocked(apiRequest);
@@ -40,12 +55,24 @@ let memberships: MeResponse["memberships"];
 let revisionFor: (method: string, path: string, call: number) => number | undefined;
 let settled: boolean;
 let applied: boolean;
-const settle = async (ms = 50) => { await act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); }); };
-const count = (suffix: string) => request.mock.calls.filter(([path, options]) => !options?.method && String(path).endsWith(suffix)).length;
-const posts = (suffix: string) => request.mock.calls.filter(([path, options]) => options?.method === "POST" && String(path).endsWith(suffix)).length;
+const settle = async (ms = 50) => {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+  });
+};
+const count = (suffix: string) =>
+  request.mock.calls.filter(([path, options]) => !options?.method && String(path).endsWith(suffix))
+    .length;
+const posts = (suffix: string) =>
+  request.mock.calls.filter(
+    ([path, options]) => options?.method === "POST" && String(path).endsWith(suffix),
+  ).length;
 const summary = () => ({
-  board: count(`/boards/${today}`), apply: posts("/apply-weekly-dispatch"), catalog: count("/catalog"),
-  members: count("/members"), day: count("/business-days/current"),
+  board: count(`/boards/${today}`),
+  apply: posts("/apply-weekly-dispatch"),
+  catalog: count("/catalog"),
+  members: count("/members"),
+  day: count("/business-days/current"),
   lost: request.mock.calls.filter(([path]) => String(path).includes("/lost-customers")).length,
   deliveries: count("/deliveries"),
 });
@@ -54,17 +81,38 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_REALTIME_WEBSOCKET", "true");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
-  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(`${today}T16:00:00Z`));
   FakeSocket.instances = [];
   Object.defineProperties(HTMLDialogElement.prototype, {
-    showModal: { configurable: true, value: function (this: HTMLDialogElement) { this.open = true; } },
-    close: { configurable: true, value: function (this: HTMLDialogElement) { this.open = false; } },
+    showModal: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = true;
+      },
+    },
+    close: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = false;
+      },
+    },
   });
-  Object.defineProperties(Element.prototype, { scrollTo: { configurable: true, value: () => {} }, scrollIntoView: { configurable: true, value: () => {} } });
-  window.localStorage.clear(); window.sessionStorage.clear(); window.history.replaceState(null, "", "/");
+  Object.defineProperties(Element.prototype, {
+    scrollTo: { configurable: true, value: () => {} },
+    scrollIntoView: { configurable: true, value: () => {} },
+  });
+  window.localStorage.clear();
+  window.sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
   memberships = [me.memberships[0]!];
   revisionFor = () => 41;
   settled = true;
@@ -80,13 +128,22 @@ beforeEach(() => {
     const revision = revisionFor(method, String(path), call);
     const headers = new Headers();
     if (revision !== undefined) headers.set("X-Massage-Store-Revision", String(revision));
-    if (settled && revision !== undefined && /\/boards\/[\d-]+$/.test(String(path))) headers.set("X-Massage-Weekly-Dispatch", "settled");
+    if (settled && revision !== undefined && /\/boards\/[\d-]+$/.test(String(path)))
+      headers.set("X-Massage-Weekly-Dispatch", "settled");
     options?.responseHeaders?.(headers);
     return body;
   });
-  container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); });
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
 
 it("reads the store once on a page load: the socket carries the read's revision and the room confirms it", async () => {
   await act(async () => root.render(<MassageNoteApp />));
@@ -103,7 +160,7 @@ it("reads the store once on a page load: the socket carries the read's revision 
 });
 
 it("connects with the oldest revision any applied response carried, so a commit between them is resynced", async () => {
-  revisionFor = (_method, path) => path.endsWith("/catalog") ? 40 : 41;
+  revisionFor = (_method, path) => (path.endsWith("/catalog") ? 40 : 41);
   await act(async () => root.render(<MassageNoteApp />));
   await settle();
   expect(FakeSocket.instances[0]!.url).toContain("?revision=40");
@@ -117,7 +174,8 @@ it("connects with the oldest revision any applied response carried, so a commit 
 it("uses the revision of the board read again after an apply that changed it", async () => {
   settled = false;
   applied = true;
-  revisionFor = (_method, path, call) => path.endsWith(`/boards/${today}`) && call === 1 ? 41 : 43;
+  revisionFor = (_method, path, call) =>
+    path.endsWith(`/boards/${today}`) && call === 1 ? 41 : 43;
   await act(async () => root.render(<MassageNoteApp />));
   await settle();
   expect(summary()).toMatchObject({ board: 2, apply: 1 });
@@ -133,14 +191,23 @@ it("keeps today's behaviour without revisions (the NAS): connect without one, ap
   expect(FakeSocket.instances[0]!.url).not.toContain("revision=");
   await act(async () => roomAnswer(FakeSocket.instances[0]!, 41));
   await settle(300);
-  expect(summary()).toMatchObject({ board: 2, apply: 2, catalog: 2, day: 2, deliveries: afterFirstRead.deliveries + 1 });
+  expect(summary()).toMatchObject({
+    board: 2,
+    apply: 2,
+    catalog: 2,
+    day: 2,
+    deliveries: afterFirstRead.deliveries + 1,
+  });
 });
 
 it("connects without a revision when the first read failed, and recovers through the resync", async () => {
   const defaultRequest = request.getMockImplementation()!;
   let failCatalog = true;
   request.mockImplementation((path, options) => {
-    if (failCatalog && String(path).endsWith("/catalog")) { failCatalog = false; return Promise.reject(new Error("offline")); }
+    if (failCatalog && String(path).endsWith("/catalog")) {
+      failCatalog = false;
+      return Promise.reject(new Error("offline"));
+    }
     return defaultRequest(path, options);
   });
   await act(async () => root.render(<MassageNoteApp />));
@@ -153,20 +220,34 @@ it("connects without a revision when the first read failed, and recovers through
 });
 
 it("opens the store it switches to the same way", async () => {
-  memberships = [me.memberships[0]!, { ...me.memberships[0]!, id: "other-membership", store: { ...me.memberships[0]!.store, id: "other-store", name: "Other shop" } }];
+  memberships = [
+    me.memberships[0]!,
+    {
+      ...me.memberships[0]!,
+      id: "other-membership",
+      store: { ...me.memberships[0]!.store, id: "other-store", name: "Other shop" },
+    },
+  ];
   await act(async () => root.render(<MassageNoteApp />));
   await settle();
   await act(async () => roomAnswer(FakeSocket.instances[0]!, 41));
   await settle();
   revisionFor = () => 77;
   const select = container.querySelector<HTMLSelectElement>("select.store-switcher")!;
-  await act(async () => { select.value = "other-store"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(async () => {
+    select.value = "other-store";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
   await settle();
   const switched = FakeSocket.instances.at(-1)!;
   expect(switched.url).toContain("/stores/other-store/events?revision=77");
-  const before = request.mock.calls.filter(([path]) => String(path).startsWith("/stores/other-store")).length;
+  const before = request.mock.calls.filter(([path]) =>
+    String(path).startsWith("/stores/other-store"),
+  ).length;
   await act(async () => roomAnswer(switched, 77));
   await settle(300);
-  expect(request.mock.calls.filter(([path]) => String(path).startsWith("/stores/other-store")).length).toBe(before);
+  expect(
+    request.mock.calls.filter(([path]) => String(path).startsWith("/stores/other-store")).length,
+  ).toBe(before);
   expect(container.querySelector(".sync-status")?.textContent).toBe("已同步");
 });

@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  hasConfirmedPaymentMismatch,
-  shouldConfirmPaymentOnSave,
-} from "./record-payment";
+import { hasConfirmedPaymentMismatch, shouldConfirmPaymentOnSave } from "./record-payment";
 
 const emptyPayment = {
   status: "PENDING_PAYMENT" as const,
@@ -35,10 +32,22 @@ describe("记工保存时的付款判断", () => {
   });
 
   it("四项零值格式与空白均待结账，礼物卡实收和非法输入仍进入校验", () => {
-    expect(shouldConfirmPaymentOnSave({ ...emptyPayment, status: "CONFIRMED", cashService: "0.00", cardService: " 0 ", cashTip: "0.0", cardTip: "" })).toBe(false);
-    expect(shouldConfirmPaymentOnSave({ ...emptyPayment, usesGiftCard: true, giftCardService: "50" })).toBe(true);
+    expect(
+      shouldConfirmPaymentOnSave({
+        ...emptyPayment,
+        status: "CONFIRMED",
+        cashService: "0.00",
+        cardService: " 0 ",
+        cashTip: "0.0",
+        cardTip: "",
+      }),
+    ).toBe(false);
+    expect(
+      shouldConfirmPaymentOnSave({ ...emptyPayment, usesGiftCard: true, giftCardService: "50" }),
+    ).toBe(true);
     expect(shouldConfirmPaymentOnSave({ ...emptyPayment, giftCardService: "50" })).toBe(false);
-    for (const cashService of ["-1", "wrong", "0.000", ".0"]) expect(shouldConfirmPaymentOnSave({ ...emptyPayment, cashService })).toBe(true);
+    for (const cashService of ["-1", "wrong", "0.000", ".0"])
+      expect(shouldConfirmPaymentOnSave({ ...emptyPayment, cashService })).toBe(true);
   });
 
   it("只标记已确认且实收服务费与应收不一致的记录", () => {

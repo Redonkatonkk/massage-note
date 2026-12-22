@@ -58,80 +58,99 @@ export const discountInputSchema = z
   })
   .superRefine(validateItemSource);
 
-export const createWorkRecordSchema = z.object({
-  employeeMembershipId: uuidSchema,
-  startAt: instantSchema,
-  isPlaceholder: z.boolean().optional(),
-  customerType: workRecordCustomerTypeSchema.nullable().optional(),
-  durationMinutes: z.number().int().min(1).max(720).nullable().optional(),
-  serviceItemId: uuidSchema.optional(),
-  servicePriceOptionId: uuidSchema.optional(),
-  serviceDurationMinutes: z.number().int().min(1).max(720).optional(),
-  customService: z
-    .object({
-      ...namedAmountFields,
-      durationMinutes: z.number().int().min(1).max(720),
-    })
-    .optional(),
-  isHighlighted: z.boolean().optional(),
-  isDispatchExcluded: z.boolean().optional(),
-}).strict().superRefine((value, context) => {
-  if (!value.isPlaceholder) return;
-  for (const field of Object.keys(value)) {
-    if (!["employeeMembershipId", "startAt", "isPlaceholder"].includes(field)) {
-      context.addIssue({ code: "custom", path: [field], message: "占位只能提交员工和占位时间" });
+export const createWorkRecordSchema = z
+  .object({
+    employeeMembershipId: uuidSchema,
+    startAt: instantSchema,
+    isPlaceholder: z.boolean().optional(),
+    customerType: workRecordCustomerTypeSchema.nullable().optional(),
+    durationMinutes: z.number().int().min(1).max(720).nullable().optional(),
+    serviceItemId: uuidSchema.optional(),
+    servicePriceOptionId: uuidSchema.optional(),
+    serviceDurationMinutes: z.number().int().min(1).max(720).optional(),
+    customService: z
+      .object({
+        ...namedAmountFields,
+        durationMinutes: z.number().int().min(1).max(720),
+      })
+      .optional(),
+    isHighlighted: z.boolean().optional(),
+    isDispatchExcluded: z.boolean().optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (!value.isPlaceholder) return;
+    for (const field of Object.keys(value)) {
+      if (!["employeeMembershipId", "startAt", "isPlaceholder"].includes(field)) {
+        context.addIssue({ code: "custom", path: [field], message: "占位只能提交员工和占位时间" });
+      }
     }
-  }
-}).refine((value) => value.isPlaceholder || Number(Boolean(value.serviceItemId)) + Number(Boolean(value.customService)) + Number(value.durationMinutes !== undefined) === 1, {
-  message: "请选择预设项目、自定义项目或仅记时长中的一种",
-  path: ["serviceItemId"],
-}).refine((value) => value.isPlaceholder || value.serviceItemId || value.serviceDurationMinutes === undefined, {
-  message: "项目时长只能与预设项目一起提交",
-  path: ["serviceDurationMinutes"],
-}).refine((value) => value.serviceItemId || value.servicePriceOptionId === undefined, {
-  message: "价格档只能与预设项目一起提交",
-  path: ["servicePriceOptionId"],
-});
+  })
+  .refine(
+    (value) =>
+      value.isPlaceholder ||
+      Number(Boolean(value.serviceItemId)) +
+        Number(Boolean(value.customService)) +
+        Number(value.durationMinutes !== undefined) ===
+        1,
+    {
+      message: "请选择预设项目、自定义项目或仅记时长中的一种",
+      path: ["serviceItemId"],
+    },
+  )
+  .refine(
+    (value) =>
+      value.isPlaceholder || value.serviceItemId || value.serviceDurationMinutes === undefined,
+    {
+      message: "项目时长只能与预设项目一起提交",
+      path: ["serviceDurationMinutes"],
+    },
+  )
+  .refine((value) => value.serviceItemId || value.servicePriceOptionId === undefined, {
+    message: "价格档只能与预设项目一起提交",
+    path: ["servicePriceOptionId"],
+  });
 
-export const updateWorkRecordSchema = z.object({
-  version: versionSchema,
-  customerType: workRecordCustomerTypeSchema.nullable().optional(),
-  employeeMembershipId: uuidSchema.optional(),
-  businessDate: businessDateSchema.optional(),
-  startAt: instantSchema.optional(),
-  endAt: instantSchema.nullable().optional(),
-  serviceItemId: uuidSchema.optional(),
-  servicePriceOptionId: uuidSchema.optional(),
-  serviceDurationMinutes: z.number().int().min(1).max(720).optional(),
-  customService: z
-    .object({
-      ...namedAmountFields,
-      durationMinutes: z.number().int().min(1).max(720),
-    })
-    .optional(),
-  mainServiceAmountCents: moneyCentsSchema.optional(),
-  mainServiceCommissionBps: commissionBpsSchema.optional(),
-  addons: z.array(addonInputSchema).max(30).optional(),
-  discounts: z.array(discountInputSchema).max(30).optional(),
-  automaticDiscountSuppressed: z.boolean().optional(),
-  isHighlighted: z.boolean().optional(),
-  isDispatchExcluded: z.boolean().optional(),
-  tipSettledManualFlag: z.boolean().optional(),
-  largeFeeSettledManualFlag: z.boolean().optional(),
-  note: z.string().max(2_000).optional(),
-}).refine(
-  (value) => !(value.serviceItemId && value.customService),
-  {
+export const updateWorkRecordSchema = z
+  .object({
+    version: versionSchema,
+    customerType: workRecordCustomerTypeSchema.nullable().optional(),
+    employeeMembershipId: uuidSchema.optional(),
+    businessDate: businessDateSchema.optional(),
+    startAt: instantSchema.optional(),
+    endAt: instantSchema.nullable().optional(),
+    serviceItemId: uuidSchema.optional(),
+    servicePriceOptionId: uuidSchema.optional(),
+    serviceDurationMinutes: z.number().int().min(1).max(720).optional(),
+    customService: z
+      .object({
+        ...namedAmountFields,
+        durationMinutes: z.number().int().min(1).max(720),
+      })
+      .optional(),
+    mainServiceAmountCents: moneyCentsSchema.optional(),
+    mainServiceCommissionBps: commissionBpsSchema.optional(),
+    addons: z.array(addonInputSchema).max(30).optional(),
+    discounts: z.array(discountInputSchema).max(30).optional(),
+    automaticDiscountSuppressed: z.boolean().optional(),
+    isHighlighted: z.boolean().optional(),
+    isDispatchExcluded: z.boolean().optional(),
+    tipSettledManualFlag: z.boolean().optional(),
+    largeFeeSettledManualFlag: z.boolean().optional(),
+    note: z.string().max(2_000).optional(),
+  })
+  .refine((value) => !(value.serviceItemId && value.customService), {
     message: "修改主要项目时，预设项目和自定义项目只能选择一种",
     path: ["serviceItemId"],
-  },
-).refine((value) => value.serviceItemId || value.serviceDurationMinutes === undefined, {
-  message: "项目时长只能与预设项目一起提交",
-  path: ["serviceDurationMinutes"],
-}).refine((value) => value.serviceItemId || value.servicePriceOptionId === undefined, {
-  message: "价格档只能与预设项目一起提交",
-  path: ["servicePriceOptionId"],
-});
+  })
+  .refine((value) => value.serviceItemId || value.serviceDurationMinutes === undefined, {
+    message: "项目时长只能与预设项目一起提交",
+    path: ["serviceDurationMinutes"],
+  })
+  .refine((value) => value.serviceItemId || value.servicePriceOptionId === undefined, {
+    message: "价格档只能与预设项目一起提交",
+    path: ["servicePriceOptionId"],
+  });
 
 export const deleteWorkRecordSchema = z.object({
   version: versionSchema,
@@ -167,8 +186,7 @@ export const confirmPaymentSchema = z
         message: "现金、刷卡和礼物卡大费至少填写一项；免费服务请明确填写 0",
       });
     }
-    const giftCardTotal =
-      (value.giftCardServiceCents ?? 0) + (value.giftCardTipCents ?? 0);
+    const giftCardTotal = (value.giftCardServiceCents ?? 0) + (value.giftCardTipCents ?? 0);
     if (giftCardTotal > 0 && !value.giftCardSerialNumber) {
       context.addIssue({
         code: "custom",
@@ -189,7 +207,9 @@ export const confirmPaymentSchema = z
     cashServiceCents: value.cashServiceCents ?? 0,
     cardServiceCents: value.cardServiceCents ?? 0,
     giftCardSerialNumber: value.giftCardSerialNumber ?? null,
-    ...(value.giftCardSerialNumber || value.giftCardIsOnline !== undefined ? { giftCardIsOnline: isGiftCardUsername(value.giftCardSerialNumber) } : {}),
+    ...(value.giftCardSerialNumber || value.giftCardIsOnline !== undefined
+      ? { giftCardIsOnline: isGiftCardUsername(value.giftCardSerialNumber) }
+      : {}),
     giftCardServiceCents: value.giftCardServiceCents ?? 0,
     cashTipCents: value.cashTipCents ?? 0,
     cardTipCents: value.cardTipCents ?? 0,
@@ -203,10 +223,12 @@ export type DeleteWorkRecordInput = z.input<typeof deleteWorkRecordSchema>;
 export type RestoreWorkRecordInput = z.input<typeof restoreWorkRecordSchema>;
 
 // Details and payment share a base version and commit together.
-export const handoffSplitInputSchema = z.object({
-  recipientMembershipId: uuidSchema,
-  amountCents: moneyCentsSchema.refine(amount => amount > 0, "分成金额必须大于 0"),
-}).strict();
+export const handoffSplitInputSchema = z
+  .object({
+    recipientMembershipId: uuidSchema,
+    amountCents: moneyCentsSchema.refine((amount) => amount > 0, "分成金额必须大于 0"),
+  })
+  .strict();
 export type HandoffSplitInput = z.output<typeof handoffSplitInputSchema>;
 export const handoffEarningSchema = z.object({
   recordId: uuidSchema,
@@ -218,25 +240,49 @@ export const handoffEarningSchema = z.object({
 });
 export type HandoffEarning = z.output<typeof handoffEarningSchema>;
 
-export const saveWorkRecordSchema = z.object({
-  details: updateWorkRecordSchema,
-  payment: confirmPaymentSchema,
-  handoffSplit: handoffSplitInputSchema.nullable().optional(),
-}).refine(value => value.details.version === value.payment.version, {
-  message: "记工与付款必须使用同一版本", path: ["payment", "version"],
-});
+export const saveWorkRecordSchema = z
+  .object({
+    details: updateWorkRecordSchema,
+    payment: confirmPaymentSchema,
+    handoffSplit: handoffSplitInputSchema.nullable().optional(),
+  })
+  .refine((value) => value.details.version === value.payment.version, {
+    message: "记工与付款必须使用同一版本",
+    path: ["payment", "version"],
+  });
 export type SaveWorkRecordInput = z.output<typeof saveWorkRecordSchema>;
 
-
-export const createDetailedWorkRecordSchema = z.object({
-  create: createWorkRecordSchema,
-  details: updateWorkRecordSchema,
-  payment: confirmPaymentSchema.optional(),
-  handoffSplit: handoffSplitInputSchema.nullable().optional(),
-}).refine(value => !value.create.isPlaceholder && (value.create.durationMinutes === undefined || value.payment === undefined ||
-  [value.payment.cashServiceCents, value.payment.cardServiceCents, value.payment.cashTipCents, value.payment.cardTipCents, value.payment.giftCardServiceCents, value.payment.giftCardTipCents].every(amount => amount === 0)), {
-  message: "有实收时必须选择预设或自定义项目", path: ["create"],
-}).refine(value => value.details.version === 1 && (value.payment === undefined || value.payment.version === 1), {
-  message: "新建记工使用初始版本 1", path: ["details", "version"],
-});
+export const createDetailedWorkRecordSchema = z
+  .object({
+    create: createWorkRecordSchema,
+    details: updateWorkRecordSchema,
+    payment: confirmPaymentSchema.optional(),
+    handoffSplit: handoffSplitInputSchema.nullable().optional(),
+  })
+  .refine(
+    (value) =>
+      !value.create.isPlaceholder &&
+      (value.create.durationMinutes === undefined ||
+        value.payment === undefined ||
+        [
+          value.payment.cashServiceCents,
+          value.payment.cardServiceCents,
+          value.payment.cashTipCents,
+          value.payment.cardTipCents,
+          value.payment.giftCardServiceCents,
+          value.payment.giftCardTipCents,
+        ].every((amount) => amount === 0)),
+    {
+      message: "有实收时必须选择预设或自定义项目",
+      path: ["create"],
+    },
+  )
+  .refine(
+    (value) =>
+      value.details.version === 1 && (value.payment === undefined || value.payment.version === 1),
+    {
+      message: "新建记工使用初始版本 1",
+      path: ["details", "version"],
+    },
+  );
 export type CreateDetailedWorkRecordInput = z.output<typeof createDetailedWorkRecordSchema>;

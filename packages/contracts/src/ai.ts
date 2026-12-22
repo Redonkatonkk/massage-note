@@ -11,10 +11,12 @@ export const confirmAiPreviewSchema = z.object({
   confirm: z.literal(true, { error: "请明确确认后再执行" }),
 });
 
-const aiNamedAmountSchema = z.object({
-  name: z.string().trim().min(1).max(120),
-  amountCents: z.number().int().min(0).optional(),
-}).strict();
+const aiNamedAmountSchema = z
+  .object({
+    name: z.string().trim().min(1).max(120),
+    amountCents: z.number().int().min(0).optional(),
+  })
+  .strict();
 
 const aiWorkDetails = {
   startAt: z.iso.datetime({ offset: true }).optional(),
@@ -30,43 +32,55 @@ const aiWorkDetails = {
 };
 
 export const aiWorkToolArgumentsSchema = z.discriminatedUnion("operation", [
-  z.object({
-    operation: z.literal("CREATE"),
-    employeeName: z.string().trim().min(1).max(80),
-    serviceName: z.string().trim().min(1).max(120),
-    serviceDurationMinutes: z.number().int().min(1).max(720),
-    ...aiWorkDetails,
-  }).strict(),
-  z.object({
-    operation: z.literal("UPDATE"),
-    recordId: uuidSchema,
-    employeeName: z.string().trim().min(1).max(80).optional(),
-    serviceName: z.string().trim().min(1).max(120).optional(),
-    serviceDurationMinutes: z.number().int().min(1).max(720).optional(),
-    ...aiWorkDetails,
-  }).strict().superRefine((value, context) => {
-    if (Boolean(value.serviceName) !== Boolean(value.serviceDurationMinutes)) {
-      context.addIssue({
-        code: "custom",
-        path: [value.serviceName ? "serviceDurationMinutes" : "serviceName"],
-        message: "更换主要项目时必须同时提供项目名称和时长",
-      });
-    }
-  }),
-  z.object({
-    operation: z.literal("DELETE"),
-    recordId: uuidSchema,
-    reason: z.string().trim().min(1).max(500),
-  }).strict(),
+  z
+    .object({
+      operation: z.literal("CREATE"),
+      employeeName: z.string().trim().min(1).max(80),
+      serviceName: z.string().trim().min(1).max(120),
+      serviceDurationMinutes: z.number().int().min(1).max(720),
+      ...aiWorkDetails,
+    })
+    .strict(),
+  z
+    .object({
+      operation: z.literal("UPDATE"),
+      recordId: uuidSchema,
+      employeeName: z.string().trim().min(1).max(80).optional(),
+      serviceName: z.string().trim().min(1).max(120).optional(),
+      serviceDurationMinutes: z.number().int().min(1).max(720).optional(),
+      ...aiWorkDetails,
+    })
+    .strict()
+    .superRefine((value, context) => {
+      if (Boolean(value.serviceName) !== Boolean(value.serviceDurationMinutes)) {
+        context.addIssue({
+          code: "custom",
+          path: [value.serviceName ? "serviceDurationMinutes" : "serviceName"],
+          message: "更换主要项目时必须同时提供项目名称和时长",
+        });
+      }
+    }),
+  z
+    .object({
+      operation: z.literal("DELETE"),
+      recordId: uuidSchema,
+      reason: z.string().trim().min(1).max(500),
+    })
+    .strict(),
 ]);
 
 export type AiMessageInput = z.input<typeof aiMessageSchema>;
 export type AiWorkToolArguments = z.output<typeof aiWorkToolArgumentsSchema>;
 
-export const storeAiTurnSchema = aiMessageSchema.omit({ conversationId: true }).extend({
-  clientMessageId: uuidSchema,
-}).strict();
+export const storeAiTurnSchema = aiMessageSchema
+  .omit({ conversationId: true })
+  .extend({
+    clientMessageId: uuidSchema,
+  })
+  .strict();
 
-export const confirmStoreAiActionSchema = confirmAiPreviewSchema.extend({
-  confirmName: z.string().trim().max(200).optional(),
-}).strict();
+export const confirmStoreAiActionSchema = confirmAiPreviewSchema
+  .extend({
+    confirmName: z.string().trim().max(200).optional(),
+  })
+  .strict();

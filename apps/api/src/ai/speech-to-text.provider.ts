@@ -1,13 +1,24 @@
 import { BadRequestException, Injectable, ServiceUnavailableException } from "@nestjs/common";
 import { openAiEndpoint, openAiKey } from "./language-model.provider.js";
-import { checkedRecordingSeconds, SpeechInputError, speechErrors, speechProvider, transcriptionRequest, transcriptionText } from "./speech-audio-values.js";
+import {
+  checkedRecordingSeconds,
+  SpeechInputError,
+  speechErrors,
+  speechProvider,
+  transcriptionRequest,
+  transcriptionText,
+} from "./speech-audio-values.js";
 
 export { recordingDuration, voiceSegmentMaxBytes } from "./speech-audio-values.js";
 export type VoiceSegmentOptions = { signal: AbortSignal };
 
 @Injectable()
 export class SpeechToTextProvider {
-  async transcribe(audio: Buffer, locale: "zh-CN" | "en-US" = "zh-CN", segment?: VoiceSegmentOptions) {
+  async transcribe(
+    audio: Buffer,
+    locale: "zh-CN" | "en-US" = "zh-CN",
+    segment?: VoiceSegmentOptions,
+  ) {
     const settings = {
       provider: process.env.AI_TRANSCRIPTION_PROVIDER?.trim(),
       ownVoiceKey: process.env.OPENAI_TRANSCRIPTION_API_KEY?.trim(),
@@ -25,13 +36,22 @@ export class SpeechToTextProvider {
       throw error;
     }
     try {
-      const { endpoint, payload } = transcriptionRequest(settings, miniMax, audio, locale, Boolean(segment), () => openAiEndpoint("audio/transcriptions"));
+      const { endpoint, payload } = transcriptionRequest(
+        settings,
+        miniMax,
+        audio,
+        locale,
+        Boolean(segment),
+        () => openAiEndpoint("audio/transcriptions"),
+      );
       const response = await fetch(endpoint, {
         method: "POST",
         redirect: "error",
         headers: { Authorization: `Bearer ${key}` },
         body: payload,
-        signal: segment ? AbortSignal.any([segment.signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(30_000),
+        signal: segment
+          ? AbortSignal.any([segment.signal, AbortSignal.timeout(12_000)])
+          : AbortSignal.timeout(30_000),
       });
       return { text: await transcriptionText(response, miniMax), durationSeconds };
     } catch (error) {

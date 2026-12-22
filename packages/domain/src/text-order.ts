@@ -41,7 +41,8 @@ function directlyComparable(value: string) {
 /** The sign of `left.localeCompare(right)`. */
 export function compareText(left: string, right: string): number {
   if (left === right) return 0;
-  if (!directlyComparable(left) || !directlyComparable(right)) return sign(left.localeCompare(right));
+  if (!directlyComparable(left) || !directlyComparable(right))
+    return sign(left.localeCompare(right));
   const length = Math.min(left.length, right.length);
   for (let index = 0; index < length; index += 1) {
     const difference = ranks[left.charCodeAt(index)]! - ranks[right.charCodeAt(index)]!;
@@ -50,7 +51,8 @@ export function compareText(left: string, right: string): number {
   if (left.length !== right.length) return sign(left.length - right.length);
   // Same letters, different case: the first position that differs decides, lowercase first.
   for (let index = 0; index < length; index += 1) {
-    const a = left.charCodeAt(index), b = right.charCodeAt(index);
+    const a = left.charCodeAt(index),
+      b = right.charCodeAt(index);
     if (a !== b) return a > b ? -1 : 1;
   }
   return 0;
@@ -62,21 +64,27 @@ function isDigit(code: number) {
 
 /** The sign of `left.localeCompare(right, "zh-CN", { numeric: true, sensitivity: "base" })`, as gift card serials sort. */
 export function compareSerialNumbers(left: string, right: string): number {
-  if (!directlyComparable(left) || !directlyComparable(right)) return sign(left.localeCompare(right, "zh-CN", { numeric: true, sensitivity: "base" }));
+  if (!directlyComparable(left) || !directlyComparable(right))
+    return sign(left.localeCompare(right, "zh-CN", { numeric: true, sensitivity: "base" }));
   // Numeric collation weighs each run of digits as one number among the digits: leading zeros do not count and equal
   // values compare equal. Base sensitivity ignores case.
-  let i = 0, j = 0;
+  let i = 0,
+    j = 0;
   while (i < left.length && j < right.length) {
-    const a = left.charCodeAt(i), b = right.charCodeAt(j);
+    const a = left.charCodeAt(i),
+      b = right.charCodeAt(j);
     if (isDigit(a) && isDigit(b)) {
-      let endA = i, endB = j;
+      let endA = i,
+        endB = j;
       while (endA < left.length && isDigit(left.charCodeAt(endA))) endA += 1;
       while (endB < right.length && isDigit(right.charCodeAt(endB))) endB += 1;
       // ICU splits longer runs; leave those to it.
-      if (endA - i > 200 || endB - j > 200) return sign(left.localeCompare(right, "zh-CN", { numeric: true, sensitivity: "base" }));
+      if (endA - i > 200 || endB - j > 200)
+        return sign(left.localeCompare(right, "zh-CN", { numeric: true, sensitivity: "base" }));
       while (i < endA - 1 && left.charCodeAt(i) === 48) i += 1;
       while (j < endB - 1 && right.charCodeAt(j) === 48) j += 1;
-      const order = sign((endA - i) - (endB - j)) || codeUnitOrder(left.slice(i, endA), right.slice(j, endB));
+      const order =
+        sign(endA - i - (endB - j)) || codeUnitOrder(left.slice(i, endA), right.slice(j, endB));
       if (order) return order;
       i = endA;
       j = endB;
@@ -87,5 +95,5 @@ export function compareSerialNumbers(left: string, right: string): number {
     i += 1;
     j += 1;
   }
-  return sign((left.length - i) - (right.length - j));
+  return sign(left.length - i - (right.length - j));
 }

@@ -6,7 +6,10 @@ import { useEffect, useRef, useState } from "react";
 import { useOverlayExitRef } from "./ui/interaction-motion";
 import { apiRequest, errorMessage } from "../lib/api";
 import { EmployeeClosingStatement } from "./employee-closing-statement";
-import { generateEmployeeClosingImage, type GeneratedClosingImage } from "../lib/employee-closing-image";
+import {
+  generateEmployeeClosingImage,
+  type GeneratedClosingImage,
+} from "../lib/employee-closing-image";
 import { formatUsdPrecise } from "../lib/money";
 import { dailyCashDueCents, isDailyCashSettled } from "../lib/payroll-settlement";
 import type { EmployeeClosingPreview } from "../lib/types";
@@ -41,9 +44,16 @@ function downloadImage(image: GeneratedClosingImage) {
   link.remove();
 }
 
-export function EmployeeClosingSummary({ preview: initialPreview, refreshPreview, canSend = false, onSettlementChanged }: EmployeeClosingSummaryProps) {
+export function EmployeeClosingSummary({
+  preview: initialPreview,
+  refreshPreview,
+  canSend = false,
+  onSettlementChanged,
+}: EmployeeClosingSummaryProps) {
   const [preview, setPreview] = useState(initialPreview);
-  useEffect(() => { setPreview(initialPreview); }, [initialPreview]);
+  useEffect(() => {
+    setPreview(initialPreview);
+  }, [initialPreview]);
   const { locale, t } = useLanguage();
   const generationContext = useRef({ preview, locale });
   generationContext.current = { preview, locale };
@@ -56,7 +66,9 @@ export function EmployeeClosingSummary({ preview: initialPreview, refreshPreview
   const [settlingCash, setSettlingCash] = useState(false);
   const cashSettled = isDailyCashSettled(cashSettlement.status, preview.payout);
 
-  useEffect(() => { setCashSettlement(preview.cashSettlement); }, [preview]);
+  useEffect(() => {
+    setCashSettlement(preview.cashSettlement);
+  }, [preview]);
 
   async function reloadPreview() {
     if (refreshPreview) return refreshPreview();
@@ -84,20 +96,35 @@ export function EmployeeClosingSummary({ preview: initialPreview, refreshPreview
     return settleCash(async () => {
       const result = await apiRequest<EmployeeClosingPreview["cashSettlement"]>(
         `/stores/${preview.storeId}/cash-settlements/${preview.businessDate}/${preview.employee.membershipId}/${cashSettled ? "reopen" : "settle"}`,
-        { method: "POST", idempotent: true, body: cashSettled ? { version: cashSettlement.version } : {
-          version: cashSettlement.version, dailySettlementEnabled: preview.dailySettlementEnabled ?? false,
-          payoutRevision: preview.payout?.revision,
-        } },
+        {
+          method: "POST",
+          idempotent: true,
+          body: cashSettled
+            ? { version: cashSettlement.version }
+            : {
+                version: cashSettlement.version,
+                dailySettlementEnabled: preview.dailySettlementEnabled ?? false,
+                payoutRevision: preview.payout?.revision,
+              },
+        },
       );
-      setCashSettlement(cashSettled ? result : {
-        ...result, settledCashCents: (cashSettlement.settledCashCents ?? 0) + cashDue,
-      });
+      setCashSettlement(
+        cashSettled
+          ? result
+          : {
+              ...result,
+              settledCashCents: (cashSettlement.settledCashCents ?? 0) + cashDue,
+            },
+      );
     });
   }
 
-  useEffect(() => () => {
-    if (generated) URL.revokeObjectURL(generated.url);
-  }, [generated]);
+  useEffect(
+    () => () => {
+      if (generated) URL.revokeObjectURL(generated.url);
+    },
+    [generated],
+  );
 
   useEffect(() => {
     setGenerated(null);
@@ -111,7 +138,10 @@ export function EmployeeClosingSummary({ preview: initialPreview, refreshPreview
     setImageMessage("");
     try {
       const next = await generateEmployeeClosingImage(preview, locale);
-      if (generationContext.current.preview !== preview || generationContext.current.locale !== locale) {
+      if (
+        generationContext.current.preview !== preview ||
+        generationContext.current.locale !== locale
+      ) {
         URL.revokeObjectURL(next.url);
         return;
       }
@@ -154,7 +184,10 @@ export function EmployeeClosingSummary({ preview: initialPreview, refreshPreview
     setSending(true);
     setImageError("");
     try {
-      await apiRequest(`/stores/${preview.storeId}/closings/${preview.businessDate}/deliveries/members/${preview.employee.membershipId}`, { method: "POST", idempotent: true });
+      await apiRequest(
+        `/stores/${preview.storeId}/closings/${preview.businessDate}/deliveries/members/${preview.employee.membershipId}`,
+        { method: "POST", idempotent: true },
+      );
       setImageMessage("已加入 Mac 信息发送队列，可在全店日结页面查看发送状态");
     } catch (caught) {
       setImageError(errorMessage(caught));
@@ -164,11 +197,14 @@ export function EmployeeClosingSummary({ preview: initialPreview, refreshPreview
   }
 
   const employee = preview.employee;
-  const legacyDue = preview.payout?.legacyDailyCashCents ??
-    (preview.dailySettlementEnabled ? preview.dailySettlementPayoutCents ?? 0 : employee.cashLargeFeeDividendCents);
+  const legacyDue =
+    preview.payout?.legacyDailyCashCents ??
+    (preview.dailySettlementEnabled
+      ? (preview.dailySettlementPayoutCents ?? 0)
+      : employee.cashLargeFeeDividendCents);
   const cashDue = dailyCashDueCents(cashSettlement.status, legacyDue, preview.payout);
   const cashLabel = t(cashSettled ? "已结现金" : "今日应发现金");
-  const cashAmount = cashSettled ? cashSettlement.settledCashCents ?? legacyDue : cashDue;
+  const cashAmount = cashSettled ? (cashSettlement.settledCashCents ?? legacyDue) : cashDue;
   return (
     <section className="employee-closing-card" aria-label={`${employee.displayName}个人日结`}>
       <div className="employee-closing-toolbar">
@@ -178,29 +214,74 @@ export function EmployeeClosingSummary({ preview: initialPreview, refreshPreview
             <strong>{formatUsdPrecise(cashAmount, locale)}</strong>
           </article>
           {canSend && preview.records.length > 0 && (
-            <button className={cashSettled ? "secondary-action" : "primary-action"} type="button"
-              disabled={settlingCash} data-motion-busy={settlingCash} onClick={() => void toggleCashSettlement()}>
+            <button
+              className={cashSettled ? "secondary-action" : "primary-action"}
+              type="button"
+              disabled={settlingCash}
+              data-motion-busy={settlingCash}
+              onClick={() => void toggleCashSettlement()}
+            >
               {t(settlingCash ? "正在保存…" : cashSettled ? "取消已结现金" : "已结现金")}
             </button>
           )}
         </section>
         <div className="employee-closing-image-actions">
-          <button className="primary-action" type="button" disabled={generating} data-motion-busy={generating} onClick={() => void createImage()}>{generating ? "正在生成…" : generated ? "重新生成图片" : "生成日结图片"}</button>
-          {generated && <button className="secondary-action" type="button" onClick={() => void saveImage()}>保存到相册 / 分享</button>}
-          {canSend && <button className="secondary-action" type="button" disabled={sending} data-motion-busy={sending} onClick={() => void sendToEmployee()}>{sending ? "正在排队…" : "短信发送给员工"}</button>}
+          <button
+            className="primary-action"
+            type="button"
+            disabled={generating}
+            data-motion-busy={generating}
+            onClick={() => void createImage()}
+          >
+            {generating ? "正在生成…" : generated ? "重新生成图片" : "生成日结图片"}
+          </button>
+          {generated && (
+            <button className="secondary-action" type="button" onClick={() => void saveImage()}>
+              保存到相册 / 分享
+            </button>
+          )}
+          {canSend && (
+            <button
+              className="secondary-action"
+              type="button"
+              disabled={sending}
+              data-motion-busy={sending}
+              onClick={() => void sendToEmployee()}
+            >
+              {sending ? "正在排队…" : "短信发送给员工"}
+            </button>
+          )}
         </div>
-        {imageMessage && <p className="employee-closing-image-message" data-motion-content role="status">{imageMessage}</p>}
-        {imageError && <p className="form-error" role="alert">{imageError}</p>}
+        {imageMessage && (
+          <p className="employee-closing-image-message" data-motion-content role="status">
+            {imageMessage}
+          </p>
+        )}
+        {imageError && (
+          <p className="form-error" role="alert">
+            {imageError}
+          </p>
+        )}
       </div>
       <EmployeeClosingStatement snapshot={preview} locale={locale} />
 
-      {generated && <figure className="employee-closing-image-preview" data-motion-content><img src={generated.url} alt={`${employee.displayName}的个人日结图片预览`} /><figcaption>图片包含全部逐笔记工；手机可通过系统分享菜单保存到相册。</figcaption></figure>}
+      {generated && (
+        <figure className="employee-closing-image-preview" data-motion-content>
+          <img src={generated.url} alt={`${employee.displayName}的个人日结图片预览`} />
+          <figcaption>图片包含全部逐笔记工；手机可通过系统分享菜单保存到相册。</figcaption>
+        </figure>
+      )}
     </section>
   );
 }
 
 export function EmployeeClosingModal(props: EmployeeClosingModalProps) {
-  return <ScopedClosingModal key={`${props.storeId}:${props.businessDate}:${props.membershipId}`} {...props} />;
+  return (
+    <ScopedClosingModal
+      key={`${props.storeId}:${props.businessDate}:${props.membershipId}`}
+      {...props}
+    />
+  );
 }
 
 function ScopedClosingModal({
@@ -231,7 +312,10 @@ function ScopedClosingModal({
           `/stores/${storeId}/closings/${businessDate}/members/${membershipId}/preview`,
           { timeoutMs: 15_000 /* refreshReadTimeoutMs */ },
         );
-        if (active) { setPreview(latest); setError(""); }
+        if (active) {
+          setPreview(latest);
+          setError("");
+        }
       } catch (caught) {
         if (active) setError(errorMessage(caught));
         throw caught;
@@ -250,19 +334,56 @@ function ScopedClosingModal({
   }, [businessDate, membershipId, storeId]);
   // The effect above makes the first read. Delivery receipts, share links and other entities the preview does not read
   // (about twenty receipts follow each closing) do not re-read it.
-  useStoreRealtime(storeId, change => isBoardIndependentChange(change) ? undefined : refreshPreview(), { initialRead: false });
+  useStoreRealtime(
+    storeId,
+    (change) => (isBoardIndependentChange(change) ? undefined : refreshPreview()),
+    { initialRead: false },
+  );
 
   return (
     <div className="modal-backdrop employee-closing-backdrop" role="presentation">
-      <section ref={panelRef} className="employee-closing-modal" role="dialog" aria-modal="true" aria-labelledby="employee-closing-title">
+      <section
+        ref={panelRef}
+        className="employee-closing-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="employee-closing-title"
+      >
         <div className="modal-heading employee-closing-modal-heading">
-          <div><p className="eyebrow">个人日结</p><h2 id="employee-closing-title">{displayName}</h2></div>
-          <button className="close-button" type="button" onClick={onClose}>关闭</button>
+          <div>
+            <p className="eyebrow">个人日结</p>
+            <h2 id="employee-closing-title">{displayName}</h2>
+          </div>
+          <button className="close-button" type="button" onClick={onClose}>
+            关闭
+          </button>
         </div>
-        {error && <p className="form-error" role="alert">{error} <button type="button" className="secondary-action compact"
-          onClick={() => void refreshPreview().catch(() => {})}>重新加载</button></p>}
-        {!preview && loading && <div className="loading-card"><span className="spinner" /><strong>正在核对个人日结…</strong></div>}
-        {preview && <EmployeeClosingSummary preview={preview} refreshPreview={refreshPreview} canSend={canSend} onSettlementChanged={onSettlementChanged} />}
+        {error && (
+          <p className="form-error" role="alert">
+            {error}{" "}
+            <button
+              type="button"
+              className="secondary-action compact"
+              onClick={() => void refreshPreview().catch(() => {})}
+            >
+              重新加载
+            </button>
+          </p>
+        )}
+        {!preview && loading && (
+          <div className="loading-card">
+            <span className="spinner" />
+            <strong>正在核对个人日结…</strong>
+          </div>
+        )}
+        {preview && (
+          <EmployeeClosingSummary
+            preview={preview}
+            refreshPreview={refreshPreview}
+            canSend={canSend}
+            onSettlementChanged={onSettlementChanged}
+          />
+        )}
       </section>
     </div>
   );

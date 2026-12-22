@@ -43,10 +43,7 @@ const ownerCapabilities = new Set<StoreCapability>([
   "STORE_DELETE",
 ]);
 
-export function hasStoreCapability(
-  role: StoreRole,
-  capability: StoreCapability,
-): boolean {
+export function hasStoreCapability(role: StoreRole, capability: StoreCapability): boolean {
   switch (role) {
     case "OWNER":
       return ownerCapabilities.has(capability);
@@ -79,4 +76,3 @@ export function canWriteWorkRecord(input: {
   }
   return hasStoreCapability(input.role, "WORK_RECORD_WRITE_HISTORY");
 }
-

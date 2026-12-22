@@ -5,10 +5,7 @@ export type BasisPoints = number;
 
 export function cents(value: bigint | number): Cents {
   if (typeof value === "number" && !Number.isSafeInteger(value)) {
-    throw new DomainError(
-      "AMOUNT_MUST_BE_SAFE_INTEGER",
-      "金额必须是系统允许范围内的整数美分",
-    );
+    throw new DomainError("AMOUNT_MUST_BE_SAFE_INTEGER", "金额必须是系统允许范围内的整数美分");
   }
 
   const normalized = BigInt(value);
@@ -20,10 +17,7 @@ export function cents(value: bigint | number): Cents {
 
 export function basisPoints(value: number): BasisPoints {
   if (!Number.isInteger(value) || value < 0 || value > 10_000) {
-    throw new DomainError(
-      "BPS_OUT_OF_RANGE",
-      "提成比例必须是 0% 到 100% 之间的万分比整数",
-    );
+    throw new DomainError("BPS_OUT_OF_RANGE", "提成比例必须是 0% 到 100% 之间的万分比整数");
   }
   return value;
 }
@@ -54,10 +48,7 @@ export function roundSignedHalfUp(numerator: bigint, denominator: bigint): bigin
     : roundHalfUp(numerator, denominator);
 }
 
-export function multiplyByBps(
-  amount: Cents,
-  commissionBps: BasisPoints,
-): Cents {
+export function multiplyByBps(amount: Cents, commissionBps: BasisPoints): Cents {
   const validatedAmount = cents(amount);
   const validatedBps = basisPoints(commissionBps);
   return roundHalfUp(validatedAmount * BigInt(validatedBps), 10_000n);

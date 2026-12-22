@@ -19,23 +19,57 @@ import {
 } from "../src/index.js";
 
 describe("钱匣应有现金变化", () => {
-  const record = { role: "EMPLOYEE", dailySettlementEnabled: false, cashServiceCents: 5001n,
-    cashAllocatedServiceWageCents: 3001n, totalLargeFeeWageCents: 6001n, cardTipCents: 501n, giftCardTipCents: 200n };
+  const record = {
+    role: "EMPLOYEE",
+    dailySettlementEnabled: false,
+    cashServiceCents: 5001n,
+    cashAllocatedServiceWageCents: 3001n,
+    totalLargeFeeWageCents: 6001n,
+    cardTipCents: 501n,
+    giftCardTipCents: 200n,
+  };
   it("混合付款只扣现金对应工资，卖卡现金直接进入钱匣并保留美分", () => {
     expect(calculateCashChange({ records: [record], giftCardSaleCashCents: 1501n })).toBe(3501n);
   });
   it("每日结清只扣一次全部工资和非现金小费，允许现金净流出", () => {
-    expect(calculateCashChange({ records: [{ ...record, dailySettlementEnabled: true }], giftCardSaleCashCents: 0n })).toBe(-1701n);
+    expect(
+      calculateCashChange({
+        records: [{ ...record, dailySettlementEnabled: true }],
+        giftCardSaleCashCents: 0n,
+      }),
+    ).toBe(-1701n);
   });
   it("店长经理的现金流入照计，任何结清设置都不扣工资", () => {
-    expect(calculateCashChange({ records: ["OWNER", "MANAGER"].map(role => ({ ...record, role, dailySettlementEnabled: true })), giftCardSaleCashCents: 0n })).toBe(10002n);
+    expect(
+      calculateCashChange({
+        records: ["OWNER", "MANAGER"].map((role) => ({
+          ...record,
+          role,
+          dailySettlementEnabled: true,
+        })),
+        giftCardSaleCashCents: 0n,
+      }),
+    ).toBe(10002n);
   });
   it("普通员工扣应发分配工资，不把应发限制为当日现金实收", () => {
-    expect(calculateCashChange({ records: [{ ...record, cashServiceCents: 100n }], giftCardSaleCashCents: 0n })).toBe(-2901n);
+    expect(
+      calculateCashChange({
+        records: [{ ...record, cashServiceCents: 100n }],
+        giftCardSaleCashCents: 0n,
+      }),
+    ).toBe(-2901n);
   });
   it("全额刷卡每日结清仍现金发工资，现金小费不进入公式", () => {
-    const cashTipsReceivedDirectly = { ...record, cashServiceCents: 0n, cashAllocatedServiceWageCents: 0n, cashTipCents: 9999n, dailySettlementEnabled: true };
-    expect(calculateCashChange({ records: [cashTipsReceivedDirectly], giftCardSaleCashCents: 0n })).toBe(-6702n);
+    const cashTipsReceivedDirectly = {
+      ...record,
+      cashServiceCents: 0n,
+      cashAllocatedServiceWageCents: 0n,
+      cashTipCents: 9999n,
+      dailySettlementEnabled: true,
+    };
+    expect(
+      calculateCashChange({ records: [cashTipsReceivedDirectly], giftCardSaleCashCents: 0n }),
+    ).toBe(-6702n);
     expect(calculateCashChange({ records: [], giftCardSaleCashCents: 0n })).toBe(0n);
     expect(calculateCashChange({ records: [record], giftCardSaleCashCents: 0n })).toBe(2000n);
   });
@@ -141,9 +175,7 @@ describe("店铺收入", () => {
   });
 });
 
-function record(
-  overrides: Partial<WorkRecordFinanceInput> = {},
-): WorkRecordFinanceInput {
+function record(overrides: Partial<WorkRecordFinanceInput> = {}): WorkRecordFinanceInput {
   return {
     mainServiceAmountCents: 10_000n,
     mainServiceCommissionBps: 6_000,
@@ -206,51 +238,78 @@ describe("单条记工财务", () => {
   });
 
   it("混合付款先把店铺折扣补回现金基数：130 大费、现金25、刷卡100应分现金18及刷卡60", () => {
-    const result = calculateWorkRecordFinance(record({
-      mainServiceAmountCents: 12_000n,
-      addons: [{ amountCents: 1_000n, commissionBps: 6_000 }],
-      discountAmountsCents: [500n],
-      cashServiceCents: 2_500n,
-      cardServiceCents: 10_000n,
-      cashTipCents: 3_500n,
-    }));
+    const result = calculateWorkRecordFinance(
+      record({
+        mainServiceAmountCents: 12_000n,
+        addons: [{ amountCents: 1_000n, commissionBps: 6_000 }],
+        discountAmountsCents: [500n],
+        cashServiceCents: 2_500n,
+        cardServiceCents: 10_000n,
+        cashTipCents: 3_500n,
+      }),
+    );
     expect(result.hasPaymentMismatch).toBe(false);
     expect(result.employeeTotalIncomeCents).toBe(11_300n);
     expect(result.cashAllocatedServiceWageCents).toBe(1_800n);
     expect(result.cashAcquiredServiceWageCents).toBe(1_800n);
     expect(result.cashToSubmitToStoreCents).toBe(700n);
     expect(calculatePersonalClosingPaymentDividends([result])).toEqual({
-      cashLargeFeeDividendCents: 1_800n, cardLargeFeeDividendCents: 6_000n,
-      cashTipDividendCents: 3_500n, cardTipDividendCents: 0n,
+      cashLargeFeeDividendCents: 1_800n,
+      cardLargeFeeDividendCents: 6_000n,
+      cashTipDividendCents: 3_500n,
+      cardTipDividendCents: 0n,
     });
-    expect(calculateCashChange({ giftCardSaleCashCents: 0n, records: [{ ...result, role: "EMPLOYEE", dailySettlementEnabled: false }] })).toBe(700n);
+    expect(
+      calculateCashChange({
+        giftCardSaleCashCents: 0n,
+        records: [{ ...result, role: "EMPLOYEE", dailySettlementEnabled: false }],
+      }),
+    ).toBe(700n);
   });
 
   it("现金与刷卡、礼卡混付时全部折扣只补回现金，保留各项目不同提成和工资总额", () => {
-    const result = calculateWorkRecordFinance(record({
-      addons: [{ amountCents: 2_000n, commissionBps: 5_000 }],
-      discountAmountsCents: [500n, 500n],
-      cashServiceCents: 2_000n, cardServiceCents: 6_000n, giftCardServiceCents: 3_000n,
-    }));
+    const result = calculateWorkRecordFinance(
+      record({
+        addons: [{ amountCents: 2_000n, commissionBps: 5_000 }],
+        discountAmountsCents: [500n, 500n],
+        cashServiceCents: 2_000n,
+        cardServiceCents: 6_000n,
+        giftCardServiceCents: 3_000n,
+      }),
+    );
     expect(result.totalLargeFeeWageCents).toBe(7_000n);
     expect(result.cashAllocatedServiceWageCents).toBe(1_750n);
-    expect(calculatePersonalClosingPaymentDividends([result]).cardLargeFeeDividendCents).toBe(5_250n);
+    expect(calculatePersonalClosingPaymentDividends([result]).cardLargeFeeDividendCents).toBe(
+      5_250n,
+    );
   });
 
-  it.each(["cardServiceCents", "giftCardServiceCents"] as const)("折扣不凭空产生现金工资：仅%s付款，现金小费独立", (method) => {
-    const result = calculateWorkRecordFinance(record({
-      discountAmountsCents: [500n], cashServiceCents: 0n, [method]: 9_500n,
-    }));
-    expect(result.cashAllocatedServiceWageCents).toBe(0n);
-    expect(result.employeeCashRetainedCents).toBe(2_000n);
-    expect(result.totalLargeFeeWageCents).toBe(6_000n);
-  });
+  it.each(["cardServiceCents", "giftCardServiceCents"] as const)(
+    "折扣不凭空产生现金工资：仅%s付款，现金小费独立",
+    (method) => {
+      const result = calculateWorkRecordFinance(
+        record({
+          discountAmountsCents: [500n],
+          cashServiceCents: 0n,
+          [method]: 9_500n,
+        }),
+      );
+      expect(result.cashAllocatedServiceWageCents).toBe(0n);
+      expect(result.employeeCashRetainedCents).toBe(2_000n);
+      expect(result.totalLargeFeeWageCents).toBe(6_000n);
+    },
+  );
 
   it("含折扣混付保留美分，现金不足的工资继续欠付", () => {
-    const result = calculateWorkRecordFinance(record({
-      mainServiceAmountCents: 101n, mainServiceCommissionBps: 5_000,
-      discountAmountsCents: [99n], cashServiceCents: 1n, cardServiceCents: 1n,
-    }));
+    const result = calculateWorkRecordFinance(
+      record({
+        mainServiceAmountCents: 101n,
+        mainServiceCommissionBps: 5_000,
+        discountAmountsCents: [99n],
+        cashServiceCents: 1n,
+        cardServiceCents: 1n,
+      }),
+    );
     expect(result.cashAllocatedServiceWageCents).toBe(50n);
     expect(result.cashAcquiredServiceWageCents).toBe(1n);
     expect(result.cashWageShortfallCents).toBe(49n);
@@ -258,10 +317,15 @@ describe("单条记工财务", () => {
   });
 
   it("补回折扣后的现金工资恰好半美分时向上舍入，非现金承接余额", () => {
-    const result = calculateWorkRecordFinance(record({
-      mainServiceAmountCents: 4n, mainServiceCommissionBps: 5_000,
-      discountAmountsCents: [1n], cashServiceCents: 2n, cardServiceCents: 1n,
-    }));
+    const result = calculateWorkRecordFinance(
+      record({
+        mainServiceAmountCents: 4n,
+        mainServiceCommissionBps: 5_000,
+        discountAmountsCents: [1n],
+        cashServiceCents: 2n,
+        cardServiceCents: 1n,
+      }),
+    );
     expect(result.totalLargeFeeWageCents).toBe(2n);
     expect(result.cashAllocatedServiceWageCents).toBe(2n);
     expect(calculatePersonalClosingPaymentDividends([result]).cardLargeFeeDividendCents).toBe(0n);
@@ -313,19 +377,15 @@ describe("单条记工财务", () => {
   });
 
   it("允许实收与折后金额不匹配但给出标记", () => {
-    const result = calculateWorkRecordFinance(
-      record({ cashServiceCents: 9_000n }),
-    );
+    const result = calculateWorkRecordFinance(record({ cashServiceCents: 9_000n }));
     expect(result.paymentDifferenceCents).toBe(-1_000n);
     expect(result.hasPaymentMismatch).toBe(true);
   });
 
   it("拒绝折扣超过大费基数", () => {
-    expect(() =>
-      calculateWorkRecordFinance(
-        record({ discountAmountsCents: [10_001n] }),
-      ),
-    ).toThrow(DomainError);
+    expect(() => calculateWorkRecordFinance(record({ discountAmountsCents: [10_001n] }))).toThrow(
+      DomainError,
+    );
   });
 
   it("免费服务仍计算工资，现金取得为零", () => {
@@ -375,14 +435,16 @@ describe("单条记工财务", () => {
 
 describe("日现金结算与工资余额", () => {
   it("个人小结现金大费由店里按折前提成发放，不受实收现金不足限制且不含现金小费", () => {
-    const finance = calculateWorkRecordFinance(record({
-      mainServiceAmountCents: 10_000n,
-      mainServiceCommissionBps: 6_000,
-      discountAmountsCents: [6_000n],
-      cashServiceCents: 4_000n,
-      cardServiceCents: 0n,
-      cashTipCents: 2_000n,
-    }));
+    const finance = calculateWorkRecordFinance(
+      record({
+        mainServiceAmountCents: 10_000n,
+        mainServiceCommissionBps: 6_000,
+        discountAmountsCents: [6_000n],
+        cashServiceCents: 4_000n,
+        cardServiceCents: 0n,
+        cashTipCents: 2_000n,
+      }),
+    );
     const dividends = calculatePersonalClosingPaymentDividends([finance]);
     expect(dividends.cashLargeFeeDividendCents).toBe(6_000n);
     expect(dividends.cashTipDividendCents).toBe(2_000n);
@@ -453,8 +515,7 @@ describe("日现金结算与工资余额", () => {
       cardLargeFeeDividendCents: 6_000n,
       cardTipDividendCents: 1_000n,
     });
-    expect(Object.values(dividends).reduce((sum, amount) => sum + amount, 0n))
-      .toBe(7_500n);
+    expect(Object.values(dividends).reduce((sum, amount) => sum + amount, 0n)).toBe(7_500n);
   });
 
   it("汇总多条记录", () => {
@@ -508,30 +569,45 @@ describe("日现金结算与工资余额", () => {
   });
 });
 
-
 describe("今日看板总收入", () => {
   it("只加回店长和全部经理收入，保留店铺已有礼物卡收支", () => {
     const storeIncomeCents = calculateStoreIncome({
-      discountedFeePerformanceCents: 40_000n, totalTipCents: 5_000n,
-      employeeIncomeCents: 25_000n, giftCardSalesAmountCents: 9_000n,
+      discountedFeePerformanceCents: 40_000n,
+      totalTipCents: 5_000n,
+      employeeIncomeCents: 25_000n,
+      giftCardSalesAmountCents: 9_000n,
       giftCardRedemptionCents: 3_000n,
     });
-    expect(calculateBoardTotalIncome({ storeIncomeCents, workers: [
-      { role: "OWNER", incomeCents: 5_000n },
-      { role: "MANAGER", incomeCents: 4_000n },
-      { role: "MANAGER", incomeCents: 6_000n },
-      { role: "EMPLOYEE", incomeCents: 10_000n },
-    ] })).toBe(41_000n);
+    expect(
+      calculateBoardTotalIncome({
+        storeIncomeCents,
+        workers: [
+          { role: "OWNER", incomeCents: 5_000n },
+          { role: "MANAGER", incomeCents: 4_000n },
+          { role: "MANAGER", incomeCents: 6_000n },
+          { role: "EMPLOYEE", incomeCents: 10_000n },
+        ],
+      }),
+    ).toBe(41_000n);
   });
   it("精确保留收入美分与超出安全整数的合计", () => {
-    expect(calculateBoardTotalIncome({ storeIncomeCents: 10001n, workers: [{ role: "OWNER", incomeCents: 2002n }, { role: "MANAGER", incomeCents: 3003n }] })).toBe(15006n);
-    expect(calculateBoardTotalIncome({ storeIncomeCents: 9007199254740993n, workers: [], })).toBe(9007199254740993n);
+    expect(
+      calculateBoardTotalIncome({
+        storeIncomeCents: 10001n,
+        workers: [
+          { role: "OWNER", incomeCents: 2002n },
+          { role: "MANAGER", incomeCents: 3003n },
+        ],
+      }),
+    ).toBe(15006n);
+    expect(calculateBoardTotalIncome({ storeIncomeCents: 9007199254740993n, workers: [] })).toBe(
+      9007199254740993n,
+    );
   });
   it("没有参与记工的店长或经理时保留负数店铺收入", () => {
     expect(calculateBoardTotalIncome({ storeIncomeCents: -1_000n, workers: [] })).toBe(-1_000n);
   });
 });
-
 
 describe("已日结平均营业额", () => {
   it("支持30天、29天和仅1天，四舍五入到美分", () => {
@@ -546,22 +622,66 @@ describe("已日结平均营业额", () => {
 });
 
 it("营业额计入卖卡实收，服务业绩独立保留", () => {
-  expect(calculateRevenue({ discountedFeePerformanceCents: 102000n, giftCardSalesAmountCents: 8000n, giftCardServiceCents: 0n })).toBe(110000n);
-  expect(calculateRevenue({ discountedFeePerformanceCents: 0n, giftCardSalesAmountCents: 8000n, giftCardServiceCents: 0n })).toBe(8000n);
-  expect(calculateRevenue({ discountedFeePerformanceCents: 102000n, giftCardSalesAmountCents: 0n, giftCardServiceCents: 0n })).toBe(102000n);
+  expect(
+    calculateRevenue({
+      discountedFeePerformanceCents: 102000n,
+      giftCardSalesAmountCents: 8000n,
+      giftCardServiceCents: 0n,
+    }),
+  ).toBe(110000n);
+  expect(
+    calculateRevenue({
+      discountedFeePerformanceCents: 0n,
+      giftCardSalesAmountCents: 8000n,
+      giftCardServiceCents: 0n,
+    }),
+  ).toBe(8000n);
+  expect(
+    calculateRevenue({
+      discountedFeePerformanceCents: 102000n,
+      giftCardSalesAmountCents: 0n,
+      giftCardServiceCents: 0n,
+    }),
+  ).toBe(102000n);
 });
 
 it("折价卖卡只计实收，跨日用卡不重复计入，混合付款只增加非礼卡服务金额", () => {
-  const sale = calculateRevenue({ discountedFeePerformanceCents: 0n, giftCardSalesAmountCents: 9500n, giftCardServiceCents: 0n });
-  const redemption = calculateRevenue({ discountedFeePerformanceCents: 10000n, giftCardSalesAmountCents: 0n, giftCardServiceCents: 10000n });
+  const sale = calculateRevenue({
+    discountedFeePerformanceCents: 0n,
+    giftCardSalesAmountCents: 9500n,
+    giftCardServiceCents: 0n,
+  });
+  const redemption = calculateRevenue({
+    discountedFeePerformanceCents: 10000n,
+    giftCardSalesAmountCents: 0n,
+    giftCardServiceCents: 10000n,
+  });
   expect(sale + redemption).toBe(9500n);
   expect(redemption).toBe(0n);
-  expect(calculateRevenue({ discountedFeePerformanceCents: 12000n, giftCardSalesAmountCents: 0n, giftCardServiceCents: 10000n })).toBe(2000n);
+  expect(
+    calculateRevenue({
+      discountedFeePerformanceCents: 12000n,
+      giftCardSalesAmountCents: 0n,
+      giftCardServiceCents: 10000n,
+    }),
+  ).toBe(2000n);
 });
 
 it("礼卡小费不减少营业额，流水与店铺收入各扣一次，服务业绩和工资完整保留", () => {
-  const service = calculateWorkRecordFinance(record({ cashServiceCents: 0n, giftCardServiceCents: 10000n, cashTipCents: 0n, giftCardTipCents: 2000n }));
-  const input = { ...service, giftCardSalesAmountCents: 0n, giftCardRedemptionCents: 12000n, employeeIncomeCents: service.employeeTotalIncomeCents };
+  const service = calculateWorkRecordFinance(
+    record({
+      cashServiceCents: 0n,
+      giftCardServiceCents: 10000n,
+      cashTipCents: 0n,
+      giftCardTipCents: 2000n,
+    }),
+  );
+  const input = {
+    ...service,
+    giftCardSalesAmountCents: 0n,
+    giftCardRedemptionCents: 12000n,
+    employeeIncomeCents: service.employeeTotalIncomeCents,
+  };
   expect(calculateRevenue(input)).toBe(0n);
   expect(calculateDailyTurnover(input)).toBe(-2000n);
   expect(calculateStoreIncome(input)).toBe(-8000n);
@@ -570,7 +690,11 @@ it("礼卡小费不减少营业额，流水与店铺收入各扣一次，服务�
 });
 
 it("礼卡实付超过折后业绩时保留负营业额，平均值支持正负混合及负半美分舍入", () => {
-  const revenue = calculateRevenue({ discountedFeePerformanceCents: 1000n, giftCardSalesAmountCents: 0n, giftCardServiceCents: 2001n });
+  const revenue = calculateRevenue({
+    discountedFeePerformanceCents: 1000n,
+    giftCardSalesAmountCents: 0n,
+    giftCardServiceCents: 2001n,
+  });
   expect(revenue).toBe(-1001n);
   expect(calculateAverageRevenue([revenue, 0n])).toBe(-501n);
   expect(calculateAverageRevenue([revenue, 2000n])).toBe(500n);
@@ -585,17 +709,27 @@ describe("两页总收入的礼物卡收支", () => {
     [0n, 9000n, -3000n],
   ])("卖卡 %s、用卡 %s 只计入一次", (sales, redemption, expected) => {
     const storeIncomeCents = calculateStoreIncome({
-      discountedFeePerformanceCents: 10000n, totalTipCents: 2000n,
-      employeeIncomeCents: 8000n, giftCardSalesAmountCents: sales,
+      discountedFeePerformanceCents: 10000n,
+      totalTipCents: 2000n,
+      employeeIncomeCents: 8000n,
+      giftCardSalesAmountCents: sales,
       giftCardRedemptionCents: redemption,
     });
-    const board = calculateBoardTotalIncome({ storeIncomeCents, workers: [
-      { role: "OWNER", incomeCents: 1200n }, { role: "MANAGER", incomeCents: 800n },
-    ] });
-    const finance = calculateStoreSettlement({ storeIncomeCents,
-      ownerWorkerIncomeCents: 1200n, managerWorkerIncomeCents: 800n,
-      giftCardSalesAmountCents: sales, giftCardRedemptionCents: redemption,
-      nonHighlightedCardAmountCents: 4000n, highlightedCardPaymentCount: 0,
+    const board = calculateBoardTotalIncome({
+      storeIncomeCents,
+      workers: [
+        { role: "OWNER", incomeCents: 1200n },
+        { role: "MANAGER", incomeCents: 800n },
+      ],
+    });
+    const finance = calculateStoreSettlement({
+      storeIncomeCents,
+      ownerWorkerIncomeCents: 1200n,
+      managerWorkerIncomeCents: 800n,
+      giftCardSalesAmountCents: sales,
+      giftCardRedemptionCents: redemption,
+      nonHighlightedCardAmountCents: 4000n,
+      highlightedCardPaymentCount: 0,
     });
     expect(board).toBe(expected);
     expect(finance.totalIncomeCents).toBe(expected - 100n);
@@ -603,27 +737,70 @@ describe("两页总收入的礼物卡收支", () => {
 });
 
 it("店铺收入复用扣核销流水，卖卡收入和礼卡服务金额均只计一次", () => {
-  const input = { discountedFeePerformanceCents: 102000n, giftCardSalesAmountCents: 8000n,
-    totalTipCents: 5000n, employeeIncomeCents: 60000n, giftCardServiceCents: 3000n, giftCardRedemptionCents: 3000n };
+  const input = {
+    discountedFeePerformanceCents: 102000n,
+    giftCardSalesAmountCents: 8000n,
+    totalTipCents: 5000n,
+    employeeIncomeCents: 60000n,
+    giftCardServiceCents: 3000n,
+    giftCardRedemptionCents: 3000n,
+  };
   expect(calculateRevenue(input)).toBe(107000n);
   expect(calculateStoreIncome(input)).toBe(52000n);
   expect(calculateStoreIncome({ ...input, giftCardSalesAmountCents: 0n })).toBe(44000n);
   expect(calculateStoreIncome({ ...input, giftCardRedemptionCents: 0n })).toBe(55000n);
 });
 
-
 describe("每日全部工资交接", () => {
   it("包含所有大费提成与非现金小费，不包含客人直接支付的现金小费，并保留美分", () => {
     const records = [
-      { totalLargeFeeWageCents: 6001n, cashAcquiredServiceWageCents: 2400n, cardTipCents: 2002n, giftCardTipCents: 303n, cashTipCents: 9000n },
-      { totalLargeFeeWageCents: 3000n, cashAcquiredServiceWageCents: 3000n, cardTipCents: 0n, giftCardTipCents: 0n, cashTipCents: 1000n },
-      { totalLargeFeeWageCents: 1000n, cashAcquiredServiceWageCents: 0n, cardTipCents: 0n, giftCardTipCents: 111n, cashTipCents: 0n },
+      {
+        totalLargeFeeWageCents: 6001n,
+        cashAcquiredServiceWageCents: 2400n,
+        cardTipCents: 2002n,
+        giftCardTipCents: 303n,
+        cashTipCents: 9000n,
+      },
+      {
+        totalLargeFeeWageCents: 3000n,
+        cashAcquiredServiceWageCents: 3000n,
+        cardTipCents: 0n,
+        giftCardTipCents: 0n,
+        cashTipCents: 1000n,
+      },
+      {
+        totalLargeFeeWageCents: 1000n,
+        cashAcquiredServiceWageCents: 0n,
+        cardTipCents: 0n,
+        giftCardTipCents: 111n,
+        cashTipCents: 0n,
+      },
     ];
-    expect(calculateDailyFullSettlement(records)).toEqual({ payoutCents: 12417n, additionalServiceWagePaidCents: 4601n, nonCashTipPaidCents: 2416n });
-    expect(calculateDailyFullSettlement([])).toEqual({ payoutCents: 0n, additionalServiceWagePaidCents: 0n, nonCashTipPaidCents: 0n });
+    expect(calculateDailyFullSettlement(records)).toEqual({
+      payoutCents: 12417n,
+      additionalServiceWagePaidCents: 4601n,
+      nonCashTipPaidCents: 2416n,
+    });
+    expect(calculateDailyFullSettlement([])).toEqual({
+      payoutCents: 0n,
+      additionalServiceWagePaidCents: 0n,
+      nonCashTipPaidCents: 0n,
+    });
   });
   it("现金工资不足时全部结清仍补足工资", () => {
-    expect(calculateDailyFullSettlement([{ totalLargeFeeWageCents: 6000n, cashAcquiredServiceWageCents: 1000n, cardTipCents: 0n, giftCardTipCents: 0n }]))
-      .toEqual({ payoutCents: 6000n, additionalServiceWagePaidCents: 5000n, nonCashTipPaidCents: 0n });
+    expect(
+      calculateDailyFullSettlement([
+        {
+          totalLargeFeeWageCents: 6000n,
+          cashAcquiredServiceWageCents: 1000n,
+          cardTipCents: 0n,
+          giftCardTipCents: 0n,
+        },
+      ]),
+    ).toEqual({
+      payoutCents: 6000n,
+      additionalServiceWagePaidCents: 5000n,
+      nonCashTipPaidCents: 0n,
+    });
   });
 });

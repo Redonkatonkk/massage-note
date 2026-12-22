@@ -1,9 +1,5 @@
 import { z } from "zod";
-import {
-  commissionBpsSchema,
-  uuidSchema,
-  versionSchema,
-} from "./common.js";
+import { commissionBpsSchema, uuidSchema, versionSchema } from "./common.js";
 
 export const setEmployeeDefaultCommissionSchema = z.object({
   version: versionSchema,
@@ -17,9 +13,5 @@ export const setEmployeeItemCommissionSchema = z.object({
   commissionBps: commissionBpsSchema.nullable(),
 });
 
-export type SetEmployeeDefaultCommissionInput = z.input<
-  typeof setEmployeeDefaultCommissionSchema
->;
-export type SetEmployeeItemCommissionInput = z.input<
-  typeof setEmployeeItemCommissionSchema
->;
+export type SetEmployeeDefaultCommissionInput = z.input<typeof setEmployeeDefaultCommissionSchema>;
+export type SetEmployeeItemCommissionInput = z.input<typeof setEmployeeItemCommissionSchema>;

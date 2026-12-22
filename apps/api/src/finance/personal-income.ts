@@ -9,8 +9,16 @@ export interface PersonalIncomePart {
 }
 
 /** `personalIncome` answers for one named member and has no meaning under a filter: a handoff split is neither service fee nor tip. */
-export function isPersonalIncomeQuery(membershipIds: readonly string[] | null, query: FinanceQuery) {
-  return membershipIds?.length === 1 && query.paymentMethod === "ALL" && query.amountType === "ALL" && query.highlightFilter === "ALL";
+export function isPersonalIncomeQuery(
+  membershipIds: readonly string[] | null,
+  query: FinanceQuery,
+) {
+  return (
+    membershipIds?.length === 1 &&
+    query.paymentMethod === "ALL" &&
+    query.amountType === "ALL" &&
+    query.highlightFilter === "ALL"
+  );
 }
 
 /**
@@ -31,7 +39,8 @@ export function personalIncome(parts: Iterable<PersonalIncomePart>) {
   }
   return {
     ...total,
-    days: [...days].map(([businessDate, totalIncomeCents]) => ({ businessDate, totalIncomeCents }))
+    days: [...days]
+      .map(([businessDate, totalIncomeCents]) => ({ businessDate, totalIncomeCents }))
       .sort((left, right) => (left.businessDate < right.businessDate ? 1 : -1)),
   };
 }

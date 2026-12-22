@@ -13,9 +13,12 @@ export const cashSettlementSettingsSelect = {
 
 export type CashSettlementSettings = Pick<Store, keyof typeof cashSettlementSettingsSelect>;
 
-export function cashSettlementSettingsChanged(before: CashSettlementSettings, after: CashSettlementSettings) {
+export function cashSettlementSettingsChanged(
+  before: CashSettlementSettings,
+  after: CashSettlementSettings,
+) {
   const fields = Object.keys(cashSettlementSettingsSelect) as Array<keyof CashSettlementSettings>;
-  return fields.some(field => before[field] !== after[field]);
+  return fields.some((field) => before[field] !== after[field]);
 }
 
 function settingsSnapshot(value: Prisma.JsonValue | null) {
@@ -23,7 +26,8 @@ function settingsSnapshot(value: Prisma.JsonValue | null) {
   const amount = value.cashResetAmountCents;
   const parsed = cashSettlementSettingsSchema.safeParse({
     ...value,
-    cashResetAmountCents: typeof amount === "string" && /^\d+$/.test(amount) ? Number(amount) : amount,
+    cashResetAmountCents:
+      typeof amount === "string" && /^\d+$/.test(amount) ? Number(amount) : amount,
   });
   if (!parsed.success) return;
   return {
@@ -39,14 +43,24 @@ export async function cashSettlementSettingsOn(
   businessDate: string,
   current: CashSettlementSettings & { timezone: string },
 ): Promise<CashSettlementSettings> {
-  if (businessDate >= businessDateFor({ startAt: new Date(), timezone: current.timezone })) return current;
+  if (businessDate >= businessDateFor({ startAt: new Date(), timezone: current.timezone }))
+    return current;
 
   const audits = await client.auditLog.findMany({
     where: {
-      storeId, entityId: storeId, entityType: "store", source: { not: "data_import_history" },
+      storeId,
+      entityId: storeId,
+      entityType: "store",
+      source: { not: "data_import_history" },
       action: { in: ["store.settings_updated", "store.data_imported"] },
     },
-    select: { action: true, createdAt: true, businessDate: true, beforeJson: true, afterJson: true },
+    select: {
+      action: true,
+      createdAt: true,
+      businessDate: true,
+      beforeJson: true,
+      afterJson: true,
+    },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   return cashSettlementSettingsFromAudit(audits, businessDate, current);
@@ -60,20 +74,29 @@ interface CashSettingsAudit {
   afterJson: Prisma.JsonValue;
 }
 
-export function cashSettlementSettingsFromAudit(audits: CashSettingsAudit[], businessDate: string,
-  current: CashSettlementSettings & { timezone: string }): CashSettlementSettings {
+export function cashSettlementSettingsFromAudit(
+  audits: CashSettingsAudit[],
+  businessDate: string,
+  current: CashSettlementSettings & { timezone: string },
+): CashSettlementSettings {
   let earliest: { date: string; version: number; settings: CashSettlementSettings } | undefined;
   for (const audit of audits) {
     // An import replaces the target's business data and its settings baseline.
     if (audit.action === "store.data_imported") break;
     const before = settingsSnapshot(audit.beforeJson);
     const after = settingsSnapshot(audit.afterJson);
-    if (!before || !after || !cashSettlementSettingsChanged(before.settings, after.settings)) continue;
-    const date = audit.businessDate ? dateOnly(new Date(audit.businessDate))
+    if (!before || !after || !cashSettlementSettingsChanged(before.settings, after.settings))
+      continue;
+    const date = audit.businessDate
+      ? dateOnly(new Date(audit.businessDate))
       : businessDateFor({ startAt: audit.createdAt, timezone: after.timezone ?? current.timezone });
     if (date <= businessDate) continue;
     const version = after.version ?? 0;
-    if (!earliest || date < earliest.date || (date === earliest.date && version <= earliest.version)) {
+    if (
+      !earliest ||
+      date < earliest.date ||
+      (date === earliest.date && version <= earliest.version)
+    ) {
       earliest = { date, version, settings: before.settings };
     }
   }

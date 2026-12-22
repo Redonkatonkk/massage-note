@@ -4,14 +4,12 @@ export function isBlockingClosingWarning(warning: ClosingWarning): boolean {
   return warning.blocking ?? warning.code !== "MANUAL_PRICE";
 }
 
-export function hasBlockingClosingWarnings(
-  warnings: ClosingWarning[],
-): boolean {
+export function hasBlockingClosingWarnings(warnings: ClosingWarning[]): boolean {
   return warnings.some(isBlockingClosingWarning);
 }
 
 export function hasUnsettledClosingCash(warnings: ClosingWarning[]): boolean {
-  return warnings.some(warning => warning.code === "CASH_UNSETTLED");
+  return warnings.some((warning) => warning.code === "CASH_UNSETTLED");
 }
 
 export type HomeClosingAction = "CANCEL" | "CLOSE" | "REVIEW" | "CONFIRM_CASH";

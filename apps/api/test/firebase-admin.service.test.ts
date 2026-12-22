@@ -1,9 +1,22 @@
-import { NotFoundException, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
+import {
+  NotFoundException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FirebaseAdminService } from "../src/auth/firebase-admin.service.js";
 
-const firebase = vi.hoisted(() => ({ verifyIdToken: vi.fn(), createSessionCookie: vi.fn(), verifySessionCookie: vi.fn() }));
-vi.mock("firebase-admin/app", () => ({ applicationDefault: vi.fn(), cert: vi.fn(), getApps: () => [{}], initializeApp: vi.fn() }));
+const firebase = vi.hoisted(() => ({
+  verifyIdToken: vi.fn(),
+  createSessionCookie: vi.fn(),
+  verifySessionCookie: vi.fn(),
+}));
+vi.mock("firebase-admin/app", () => ({
+  applicationDefault: vi.fn(),
+  cert: vi.fn(),
+  getApps: () => [{}],
+  initializeApp: vi.fn(),
+}));
 vi.mock("firebase-admin/auth", () => ({ getAuth: () => firebase }));
 
 const originalNodeEnv = process.env.NODE_ENV;
@@ -39,17 +52,15 @@ describe("本地开发登录", () => {
   it("拒绝被篡改的本地会话", async () => {
     const service = new FirebaseAdminService();
     const created = service.createDevelopmentSession("+14701234567");
-    await expect(
-      service.verifySession(`${created.cookie.slice(0, -1)}x`),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(service.verifySession(`${created.cookie.slice(0, -1)}x`)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
   });
 
   it("生产环境始终禁用本地登录", () => {
     process.env.NODE_ENV = "production";
     const service = new FirebaseAdminService();
-    expect(() => service.createDevelopmentSession("+14701234567")).toThrow(
-      NotFoundException,
-    );
+    expect(() => service.createDevelopmentSession("+14701234567")).toThrow(NotFoundException);
   });
 });
 
@@ -64,25 +75,44 @@ describe("Firebase 会话", () => {
   });
 
   it("用 ID 令牌换取会话", async () => {
-    await expect(service.createSession("token")).resolves.toMatchObject({ cookie: "session", decodedToken: { uid: "user-1" } });
+    await expect(service.createSession("token")).resolves.toMatchObject({
+      cookie: "session",
+      decodedToken: { uid: "user-1" },
+    });
   });
 
   // iOS App 静默续期时收到 401 会退出登录，所以只有凭证本身被拒绝才能回答 401。
-  it.each(["app/network-error", "app/invalid-credential", "auth/internal-error"])("Firebase 故障（%s）回答 503，不当作登录失效", async (code) => {
-    const unavailable = { status: 503, response: { code: "AUTH_UNAVAILABLE" } };
-    firebase.verifyIdToken.mockRejectedValueOnce(failure(code));
-    await expect(service.createSession("token")).rejects.toMatchObject(unavailable);
-    firebase.createSessionCookie.mockRejectedValueOnce(failure(code));
-    await expect(service.createSession("token")).rejects.toMatchObject(unavailable);
-    firebase.verifySessionCookie.mockRejectedValueOnce(failure(code));
-    await expect(service.verifySession("session")).rejects.toBeInstanceOf(ServiceUnavailableException);
-  });
-
-  it.each(["auth/id-token-expired", "auth/id-token-revoked", "auth/invalid-id-token", "auth/user-disabled", "auth/argument-error"])(
-    "凭证被拒绝（%s）回答 401", async (code) => {
+  it.each(["app/network-error", "app/invalid-credential", "auth/internal-error"])(
+    "Firebase 故障（%s）回答 503，不当作登录失效",
+    async (code) => {
+      const unavailable = { status: 503, response: { code: "AUTH_UNAVAILABLE" } };
       firebase.verifyIdToken.mockRejectedValueOnce(failure(code));
-      await expect(service.createSession("token")).rejects.toMatchObject({ status: 401, response: { code: "INVALID_FIREBASE_TOKEN" } });
+      await expect(service.createSession("token")).rejects.toMatchObject(unavailable);
+      firebase.createSessionCookie.mockRejectedValueOnce(failure(code));
+      await expect(service.createSession("token")).rejects.toMatchObject(unavailable);
       firebase.verifySessionCookie.mockRejectedValueOnce(failure(code));
-      await expect(service.verifySession("session")).rejects.toMatchObject({ status: 401, response: { code: "INVALID_SESSION" } });
+      await expect(service.verifySession("session")).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+    },
+  );
+
+  it.each([
+    "auth/id-token-expired",
+    "auth/id-token-revoked",
+    "auth/invalid-id-token",
+    "auth/user-disabled",
+    "auth/argument-error",
+  ])("凭证被拒绝（%s）回答 401", async (code) => {
+    firebase.verifyIdToken.mockRejectedValueOnce(failure(code));
+    await expect(service.createSession("token")).rejects.toMatchObject({
+      status: 401,
+      response: { code: "INVALID_FIREBASE_TOKEN" },
     });
+    firebase.verifySessionCookie.mockRejectedValueOnce(failure(code));
+    await expect(service.verifySession("session")).rejects.toMatchObject({
+      status: 401,
+      response: { code: "INVALID_SESSION" },
+    });
+  });
 });

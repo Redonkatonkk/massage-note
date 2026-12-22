@@ -23,7 +23,11 @@ interface TemporalZonedDateTime extends ZonedParts {
 }
 
 interface TemporalApi {
-  Instant: { fromEpochMilliseconds(epochMilliseconds: number): { toZonedDateTimeISO(timeZone: string): TemporalZonedDateTime } };
+  Instant: {
+    fromEpochMilliseconds(epochMilliseconds: number): {
+      toZonedDateTimeISO(timeZone: string): TemporalZonedDateTime;
+    };
+  };
 }
 
 const temporal = (globalThis as { Temporal?: TemporalApi }).Temporal;
@@ -37,7 +41,14 @@ function formatter(timezone: string) {
   if (!cached) {
     // Throws RangeError for an unknown zone; nothing is cached then.
     cached = new Intl.DateTimeFormat("en-US", {
-      timeZone: timezone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+      timeZone: timezone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
     });
     if (formatters.size >= 64) formatters.clear();
     formatters.set(timezone, cached);
@@ -51,11 +62,27 @@ export function intlZonedParts(epochMilliseconds: number, timezone: string): Zon
   for (const part of formatter(timezone).formatToParts(epochMilliseconds)) {
     if (part.type !== "literal") parts[part.type] = Number(part.value);
   }
-  return { year: parts.year ?? 0, month: parts.month ?? 0, day: parts.day ?? 0, hour: parts.hour ?? 0, minute: parts.minute ?? 0, second: parts.second ?? 0 };
+  return {
+    year: parts.year ?? 0,
+    month: parts.month ?? 0,
+    day: parts.day ?? 0,
+    hour: parts.hour ?? 0,
+    minute: parts.minute ?? 0,
+    second: parts.second ?? 0,
+  };
 }
 
-function temporalZoned(epochMilliseconds: number, timezone: string, api: TemporalApi | undefined = temporal): TemporalZonedDateTime | undefined {
-  if (!api || !zoneName.test(timezone) || !(epochMilliseconds >= temporalFrom && epochMilliseconds <= temporalUntil)) return undefined;
+function temporalZoned(
+  epochMilliseconds: number,
+  timezone: string,
+  api: TemporalApi | undefined = temporal,
+): TemporalZonedDateTime | undefined {
+  if (
+    !api ||
+    !zoneName.test(timezone) ||
+    !(epochMilliseconds >= temporalFrom && epochMilliseconds <= temporalUntil)
+  )
+    return undefined;
   try {
     return api.Instant.fromEpochMilliseconds(epochMilliseconds).toZonedDateTimeISO(timezone);
   } catch {
@@ -65,14 +92,29 @@ function temporalZoned(epochMilliseconds: number, timezone: string, api: Tempora
 }
 
 /** The Temporal path alone, or undefined where it does not apply. Exported for the parity test. */
-export function temporalZonedParts(epochMilliseconds: number, timezone: string, api?: TemporalApi): ZonedParts | undefined {
+export function temporalZonedParts(
+  epochMilliseconds: number,
+  timezone: string,
+  api?: TemporalApi,
+): ZonedParts | undefined {
   const zoned = temporalZoned(epochMilliseconds, timezone, api);
-  return zoned && { year: zoned.year, month: zoned.month, day: zoned.day, hour: zoned.hour, minute: zoned.minute, second: zoned.second };
+  return (
+    zoned && {
+      year: zoned.year,
+      month: zoned.month,
+      day: zoned.day,
+      hour: zoned.hour,
+      minute: zoned.minute,
+      second: zoned.second,
+    }
+  );
 }
 
 /** Local date and time fields of `epochMilliseconds` in `timezone`. Throws RangeError for an unknown time zone. */
 export function zonedParts(epochMilliseconds: number, timezone: string): ZonedParts {
-  return temporalZonedParts(epochMilliseconds, timezone) ?? intlZonedParts(epochMilliseconds, timezone);
+  return (
+    temporalZonedParts(epochMilliseconds, timezone) ?? intlZonedParts(epochMilliseconds, timezone)
+  );
 }
 
 /**
@@ -83,7 +125,10 @@ export function zoneOffsetMinutes(epochMilliseconds: number, timezone: string): 
   const zoned = temporalZoned(epochMilliseconds, timezone);
   const wall = zoned
     ? Math.floor((epochMilliseconds + zoned.offsetNanoseconds / 1_000_000) / 1000) * 1000
-    : (({ year, month, day, hour, minute, second }) => Date.UTC(year, month - 1, day, hour, minute, second))(intlZonedParts(epochMilliseconds, timezone));
+    : (({ year, month, day, hour, minute, second }) =>
+        Date.UTC(year, month - 1, day, hour, minute, second))(
+        intlZonedParts(epochMilliseconds, timezone),
+      );
   return Math.round((wall - epochMilliseconds) / 60_000);
 }
 

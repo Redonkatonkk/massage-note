@@ -41,13 +41,15 @@ describe("Firebase 身份同步", () => {
     const runTransaction = vi
       .fn()
       .mockRejectedValueOnce(uniqueConflict())
-      .mockImplementationOnce(
-        (callback: (client: typeof transaction) => Promise<User>) =>
-          callback(transaction),
+      .mockImplementationOnce((callback: (client: typeof transaction) => Promise<User>) =>
+        callback(transaction),
       );
-    const service = new AuthIdentityService({
-      $transaction: runTransaction,
-    } as unknown as PrismaService, { hash: vi.fn(), verify: vi.fn() } as never);
+    const service = new AuthIdentityService(
+      {
+        $transaction: runTransaction,
+      } as unknown as PrismaService,
+      { hash: vi.fn(), verify: vi.fn() } as never,
+    );
 
     await expect(service.syncFromFirebase(token)).resolves.toEqual(activeUser);
     expect(runTransaction).toHaveBeenCalledTimes(2);
@@ -57,9 +59,12 @@ describe("Firebase 身份同步", () => {
   it("连续三次唯一约束失败后保留原始数据库错误", async () => {
     const error = uniqueConflict();
     const runTransaction = vi.fn().mockRejectedValue(error);
-    const service = new AuthIdentityService({
-      $transaction: runTransaction,
-    } as unknown as PrismaService, { hash: vi.fn(), verify: vi.fn() } as never);
+    const service = new AuthIdentityService(
+      {
+        $transaction: runTransaction,
+      } as unknown as PrismaService,
+      { hash: vi.fn(), verify: vi.fn() } as never,
+    );
 
     await expect(service.syncFromFirebase(token)).rejects.toBe(error);
     expect(runTransaction).toHaveBeenCalledTimes(3);

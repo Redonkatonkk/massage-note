@@ -20,8 +20,6 @@ describe("打卡与今日表格契约", () => {
   it("营业日和排序列表必须有效", () => {
     expect(boardDateSchema.safeParse("2026-08-04").success).toBe(true);
     expect(boardDateSchema.safeParse("08/04/2026").success).toBe(false);
-    expect(reorderBoardSchema.safeParse({ version: 1, rowIds: [] }).success).toBe(
-      false,
-    );
+    expect(reorderBoardSchema.safeParse({ version: 1, rowIds: [] }).success).toBe(false);
   });
 });

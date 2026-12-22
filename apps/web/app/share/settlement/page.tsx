@@ -10,5 +10,15 @@ export const metadata: Metadata = {
 };
 
 export default function SettlementSharePage() {
-  return <Suspense fallback={<main className="settlement-share"><p role="status">正在读取结算单…</p></main>}><SharedSettlement /></Suspense>;
+  return (
+    <Suspense
+      fallback={
+        <main className="settlement-share">
+          <p role="status">正在读取结算单…</p>
+        </main>
+      }
+    >
+      <SharedSettlement />
+    </Suspense>
+  );
 }

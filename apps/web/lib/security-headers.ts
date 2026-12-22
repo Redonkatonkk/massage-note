@@ -1,5 +1,13 @@
 export function webSecurityHeaders(apiOrigin: string, production: boolean): Record<string, string> {
-  const connectSources = ["'self'", apiOrigin, "https://identitytoolkit.googleapis.com", "https://securetoken.googleapis.com", "https://www.googleapis.com"].filter(Boolean).join(" ");
+  const connectSources = [
+    "'self'",
+    apiOrigin,
+    "https://identitytoolkit.googleapis.com",
+    "https://securetoken.googleapis.com",
+    "https://www.googleapis.com",
+  ]
+    .filter(Boolean)
+    .join(" ");
   return {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",

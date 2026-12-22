@@ -1,0 +1,41 @@
+# Dependencies, build output and local-only folders
+node_modules
+.pnpm-store
+.next
+.next-demo
+.next-cloudflare
+.wrangler
+dist
+out
+coverage
+artifacts
+.local-ai
+.claude
+.taste-skill
+pnpm-lock.yaml
+
+# Generated code and data snapshots
+packages/database/src/generated
+apps/cloudflare/dist-build-*
+apps/cloudflare/src/startup-warmup-data.json
+# Byte-compared with its generator in apps/cloudflare/tests/store-data-registry.test.ts
+apps/cloudflare/src/store-data-registry.mts
+apps/cloudflare/wrangler.production.jsonc
+apps/cloudflare/wrangler.dry-run.jsonc
+apps/cloudflare/tests/fixtures/store-data-nas-backup.json
+apps/web/demo/responses.json
+apps/web/next-env.d.ts
+apps/web/public/licenses
+
+# Published migrations are immutable
+packages/database/prisma/migrations
+apps/cloudflare/migrations
+
+# The iOS app is formatted by SwiftFormat (apps/ios/scripts/format.sh)
+apps/ios
+
+# Design mockups are kept as shot
+docs/engineering/ios
+
+# Markdown keeps hand-aligned bilingual tables
+*.md

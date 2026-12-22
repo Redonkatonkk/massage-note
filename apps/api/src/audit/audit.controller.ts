@@ -19,7 +19,11 @@ export class AuditController {
     @Headers("idempotency-key") key: string | undefined,
   ) {
     parseRequest(idempotencyKeySchema, key);
-    return this.audit.undo(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, auditLogId));
+    return this.audit.undo(
+      user,
+      parseRequest(uuidSchema, storeId),
+      parseRequest(uuidSchema, auditLogId),
+    );
   }
 
   @Get()

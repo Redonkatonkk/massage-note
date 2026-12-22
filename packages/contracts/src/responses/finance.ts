@@ -1,7 +1,10 @@
 import type { StoreRole, StoreMember } from "./stores.js";
 import type { ServiceSnapshot, WorkRecord } from "./records.js";
 import type { compactFinanceGiftCardSaleFields, compactFinanceRecordFields } from "../finance.js";
-import type { EmployeeSettlementAmountType, EmployeeSettlementPaymentScope } from "../employee-settlement.js";
+import type {
+  EmployeeSettlementAmountType,
+  EmployeeSettlementPaymentScope,
+} from "../employee-settlement.js";
 
 export interface FinanceTotals {
   itemCount: number;
@@ -83,7 +86,14 @@ export interface FinanceSummaryResponse {
       hasDifferentItemCommission: boolean;
     }
   >;
-  days: Array<FinanceTotals & { businessDate: string; dailyTurnoverCents: number; recentClosedRevenue: { averageCents: number; dayCount: number } | null; totalIncomeCents: number }>;
+  days: Array<
+    FinanceTotals & {
+      businessDate: string;
+      dailyTurnoverCents: number;
+      recentClosedRevenue: { averageCents: number; dayCount: number } | null;
+      totalIncomeCents: number;
+    }
+  >;
   balances: EmployeeBalance[];
   /**
    * Confirmed records only, plus the net of handoff splits, as the personal closing counts them. Present when the query
@@ -100,13 +110,15 @@ export interface FinanceSummaryResponse {
 
 export interface FinanceDetailsResponse {
   filters: FinanceSummaryResponse["filters"];
-  records: Array<WorkRecord & {
-    employee: { id: string; displayName: string; role: StoreRole };
-    selectedLargeFeeWageCents: number;
-    selectedTipCents: number;
-    selectedEmployeeIncomeCents: number;
-    hasCashAndNonCashPayment: boolean;
-  }>;
+  records: Array<
+    WorkRecord & {
+      employee: { id: string; displayName: string; role: StoreRole };
+      selectedLargeFeeWageCents: number;
+      selectedTipCents: number;
+      selectedEmployeeIncomeCents: number;
+      hasCashAndNonCashPayment: boolean;
+    }
+  >;
   giftCardSales: Array<{
     isOnline?: boolean;
     id: string;
@@ -124,10 +136,20 @@ export interface FinanceDetailsResponse {
 /** `view=compact`: the same records and sales in the same order, with only the fields the details dialog shows. */
 export interface FinanceCompactDetailsResponse {
   filters: FinanceDetailsResponse["filters"];
-  records: Array<Pick<FinanceDetailsResponse["records"][number], (typeof compactFinanceRecordFields)[number] | "employee"> & {
-    serviceSnapshot: Pick<ServiceSnapshot, "shortName"> | null;
-  }>;
-  giftCardSales: Array<Pick<FinanceDetailsResponse["giftCardSales"][number], (typeof compactFinanceGiftCardSaleFields)[number] | "operator">>;
+  records: Array<
+    Pick<
+      FinanceDetailsResponse["records"][number],
+      (typeof compactFinanceRecordFields)[number] | "employee"
+    > & {
+      serviceSnapshot: Pick<ServiceSnapshot, "shortName"> | null;
+    }
+  >;
+  giftCardSales: Array<
+    Pick<
+      FinanceDetailsResponse["giftCardSales"][number],
+      (typeof compactFinanceGiftCardSaleFields)[number] | "operator"
+    >
+  >;
 }
 
 export interface PayrollSettlement {
@@ -143,7 +165,11 @@ export interface PayrollSettlement {
   totalPaidCents: number;
   paymentMethod: "CASH" | "CARD" | "CHECK" | "ZELLE" | "OTHER";
   paymentScope: EmployeeSettlementPaymentScope | null;
-  confirmation?: { payoutChannel: "CASH" | "CHECK" | null; dailyCashOnly: boolean; fromCashHandoff?: boolean } | null;
+  confirmation?: {
+    payoutChannel: "CASH" | "CHECK" | null;
+    dailyCashOnly: boolean;
+    fromCashHandoff?: boolean;
+  } | null;
   amountType?: EmployeeSettlementAmountType;
   note: string;
   createdBy: string;

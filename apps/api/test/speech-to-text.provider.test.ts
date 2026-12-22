@@ -52,7 +52,10 @@ it("uses gpt-transcribe with the selected language as a hint and sends MP4 multi
   vi.stubEnv("MINIMAX_API_KEY", "mini-key");
   const fetch = vi.fn().mockResolvedValue(Response.json({ text: "  给 Amy 记工。 " }));
   vi.stubGlobal("fetch", fetch);
-  await expect(new SpeechToTextProvider().transcribe(audio(10), "en-US")).resolves.toEqual({ text: "给 Amy 记工。", durationSeconds: 10 });
+  await expect(new SpeechToTextProvider().transcribe(audio(10), "en-US")).resolves.toEqual({
+    text: "给 Amy 记工。",
+    durationSeconds: 10,
+  });
   const [url, request] = fetch.mock.calls[0]!;
   expect(url).toBe("https://api.openai.com/v1/audio/transcriptions");
   expect(request.headers).toEqual({ Authorization: "Bearer test-key" });
@@ -66,7 +69,9 @@ it("rejects a long recording before uploading", async () => {
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
   expect(recordingDuration(audio(61))).toBe(61);
-  await expect(new SpeechToTextProvider().transcribe(audio(61))).rejects.toMatchObject({ response: { code: "AUDIO_TOO_LARGE" } });
+  await expect(new SpeechToTextProvider().transcribe(audio(61))).rejects.toMatchObject({
+    response: { code: "AUDIO_TOO_LARGE" },
+  });
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -84,10 +89,13 @@ it("reads the sample clock of fragmented browser recordings", () => {
   runs.writeUInt32BE(500, 4);
   const file = Buffer.concat([
     box("ftyp", Buffer.from("isom")),
-    box("moov", Buffer.concat([
-      box("trak", Buffer.concat([box("tkhd", track), box("mdia", box("mdhd", media))])),
-      box("mvex", box("trex", defaults)),
-    ])),
+    box(
+      "moov",
+      Buffer.concat([
+        box("trak", Buffer.concat([box("tkhd", track), box("mdia", box("mdhd", media))])),
+        box("mvex", box("trex", defaults)),
+      ]),
+    ),
     box("moof", box("traf", Buffer.concat([box("tfhd", header), box("trun", runs)]))),
   ]);
   expect(recordingDuration(file)).toBe(10);
@@ -101,33 +109,54 @@ it("uses a dedicated OpenAI voice key when the text gateway is separate", async 
   const fetch = vi.fn().mockResolvedValue(Response.json({ text: "Hello" }));
   vi.stubGlobal("fetch", fetch);
   await new SpeechToTextProvider().transcribe(audio(10));
-  expect(fetch).toHaveBeenCalledWith("https://api.openai.com/v1/audio/transcriptions", expect.objectContaining({
-    headers: { Authorization: "Bearer voice-key" },
-  }));
+  expect(fetch).toHaveBeenCalledWith(
+    "https://api.openai.com/v1/audio/transcriptions",
+    expect.objectContaining({
+      headers: { Authorization: "Bearer voice-key" },
+    }),
+  );
 });
 
 it.each([
-  { provider: undefined, base: undefined, voiceKey: undefined, endpoint: "https://api.minimax.cn/v1/speech_to_text" },
-  { provider: "minimax", base: "https://api.minimaxi.com/v1/", voiceKey: "voice-key", endpoint: "https://api.minimaxi.com/v1/speech_to_text" },
-])("uses MiniMax ASR with the existing key ($endpoint)", async ({ provider, base, voiceKey, endpoint }) => {
-  vi.stubEnv("OPENAI_API_KEY", "gateway-key");
-  vi.stubEnv("OPENAI_TRANSCRIPTION_API_KEY", voiceKey);
-  vi.stubEnv("AI_TRANSCRIPTION_PROVIDER", provider);
-  vi.stubEnv("MINIMAX_API_BASE_URL", base);
-  vi.stubEnv("MINIMAX_API_KEY", "mini-key");
-  const fetch = vi.fn().mockResolvedValue(Response.json({ text: "  给 Amy 记工。 ", duration: 9.9 }));
-  vi.stubGlobal("fetch", fetch);
-  const recording = audio(10);
-  await expect(new SpeechToTextProvider().transcribe(recording, "en-US")).resolves.toEqual({ text: "给 Amy 记工。", durationSeconds: 10 });
-  const [url, request] = fetch.mock.calls[0]!;
-  expect(url).toBe(endpoint);
-  expect(request.headers).toEqual({ Authorization: "Bearer mini-key" });
-  expect(request.body.get("model")).toBe("asr-1.0");
-  expect(request.body.get("response_format")).toBe("json");
-  const file = request.body.get("file") as File;
-  expect(file).toMatchObject({ name: "recording.m4a", type: "audio/mp4" });
-  expect(Buffer.from(await file.arrayBuffer())).toEqual(recording);
-});
+  {
+    provider: undefined,
+    base: undefined,
+    voiceKey: undefined,
+    endpoint: "https://api.minimax.cn/v1/speech_to_text",
+  },
+  {
+    provider: "minimax",
+    base: "https://api.minimaxi.com/v1/",
+    voiceKey: "voice-key",
+    endpoint: "https://api.minimaxi.com/v1/speech_to_text",
+  },
+])(
+  "uses MiniMax ASR with the existing key ($endpoint)",
+  async ({ provider, base, voiceKey, endpoint }) => {
+    vi.stubEnv("OPENAI_API_KEY", "gateway-key");
+    vi.stubEnv("OPENAI_TRANSCRIPTION_API_KEY", voiceKey);
+    vi.stubEnv("AI_TRANSCRIPTION_PROVIDER", provider);
+    vi.stubEnv("MINIMAX_API_BASE_URL", base);
+    vi.stubEnv("MINIMAX_API_KEY", "mini-key");
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(Response.json({ text: "  给 Amy 记工。 ", duration: 9.9 }));
+    vi.stubGlobal("fetch", fetch);
+    const recording = audio(10);
+    await expect(new SpeechToTextProvider().transcribe(recording, "en-US")).resolves.toEqual({
+      text: "给 Amy 记工。",
+      durationSeconds: 10,
+    });
+    const [url, request] = fetch.mock.calls[0]!;
+    expect(url).toBe(endpoint);
+    expect(request.headers).toEqual({ Authorization: "Bearer mini-key" });
+    expect(request.body.get("model")).toBe("asr-1.0");
+    expect(request.body.get("response_format")).toBe("json");
+    const file = request.body.get("file") as File;
+    expect(file).toMatchObject({ name: "recording.m4a", type: "audio/mp4" });
+    expect(Buffer.from(await file.arrayBuffer())).toEqual(recording);
+  },
+);
 
 it.each([
   { payload: { base_resp: { status_code: 1004 } }, status: 200, code: "STT_PROVIDER_UNAVAILABLE" },
@@ -136,7 +165,9 @@ it.each([
 ])("reports MiniMax ASR failures as $code", async ({ payload, status, code }) => {
   vi.stubEnv("MINIMAX_API_KEY", "mini-key");
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(payload, { status })));
-  await expect(new SpeechToTextProvider().transcribe(audio(10))).rejects.toMatchObject({ response: { code } });
+  await expect(new SpeechToTextProvider().transcribe(audio(10))).rejects.toMatchObject({
+    response: { code },
+  });
 });
 
 it("forwards a short WAV segment to MiniMax with cancellation and keeps the legacy MP4 requirement", async () => {
@@ -145,13 +176,18 @@ it("forwards a short WAV segment to MiniMax with cancellation and keeps the lega
   vi.stubGlobal("fetch", fetch);
   const controller = new AbortController();
   const audio = wave(740);
-  await expect(new SpeechToTextProvider().transcribe(audio, "zh-CN", controller)).resolves.toEqual({ text: "现金六十。", durationSeconds: 0.74 });
+  await expect(new SpeechToTextProvider().transcribe(audio, "zh-CN", controller)).resolves.toEqual({
+    text: "现金六十。",
+    durationSeconds: 0.74,
+  });
   const [, options] = fetch.mock.calls[0]!;
   expect(options.body.get("file")).toMatchObject({ type: "audio/wav", name: "recording.wav" });
   expect(options.body.get("model")).toBe("asr-1.0");
   controller.abort();
   expect(options.signal.aborted).toBe(true);
-  await expect(new SpeechToTextProvider().transcribe(audio)).rejects.toMatchObject({ response: { code: "AUDIO_TYPE_UNSUPPORTED" } });
+  await expect(new SpeechToTextProvider().transcribe(audio)).rejects.toMatchObject({
+    response: { code: "AUDIO_TYPE_UNSUPPORTED" },
+  });
 });
 
 it.each([
@@ -162,6 +198,8 @@ it.each([
   vi.stubEnv("MINIMAX_API_KEY", "mini-key");
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
-  await expect(new SpeechToTextProvider().transcribe(input, "zh-CN", new AbortController())).rejects.toMatchObject({ response: { code } });
+  await expect(
+    new SpeechToTextProvider().transcribe(input, "zh-CN", new AbortController()),
+  ).rejects.toMatchObject({ response: { code } });
   expect(fetch).not.toHaveBeenCalled();
 });

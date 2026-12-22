@@ -2,7 +2,11 @@ import type { StoreMember } from "./stores.js";
 import type { WorkRecord, GiftCardSale } from "./records.js";
 import type { RankingExplanation } from "../board.js";
 
-export interface CustomerTypeCounts { newCount: number; returningCount: number; unmarkedCount: number }
+export interface CustomerTypeCounts {
+  newCount: number;
+  returningCount: number;
+  unmarkedCount: number;
+}
 
 export interface BoardStatistics {
   recordCount: number;
@@ -72,13 +76,21 @@ export interface CashBalanceWorkDay {
 export type CashBalancePriorPeriodPayout = Pick<
   CashBalanceWorkDay,
   "membershipId" | "name" | "businessDate" | "paidCents"
-> & Required<Pick<CashBalanceWorkDay, "paymentDates">>;
+> &
+  Required<Pick<CashBalanceWorkDay, "paymentDates">>;
 
 export type CashBalanceWorkRecord = Pick<
   WorkRecord,
-  "id" | "startAt" | "endAt" | "storeTimezoneSnapshot" | "totalLargeFeeWageCents"
-  | "discountedFeePerformanceCents" | "actualServiceCollectedCents"
-  | "cashTipCents" | "cardTipCents" | "giftCardTipCents"
+  | "id"
+  | "startAt"
+  | "endAt"
+  | "storeTimezoneSnapshot"
+  | "totalLargeFeeWageCents"
+  | "discountedFeePerformanceCents"
+  | "actualServiceCollectedCents"
+  | "cashTipCents"
+  | "cardTipCents"
+  | "giftCardTipCents"
 > & {
   status: Exclude<WorkRecord["status"], "PLACEHOLDER">;
   dailySettlementEnabled: boolean;
@@ -117,7 +129,14 @@ export interface BoardResponse {
   rows: BoardRow[];
   giftCardSales: GiftCardSale[];
   nextGiftCardSerialNumber: string;
-  statistics: BoardStatistics & { customerTypeCounts?: CustomerTypeCounts; cashBalance?: CashBalance | null; cashChangeCents: number | null; revenueCents: number; totalIncomeCents: number; recentClosedRevenue: { dayCount: number; averageCents: number } | null };
+  statistics: BoardStatistics & {
+    customerTypeCounts?: CustomerTypeCounts;
+    cashBalance?: CashBalance | null;
+    cashChangeCents: number | null;
+    revenueCents: number;
+    totalIncomeCents: number;
+    recentClosedRevenue: { dayCount: number; averageCents: number } | null;
+  };
   ranking: {
     enabled: boolean;
     rankedAt: string | null;

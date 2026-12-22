@@ -1,11 +1,9 @@
 import { z } from "zod";
-import { employeeSettlementAmountTypeSchema, employeeSettlementPaymentScopeSchema } from "./employee-settlement.js";
 import {
-  businessDateSchema,
-  moneyCentsSchema,
-  uuidSchema,
-  versionSchema,
-} from "./common.js";
+  employeeSettlementAmountTypeSchema,
+  employeeSettlementPaymentScopeSchema,
+} from "./employee-settlement.js";
+import { businessDateSchema, moneyCentsSchema, uuidSchema, versionSchema } from "./common.js";
 
 const optionalReasonSchema = z.string().trim().min(1).max(500).optional();
 
@@ -38,7 +36,10 @@ export const cancelBusinessDayClosingSchema = z.object({
 });
 
 const expectedSettlementVersionSchema = z.number().int().min(0);
-const cashSettlementPayoutRevisionSchema = z.string().regex(/^[a-f0-9]{64}$/).optional();
+const cashSettlementPayoutRevisionSchema = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/)
+  .optional();
 
 export const settleCashSchema = z.object({
   dailySettlementEnabled: z.boolean().optional(),
@@ -73,13 +74,7 @@ const signedMoneyCentsSchema = z
   .min(Number.MIN_SAFE_INTEGER, "调整金额超出系统允许范围")
   .max(Number.MAX_SAFE_INTEGER, "调整金额超出系统允许范围");
 
-export const payrollPaymentMethodSchema = z.enum([
-  "CASH",
-  "CARD",
-  "CHECK",
-  "ZELLE",
-  "OTHER",
-]);
+export const payrollPaymentMethodSchema = z.enum(["CASH", "CARD", "CHECK", "ZELLE", "OTHER"]);
 
 const payrollAmounts = {
   serviceWageCents: moneyCentsSchema,
@@ -98,7 +93,8 @@ const legacyCreatePayrollSettlementSchema = z
     paymentMethod: payrollPaymentMethodSchema,
     note: z.string().max(2_000).default(""),
     negativeTotalReason: z.string().trim().min(1).max(500).optional(),
-  }).strict()
+  })
+  .strict()
   .superRefine((value, context) => {
     if (value.periodEnd < value.periodStart) {
       context.addIssue({
@@ -121,18 +117,25 @@ const legacyCreatePayrollSettlementSchema = z
     }
   });
 
-export const payrollSettlementEntrySchema = z.object({
-  membershipId: uuidSchema,
-  periodStart: businessDateSchema,
-  periodEnd: businessDateSchema,
-  totalPaidCents: moneyCentsSchema,
-  paymentScope: employeeSettlementPaymentScopeSchema,
-  amountType: employeeSettlementAmountTypeSchema.optional(),
-}).strict().superRefine((value, context) => {
-  if (value.periodEnd < value.periodStart) {
-    context.addIssue({ code: "custom", path: ["periodEnd"], message: "覆盖结束日期不能早于开始日期" });
-  }
-});
+export const payrollSettlementEntrySchema = z
+  .object({
+    membershipId: uuidSchema,
+    periodStart: businessDateSchema,
+    periodEnd: businessDateSchema,
+    totalPaidCents: moneyCentsSchema,
+    paymentScope: employeeSettlementPaymentScopeSchema,
+    amountType: employeeSettlementAmountTypeSchema.optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.periodEnd < value.periodStart) {
+      context.addIssue({
+        code: "custom",
+        path: ["periodEnd"],
+        message: "覆盖结束日期不能早于开始日期",
+      });
+    }
+  });
 
 // Older clients retain their original breakdown contract during upgrades.
 export const createPayrollSettlementSchema = z.union([
@@ -163,7 +166,9 @@ export const updatePayrollSettlementSchema = z
     "至少需要修改一个工资结算字段",
   )
   .refine(
-    (value) => value.totalPaidCents === undefined || Object.keys(payrollAmounts).every((key) => !(key in value)),
+    (value) =>
+      value.totalPaidCents === undefined ||
+      Object.keys(payrollAmounts).every((key) => !(key in value)),
     "金额不能与旧工资拆分字段同时提交",
   );
 
@@ -194,9 +199,7 @@ export const financeQuerySchema = z
     membershipIds: membershipIdsQuerySchema,
     paymentMethod: z.enum(["ALL", "CASH", "NON_CASH"]).default("ALL"),
     amountType: z.enum(["ALL", "SERVICE", "TIP"]).default("ALL"),
-    highlightFilter: z
-      .enum(["ALL", "ONLY_HIGHLIGHTED", "EXCLUDE_HIGHLIGHTED"])
-      .default("ALL"),
+    highlightFilter: z.enum(["ALL", "ONLY_HIGHLIGHTED", "EXCLUDE_HIGHLIGHTED"]).default("ALL"),
   })
   .superRefine((value, context) => {
     if (value.dateFrom && value.dateTo && value.dateTo < value.dateFrom) {
@@ -219,16 +222,41 @@ export const financeDetailsViewSchema = z.object({
 
 /** Work record fields of the compact view, besides `employee` and `serviceSnapshot` (reduced to `shortName`). */
 export const compactFinanceRecordFields = [
-  "id", "businessDate", "status", "isHighlighted",
-  "mainServiceAmountCents", "addonTotalCents", "grossFeeBaseCents", "discountTotalCents", "discountedFeePerformanceCents",
-  "cashServiceCents", "cardServiceCents", "giftCardServiceCents", "giftCardSerialNumber", "giftCardIsOnline",
-  "cashTipCents", "cardTipCents", "giftCardTipCents", "customerTotalPaidCents",
-  "selectedLargeFeeWageCents", "selectedTipCents", "selectedEmployeeIncomeCents", "hasCashAndNonCashPayment",
+  "id",
+  "businessDate",
+  "status",
+  "isHighlighted",
+  "mainServiceAmountCents",
+  "addonTotalCents",
+  "grossFeeBaseCents",
+  "discountTotalCents",
+  "discountedFeePerformanceCents",
+  "cashServiceCents",
+  "cardServiceCents",
+  "giftCardServiceCents",
+  "giftCardSerialNumber",
+  "giftCardIsOnline",
+  "cashTipCents",
+  "cardTipCents",
+  "giftCardTipCents",
+  "customerTotalPaidCents",
+  "selectedLargeFeeWageCents",
+  "selectedTipCents",
+  "selectedEmployeeIncomeCents",
+  "hasCashAndNonCashPayment",
 ] as const;
 
 /** Gift card sale fields of the compact view, besides `operator`. */
 export const compactFinanceGiftCardSaleFields = [
-  "id", "businessDate", "serialNumber", "isOnline", "faceValueCents", "discountCents", "cashCents", "cardCents", "amountCents",
+  "id",
+  "businessDate",
+  "serialNumber",
+  "isOnline",
+  "faceValueCents",
+  "discountCents",
+  "cashCents",
+  "cardCents",
+  "amountCents",
 ] as const;
 
 export const calendarDateRangeQuerySchema = z
@@ -266,24 +294,14 @@ export const payrollListQuerySchema = z.object({
 });
 
 export type CloseBusinessDayInput = z.output<typeof closeBusinessDaySchema>;
-export type CancelBusinessDayClosingInput = z.input<
-  typeof cancelBusinessDayClosingSchema
->;
+export type CancelBusinessDayClosingInput = z.input<typeof cancelBusinessDayClosingSchema>;
 export type SettleCashInput = z.input<typeof settleCashSchema>;
 export type ReopenCashInput = z.input<typeof reopenCashSchema>;
 export type SettleAllCashInput = z.input<typeof settleAllCashSchema>;
-export type CreatePayrollSettlementInput = z.output<
-  typeof createPayrollSettlementSchema
->;
-export type UpdatePayrollSettlementInput = z.input<
-  typeof updatePayrollSettlementSchema
->;
-export type DeletePayrollSettlementInput = z.input<
-  typeof deletePayrollSettlementSchema
->;
-export type RestorePayrollSettlementInput = z.input<
-  typeof restorePayrollSettlementSchema
->;
+export type CreatePayrollSettlementInput = z.output<typeof createPayrollSettlementSchema>;
+export type UpdatePayrollSettlementInput = z.input<typeof updatePayrollSettlementSchema>;
+export type DeletePayrollSettlementInput = z.input<typeof deletePayrollSettlementSchema>;
+export type RestorePayrollSettlementInput = z.input<typeof restorePayrollSettlementSchema>;
 export type FinanceQuery = z.output<typeof financeQuerySchema>;
 export type FinanceDetailsView = z.output<typeof financeDetailsViewSchema>["view"];
 export type CalendarDateRangeQuery = z.output<typeof calendarDateRangeQuerySchema>;

@@ -1,4 +1,8 @@
-import { messagesDeliveryState, messagesTextDeliveryState, type MessagesDeliveryState } from "./stager.js";
+import {
+  messagesDeliveryState,
+  messagesTextDeliveryState,
+  type MessagesDeliveryState,
+} from "./stager.js";
 
 export class MessagesDeliveryFailed extends Error {
   constructor(readonly receipt: MessagesDeliveryState) {
@@ -7,15 +11,33 @@ export class MessagesDeliveryFailed extends Error {
 }
 
 /** Delivery receipt for iMessage/RCS; SMS may only provide a sent flag. */
-export function monitorMessagesDelivery(phone: string, path: string, previousMessageGuid: string | null) {
+export function monitorMessagesDelivery(
+  phone: string,
+  path: string,
+  previousMessageGuid: string | null,
+) {
   return monitor(() => messagesDeliveryState(phone, path), previousMessageGuid);
 }
 
-export function monitorMessagesTextDelivery(phone: string, jobId: string, previousMessageGuid: string | null, kind?: "dispatch") {
-  return monitor(() => kind ? messagesTextDeliveryState(phone, jobId, undefined, kind) : messagesTextDeliveryState(phone, jobId), previousMessageGuid);
+export function monitorMessagesTextDelivery(
+  phone: string,
+  jobId: string,
+  previousMessageGuid: string | null,
+  kind?: "dispatch",
+) {
+  return monitor(
+    () =>
+      kind
+        ? messagesTextDeliveryState(phone, jobId, undefined, kind)
+        : messagesTextDeliveryState(phone, jobId),
+    previousMessageGuid,
+  );
 }
 
-async function monitor(read: () => Promise<MessagesDeliveryState>, previousMessageGuid: string | null) {
+async function monitor(
+  read: () => Promise<MessagesDeliveryState>,
+  previousMessageGuid: string | null,
+) {
   const deadline = Date.now() + 120_000;
   let latest: MessagesDeliveryState | undefined;
   let readError: unknown;
@@ -32,6 +54,6 @@ async function monitor(read: () => Promise<MessagesDeliveryState>, previousMessa
       if (latest?.state === "FAILED") throw new MessagesDeliveryFailed(latest);
       throw new Error("信息 App 在 2 分钟内未确认发出或送达；结果待核对。", { cause: readError });
     }
-    await new Promise(resolve => setTimeout(resolve, 5_000));
+    await new Promise((resolve) => setTimeout(resolve, 5_000));
   }
 }

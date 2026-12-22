@@ -1,7 +1,11 @@
 import { dateAtUtc } from "../common/utc-date.js";
 import { Prisma } from "@massage-note/database";
 import { activeAuditWhere } from "../common/active-audit.js";
-import { fullTimeOrderFromHistory, rankFullTimeCandidates, type RankingEmployee } from "./rotation-values.js";
+import {
+  fullTimeOrderFromHistory,
+  rankFullTimeCandidates,
+  type RankingEmployee,
+} from "./rotation-values.js";
 export { orderIds } from "./rotation-values.js";
 
 // A dated manual anchor exactly as `orderIds` accepts it: an array of distinct strings.
@@ -15,7 +19,11 @@ const validOrder = Prisma.sql`CASE WHEN jsonb_typeof(b.full_time_order_override)
  * `rotationHistoryStart`; the reasoning is in the architecture guide ("Bounded rotation history"). Visible rows
  * are those Prisma loads for a board: not hidden, any membership.
  */
-export async function rotationHistoryStart(tx: Prisma.TransactionClient, storeId: string, date: string) {
+export async function rotationHistoryStart(
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  date: string,
+) {
   const [row] = await tx.$queryRaw<{ start: string }[]>`WITH stop AS MATERIALIZED (
     SELECT CASE WHEN EXISTS (SELECT 1 FROM daily_boards WHERE store_id = ${storeId}::uuid AND business_date = ${date}::date - 1) THEN (
       SELECT CASE WHEN ${validOrder} THEN b.business_date ELSE b.business_date - 1 END
@@ -49,28 +57,104 @@ export async function rotationHistoryStart(tx: Prisma.TransactionClient, storeId
   return row!.start;
 }
 
-export async function fullTimeContext(tx: Prisma.TransactionClient, storeId: string, date: string,
-  { ignoreCurrentOverride = false, start }: { ignoreCurrentOverride?: boolean; start?: string } = {}) {
-  const roster = await tx.storeMembership.findMany({ where: { storeId, status: "ACTIVE", deletedAt: null, isServiceProvider: true, employmentType: "FULL_TIME" }, orderBy: [{ joinedAt: "asc" }, { id: "asc" }], select: { id: true, joinedAt: true } });
+export async function fullTimeContext(
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  date: string,
+  {
+    ignoreCurrentOverride = false,
+    start,
+  }: { ignoreCurrentOverride?: boolean; start?: string } = {},
+) {
+  const roster = await tx.storeMembership.findMany({
+    where: {
+      storeId,
+      status: "ACTIVE",
+      deletedAt: null,
+      isServiceProvider: true,
+      employmentType: "FULL_TIME",
+    },
+    orderBy: [{ joinedAt: "asc" }, { id: "asc" }],
+    select: { id: true, joinedAt: true },
+  });
   if (!roster.length) return fullTimeOrderFromHistory([], [], [], date);
   // Older boards and leaves cannot change the result; `start` lets tests compare against the whole history.
-  const from = dateAtUtc(start ?? await rotationHistoryStart(tx, storeId, date));
+  const from = dateAtUtc(start ?? (await rotationHistoryStart(tx, storeId, date)));
   const businessDate = { gte: from, lte: dateAtUtc(date) };
-  const boards = await tx.dailyBoard.findMany({ where: { storeId, businessDate }, orderBy: [{ businessDate: "desc" }, { id: "desc" }], select: { businessDate: true, fullTimeOrderOverride: true, fullTimeOrder: true, rankingExplanation: true, rows: { where: { isHidden: false }, orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }], select: { membershipId: true, membership: { select: { employmentType: true, displayName: true } } } } } });
+  const boards = await tx.dailyBoard.findMany({
+    where: { storeId, businessDate },
+    orderBy: [{ businessDate: "desc" }, { id: "desc" }],
+    select: {
+      businessDate: true,
+      fullTimeOrderOverride: true,
+      fullTimeOrder: true,
+      rankingExplanation: true,
+      rows: {
+        where: { isHidden: false },
+        orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+        select: {
+          membershipId: true,
+          membership: { select: { employmentType: true, displayName: true } },
+        },
+      },
+    },
+  });
   const leaves = await tx.auditLog.findMany({
-    where: { storeId, businessDate, action: { in: ["board.row_removed", "board.row_hidden"] },
-      afterJson: { path: ["isFullTimeLeave"], equals: true }, AND: await activeAuditWhere(tx, storeId) },
+    where: {
+      storeId,
+      businessDate,
+      action: { in: ["board.row_removed", "board.row_hidden"] },
+      afterJson: { path: ["isFullTimeLeave"], equals: true },
+      AND: await activeAuditWhere(tx, storeId),
+    },
     select: { businessDate: true, beforeJson: true, afterJson: true },
   });
   return fullTimeOrderFromHistory(roster, boards, leaves, date, ignoreCurrentOverride);
 }
-export async function rotationContext(tx: Prisma.TransactionClient, storeId: string, date: string, rows: RankingEmployee[]) {
+export async function rotationContext(
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  date: string,
+  rows: RankingEmployee[],
+) {
   const full = await fullTimeContext(tx, storeId, date);
   if (!full.order) return { ...full, entries: null };
-  const candidates = await Promise.all(rows.map(async row => {
-    const previous = await tx.dailyEmployeeRow.findFirst({ where: { storeId, membershipId: row.membershipId, isHidden: false, board: { businessDate: { lt: dateAtUtc(date) } } }, orderBy: { board: { businessDate: "desc" } }, select: { board: { select: { businessDate: true, rows: { where: { isHidden: false }, orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }], select: { membershipId: true } } } } } });
-    const leave = row.membership.employmentType === "FULL_TIME" && full.leaveReturns.find(entry => entry.membershipId === row.membershipId);
-    return { membershipId: row.membershipId, employmentType: row.membership.employmentType!, lastPosition: previous ? previous.board.rows.findIndex(item => item.membershipId === row.membershipId) + 1 : null, lastBusinessDate: previous?.board.businessDate.toISOString().slice(0, 10) ?? null, ...(leave ? { leaveStartDate: leave.leaveStartDate } : {}) };
-  }));
+  const candidates = await Promise.all(
+    rows.map(async (row) => {
+      const previous = await tx.dailyEmployeeRow.findFirst({
+        where: {
+          storeId,
+          membershipId: row.membershipId,
+          isHidden: false,
+          board: { businessDate: { lt: dateAtUtc(date) } },
+        },
+        orderBy: { board: { businessDate: "desc" } },
+        select: {
+          board: {
+            select: {
+              businessDate: true,
+              rows: {
+                where: { isHidden: false },
+                orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+                select: { membershipId: true },
+              },
+            },
+          },
+        },
+      });
+      const leave =
+        row.membership.employmentType === "FULL_TIME" &&
+        full.leaveReturns.find((entry) => entry.membershipId === row.membershipId);
+      return {
+        membershipId: row.membershipId,
+        employmentType: row.membership.employmentType!,
+        lastPosition: previous
+          ? previous.board.rows.findIndex((item) => item.membershipId === row.membershipId) + 1
+          : null,
+        lastBusinessDate: previous?.board.businessDate.toISOString().slice(0, 10) ?? null,
+        ...(leave ? { leaveStartDate: leave.leaveStartDate } : {}),
+      };
+    }),
+  );
   return rankFullTimeCandidates(full, rows, candidates);
 }

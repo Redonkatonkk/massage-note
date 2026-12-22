@@ -27,13 +27,26 @@ const recipientsSql = `WITH current_day(store_id, business_date, prev_cycle, par
       WHERE existing.store_id = d.store_id AND existing.business_date = d.business_date
         AND existing.membership_id = m.id AND existing.status IN ('SENT', 'QUEUED', 'CLAIMED'))`;
 
-export async function readClosingRecipients(database: D1Database, storeId: string, date: string, cycle: number, participants: string[]) {
+export async function readClosingRecipients(
+  database: D1Database,
+  storeId: string,
+  date: string,
+  cycle: number,
+  participants: string[],
+) {
   const args = [storeId, date, cycle, JSON.stringify(participants)];
-  const result = await database.prepare(recipientsSql).bind(...args).first<string>("recipients");
+  const result = await database
+    .prepare(recipientsSql)
+    .bind(...args)
+    .first<string>("recipients");
   const value = result ?? "[]";
   return {
     recipients: JSON.parse(value) as ClosingRecipient[],
-    guard: database.prepare(`INSERT INTO command_preconditions (kind, ok) VALUES ('version', (${recipientsSql}) = ?)`).bind(...args, value),
+    guard: database
+      .prepare(
+        `INSERT INTO command_preconditions (kind, ok) VALUES ('version', (${recipientsSql}) = ?)`,
+      )
+      .bind(...args, value),
   };
 }
 
@@ -64,33 +77,77 @@ function deliveryBatches(tasks: readonly DeliveryDraft[]) {
 }
 
 export function insertClosingDeliveries(
-  context: ApiContext, scope: StoreScope, date: string, closingId: string | null, now: string,
-  tasks: readonly DeliveryDraft[], transactionId: string, source: "api" | "scheduler",
+  context: ApiContext,
+  scope: StoreScope,
+  date: string,
+  closingId: string | null,
+  now: string,
+  tasks: readonly DeliveryDraft[],
+  transactionId: string,
+  source: "api" | "scheduler",
   options: { kind: "INITIAL" | "RESEND"; requestKey: string } | undefined = undefined,
 ) {
   if (!tasks.length) return [];
   const { database } = context;
   const { kind, requestKey } = options ?? { kind: "INITIAL", requestKey: "initial" };
-  const auditEvents = tasks.map(task => ({
-    id: crypto.randomUUID(), entityId: task.id,
-    details: { membershipId: task.membershipId, closingId, kind, ...(options ? { locale: task.locale } : { automatic: true }) },
+  const auditEvents = tasks.map((task) => ({
+    id: crypto.randomUUID(),
+    entityId: task.id,
+    details: {
+      membershipId: task.membershipId,
+      closingId,
+      kind,
+      ...(options ? { locale: task.locale } : { automatic: true }),
+    },
   }));
   return [
-    ...deliveryBatches(tasks).map(batch => database.prepare(`INSERT INTO employee_closing_deliveries
+    ...deliveryBatches(tasks).map((batch) =>
+      database
+        .prepare(
+          `INSERT INTO employee_closing_deliveries
       (id, store_id, closing_id, business_date, membership_id, kind, request_key, recipient_phone_e164, locale,
         snapshot_json, queued_by, next_attempt_at, created_at, updated_at)
       SELECT json_extract(value, '$.id'), ?, ?, ?, json_extract(value, '$.membershipId'), ?, ?,
         json_extract(value, '$.phone'), json_extract(value, '$.locale'), json_extract(value, '$.snapshot'), ?, ?, ?, ?
-      FROM json_each(?)`).bind(scope.storeId, closingId, date, kind, requestKey, scope.actorId, now, now, now, batch)),
-    database.prepare(`INSERT INTO audit_logs (id, store_id, actor_user_id, actor_membership_id, source, action, entity_type,
+      FROM json_each(?)`,
+        )
+        .bind(
+          scope.storeId,
+          closingId,
+          date,
+          kind,
+          requestKey,
+          scope.actorId,
+          now,
+          now,
+          now,
+          batch,
+        ),
+    ),
+    database
+      .prepare(
+        `INSERT INTO audit_logs (id, store_id, actor_user_id, actor_membership_id, source, action, entity_type,
       entity_id, business_date, after_json, request_id, actor_snapshot_json, created_at)
       SELECT json_extract(event.value, '$.id'), m.store_id, m.user_id, m.id, ?, 'employee_closing.delivery_queued', 'employee_closing_delivery',
         json_extract(event.value, '$.entityId'), ?,
         json_extract(event.value, '$.details'),
         ?, json_object('id', m.id, 'displayName', m.display_name, 'role', m.role), ?
-      FROM json_each(?) event CROSS JOIN store_memberships m WHERE m.id = ? AND m.store_id = ?`)
-      .bind(source, date, context.requestId, now, JSON.stringify(auditEvents), scope.id, scope.storeId),
-    ...indexAuditEvents(database, auditEvents.map(event => event.id), transactionId),
+      FROM json_each(?) event CROSS JOIN store_memberships m WHERE m.id = ? AND m.store_id = ?`,
+      )
+      .bind(
+        source,
+        date,
+        context.requestId,
+        now,
+        JSON.stringify(auditEvents),
+        scope.id,
+        scope.storeId,
+      ),
+    ...indexAuditEvents(
+      database,
+      auditEvents.map((event) => event.id),
+      transactionId,
+    ),
   ];
 }
 
@@ -105,11 +162,21 @@ export function managedRecipientsStatement(database: D1Database, storeId: string
 }
 
 /** The recipients from a `managedRecipientsStatement` result, with a commit guard built from the same SQL and arguments. */
-export function managedRecipientsFrom(database: D1Database, storeId: string, ids: string[], result: D1Result) {
+export function managedRecipientsFrom(
+  database: D1Database,
+  storeId: string,
+  ids: string[],
+  result: D1Result,
+) {
   const args = [storeId, JSON.stringify(ids)];
-  const current = ((result.results[0] as { recipients?: string | null } | undefined)?.recipients) ?? "[]";
+  const current =
+    (result.results[0] as { recipients?: string | null } | undefined)?.recipients ?? "[]";
   return {
     recipients: JSON.parse(current) as (ClosingRecipient & { enabled: boolean })[],
-    guard: database.prepare(`INSERT INTO command_preconditions (kind, ok) VALUES ('version', (${managedRecipients}) = ?)`).bind(...args, current),
+    guard: database
+      .prepare(
+        `INSERT INTO command_preconditions (kind, ok) VALUES ('version', (${managedRecipients}) = ?)`,
+      )
+      .bind(...args, current),
   };
 }

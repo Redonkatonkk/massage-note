@@ -25,13 +25,17 @@ export class VoiceSegments {
   private valley = 0;
   private sentSegment = false;
 
-  constructor(private readonly sampleRate: number, private readonly onSegment: (wav: Blob, continues: boolean) => void) {}
+  constructor(
+    private readonly sampleRate: number,
+    private readonly onSegment: (wav: Blob, continues: boolean) => void,
+  ) {}
 
   push(frame: Float32Array) {
     const level = Math.sqrt(energyOf(frame));
     // Start above the background, then use a lower threshold for quiet syllables.
     const speaking = this.voiced && this.quiet < quietVoiceFrames;
-    const speech = level > Math.max(speaking ? 0.0035 : 0.006, this.noiseFloor * (speaking ? 1.9 : 3));
+    const speech =
+      level > Math.max(speaking ? 0.0035 : 0.006, this.noiseFloor * (speaking ? 1.9 : 3));
     if (!speech) this.noiseFloor += (level - this.noiseFloor) * 0.04;
     this.peakLevel = Math.max(level, this.peakLevel * 0.97);
 

@@ -451,10 +451,20 @@ describe.skipIf(!enabled).sequential("礼物卡销售", () => {
       "legacy-card-multi",
       "OLD-CARD-ONCE",
     ]);
-    expect(ledger.legacyUsages.find((card) => card.serialNumber === "OLD-CARD-ONCE")?.usageRecords).toHaveLength(1);
-    expect(ledger.legacyUsages.find((card) => card.serialNumber === "legacy-card-multi")?.usageRecords).toHaveLength(2);
-    expect(ledger.legacyUsages.find((card) => card.serialNumber === "legacy-card-multi")?.usageRecords.map((record) => record.amountCents)).toEqual([200n, 100n]);
-    expect(ledger.legacyUsages.some((card) => card.serialNumber === "FOREIGN-STORE-CARD")).toBe(false);
+    expect(
+      ledger.legacyUsages.find((card) => card.serialNumber === "OLD-CARD-ONCE")?.usageRecords,
+    ).toHaveLength(1);
+    expect(
+      ledger.legacyUsages.find((card) => card.serialNumber === "legacy-card-multi")?.usageRecords,
+    ).toHaveLength(2);
+    expect(
+      ledger.legacyUsages
+        .find((card) => card.serialNumber === "legacy-card-multi")
+        ?.usageRecords.map((record) => record.amountCents),
+    ).toEqual([200n, 100n]);
+    expect(ledger.legacyUsages.some((card) => card.serialNumber === "FOREIGN-STORE-CARD")).toBe(
+      false,
+    );
     await expect(giftCards.list(actor(employeeId), storeId)).rejects.toMatchObject({
       response: expect.objectContaining({ code: "GIFT_CARD_LEDGER_FORBIDDEN" }),
     });
@@ -462,12 +472,21 @@ describe.skipIf(!enabled).sequential("礼物卡销售", () => {
 
   it("历史销售规范化字段大小写不一致时仍归并到已登记卡", async () => {
     const serial = "OLD-CARD-ONCE";
-    const sale = await prisma.giftCardSale.create({ data: {
-      storeId, businessDate: new Date("2026-08-01T00:00:00Z"), serialNumber: serial,
-      serialNumberNormalized: serial.toLowerCase(), operatorMembershipId: ownerMembershipId,
-      faceValueCents: 1000, amountCents: 1000, cashCents: 1000, cardCents: 0,
-      createdBy: ownerId, updatedBy: ownerId,
-    } });
+    const sale = await prisma.giftCardSale.create({
+      data: {
+        storeId,
+        businessDate: new Date("2026-08-01T00:00:00Z"),
+        serialNumber: serial,
+        serialNumberNormalized: serial.toLowerCase(),
+        operatorMembershipId: ownerMembershipId,
+        faceValueCents: 1000,
+        amountCents: 1000,
+        cashCents: 1000,
+        cardCents: 0,
+        createdBy: ownerId,
+        updatedBy: ownerId,
+      },
+    });
     const ledger = await giftCards.list(actor(ownerId), storeId);
     expect(ledger.sales.find((item) => item.id === sale.id)?.usageRecords).toHaveLength(1);
     expect(ledger.legacyUsages.some((item) => item.serialNumber === serial)).toBe(false);
@@ -482,14 +501,19 @@ describe.skipIf(!enabled).sequential("礼物卡销售", () => {
       data: { deletedAt: new Date(), deletedBy: ownerId, deleteReason: "测试软删除" },
     });
     const deletedLedger = await giftCards.list(actor(ownerId), storeId);
-    expect(deletedLedger.legacyUsages.some((card) => card.serialNumber === "OLD-CARD-ONCE")).toBe(false);
+    expect(deletedLedger.legacyUsages.some((card) => card.serialNumber === "OLD-CARD-ONCE")).toBe(
+      false,
+    );
 
     await prisma.workRecord.update({
       where: { id: legacyUsage },
       data: { deletedAt: null, deletedBy: null, deleteReason: null },
     });
     const restoredLedger = await giftCards.list(actor(ownerId), storeId);
-    expect(restoredLedger.legacyUsages.find((card) => card.serialNumber === "OLD-CARD-ONCE")?.usageRecords).toHaveLength(1);
+    expect(
+      restoredLedger.legacyUsages.find((card) => card.serialNumber === "OLD-CARD-ONCE")
+        ?.usageRecords,
+    ).toHaveLength(1);
   });
 
   it("财务汇总和日结把卖卡记为收入、用卡核销记为支出", async () => {
@@ -609,24 +633,99 @@ describe.skipIf(!enabled).sequential("礼物卡销售", () => {
     const before = await giftCards.list(actor(ownerId), storeId);
     const query = financeQuerySchema.parse({ dateFrom: businessDate, dateTo: businessDate });
     const beforeSummary = await finance.summary(actor(ownerId), storeId, query);
-    const input = { businessDate, serialNumber: "001001", faceValueCents: 5000, cashCents: 5000, cardCents: 0, operatorMembershipId: ownerMembershipId };
-    const first = await giftCards.create(actor(ownerId), storeId, input, randomUUID(), "online-sale-first");
-    const repeated = await giftCards.create(actor(ownerId), storeId, input, randomUUID(), "online-sale-repeat");
+    const input = {
+      businessDate,
+      serialNumber: "001001",
+      faceValueCents: 5000,
+      cashCents: 5000,
+      cardCents: 0,
+      operatorMembershipId: ownerMembershipId,
+    };
+    const first = await giftCards.create(
+      actor(ownerId),
+      storeId,
+      input,
+      randomUUID(),
+      "online-sale-first",
+    );
+    const repeated = await giftCards.create(
+      actor(ownerId),
+      storeId,
+      input,
+      randomUUID(),
+      "online-sale-repeat",
+    );
     expect(first).toMatchObject({ serialNumber: "001001", isOnline: true });
     expect(repeated.id).not.toBe(first.id);
-    const updated = await giftCards.update(actor(ownerId), storeId, first.id, { version: first.version, cashCents: 4000 }, randomUUID(), "online-sale-update");
+    const updated = await giftCards.update(
+      actor(ownerId),
+      storeId,
+      first.id,
+      { version: first.version, cashCents: 4000 },
+      randomUUID(),
+      "online-sale-update",
+    );
     expect(updated.isOnline).toBe(true);
 
     const paymentRecords = [];
     for (const username of ["001001", "0001999"]) {
-      const record = await workRecords.create(actor(ownerId), storeId, { employeeMembershipId, startAt: new Date().toISOString(), customService: { name: "用户名用卡", shortName: "用户名", amountCents: 1000, durationMinutes: 60 } }, randomUUID(), "online-use-create");
+      const record = await workRecords.create(
+        actor(ownerId),
+        storeId,
+        {
+          employeeMembershipId,
+          startAt: new Date().toISOString(),
+          customService: {
+            name: "用户名用卡",
+            shortName: "用户名",
+            amountCents: 1000,
+            durationMinutes: 60,
+          },
+        },
+        randomUUID(),
+        "online-use-create",
+      );
       const key = randomUUID();
-      const payment = { version: record.version, cashServiceCents: 0, cardServiceCents: 0, cashTipCents: 0, cardTipCents: 0, giftCardSerialNumber: username, giftCardServiceCents: 1000, giftCardTipCents: 100 };
-      const confirmed = await workRecords.confirmPayment(actor(ownerId), storeId, record.id, payment, key, "online-use-confirm");
-      const replayed = await workRecords.confirmPayment(actor(ownerId), storeId, record.id, payment, key, "online-use-replay");
+      const payment = {
+        version: record.version,
+        cashServiceCents: 0,
+        cardServiceCents: 0,
+        cashTipCents: 0,
+        cardTipCents: 0,
+        giftCardSerialNumber: username,
+        giftCardServiceCents: 1000,
+        giftCardTipCents: 100,
+      };
+      const confirmed = await workRecords.confirmPayment(
+        actor(ownerId),
+        storeId,
+        record.id,
+        payment,
+        key,
+        "online-use-confirm",
+      );
+      const replayed = await workRecords.confirmPayment(
+        actor(ownerId),
+        storeId,
+        record.id,
+        payment,
+        key,
+        "online-use-replay",
+      );
       expect(replayed.id).toBe(confirmed.id);
-      expect(confirmed).toMatchObject({ giftCardSerialNumber: username, giftCardIsOnline: true, payment: { giftCardSerialNumber: username, giftCardIsOnline: true } });
-      const edited = await workRecords.update(actor(ownerId), storeId, record.id, { version: confirmed.version, note: "保留用户名付款" }, randomUUID(), "online-use-edit");
+      expect(confirmed).toMatchObject({
+        giftCardSerialNumber: username,
+        giftCardIsOnline: true,
+        payment: { giftCardSerialNumber: username, giftCardIsOnline: true },
+      });
+      const edited = await workRecords.update(
+        actor(ownerId),
+        storeId,
+        record.id,
+        { version: confirmed.version, note: "保留用户名付款" },
+        randomUUID(),
+        "online-use-edit",
+      );
       expect(edited.giftCardIsOnline).toBe(true);
       paymentRecords.push(edited);
     }
@@ -634,56 +733,221 @@ describe.skipIf(!enabled).sequential("礼物卡销售", () => {
     expect(ledger.nextSerialNumber).toBe(before.nextSerialNumber);
     expect(ledger.sales.find((sale) => sale.id === saleId)?.usageRecords).toHaveLength(2);
     expect(ledger.onlineAccounts).toEqual([
-      expect.objectContaining({ username: "001001", sales: expect.arrayContaining([expect.objectContaining({ id: first.id }), expect.objectContaining({ id: repeated.id })]), usageRecords: [expect.objectContaining({ amountCents: 1100n })] }),
-      expect.objectContaining({ username: "0001999", sales: [], usageRecords: [expect.objectContaining({ amountCents: 1100n })] }),
+      expect.objectContaining({
+        username: "001001",
+        sales: expect.arrayContaining([
+          expect.objectContaining({ id: first.id }),
+          expect.objectContaining({ id: repeated.id }),
+        ]),
+        usageRecords: [expect.objectContaining({ amountCents: 1100n })],
+      }),
+      expect.objectContaining({
+        username: "0001999",
+        sales: [],
+        usageRecords: [expect.objectContaining({ amountCents: 1100n })],
+      }),
     ]);
     expect(ledger.legacyUsages.some((card) => card.serialNumber === "0001999")).toBe(false);
     const afterSummary = await finance.summary(actor(ownerId), storeId, query);
-    expect(afterSummary.totals.giftCardSalesAmountCents - beforeSummary.totals.giftCardSalesAmountCents).toBe(9000n);
-    expect(afterSummary.totals.giftCardRedemptionCents - beforeSummary.totals.giftCardRedemptionCents).toBe(2200n);
+    expect(
+      afterSummary.totals.giftCardSalesAmountCents - beforeSummary.totals.giftCardSalesAmountCents,
+    ).toBe(9000n);
+    expect(
+      afterSummary.totals.giftCardRedemptionCents - beforeSummary.totals.giftCardRedemptionCents,
+    ).toBe(2200n);
     expect(await finance.exportCsv(actor(ownerId), storeId, query)).toContain("用户名 0001999");
 
     const unknown = paymentRecords[1]!;
-    const cleared = await workRecords.confirmPayment(actor(ownerId), storeId, unknown.id, { version: unknown.version, cashServiceCents: 1000, cardServiceCents: 0, cashTipCents: 0, cardTipCents: 0 }, randomUUID(), "online-use-clear");
-    expect(cleared).toMatchObject({ giftCardIsOnline: false, giftCardSerialNumber: null, payment: { giftCardIsOnline: false, giftCardSerialNumber: null } });
-    expect((await giftCards.list(actor(ownerId), storeId)).onlineAccounts.some((account) => account.username === "0001999")).toBe(false);
+    const cleared = await workRecords.confirmPayment(
+      actor(ownerId),
+      storeId,
+      unknown.id,
+      {
+        version: unknown.version,
+        cashServiceCents: 1000,
+        cardServiceCents: 0,
+        cashTipCents: 0,
+        cardTipCents: 0,
+      },
+      randomUUID(),
+      "online-use-clear",
+    );
+    expect(cleared).toMatchObject({
+      giftCardIsOnline: false,
+      giftCardSerialNumber: null,
+      payment: { giftCardIsOnline: false, giftCardSerialNumber: null },
+    });
+    expect(
+      (await giftCards.list(actor(ownerId), storeId)).onlineAccounts.some(
+        (account) => account.username === "0001999",
+      ),
+    ).toBe(false);
 
-    const deleted = await giftCards.remove(actor(ownerId), storeId, first.id, { version: updated.version }, randomUUID(), "online-sale-delete");
-    expect((await giftCards.list(actor(ownerId), storeId)).onlineAccounts.find((account) => account.username === "001001")?.sales).toHaveLength(1);
-    const restored = await giftCards.restore(actor(ownerId), storeId, first.id, { version: deleted.version }, randomUUID(), "online-sale-restore");
+    const deleted = await giftCards.remove(
+      actor(ownerId),
+      storeId,
+      first.id,
+      { version: updated.version },
+      randomUUID(),
+      "online-sale-delete",
+    );
+    expect(
+      (await giftCards.list(actor(ownerId), storeId)).onlineAccounts.find(
+        (account) => account.username === "001001",
+      )?.sales,
+    ).toHaveLength(1);
+    const restored = await giftCards.restore(
+      actor(ownerId),
+      storeId,
+      first.id,
+      { version: deleted.version },
+      randomUUID(),
+      "online-sale-restore",
+    );
     expect(restored.isOnline).toBe(true);
   });
 
   it.each([
-    ["0042", false, "name-0042"], ["10000", true, "0051"], ["123", true, "0052"], ["alice", true, "0053"],
-  ] as const)("销售和付款自动识别 %s，旧模式标记不能覆盖输入", async (identifier, online, changedIdentifier) => {
-    const before = await giftCards.list(actor(ownerId), storeId);
-    const sale = await giftCards.create(actor(ownerId), storeId, { businessDate, serialNumber: ` ${identifier} `, isOnline: !online, cashCents: 1000, cardCents: 0, operatorMembershipId: ownerMembershipId }, randomUUID(), "auto-identity-sale");
-    expect(sale).toMatchObject({ serialNumber: identifier, isOnline: online });
-    const updated = await giftCards.update(actor(ownerId), storeId, sale.id, { version: sale.version, serialNumber: changedIdentifier, isOnline: online }, randomUUID(), "auto-identity-sale-edit");
-    expect(updated).toMatchObject({ serialNumber: changedIdentifier, isOnline: !online });
+    ["0042", false, "name-0042"],
+    ["10000", true, "0051"],
+    ["123", true, "0052"],
+    ["alice", true, "0053"],
+  ] as const)(
+    "销售和付款自动识别 %s，旧模式标记不能覆盖输入",
+    async (identifier, online, changedIdentifier) => {
+      const before = await giftCards.list(actor(ownerId), storeId);
+      const sale = await giftCards.create(
+        actor(ownerId),
+        storeId,
+        {
+          businessDate,
+          serialNumber: ` ${identifier} `,
+          isOnline: !online,
+          cashCents: 1000,
+          cardCents: 0,
+          operatorMembershipId: ownerMembershipId,
+        },
+        randomUUID(),
+        "auto-identity-sale",
+      );
+      expect(sale).toMatchObject({ serialNumber: identifier, isOnline: online });
+      const updated = await giftCards.update(
+        actor(ownerId),
+        storeId,
+        sale.id,
+        { version: sale.version, serialNumber: changedIdentifier, isOnline: online },
+        randomUUID(),
+        "auto-identity-sale-edit",
+      );
+      expect(updated).toMatchObject({ serialNumber: changedIdentifier, isOnline: !online });
 
-    const record = await workRecords.create(actor(ownerId), storeId, { employeeMembershipId, startAt: new Date().toISOString(), customService: { name: "Automatic identity", shortName: "Auto", amountCents: 1000, durationMinutes: 60 } }, randomUUID(), "auto-identity-record");
-    const payment = { version: record.version, cashServiceCents: 0, cardServiceCents: 0, cashTipCents: 0, cardTipCents: 0, giftCardSerialNumber: ` ${identifier} `, giftCardIsOnline: !online, giftCardServiceCents: 1000, giftCardTipCents: 0 };
-    const paid = await workRecords.confirmPayment(actor(ownerId), storeId, record.id, payment, randomUUID(), "auto-identity-payment");
-    expect(paid).toMatchObject({ giftCardSerialNumber: identifier, giftCardIsOnline: online, payment: { giftCardSerialNumber: identifier, giftCardIsOnline: online } });
-    const edited = await workRecords.confirmPayment(actor(ownerId), storeId, record.id, { ...payment, version: paid.version, giftCardSerialNumber: changedIdentifier, giftCardIsOnline: online }, randomUUID(), "auto-identity-payment-edit");
-    expect(edited).toMatchObject({ giftCardSerialNumber: changedIdentifier, giftCardIsOnline: !online, payment: { giftCardIsOnline: !online } });
-    expect((await giftCards.list(actor(ownerId), storeId)).nextSerialNumber).toBe(before.nextSerialNumber);
-  });
+      const record = await workRecords.create(
+        actor(ownerId),
+        storeId,
+        {
+          employeeMembershipId,
+          startAt: new Date().toISOString(),
+          customService: {
+            name: "Automatic identity",
+            shortName: "Auto",
+            amountCents: 1000,
+            durationMinutes: 60,
+          },
+        },
+        randomUUID(),
+        "auto-identity-record",
+      );
+      const payment = {
+        version: record.version,
+        cashServiceCents: 0,
+        cardServiceCents: 0,
+        cashTipCents: 0,
+        cardTipCents: 0,
+        giftCardSerialNumber: ` ${identifier} `,
+        giftCardIsOnline: !online,
+        giftCardServiceCents: 1000,
+        giftCardTipCents: 0,
+      };
+      const paid = await workRecords.confirmPayment(
+        actor(ownerId),
+        storeId,
+        record.id,
+        payment,
+        randomUUID(),
+        "auto-identity-payment",
+      );
+      expect(paid).toMatchObject({
+        giftCardSerialNumber: identifier,
+        giftCardIsOnline: online,
+        payment: { giftCardSerialNumber: identifier, giftCardIsOnline: online },
+      });
+      const edited = await workRecords.confirmPayment(
+        actor(ownerId),
+        storeId,
+        record.id,
+        {
+          ...payment,
+          version: paid.version,
+          giftCardSerialNumber: changedIdentifier,
+          giftCardIsOnline: online,
+        },
+        randomUUID(),
+        "auto-identity-payment-edit",
+      );
+      expect(edited).toMatchObject({
+        giftCardSerialNumber: changedIdentifier,
+        giftCardIsOnline: !online,
+        payment: { giftCardIsOnline: !online },
+      });
+      expect((await giftCards.list(actor(ownerId), storeId)).nextSerialNumber).toBe(
+        before.nextSerialNumber,
+      );
+    },
+  );
 
   it("自动号码止于四位，五位输入作为用户名且不推进序列号", async () => {
     const current = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
     try {
-      await prisma.store.update({ where: { id: storeId }, data: { nextGiftCardSerialNumber: 9999 } });
-      const input = { businessDate, cashCents: 1000, cardCents: 0, operatorMembershipId: ownerMembershipId };
-      expect(await giftCards.create(actor(ownerId), storeId, input, randomUUID(), "last-four-digit-serial")).toMatchObject({ serialNumber: "9999", isOnline: false });
+      await prisma.store.update({
+        where: { id: storeId },
+        data: { nextGiftCardSerialNumber: 9999 },
+      });
+      const input = {
+        businessDate,
+        cashCents: 1000,
+        cardCents: 0,
+        operatorMembershipId: ownerMembershipId,
+      };
+      expect(
+        await giftCards.create(
+          actor(ownerId),
+          storeId,
+          input,
+          randomUUID(),
+          "last-four-digit-serial",
+        ),
+      ).toMatchObject({ serialNumber: "9999", isOnline: false });
       expect((await giftCards.list(actor(ownerId), storeId)).nextSerialNumber).toBe("");
-      await expect(giftCards.create(actor(ownerId), storeId, input, randomUUID(), "serial-exhausted")).rejects.toMatchObject({ response: { code: "GIFT_CARD_SERIAL_EXHAUSTED" } });
-      expect(await giftCards.create(actor(ownerId), storeId, { ...input, serialNumber: "10000" }, randomUUID(), "five-digit-username")).toMatchObject({ serialNumber: "10000", isOnline: true });
-      expect((await prisma.store.findUniqueOrThrow({ where: { id: storeId } })).nextGiftCardSerialNumber).toBe(10000);
+      await expect(
+        giftCards.create(actor(ownerId), storeId, input, randomUUID(), "serial-exhausted"),
+      ).rejects.toMatchObject({ response: { code: "GIFT_CARD_SERIAL_EXHAUSTED" } });
+      expect(
+        await giftCards.create(
+          actor(ownerId),
+          storeId,
+          { ...input, serialNumber: "10000" },
+          randomUUID(),
+          "five-digit-username",
+        ),
+      ).toMatchObject({ serialNumber: "10000", isOnline: true });
+      expect(
+        (await prisma.store.findUniqueOrThrow({ where: { id: storeId } })).nextGiftCardSerialNumber,
+      ).toBe(10000);
     } finally {
-      await prisma.store.update({ where: { id: storeId }, data: { nextGiftCardSerialNumber: current.nextGiftCardSerialNumber } });
+      await prisma.store.update({
+        where: { id: storeId },
+        data: { nextGiftCardSerialNumber: current.nextGiftCardSerialNumber },
+      });
     }
   });
 });

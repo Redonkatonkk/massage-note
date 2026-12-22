@@ -8,7 +8,10 @@ function waveform(rate: number, onSegment: (wav: Blob, continues: boolean) => vo
   return {
     flush: () => detector.flush(),
     feed(frames: number, level: number) {
-      const block = Float32Array.from({ length: rate / 50 }, (_, index) => level * Math.sin(index * 0.11));
+      const block = Float32Array.from(
+        { length: rate / 50 },
+        (_, index) => level * Math.sin(index * 0.11),
+      );
       for (let index = 0; index < frames; index++) detector.push(block);
     },
   };
@@ -16,7 +19,7 @@ function waveform(rate: number, onSegment: (wav: Blob, continues: boolean) => vo
 
 it("cuts at a pause without waiting six seconds and produces a self-contained mono 16 kHz WAV", async () => {
   const chunks: Blob[] = [];
-  const audio = waveform(44_100, wav => chunks.push(wav));
+  const audio = waveform(44_100, (wav) => chunks.push(wav));
   audio.feed(30, 0.002);
   audio.feed(40, 0.08);
   audio.feed(12, 0.002);
@@ -111,8 +114,14 @@ it("captures successive audio quanta with no gaps and posts remaining samples be
   }
   let Capture!: typeof Processor;
   const code = readFileSync(new URL("../public/voice-capture.js", import.meta.url), "utf8");
-  runInNewContext(code, { AudioWorkletProcessor: Processor, sampleRate: 48_000, Float32Array,
-    registerProcessor: (_: string, worklet: typeof Processor) => { Capture = worklet; } });
+  runInNewContext(code, {
+    AudioWorkletProcessor: Processor,
+    sampleRate: 48_000,
+    Float32Array,
+    registerProcessor: (_: string, worklet: typeof Processor) => {
+      Capture = worklet;
+    },
+  });
   const capture = new Capture();
   const source = Float32Array.from({ length: 2_176 }, (_, index) => index / 2_176);
   for (let offset = 0; offset < source.length; offset += 128) {
@@ -120,7 +129,9 @@ it("captures successive audio quanta with no gaps and posts remaining samples be
   }
   capture.port.onmessage?.({ data: "flush" });
   expect(messages.at(-1)).toBe("flushed");
-  expect(messages.slice(0, -1).map(item => item.length)).toEqual([960, 960, 256]);
-  expect(messages.slice(0, -1).flatMap(item => Array.from(item as Float32Array))).toEqual(Array.from(source));
+  expect(messages.slice(0, -1).map((item) => item.length)).toEqual([960, 960, 256]);
+  expect(messages.slice(0, -1).flatMap((item) => Array.from(item as Float32Array))).toEqual(
+    Array.from(source),
+  );
   expect(capture.process([[source]])).toBe(false);
 });

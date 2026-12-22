@@ -44,9 +44,7 @@ export function apiErrorFromException(
   requestId: string,
 ): { status: number; payload: ErrorPayload } {
   const status =
-    exception instanceof HttpException
-      ? exception.getStatus()
-      : HttpStatus.INTERNAL_SERVER_ERROR;
+    exception instanceof HttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
   const response = exception instanceof HttpException ? exception.getResponse() : null;
   const details =
     response !== null && typeof response === "object"
@@ -54,14 +52,8 @@ export function apiErrorFromException(
       : null;
 
   const payload: ErrorPayload = {
-    code:
-      typeof details?.code === "string"
-        ? details.code
-        : `HTTP_${status.toString()}`,
-    messageZh:
-      typeof details?.messageZh === "string"
-        ? details.messageZh
-        : defaultMessage(status),
+    code: typeof details?.code === "string" ? details.code : `HTTP_${status.toString()}`,
+    messageZh: typeof details?.messageZh === "string" ? details.messageZh : defaultMessage(status),
     requestId,
   };
 
@@ -86,9 +78,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<Response>();
     const requestId =
-      typeof response.locals.requestId === "string"
-        ? response.locals.requestId
-        : randomUUID();
+      typeof response.locals.requestId === "string" ? response.locals.requestId : randomUUID();
     const error = apiErrorFromException(exception, requestId);
 
     if (!(exception instanceof HttpException)) {

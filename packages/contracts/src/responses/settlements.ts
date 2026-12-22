@@ -1,5 +1,8 @@
 import type { StoreRole } from "./stores.js";
-import type { EmployeeSettlementAmountType, EmployeeSettlementPaymentScope } from "../employee-settlement.js";
+import type {
+  EmployeeSettlementAmountType,
+  EmployeeSettlementPaymentScope,
+} from "../employee-settlement.js";
 import type { HandoffEarning } from "../work-record.js";
 import type { DailySnapshotMonthToDate } from "../daily-snapshot.js";
 
@@ -39,36 +42,70 @@ export interface ClosingDeliveryList {
   agent: null | {
     tokenPrefix: string;
     lastSeenAt: string | null;
-    lastStatusJson: null | { messagesAvailable?: boolean; serviceTypes?: string[]; version?: string; lastError?: string | null };
+    lastStatusJson: null | {
+      messagesAvailable?: boolean;
+      serviceTypes?: string[];
+      version?: string;
+      lastError?: string | null;
+    };
     revokedAt: string | null;
   };
 }
 
 export interface EmployeeSettlementRecord {
-  id: string; businessDate: string; startAt: string; endAt: string | null;
-  serviceName: string; serviceShortName: string;
+  id: string;
+  businessDate: string;
+  startAt: string;
+  endAt: string | null;
+  serviceName: string;
+  serviceShortName: string;
   addons: Array<{ name: string; shortName: string }>;
-  grossFeeBaseCents: number; cashServiceCents: number; cardServiceCents: number;
-  giftCardServiceCents: number; nonCashServiceCents: number;
-  cashLargeFeeWageCents: number; nonCashLargeFeeWageCents: number;
-  cashTipCents: number; cardTipCents: number; giftCardTipCents: number; nonCashTipCents: number;
-  cashIncomeCents: number; nonCashIncomeCents: number; totalIncomeCents: number;
+  grossFeeBaseCents: number;
+  cashServiceCents: number;
+  cardServiceCents: number;
+  giftCardServiceCents: number;
+  nonCashServiceCents: number;
+  cashLargeFeeWageCents: number;
+  nonCashLargeFeeWageCents: number;
+  cashTipCents: number;
+  cardTipCents: number;
+  giftCardTipCents: number;
+  nonCashTipCents: number;
+  cashIncomeCents: number;
+  nonCashIncomeCents: number;
+  totalIncomeCents: number;
 }
 
 export interface EmployeeSettlementPreview {
   handoffEarnings?: HandoffEarning[];
-  storeId: string; storeName: string; storeTimezone: string;
-  dateFrom: string; dateTo: string; paymentScope: EmployeeSettlementPaymentScope; amountType?: EmployeeSettlementAmountType;
+  storeId: string;
+  storeName: string;
+  storeTimezone: string;
+  dateFrom: string;
+  dateTo: string;
+  paymentScope: EmployeeSettlementPaymentScope;
+  amountType?: EmployeeSettlementAmountType;
   employee: { membershipId: string; displayName: string };
   summary: {
-    recordCount: number; cashServiceCents: number; nonCashServiceCents: number;
-    cashLargeFeeWageCents: number; nonCashLargeFeeWageCents: number;
-    cashTipCents: number; nonCashTipCents: number;
-    cashIncomeCents: number; nonCashIncomeCents: number; totalIncomeCents: number;
+    recordCount: number;
+    cashServiceCents: number;
+    nonCashServiceCents: number;
+    cashLargeFeeWageCents: number;
+    nonCashLargeFeeWageCents: number;
+    cashTipCents: number;
+    nonCashTipCents: number;
+    cashIncomeCents: number;
+    nonCashIncomeCents: number;
+    totalIncomeCents: number;
   };
   records: EmployeeSettlementRecord[];
   generatedAt: string;
-  payment?: { unsettledCents: number; fullyConfirmed: boolean; revision: string; payout?: PayrollPayoutTotals };
+  payment?: {
+    unsettledCents: number;
+    fullyConfirmed: boolean;
+    revision: string;
+    payout?: PayrollPayoutTotals;
+  };
 }
 
 export interface PayrollPayoutTotals {
@@ -83,29 +120,69 @@ export interface DailyPayrollPayout extends PayrollPayoutTotals {
   revision: string;
 }
 
-export type EmployeeSettlementStatement = Omit<EmployeeSettlementPreview, "storeId" | "employee" | "payment"> & { employee: { displayName: string } };
-export interface EmployeeSettlementShare { token: string; createdAt: string; expiresAt: string; employeeName: string; dateFrom: string; dateTo: string; totalIncomeCents: number }
-export interface SharedEmployeeSettlement { snapshot: EmployeeSettlementStatement; createdAt: string; expiresAt: string }
+export type EmployeeSettlementStatement = Omit<
+  EmployeeSettlementPreview,
+  "storeId" | "employee" | "payment"
+> & { employee: { displayName: string } };
+export interface EmployeeSettlementShare {
+  token: string;
+  createdAt: string;
+  expiresAt: string;
+  employeeName: string;
+  dateFrom: string;
+  dateTo: string;
+  totalIncomeCents: number;
+}
+export interface SharedEmployeeSettlement {
+  snapshot: EmployeeSettlementStatement;
+  createdAt: string;
+  expiresAt: string;
+}
 
 export interface EmployeeSettlementCalendar {
   membershipId: string;
   month: string;
-  days: Array<{ dailySettlementEnabled?: boolean; businessDate: string; hasCash: boolean; hasNonCash: boolean; cashSettled: boolean; nonCashSettled: boolean; cashUnsettledCents: number; nonCashUnsettledCents: number }>;
+  days: Array<{
+    dailySettlementEnabled?: boolean;
+    businessDate: string;
+    hasCash: boolean;
+    hasNonCash: boolean;
+    cashSettled: boolean;
+    nonCashSettled: boolean;
+    cashUnsettledCents: number;
+    nonCashUnsettledCents: number;
+  }>;
 }
 
 export interface EmployeeSettlementDelivery extends MessagesReceiptFields {
-  id: string; membershipId: string | null; periodStart: string; periodEnd: string;
+  id: string;
+  membershipId: string | null;
+  periodStart: string;
+  periodEnd: string;
   documentType: "EMPLOYEE_SUMMARY";
-  paymentScope: EmployeeSettlementPaymentScope; amountType?: EmployeeSettlementAmountType; status: ClosingDeliveryStatus;
-  recipientPhoneE164: string; locale: "zh_CN" | "en_US"; attemptCount: number;
-  summarySentAt: string | null; detailSentAt: string | null; sentAt: string | null;
-  lastErrorCode: string | null; lastError: string | null;
-  createdAt: string; updatedAt: string; membership: { displayName: string } | null;
+  paymentScope: EmployeeSettlementPaymentScope;
+  amountType?: EmployeeSettlementAmountType;
+  status: ClosingDeliveryStatus;
+  recipientPhoneE164: string;
+  locale: "zh_CN" | "en_US";
+  attemptCount: number;
+  summarySentAt: string | null;
+  detailSentAt: string | null;
+  sentAt: string | null;
+  lastErrorCode: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+  membership: { displayName: string } | null;
 }
 
 export interface EmployeeSettlementDeliveryList {
   deliveries: EmployeeSettlementDelivery[];
-  agent: null | { lastSeenAt: string | null; lastStatusJson: null | { messagesAvailable?: boolean; lastError?: string | null }; revokedAt: string | null };
+  agent: null | {
+    lastSeenAt: string | null;
+    lastStatusJson: null | { messagesAvailable?: boolean; lastError?: string | null };
+    revokedAt: string | null;
+  };
 }
 
 export interface CashSettlementRow {
@@ -168,7 +245,8 @@ export interface ClosingTotals {
   storeIncomeCents: number;
 }
 
-export interface ClosingEmployeeTotals extends Omit<ClosingTotals,
+export interface ClosingEmployeeTotals extends Omit<
+  ClosingTotals,
   | "cashChangeCents"
   | "itemCount"
   | "giftCardSaleCount"
@@ -217,7 +295,13 @@ export interface EmployeeClosingPreview {
   payout?: DailyPayrollPayout & { legacyDailyCashCents: number; cashHandoffCents: number };
   dailySettlementEnabled?: boolean;
   dailySettlementPayoutCents?: number;
-  cashSettlement: { settledCashCents?: number; dailySettlementEnabled?: boolean; status: "SETTLED" | "UNSETTLED"; version: number; settledAt: string | null };
+  cashSettlement: {
+    settledCashCents?: number;
+    dailySettlementEnabled?: boolean;
+    status: "SETTLED" | "UNSETTLED";
+    version: number;
+    settledAt: string | null;
+  };
   storeId: string;
   storeName: string;
   storeTimezone: string;

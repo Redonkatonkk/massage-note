@@ -9,7 +9,12 @@ describe("login recovery", () => {
   it("falls back only for rejected cached credentials, preserving network and setup errors", () => {
     expect(isExpiredLoginCredential({ code: "INVALID_FIREBASE_TOKEN" })).toBe(true);
     expect(isExpiredLoginCredential({ code: "auth/user-token-expired" })).toBe(true);
-    for (const code of ["auth/network-request-failed", "PASSWORD_SETUP_REQUIRED", "REGISTRATION_REQUIRED", "FIREBASE_NOT_CONFIGURED"]) {
+    for (const code of [
+      "auth/network-request-failed",
+      "PASSWORD_SETUP_REQUIRED",
+      "REGISTRATION_REQUIRED",
+      "FIREBASE_NOT_CONFIGURED",
+    ]) {
       expect(isExpiredLoginCredential({ code })).toBe(false);
     }
     expect(isExpiredLoginCredential(null)).toBe(false);

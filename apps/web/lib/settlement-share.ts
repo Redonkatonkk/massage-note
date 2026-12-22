@@ -1,7 +1,11 @@
 import { formatUsdPrecise } from "./money";
 import type { EmployeeSettlementShare } from "./types";
 
-export function settlementShareMessage(statement: EmployeeSettlementShare, url: string, locale: "zh-CN" | "en-US") {
+export function settlementShareMessage(
+  statement: EmployeeSettlementShare,
+  url: string,
+  locale: "zh-CN" | "en-US",
+) {
   const en = locale === "en-US";
   return [
     `${en ? "Name: " : "姓名："}${statement.employeeName}`,

@@ -8,7 +8,11 @@ import { PrismaService } from "../database/prisma.service.js";
 export class StoreAccessService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async requireActiveMembership(userId: string, storeId: string, client: Prisma.TransactionClient = this.prisma) {
+  async requireActiveMembership(
+    userId: string,
+    storeId: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
     const membership = await client.storeMembership.findFirst({
       where: {
         storeId,
@@ -28,11 +32,7 @@ export class StoreAccessService {
     return membership;
   }
 
-  async requireCapability(
-    userId: string,
-    storeId: string,
-    capability: StoreCapability,
-  ) {
+  async requireCapability(userId: string, storeId: string, capability: StoreCapability) {
     const membership = await this.requireActiveMembership(userId, storeId);
     if (!hasStoreCapability(membership.role, capability)) {
       throw new ForbiddenException({

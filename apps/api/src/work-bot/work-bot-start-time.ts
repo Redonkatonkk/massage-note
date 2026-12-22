@@ -6,13 +6,21 @@ export const workBotUpcomingStartMs = 60 * 60_000;
  * hour means that upcoming time; any other means its most recent occurrence, so a start recorded late keeps its morning
  * or evening as stated (12 hours back without 上午/下午, 24 hours back with one or a 24-hour time).
  */
-export function workBotStartTime(rawText: string, occurredAt: string, timezone: string): Date | null {
+export function workBotStartTime(
+  rawText: string,
+  occurredAt: string,
+  timezone: string,
+): Date | null {
   const text = rawText.normalize("NFKC");
-  const clock = /(?<![\d:])(?:(凌晨|早上|上午|中午|下午|晚上)\s*)?(\d{1,2}|[一二三四五六七八九十两]{1,3})(?::(\d{2})(?!\d)|点(?:(半)|(\d{1,2})分?)?)/gu;
+  const clock =
+    /(?<![\d:])(?:(凌晨|早上|上午|中午|下午|晚上)\s*)?(\d{1,2}|[一二三四五六七八九十两]{1,3})(?::(\d{2})(?!\d)|点(?:(半)|(\d{1,2})分?)?)/gu;
   const matches = [...text.matchAll(clock)];
   // Unsupported dates/relative times must not silently become the message time.
   if (/昨天|前天|明天|\d{4}[-/年]|\d+[月日号]|(?:分钟|小时|刻钟)[前后]/u.test(text)) return null;
-  if (!matches.length) return /\d\s*:|[零一二三四五六七八九十两\d]+点|[一二三四五六七八九十两\d]+分[前后]/u.test(text) ? null : new Date(occurredAt);
+  if (!matches.length)
+    return /\d\s*:|[零一二三四五六七八九十两\d]+点|[一二三四五六七八九十两\d]+分[前后]/u.test(text)
+      ? null
+      : new Date(occurredAt);
   if (matches.length !== 1) return null;
   const match = matches[0]!;
   const chineseNumber = (value: string): number => {
@@ -30,18 +38,31 @@ export function workBotStartTime(rawText: string, occurredAt: string, timezone: 
   const period = match[1];
   if (period) {
     if (hour > 12) return null;
-    if (/下午|晚上/u.test(period)) hour = hour % 12 + 12;
+    if (/下午|晚上/u.test(period)) hour = (hour % 12) + 12;
     else if (/凌晨|早上|上午/u.test(period)) hour %= 12;
-    else if (period === "中午" && hour < 11) hour = hour % 12 + 12;
+    else if (period === "中午" && hour < 11) hour = (hour % 12) + 12;
   }
-  const hours = !period && hour >= 1 && hour <= 12 ? [hour % 12, hour % 12 + 12] : [hour];
+  const hours = !period && hour >= 1 && hour <= 12 ? [hour % 12, (hour % 12) + 12] : [hour];
   const reference = new Date(occurredAt);
-  const formatter = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  const parts = (date: Date) => Object.fromEntries(formatter.formatToParts(date).map(p => [p.type, p.value]));
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const parts = (date: Date) =>
+    Object.fromEntries(formatter.formatToParts(date).map((p) => [p.type, p.value]));
   const today = parts(reference);
   const matchesClock = (candidate: Date) => {
     const local = parts(candidate);
-    if (text.includes("今天") && (local.year !== today.year || local.month !== today.month || local.day !== today.day)) return false;
+    if (
+      text.includes("今天") &&
+      (local.year !== today.year || local.month !== today.month || local.day !== today.day)
+    )
+      return false;
     return hours.includes(Number(local.hour)) && Number(local.minute) === minute;
   };
   const upcoming: Date[] = [];

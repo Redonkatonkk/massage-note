@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  resolveCommission,
-  resolveCustomItemCommission,
-} from "../src/index.js";
+import { resolveCommission, resolveCustomItemCommission } from "../src/index.js";
 
 describe("提成优先级", () => {
   it("员工项目特殊比例优先", () => {
@@ -36,9 +33,7 @@ describe("提成优先级", () => {
         storeDefaultBps: 5_500,
       }).source,
     ).toBe("EMPLOYEE_DEFAULT");
-    expect(resolveCommission({ storeDefaultBps: 5_500 }).source).toBe(
-      "STORE_DEFAULT",
-    );
+    expect(resolveCommission({ storeDefaultBps: 5_500 }).source).toBe("STORE_DEFAULT");
   });
 
   it("自定义项目跳过项目层级", () => {

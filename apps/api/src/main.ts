@@ -18,13 +18,12 @@ async function bootstrap(): Promise<void> {
   const webOrigin = process.env.WEB_ORIGIN ?? "http://localhost:3000";
 
   app.getHttpAdapter().getInstance().disable("x-powered-by");
-  if (process.env.NODE_ENV === "production") app.getHttpAdapter().getInstance().set("trust proxy", 1);
+  if (process.env.NODE_ENV === "production")
+    app.getHttpAdapter().getInstance().set("trust proxy", 1);
   app.use((request: Request, response: Response, next: NextFunction) => {
     const supplied = request.header("x-request-id");
     const requestId =
-      supplied && /^[A-Za-z0-9._:-]{8,128}$/.test(supplied)
-        ? supplied
-        : randomUUID();
+      supplied && /^[A-Za-z0-9._:-]{8,128}$/.test(supplied) ? supplied : randomUUID();
     response.locals.requestId = requestId;
     response.setHeader("X-Request-Id", requestId);
     response.setHeader("X-Content-Type-Options", "nosniff");
@@ -32,7 +31,8 @@ async function bootstrap(): Promise<void> {
     response.setHeader("Referrer-Policy", "no-referrer");
     response.setHeader("Permissions-Policy", "camera=(), geolocation=(), payment=(), usb=()");
     response.setHeader("Cache-Control", request.path.includes("/health") ? "no-cache" : "no-store");
-    if (process.env.NODE_ENV === "production") response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    if (process.env.NODE_ENV === "production")
+      response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     next();
   });
 
@@ -42,7 +42,10 @@ async function bootstrap(): Promise<void> {
 
   const rateLimit = app.get(RateLimitService);
   app.use((request: Request, _response: Response, next: NextFunction) => {
-    void rateLimit.check(request).then(() => next()).catch(next);
+    void rateLimit
+      .check(request)
+      .then(() => next())
+      .catch(next);
   });
 
   app.enableCors({

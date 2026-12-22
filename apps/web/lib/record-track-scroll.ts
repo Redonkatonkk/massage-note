@@ -1,12 +1,19 @@
 /** Measure full card spacing without the touch layout's trailing reserve. */
-export function unstackedRecordTrackWidth(track: HTMLDivElement, style = window.getComputedStyle(track)) {
+export function unstackedRecordTrackWidth(
+  track: HTMLDivElement,
+  style = window.getComputedStyle(track),
+) {
   const tail = track.querySelector(".record-track-tail");
   const cards = [...track.children].filter((child) => child !== tail) as HTMLElement[];
   const gap = parseFloat(style.columnGap) || 0;
   const paddingLeft = parseFloat(style.paddingLeft) || 0;
   const paddingRight = parseFloat(style.paddingRight) || 0;
-  return cards.reduce((width, card) => width + card.offsetWidth, 0)
-    + Math.max(0, cards.length - 1) * gap + paddingLeft + paddingRight;
+  return (
+    cards.reduce((width, card) => width + card.offsetWidth, 0) +
+    Math.max(0, cards.length - 1) * gap +
+    paddingLeft +
+    paddingRight
+  );
 }
 
 /** Keep an open day's add-record card in view without interrupting manual browsing. */
@@ -38,7 +45,10 @@ export function followRecordTrackEnd(track: HTMLDivElement) {
         : rightGroupCount * (cardWidth + gap) + gap + cardWidth / 2 + paddingRight;
     // On a narrow phone, showing the whole add card takes priority over the preview.
     rightReserve = overflowing
-      ? Math.min(desiredReserve, Math.max(paddingRight, track.clientWidth - cardWidth - paddingLeft))
+      ? Math.min(
+          desiredReserve,
+          Math.max(paddingRight, track.clientWidth - cardWidth - paddingLeft),
+        )
       : paddingRight;
     const tailWidth = mobile
       ? Math.max(0, rightReserve - rightGroupCount * (cardWidth + gap) - gap - paddingRight)
@@ -52,16 +62,24 @@ export function followRecordTrackEnd(track: HTMLDivElement) {
     const anchor = track.querySelector<HTMLElement>(".add-record");
     if (!anchor) return maxScroll();
     // The track is the offset parent. Measure the layout anchor without its animated translation.
-    return Math.max(0, Math.min(
-      maxScroll(),
-      anchor.offsetLeft + anchor.offsetWidth - track.clientWidth + rightReserve,
-    ));
+    return Math.max(
+      0,
+      Math.min(
+        maxScroll(),
+        anchor.offsetLeft + anchor.offsetWidth - track.clientWidth + rightReserve,
+      ),
+    );
   };
-  const pointerDown = (event: PointerEvent) => { pointers.add(event.pointerId); };
-  const pointerUp = (event: PointerEvent) => { pointers.delete(event.pointerId); };
+  const pointerDown = (event: PointerEvent) => {
+    pointers.add(event.pointerId);
+  };
+  const pointerUp = (event: PointerEvent) => {
+    pointers.delete(event.pointerId);
+  };
   const refresh = () => {
     // Check the previous anchor before recomputing it. A resize may have clamped the scroll offset.
-    const wasAligned = target === undefined || Math.abs(track.scrollLeft - Math.min(target, maxScroll())) <= 2;
+    const wasAligned =
+      target === undefined || Math.abs(track.scrollLeft - Math.min(target, maxScroll())) <= 2;
     refreshLayout();
     target = getTarget();
     if (wasAligned && pointers.size === 0 && Math.abs(track.scrollLeft - target) > 0.5) {
@@ -79,7 +97,12 @@ export function followRecordTrackEnd(track: HTMLDivElement) {
     refresh();
   };
   const mutations = new MutationObserver(contentChanged);
-  mutations.observe(track, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+  mutations.observe(track, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["class"],
+  });
   observeChildren();
   refresh();
   track.addEventListener("pointerdown", pointerDown);

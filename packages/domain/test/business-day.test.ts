@@ -7,34 +7,25 @@ describe("营业日归属", () => {
   } as const;
 
   it("晚上 22 点前属于本地当前日期", () => {
-    expect(
-      businessDateFor({ ...base, startAt: "2026-08-05T01:59:00.000Z" }),
-    ).toBe("2026-08-04");
+    expect(businessDateFor({ ...base, startAt: "2026-08-05T01:59:00.000Z" })).toBe("2026-08-04");
   });
 
   it("晚上 22 点仍属于当天", () => {
-    expect(
-      businessDateFor({ ...base, startAt: "2026-08-05T02:00:00.000Z" }),
-    ).toBe("2026-08-04");
+    expect(businessDateFor({ ...base, startAt: "2026-08-05T02:00:00.000Z" })).toBe("2026-08-04");
   });
 
   it("午夜后才属于新营业日", () => {
-    expect(
-      businessDateFor({ ...base, startAt: "2026-08-05T05:00:00.000Z" }),
-    ).toBe("2026-08-05");
+    expect(businessDateFor({ ...base, startAt: "2026-08-05T05:00:00.000Z" })).toBe("2026-08-05");
   });
 
   it("跨夏令时仍按店铺本地日期判断", () => {
-    expect(
-      businessDateFor({ ...base, startAt: "2026-03-08T07:30:00.000Z" }),
-    ).toBe("2026-03-08");
+    expect(businessDateFor({ ...base, startAt: "2026-03-08T07:30:00.000Z" })).toBe("2026-03-08");
   });
 
   it("拒绝无效时区", () => {
     expect(() =>
       businessDateFor({ ...base, timezone: "Mars/Olympus", startAt: new Date() }),
     ).toThrow(DomainError);
-
   });
   it("跨年时按本地午夜切换营业日", () => {
     expect(businessDateFor({ ...base, startAt: "2027-01-01T04:59:00Z" })).toBe("2026-12-31");

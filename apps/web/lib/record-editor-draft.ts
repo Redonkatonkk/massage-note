@@ -101,14 +101,37 @@ interface RecordDraft {
   isHighlighted: boolean;
 }
 
-export function buildRecordUpdate(version: number, {
-  record, note, customerType, employeeId, startAt,
-  endAt, initialStart, initialEnd, timezone, serviceChoice,
-  priceChoice, savedPriceChoice, selectedOption, serviceAmount, serviceName,
-  serviceShortName, serviceDuration, canManage, serviceCommission, addons,
-  initialAddonSignature, discounts, initialDiscountSignature, automaticDiscountSuppressed, dispatchExclusionOverride,
-  isHighlighted,
-}: RecordDraft) {
+export function buildRecordUpdate(
+  version: number,
+  {
+    record,
+    note,
+    customerType,
+    employeeId,
+    startAt,
+    endAt,
+    initialStart,
+    initialEnd,
+    timezone,
+    serviceChoice,
+    priceChoice,
+    savedPriceChoice,
+    selectedOption,
+    serviceAmount,
+    serviceName,
+    serviceShortName,
+    serviceDuration,
+    canManage,
+    serviceCommission,
+    addons,
+    initialAddonSignature,
+    discounts,
+    initialDiscountSignature,
+    automaticDiscountSuppressed,
+    dispatchExclusionOverride,
+    isHighlighted,
+  }: RecordDraft,
+) {
   const service = record.serviceSnapshot;
   const payload: Record<string, unknown> = {
     version,
@@ -123,12 +146,16 @@ export function buildRecordUpdate(version: number, {
     payload.endAt = endAt ? zonedLocalToIso(endAt, timezone) : null;
   }
   if (serviceChoice !== "__unassigned__") {
-    const originalChoice = service ? service.sourceServiceItemId ?? "__custom__" : "__unassigned__";
-    const changingPriceOption = serviceChoice !== "__custom__" &&
+    const originalChoice = service
+      ? (service.sourceServiceItemId ?? "__custom__")
+      : "__unassigned__";
+    const changingPriceOption =
+      serviceChoice !== "__custom__" &&
       (serviceChoice !== originalChoice || priceChoice !== savedPriceChoice);
     if (changingPriceOption && !selectedOption) throw new Error("请选择项目时长与价格");
     const amountCents = cents(serviceAmount, "主要项目金额");
-    if (changingPriceOption || amountCents !== service?.amountCents) payload.mainServiceAmountCents = amountCents;
+    if (changingPriceOption || amountCents !== service?.amountCents)
+      payload.mainServiceAmountCents = amountCents;
     if (changingPriceOption && selectedOption) {
       payload.serviceItemId = serviceChoice;
       payload.serviceDurationMinutes = selectedOption.durationMinutes;
@@ -165,21 +192,15 @@ export function buildRecordUpdate(version: number, {
       durationMinutes: item.durationMinutes === "" ? null : Number(item.durationMinutes),
       ...(canManage && item.commissionPercent !== ""
         ? {
-            commissionBps: percentToBps(
-              item.commissionPercent,
-              `额外项目“${item.name}”提成`,
-            ),
+            commissionBps: percentToBps(item.commissionPercent, `额外项目“${item.name}”提成`),
           }
         : {}),
     }));
   }
-  const discountSignature = JSON.stringify(
-    discounts.map(({ key: _key, ...item }) => item),
-  );
+  const discountSignature = JSON.stringify(discounts.map(({ key: _key, ...item }) => item));
   if (discountSignature !== initialDiscountSignature) {
     payload.discounts = discounts.map((item) => ({
-      sourceItemId:
-        item.sourceItemId === "__custom__" ? undefined : item.sourceItemId,
+      sourceItemId: item.sourceItemId === "__custom__" ? undefined : item.sourceItemId,
       isCustom: item.sourceItemId === "__custom__",
       name: item.name.trim(),
       ...parseDiscountInput(item.amount),

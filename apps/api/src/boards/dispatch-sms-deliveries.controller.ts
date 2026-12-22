@@ -1,5 +1,12 @@
 import { Body, Controller, Get, Headers, Param, Post, UseGuards } from "@nestjs/common";
-import { authorizeDispatchSmsSchema, closingDeliveryCompleteSchema, closingDeliveryFailureSchema, closingDeliveryReceiptSchema, prepareClosingTextSchema, uuidSchema } from "@massage-note/contracts";
+import {
+  authorizeDispatchSmsSchema,
+  closingDeliveryCompleteSchema,
+  closingDeliveryFailureSchema,
+  closingDeliveryReceiptSchema,
+  prepareClosingTextSchema,
+  uuidSchema,
+} from "@massage-note/contracts";
 import type { AuthenticatedUser } from "../auth/auth.types.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import { SessionAuthGuard } from "../auth/session-auth.guard.js";
@@ -27,24 +34,52 @@ export class DispatchSmsAgentController {
   }
 
   @Post(":id/prepare-text")
-  prepare(@Headers("authorization") auth: string | undefined, @Param("id") id: string, @Body() body: unknown) {
-    return this.deliveries.prepare(auth, parseRequest(uuidSchema, id), parseRequest(prepareClosingTextSchema, body).leaseToken);
+  prepare(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.deliveries.prepare(
+      auth,
+      parseRequest(uuidSchema, id),
+      parseRequest(prepareClosingTextSchema, body).leaseToken,
+    );
   }
 
   @Post(":id/authorize")
-  authorize(@Headers("authorization") auth: string | undefined, @Param("id") id: string, @Body() body: unknown) {
-    return this.deliveries.authorize(auth, parseRequest(uuidSchema, id), parseRequest(authorizeDispatchSmsSchema, body).leaseToken);
+  authorize(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.deliveries.authorize(
+      auth,
+      parseRequest(uuidSchema, id),
+      parseRequest(authorizeDispatchSmsSchema, body).leaseToken,
+    );
   }
 
   @Post(":id/complete")
-  complete(@Headers("authorization") auth: string | undefined, @Param("id") id: string, @Body() body: unknown) {
+  complete(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
     const { leaseToken, receipt } = parseRequest(closingDeliveryCompleteSchema, body);
     return this.deliveries.complete(auth, parseRequest(uuidSchema, id), leaseToken, receipt);
   }
 
   @Post(":id/fail")
-  fail(@Headers("authorization") auth: string | undefined, @Param("id") id: string, @Body() body: unknown) {
-    return this.deliveries.fail(auth, parseRequest(uuidSchema, id), parseRequest(closingDeliveryFailureSchema, body));
+  fail(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.deliveries.fail(
+      auth,
+      parseRequest(uuidSchema, id),
+      parseRequest(closingDeliveryFailureSchema, body),
+    );
   }
 
   @Get("receipts")
@@ -53,7 +88,15 @@ export class DispatchSmsAgentController {
   }
 
   @Post(":id/receipt")
-  receipt(@Headers("authorization") auth: string | undefined, @Param("id") id: string, @Body() body: unknown) {
-    return this.deliveries.receipt(auth, parseRequest(uuidSchema, id), parseRequest(closingDeliveryReceiptSchema, body));
+  receipt(
+    @Headers("authorization") auth: string | undefined,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    return this.deliveries.receipt(
+      auth,
+      parseRequest(uuidSchema, id),
+      parseRequest(closingDeliveryReceiptSchema, body),
+    );
   }
 }

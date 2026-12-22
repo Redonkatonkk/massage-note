@@ -56,11 +56,12 @@ export function groupEmployeeSettlementRecordsByDay(
   handoffEarnings: HandoffEarning[] = [],
 ): EmployeeSettlementDayGroup[] {
   const groups = new Map<string, EmployeeSettlementDayGroup>();
-  const orderedRecords = [...records].sort((left, right) => (
-    left.businessDate.localeCompare(right.businessDate)
-    || left.startAt.localeCompare(right.startAt)
-    || left.id.localeCompare(right.id)
-  ));
+  const orderedRecords = [...records].sort(
+    (left, right) =>
+      left.businessDate.localeCompare(right.businessDate) ||
+      left.startAt.localeCompare(right.startAt) ||
+      left.id.localeCompare(right.id),
+  );
 
   for (const record of orderedRecords) {
     let group = groups.get(record.businessDate);
@@ -82,7 +83,9 @@ export function groupEmployeeSettlementRecordsByDay(
 
   for (const entry of handoffEarnings) {
     const day: EmployeeSettlementDayGroup = groups.get(entry.businessDate) ?? {
-      businessDate: entry.businessDate, records: [], summary: emptySummary(),
+      businessDate: entry.businessDate,
+      records: [],
+      summary: emptySummary(),
     };
     (day.handoffEarnings ??= []).push(entry);
     if (!entry.fromDrawer) {
@@ -91,5 +94,7 @@ export function groupEmployeeSettlementRecordsByDay(
     }
     groups.set(entry.businessDate, day);
   }
-  return [...groups.values()].sort((left, right) => left.businessDate.localeCompare(right.businessDate));
+  return [...groups.values()].sort((left, right) =>
+    left.businessDate.localeCompare(right.businessDate),
+  );
 }

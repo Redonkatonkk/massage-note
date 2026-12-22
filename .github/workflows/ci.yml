@@ -46,7 +46,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Check versions, documentation and UI; prepare shared packages
-        run: pnpm version:check && pnpm docs:check && pnpm ui:check && pnpm ui:mobile && pnpm predev
+        run: pnpm version:check && pnpm format:check && pnpm docs:check && pnpm ui:check && pnpm ui:mobile && pnpm predev
       - name: Type check
         run: pnpm -r typecheck
       - name: Run tooling, unit and component tests

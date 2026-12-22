@@ -2,4 +2,3 @@
   "extends": "./tsconfig.json",
   "exclude": ["test", "dist", "node_modules", "**/*.test.ts"]
 }
-

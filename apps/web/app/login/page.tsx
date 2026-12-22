@@ -10,8 +10,21 @@ export const metadata: Metadata = {
 export default function LoginPage() {
   return (
     <main className="login-page">
-      <header className="login-brand"><BrandMark /><span>Massage note</span></header>
-      {isPortfolioDemo ? <section className="login-card"><h1>Portfolio demo / 作品演示</h1><p className="field-help">Synthetic data / 虚构数据</p><a className="primary-action button-link" href={appHref("/")}>Explore demo / 进入演示</a></section> : <LoginForm />}
+      <header className="login-brand">
+        <BrandMark />
+        <span>Massage note</span>
+      </header>
+      {isPortfolioDemo ? (
+        <section className="login-card">
+          <h1>Portfolio demo / 作品演示</h1>
+          <p className="field-help">Synthetic data / 虚构数据</p>
+          <a className="primary-action button-link" href={appHref("/")}>
+            Explore demo / 进入演示
+          </a>
+        </section>
+      ) : (
+        <LoginForm />
+      )}
     </main>
   );
 }

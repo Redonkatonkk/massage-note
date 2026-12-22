@@ -14,12 +14,7 @@ import { CommissionsService } from "./commissions.service.js";
 
 @Module({
   imports: [AuthModule],
-  controllers: [
-    StoresController,
-    MembershipsController,
-    CatalogController,
-    CommissionsController,
-  ],
+  controllers: [StoresController, MembershipsController, CatalogController, CommissionsController],
   providers: [
     StoresService,
     MembershipsService,

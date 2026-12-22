@@ -8,13 +8,11 @@ function canScrollVertically(target: EventTarget | null, deltaY: number): boolea
   while (element) {
     const style = window.getComputedStyle(element);
     const isScrollable =
-      /(auto|scroll)/.test(style.overflowY) &&
-      element.scrollHeight > element.clientHeight + 1;
+      /(auto|scroll)/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 1;
 
     if (isScrollable) {
       const atTop = element.scrollTop <= 0;
-      const atBottom =
-        element.scrollTop + element.clientHeight >= element.scrollHeight - 1;
+      const atBottom = element.scrollTop + element.clientHeight >= element.scrollHeight - 1;
 
       if ((deltaY > 0 && !atTop) || (deltaY < 0 && !atBottom)) {
         return true;

@@ -1,6 +1,13 @@
 "use client";
 
-import { Component, useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import {
+  Component,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { followRecordTrackEnd, unstackedRecordTrackWidth } from "../lib/record-track-scroll";
 import { allowsMotion, animateListItemMove } from "./ui/interaction-motion";
 
@@ -13,7 +20,7 @@ interface RecordTrackCardsProps {
 
 function measureCards(track: HTMLDivElement) {
   const viewport = track.getBoundingClientRect();
-  return Array.from(track.querySelectorAll<HTMLElement>(":scope > [data-motion-item]"), card => {
+  return Array.from(track.querySelectorAll<HTMLElement>(":scope > [data-motion-item]"), (card) => {
     const box = card.getBoundingClientRect();
     return { card, left: box.left - viewport.left, right: box.right - viewport.left };
   });
@@ -36,7 +43,9 @@ function measureRecordTrackLayout(track: HTMLDivElement) {
   const gap = parseFloat(style.columnGap) || 0;
   let inset = pairs.length ? Math.ceil(overflow / pairs.length) : 0;
   for (const card of pairs) {
-    const exposed = card.classList.contains("record-card--right-group") ? card : card.previousElementSibling as HTMLElement;
+    const exposed = card.classList.contains("record-card--right-group")
+      ? card
+      : (card.previousElementSibling as HTMLElement);
     const maxInset = Math.max(0, Math.floor(exposed.offsetWidth + gap - minimumExposedCardWidth));
     inset = Math.min(inset, maxInset);
   }
@@ -59,11 +68,14 @@ function syncRecordStack(track: HTMLDivElement) {
   const inset = stacked ? `${-overlap}px` : "";
   const openInset = stacked ? `${(layout?.reveal ?? 0) - overlap}px` : "";
   const layer = stacked ? String(track.children.length) : "";
-  if (track.style.getPropertyValue("--record-stack-inset") === inset
-    && track.style.getPropertyValue("--record-stack-open-inset") === openInset
-    && track.style.getPropertyValue("--record-stack-front") === layer
-    && track.hasAttribute("data-record-scroll") === scrollable
-    && track.hasAttribute("data-record-reveal-after") === revealAfter) return;
+  if (
+    track.style.getPropertyValue("--record-stack-inset") === inset &&
+    track.style.getPropertyValue("--record-stack-open-inset") === openInset &&
+    track.style.getPropertyValue("--record-stack-front") === layer &&
+    track.hasAttribute("data-record-scroll") === scrollable &&
+    track.hasAttribute("data-record-reveal-after") === revealAfter
+  )
+    return;
 
   const reflowing = track.hasAttribute("data-record-reflow");
   if (!reflowing) track.setAttribute("data-record-reflow", "");
@@ -92,11 +104,21 @@ class RecordTrackCards extends Component<RecordTrackCardsProps> {
   getSnapshotBeforeUpdate(previous: RecordTrackCardsProps) {
     const { trackRef, movementKey } = this.props;
     const track = trackRef.current;
-    if (!track || movementKey === undefined || movementKey === previous.movementKey || !allowsMotion()) return null;
-    return new Map(measureCards(track).map(box => [box.card.dataset.motionItem, box]));
+    if (
+      !track ||
+      movementKey === undefined ||
+      movementKey === previous.movementKey ||
+      !allowsMotion()
+    )
+      return null;
+    return new Map(measureCards(track).map((box) => [box.card.dataset.motionItem, box]));
   }
 
-  componentDidUpdate(previous: RecordTrackCardsProps, _state: unknown, before: ReturnType<RecordTrackCards["getSnapshotBeforeUpdate"]>) {
+  componentDidUpdate(
+    previous: RecordTrackCardsProps,
+    _state: unknown,
+    before: ReturnType<RecordTrackCards["getSnapshotBeforeUpdate"]>,
+  ) {
     const { trackRef, follow, movementKey, children } = this.props;
     const track = trackRef.current;
     if (!track) return;
@@ -113,7 +135,9 @@ class RecordTrackCards extends Component<RecordTrackCardsProps> {
       syncRecordStack(track);
       follow.current?.refresh();
       after = before && measureCards(track);
-    } finally { track.removeAttribute("data-record-reflow"); }
+    } finally {
+      track.removeAttribute("data-record-reflow");
+    }
     if (!before || !after) return;
     const width = track.clientWidth;
 
@@ -123,7 +147,9 @@ class RecordTrackCards extends Component<RecordTrackCardsProps> {
       const move = animateListItemMove(card, from.left - left);
       if (!move) continue;
       this.moves.add(move);
-      const forget = () => { this.moves.delete(move); };
+      const forget = () => {
+        this.moves.delete(move);
+      };
       void move.finished.then(forget, forget);
     }
   }
@@ -133,15 +159,30 @@ class RecordTrackCards extends Component<RecordTrackCardsProps> {
     this.moves.clear();
   }
 
-  componentWillUnmount() { this.stopMoves(); }
+  componentWillUnmount() {
+    this.stopMoves();
+  }
 
   render() {
     const { trackRef, children } = this.props;
-    return <div className="record-track" ref={trackRef} data-motion-list>{children}<span className="record-track-tail" aria-hidden="true" /></div>;
+    return (
+      <div className="record-track" ref={trackRef} data-motion-list>
+        {children}
+        <span className="record-track-tail" aria-hidden="true" />
+      </div>
+    );
   }
 }
 
-export function RecordTrack({ children, movementKey, alignAddRecord = false }: { children: ReactNode; movementKey?: string; alignAddRecord?: boolean }) {
+export function RecordTrack({
+  children,
+  movementKey,
+  alignAddRecord = false,
+}: {
+  children: ReactNode;
+  movementKey?: string;
+  alignAddRecord?: boolean;
+}) {
   const trackRef = useRef<HTMLDivElement>(null);
   const follow = useRef<ReturnType<typeof followRecordTrackEnd> | null>(null);
 
@@ -156,7 +197,8 @@ export function RecordTrack({ children, movementKey, alignAddRecord = false }: {
     const updateMode = () => {
       if (media?.matches) stopFollowing();
       syncRecordStack(track);
-      if (alignAddRecord && !media?.matches && !follow.current) follow.current = followRecordTrackEnd(track);
+      if (alignAddRecord && !media?.matches && !follow.current)
+        follow.current = followRecordTrackEnd(track);
     };
     updateMode();
     media?.addEventListener?.("change", updateMode);
@@ -174,9 +216,16 @@ export function RecordTrack({ children, movementKey, alignAddRecord = false }: {
     if (track.parentElement) observer.observe(track.parentElement);
     for (const child of track.children) observer.observe(child);
     const cards = track.querySelectorAll<HTMLElement>(".record-card[data-record-status]");
-    const viewport = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(entries => {
-      for (const entry of entries) entry.target.toggleAttribute("data-motion-outside", !entry.isIntersecting);
-    }, { root: track });
+    const viewport =
+      typeof IntersectionObserver === "undefined"
+        ? null
+        : new IntersectionObserver(
+            (entries) => {
+              for (const entry of entries)
+                entry.target.toggleAttribute("data-motion-outside", !entry.isIntersecting);
+            },
+            { root: track },
+          );
     for (const card of cards) viewport?.observe(card);
     return () => {
       observer.disconnect();
@@ -184,5 +233,9 @@ export function RecordTrack({ children, movementKey, alignAddRecord = false }: {
     };
   }, [children]);
 
-  return <RecordTrackCards trackRef={trackRef} follow={follow} movementKey={movementKey}>{children}</RecordTrackCards>;
+  return (
+    <RecordTrackCards trackRef={trackRef} follow={follow} movementKey={movementKey}>
+      {children}
+    </RecordTrackCards>
+  );
 }

@@ -9,13 +9,15 @@ export const updateProfileSchema = z.object({
 
 const passwordSchema = z.string().min(8, "密码至少需要 8 个字符").max(72, "密码最多 72 个字符");
 
-export const updatePasswordSchema = z.object({
-  currentPassword: passwordSchema.optional(),
-  newPassword: passwordSchema,
-}).refine(
-  (input) => !input.currentPassword || input.currentPassword !== input.newPassword,
-  { path: ["newPassword"], message: "新密码不能与当前密码相同" },
-);
+export const updatePasswordSchema = z
+  .object({
+    currentPassword: passwordSchema.optional(),
+    newPassword: passwordSchema,
+  })
+  .refine((input) => !input.currentPassword || input.currentPassword !== input.newPassword, {
+    path: ["newPassword"],
+    message: "新密码不能与当前密码相同",
+  });
 
 export type UpdatePasswordInput = z.input<typeof updatePasswordSchema>;
 

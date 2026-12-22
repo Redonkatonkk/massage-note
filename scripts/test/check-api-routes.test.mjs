@@ -20,9 +20,13 @@ test("checks both table formats, including multiple controllers, query examples 
   ].join("\n");
   assert.deepEqual(compareRoutes(routes, docs), []);
   assert.deepEqual(compareRoutes(routes, docs.replace("DELETE", "PATCH")), [
-    "Missing: DELETE /stores/:id", "Unknown: PATCH /stores/:id",
+    "Missing: DELETE /stores/:id",
+    "Unknown: PATCH /stores/:id",
   ]);
   assert.throws(() => compareRoutes([...routes, routes[0]], docs), /Duplicate/);
   assert.throws(() => compareRoutes(routes, "| GET | `relative` |"), /full route/);
-  assert.throws(() => controllerRoutes('@Controller("test") class A { @Get(dynamic) read() {} }'), /literal route/);
+  assert.throws(
+    () => controllerRoutes('@Controller("test") class A { @Get(dynamic) read() {} }'),
+    /literal route/,
+  );
 });

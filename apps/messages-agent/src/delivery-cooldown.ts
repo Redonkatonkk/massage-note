@@ -5,10 +5,13 @@ export const FAILURE_COOLDOWN_MS = 300_000;
 
 export async function waitForDeliveryCooldown(nextClaimAt?: string) {
   const remaining = nextClaimAt ? Date.parse(nextClaimAt) - Date.now() : 0;
-  if (remaining > 0) await new Promise<void>(resolve => setTimeout(resolve, remaining));
+  if (remaining > 0) await new Promise<void>((resolve) => setTimeout(resolve, remaining));
 }
 
-export async function withDeliveryCooldown<T>(process: () => Promise<T>, persist: (until: string) => Promise<void> = async () => {}): Promise<T> {
+export async function withDeliveryCooldown<T>(
+  process: () => Promise<T>,
+  persist: (until: string) => Promise<void> = async () => {},
+): Promise<T> {
   let failed = false;
   try {
     return await process();
@@ -16,7 +19,9 @@ export async function withDeliveryCooldown<T>(process: () => Promise<T>, persist
     failed = true;
     throw error;
   } finally {
-    const until = new Date(Date.now() + (failed ? FAILURE_COOLDOWN_MS : DELIVERY_COOLDOWN_MS)).toISOString();
+    const until = new Date(
+      Date.now() + (failed ? FAILURE_COOLDOWN_MS : DELIVERY_COOLDOWN_MS),
+    ).toISOString();
     await persist(until);
     await waitForDeliveryCooldown(until);
   }

@@ -11,37 +11,60 @@ const request = vi.mocked(apiRequest);
 type Deferred = { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
 let pending: Map<string, Deferred[]>;
 const paths = () => request.mock.calls.map(([path]) => path);
-const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 function settle(path: string, value: unknown, fail = false) {
   const deferred = pending.get(path)?.shift();
   if (!deferred) throw new Error(`No open request for ${path}`);
-  if (fail) deferred.reject(value); else deferred.resolve(value);
+  if (fail) deferred.reject(value);
+  else deferred.resolve(value);
 }
-const me = (role: "OWNER" | "MANAGER" | "EMPLOYEE", storeId = "store"): MeResponse => ({
-  memberships: [{ id: "membership", role, displayName: "Owner", isServiceProvider: false, store: { id: storeId, name: "Store", timezone: "UTC" } }],
-} as unknown as MeResponse);
+const me = (role: "OWNER" | "MANAGER" | "EMPLOYEE", storeId = "store"): MeResponse =>
+  ({
+    memberships: [
+      {
+        id: "membership",
+        role,
+        displayName: "Owner",
+        isServiceProvider: false,
+        store: { id: storeId, name: "Store", timezone: "UTC" },
+      },
+    ],
+  }) as unknown as MeResponse;
 const forbidden = Object.assign(new Error("forbidden"), { status: 403 });
 
 function setup() {
   const setters = {
-    setMe: vi.fn(), setMembership: vi.fn(), setStore: vi.fn(), setCatalog: vi.fn(),
-    setMembers: vi.fn(), setRequests: vi.fn(), setWorkBot: vi.fn(),
+    setMe: vi.fn(),
+    setMembership: vi.fn(),
+    setStore: vi.fn(),
+    setCatalog: vi.fn(),
+    setMembers: vi.fn(),
+    setRequests: vi.fn(),
+    setWorkBot: vi.fn(),
   };
   return { setters, loader: createManageLoader(setters) };
 }
 
 beforeEach(() => {
   pending = new Map();
-  request.mockReset().mockImplementation(path => new Promise((resolve, reject) => {
-    pending.set(path, [...pending.get(path) ?? [], { resolve, reject }]);
-  }) as never);
+  request.mockReset().mockImplementation(
+    (path) =>
+      new Promise((resolve, reject) => {
+        pending.set(path, [...(pending.get(path) ?? []), { resolve, reject }]);
+      }) as never,
+  );
   window.sessionStorage.clear();
   window.localStorage.clear();
   window.history.replaceState(null, "", "/manage");
 });
 afterEach(() => vi.restoreAllMocks());
 
-const managerReads = ["/stores/store", "/stores/store/catalog?includeDeleted=true", "/stores/store/members", "/stores/store/join-requests"];
+const managerReads = [
+  "/stores/store",
+  "/stores/store/catalog?includeDeleted=true",
+  "/stores/store/members",
+  "/stores/store/join-requests",
+];
 
 async function answerManagerReads(store: unknown = { id: "store" }) {
   settle("/stores/store", store);
@@ -139,10 +162,13 @@ async function booted(role: "MANAGER" | "EMPLOYEE" = "MANAGER") {
   settle("/me", me(role));
   await flush();
   if (role === "MANAGER") await answerManagerReads();
-  else { settle("/stores/store", { id: "store" }); settle("/stores/store/catalog", {}); }
+  else {
+    settle("/stores/store", { id: "store" });
+    settle("/stores/store/catalog", {});
+  }
   await done;
   request.mockClear();
-  Object.values(value.setters).forEach(setter => setter.mockClear());
+  Object.values(value.setters).forEach((setter) => setter.mockClear());
   return value;
 }
 
@@ -156,13 +182,26 @@ it("re-reads only the sections a save or a realtime change touched", async () =>
   expect(setters.setCatalog).toHaveBeenCalledWith({ next: true });
 
   request.mockClear();
-  await loader.refreshChange({ full: false, changes: [{ entityType: "shift", businessDate: "2026-12-17" }] });
-  await loader.refreshChange({ full: false, changes: [{ entityType: "work_record", businessDate: "2026-12-17" }] });
+  await loader.refreshChange({
+    full: false,
+    changes: [{ entityType: "shift", businessDate: "2026-12-17" }],
+  });
+  await loader.refreshChange({
+    full: false,
+    changes: [{ entityType: "work_record", businessDate: "2026-12-17" }],
+  });
   expect(paths()).toEqual([]);
 
-  const join = loader.refreshChange({ full: false, changes: [{ entityType: "store_join_request", businessDate: null }] });
+  const join = loader.refreshChange({
+    full: false,
+    changes: [{ entityType: "store_join_request", businessDate: null }],
+  });
   await flush();
-  expect(paths()).toEqual(["/stores/store", "/stores/store/members", "/stores/store/join-requests"]);
+  expect(paths()).toEqual([
+    "/stores/store",
+    "/stores/store/members",
+    "/stores/store/join-requests",
+  ]);
   settle("/stores/store", { id: "store" });
   settle("/stores/store/members", [{ id: "new" }]);
   settle("/stores/store/join-requests", []);
@@ -172,7 +211,10 @@ it("re-reads only the sections a save or a realtime change touched", async () =>
 
 it("loads everything again for store changes and when a membership change altered the viewer's role", async () => {
   const { loader, setters } = await booted();
-  const full = loader.refreshChange({ full: false, changes: [{ entityType: "store", businessDate: null }] });
+  const full = loader.refreshChange({
+    full: false,
+    changes: [{ entityType: "store", businessDate: null }],
+  });
   await flush();
   expect(paths()).toEqual(["/me", ...managerReads]);
   settle("/me", me("MANAGER"));
@@ -180,9 +222,17 @@ it("loads everything again for store changes and when a membership change altere
   await full;
 
   request.mockClear();
-  const membership = loader.refreshChange({ full: false, changes: [{ entityType: "store_membership", businessDate: null }] });
+  const membership = loader.refreshChange({
+    full: false,
+    changes: [{ entityType: "store_membership", businessDate: null }],
+  });
   await flush();
-  expect(paths()).toEqual(["/me", "/stores/store", "/stores/store/members", "/stores/store/join-requests"]);
+  expect(paths()).toEqual([
+    "/me",
+    "/stores/store",
+    "/stores/store/members",
+    "/stores/store/join-requests",
+  ]);
   // The demoted viewer's manager-only reads, sent beside /me, are refused.
   settle("/stores/store", { id: "store" });
   settle("/stores/store/members", forbidden, true);
@@ -203,7 +253,9 @@ it("loads everything again for store changes and when a membership change altere
   settle("/stores/store/catalog", { employee: true });
   // The full load for the new role succeeded, so the change is handled: the refused reads for the old role are moot.
   await expect(membership).resolves.toBeUndefined();
-  expect(setters.setMembership).toHaveBeenLastCalledWith(expect.objectContaining({ role: "EMPLOYEE" }));
+  expect(setters.setMembership).toHaveBeenLastCalledWith(
+    expect.objectContaining({ role: "EMPLOYEE" }),
+  );
   expect(setters.setCatalog).toHaveBeenLastCalledWith({ employee: true });
 });
 
@@ -227,7 +279,10 @@ it("never lets an older response replace one from a read that started later", as
 
 it("still reports a refused section read when the viewer did not change", async () => {
   const { loader } = await booted();
-  const membership = loader.refreshChange({ full: false, changes: [{ entityType: "store_membership", businessDate: null }] });
+  const membership = loader.refreshChange({
+    full: false,
+    changes: [{ entityType: "store_membership", businessDate: null }],
+  });
   await flush();
   settle("/stores/store", { id: "store" });
   settle("/stores/store/members", forbidden, true);
@@ -255,6 +310,8 @@ it("lets the first read for a new role replace data a later read for the previou
   settle("/stores/store", { id: "store" });
   settle("/stores/store/catalog", { employee: true });
   await role;
-  expect(setters.setMembership).toHaveBeenLastCalledWith(expect.objectContaining({ role: "EMPLOYEE" }));
+  expect(setters.setMembership).toHaveBeenLastCalledWith(
+    expect.objectContaining({ role: "EMPLOYEE" }),
+  );
   expect(setters.setCatalog).toHaveBeenLastCalledWith({ employee: true });
 });

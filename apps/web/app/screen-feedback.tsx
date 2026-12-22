@@ -25,14 +25,25 @@ export function useScreenFeedback() {
     if (!message) return;
     const fade = window.setTimeout(() => setLeaving(true), 2000);
     const dismiss = window.setTimeout(() => setMessage(null), 2200);
-    return () => { window.clearTimeout(fade); window.clearTimeout(dismiss); };
+    return () => {
+      window.clearTimeout(fade);
+      window.clearTimeout(dismiss);
+    };
   }, [message]);
 
-  const feedback = message ? createPortal(
-    <div className={`screen-feedback screen-feedback--${message.tone}${leaving ? " is-leaving" : ""}`} key={message.id}
-      role={message.tone === "error" ? "alert" : "status"} aria-atomic="true">
-      {message.tone === "success" && <span aria-hidden="true">✓ </span>}{message.text}
-    </div>, document.body,
-  ) : null;
+  const feedback = message
+    ? createPortal(
+        <div
+          className={`screen-feedback screen-feedback--${message.tone}${leaving ? " is-leaving" : ""}`}
+          key={message.id}
+          role={message.tone === "error" ? "alert" : "status"}
+          aria-atomic="true"
+        >
+          {message.tone === "success" && <span aria-hidden="true">✓ </span>}
+          {message.text}
+        </div>,
+        document.body,
+      )
+    : null;
   return { feedback, setNotice, setError };
 }

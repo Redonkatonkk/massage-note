@@ -4,25 +4,44 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export function repositoryMarkdownFiles(root) {
-  const list = (...flags) => execFileSync("git", ["ls-files", ...flags, "-z", "--", "*.md"], { cwd: root, encoding: "utf8" }).split("\0");
+  const list = (...flags) =>
+    execFileSync("git", ["ls-files", ...flags, "-z", "--", "*.md"], {
+      cwd: root,
+      encoding: "utf8",
+    }).split("\0");
   const deleted = new Set(list("--deleted"));
-  return [...new Set(list("--cached", "--others", "--exclude-standard").filter(file => file && !deleted.has(file)))];
+  return [
+    ...new Set(
+      list("--cached", "--others", "--exclude-standard").filter(
+        (file) => file && !deleted.has(file),
+      ),
+    ),
+  ];
 }
 
 function withoutCode(markdown) {
   let fence = null;
-  return markdown.split("\n").map(line => {
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-    if (fence) {
-      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
-      return "";
-    }
-    if (marker) {
-      fence = marker[1];
-      return "";
-    }
-    return line.replace(/(`+)[^\n]*?\1/g, "");
-  }).join("\n");
+  return markdown
+    .split("\n")
+    .map((line) => {
+      const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+      if (fence) {
+        if (
+          marker &&
+          marker[1][0] === fence[0] &&
+          marker[1].length >= fence.length &&
+          !marker[2].trim()
+        )
+          fence = null;
+        return "";
+      }
+      if (marker) {
+        fence = marker[1];
+        return "";
+      }
+      return line.replace(/(`+)[^\n]*?\1/g, "");
+    })
+    .join("\n");
 }
 
 /** Inline links/images and reference destinations; external URLs are skipped. */
@@ -31,9 +50,9 @@ export function localDocumentLinks(markdown) {
   const inline = /!?\[[^\]\n]*\]\(\s*(?:<([^>\n]+)>|([^\s)]+))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g;
   const references = /^ {0,3}\[[^\]\n]+\]:\s*(?:<([^>\n]+)>|(\S+))/gm;
   return [...contents.matchAll(inline), ...contents.matchAll(references)]
-    .map(match => match[1] ?? match[2])
-    .filter(target => !/^[a-z][\w+.-]*:|^\/\//i.test(target))
-    .map(target => target.split(/[?#]/, 1)[0])
+    .map((match) => match[1] ?? match[2])
+    .filter((target) => !/^[a-z][\w+.-]*:|^\/\//i.test(target))
+    .map((target) => target.split(/[?#]/, 1)[0])
     .filter(Boolean)
     .map(decodeURIComponent);
 }

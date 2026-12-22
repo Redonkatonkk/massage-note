@@ -9,8 +9,15 @@
  */
 export type RealtimeState = "连接中" | "已同步" | "网络已断开";
 /** `revision` is the store revision the server committed this change at (absent on servers that send none). */
-export interface StoreChange { entityType: string; businessDate?: string | null; revision?: number }
-export interface RealtimeChange { full: boolean; changes: StoreChange[] }
+export interface StoreChange {
+  entityType: string;
+  businessDate?: string | null;
+  revision?: number;
+}
+export interface RealtimeChange {
+  full: boolean;
+  changes: StoreChange[];
+}
 export const fullResync = (): RealtimeChange => ({ full: true, changes: [] });
 export interface SubscribeOptions {
   /**
@@ -64,9 +71,16 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
   // Set while the first connection waits for the opening subscriber's baseline.
   let baselineWait: Promise<unknown> | undefined;
   const enabled = () => navigator.onLine && document.visibilityState !== "hidden";
-  const publish = () => listeners.forEach(listener => listener.state(
-    !navigator.onLine ? "网络已断开" : healthy && listener.loaded && !listener.pending ? "已同步" : "连接中",
-  ));
+  const publish = () =>
+    listeners.forEach((listener) =>
+      listener.state(
+        !navigator.onLine
+          ? "网络已断开"
+          : healthy && listener.loaded && !listener.pending
+            ? "已同步"
+            : "连接中",
+      ),
+    );
 
   async function drain(listener: Listener) {
     if (listener.running || !enabled() || !listeners.has(listener)) return;
@@ -86,16 +100,23 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
         }
         publish();
       }
-    } finally { listener.running = false; }
+    } finally {
+      listener.running = false;
+    }
   }
 
   function schedule(change: RealtimeChange) {
     for (const listener of listeners) {
       listener.loaded = false;
-      listener.pending = listener.pending?.full || change.full || (listener.pending?.changes.length ?? 0) + change.changes.length > 100 ? fullResync() : {
-        full: false,
-        changes: [...(listener.pending?.changes ?? []), ...change.changes],
-      };
+      listener.pending =
+        listener.pending?.full ||
+        change.full ||
+        (listener.pending?.changes.length ?? 0) + change.changes.length > 100
+          ? fullResync()
+          : {
+              full: false,
+              changes: [...(listener.pending?.changes ?? []), ...change.changes],
+            };
     }
     publish();
     kick();
@@ -103,16 +124,21 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
 
   function drainAll() {
     lastDrainStart = Date.now();
-    listeners.forEach(listener => { void drain(listener); });
+    listeners.forEach((listener) => {
+      void drain(listener);
+    });
   }
 
   // Drains a queued refresh at once after a quiet window, otherwise when the current window ends (including a window
   // `close()` cancelled). A bounded window cannot be starved by continuous writes, and a read already running keeps
   // collecting later changes into one trailing read per listener.
   function kick() {
-    if (debounce || !enabled() || ![...listeners].some(listener => listener.pending)) return;
+    if (debounce || !enabled() || ![...listeners].some((listener) => listener.pending)) return;
     const wait = lastDrainStart + coalescingWindowMs - Date.now();
-    if (wait <= 0) { drainAll(); return; }
+    if (wait <= 0) {
+      drainAll();
+      return;
+    }
     debounce = setTimeout(() => {
       debounce = undefined;
       drainAll();
@@ -159,20 +185,29 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
     // Both servers open every connection without a known revision (or with a stale one) with a resync frame, which
     // schedules the full read.
     const noteRevision = (data: Record<string, unknown> | null) => {
-      if (data && typeof data.revision === "number" && Number.isSafeInteger(data.revision)) revision = data.revision;
+      if (data && typeof data.revision === "number" && Number.isSafeInteger(data.revision))
+        revision = data.revision;
     };
     const changeReceived = (data: Record<string, unknown> | null) => {
       if (!received()) return;
       awaitingSync = false;
       noteRevision(data);
-      schedule(data && typeof data.entityType === "string" && !data.reason ? {
-        full: false,
-        changes: [{
-          entityType: data.entityType,
-          businessDate: typeof data.businessDate === "string" ? data.businessDate : null,
-          ...(typeof data.revision === "number" && Number.isSafeInteger(data.revision) ? { revision: data.revision } : {}),
-        }],
-      } : fullResync());
+      schedule(
+        data && typeof data.entityType === "string" && !data.reason
+          ? {
+              full: false,
+              changes: [
+                {
+                  entityType: data.entityType,
+                  businessDate: typeof data.businessDate === "string" ? data.businessDate : null,
+                  ...(typeof data.revision === "number" && Number.isSafeInteger(data.revision)
+                    ? { revision: data.revision }
+                    : {}),
+                },
+              ],
+            }
+          : fullResync(),
+      );
     };
     const synced = (data: Record<string, unknown> | null) => {
       if (!received()) return;
@@ -181,13 +216,18 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       noteRevision(data);
       awaitingSync = false;
       // A change queued before the reconnect (its window cancelled by `close()`) still runs.
-      if (matches) { publish(); kick(); }
-      else schedule(fullResync());
+      if (matches) {
+        publish();
+        kick();
+      } else schedule(fullResync());
     };
     const heartbeat = () => {
       if (!received()) return;
       // A reconnect answered without a revision frame first comes from a server that cannot confirm the data is current.
-      if (awaitingSync) { awaitingSync = false; schedule(fullResync()); }
+      if (awaitingSync) {
+        awaitingSync = false;
+        schedule(fullResync());
+      }
       publish();
     };
     connection.onerror = () => {
@@ -204,27 +244,41 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
         socket = undefined;
         connectionLost(!connected);
       };
-      ws.onmessage = event => {
-        if (event.data === "pong") { heartbeat(); return; }
+      ws.onmessage = (event) => {
+        if (event.data === "pong") {
+          heartbeat();
+          return;
+        }
         try {
-          const frame = JSON.parse(event.data as string) as { type: string; data: Record<string, unknown> };
+          const frame = JSON.parse(event.data as string) as {
+            type: string;
+            data: Record<string, unknown>;
+          };
           if (frame.type === "store.changed") changeReceived(frame.data);
           if (frame.type === "store.synced") synced(frame.data);
           if (frame.type === "session.ended" && source === ws) {
             close();
             connectionLost();
           }
-        } catch { changeReceived(null); }
+        } catch {
+          changeReceived(null);
+        }
       };
     }
     sse?.addEventListener("heartbeat", heartbeat);
-    sse?.addEventListener("store.changed", event => {
-      try { changeReceived(JSON.parse((event as MessageEvent<string>).data)); }
-      catch { changeReceived(null); }
+    sse?.addEventListener("store.changed", (event) => {
+      try {
+        changeReceived(JSON.parse((event as MessageEvent<string>).data));
+      } catch {
+        changeReceived(null);
+      }
     });
-    sse?.addEventListener("store.synced", event => {
-      try { synced(JSON.parse((event as MessageEvent<string>).data)); }
-      catch { synced(null); }
+    sse?.addEventListener("store.synced", (event) => {
+      try {
+        synced(JSON.parse((event as MessageEvent<string>).data));
+      } catch {
+        synced(null);
+      }
     });
   }
 
@@ -251,9 +305,15 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
   // read, and a baseline covering that read lets the server answer `store.synced` instead. Connection loss, the
   // ten-second stall check and the 30-second fallback still read if no frame ever arrives.
   function resume(initial = false) {
-    if (!enabled()) { close(); return; }
+    if (!enabled()) {
+      close();
+      return;
+    }
     // The first connection waits for the baseline; the fallback clock starts now, as for a connect.
-    if (!source && baselineWait) { lastFallback = Date.now(); return; }
+    if (!source && baselineWait) {
+      lastFallback = Date.now();
+      return;
+    }
     if (!source) {
       // A page that fell back to SSE after one failed WebSocket tries the socket again when it returns to the foreground.
       tryWebSocket = preferWebSocket;
@@ -268,21 +328,32 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
     let expire: ReturnType<typeof setTimeout> | undefined;
     const wait = Promise.race([
       baseline.catch(() => undefined),
-      new Promise<undefined>(resolve => { expire = setTimeout(() => resolve(undefined), baselineTimeoutMs); }),
+      new Promise<undefined>((resolve) => {
+        expire = setTimeout(() => resolve(undefined), baselineTimeoutMs);
+      }),
     ]);
     baselineWait = wait;
-    void wait.then(known => {
+    void wait.then((known) => {
       clearTimeout(expire);
       if (baselineWait !== wait) return;
       baselineWait = undefined;
       // The server confirms this revision with `store.synced` (a match) or answers a newer head with a resync.
-      if (typeof known === "number" && Number.isSafeInteger(known) && known >= 0 && revision === undefined) revision = known;
+      if (
+        typeof known === "number" &&
+        Number.isSafeInteger(known) &&
+        known >= 0 &&
+        revision === undefined
+      )
+        revision = known;
       if (listeners.size) resume(true);
     });
   }
   const resumeListener = () => resume();
   function pageShow(event: PageTransitionEvent) {
-    if (event.persisted) { close(); resume(); }
+    if (event.persisted) {
+      close();
+      resume();
+    }
   }
   function tick() {
     if (!enabled() || baselineWait) return;
@@ -299,17 +370,30 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
     }
     // Only a listener whose last read failed (or was cut off) and that has nothing running or about to run: a read that
     // is merely in flight or queued for the coalescing window is not a failure and must not become a full resync.
-    if (Date.now() - lastFallback >= 30_000
-      && (!healthy || [...listeners].some(listener => !listener.loaded && !listener.running && !(listener.pending && debounce)))) {
+    if (
+      Date.now() - lastFallback >= 30_000 &&
+      (!healthy ||
+        [...listeners].some(
+          (listener) => !listener.loaded && !listener.running && !(listener.pending && debounce),
+        ))
+    ) {
       lastFallback = Date.now();
       schedule(fullResync());
     }
   }
 
   return {
-    subscribe(refresh: Listener["refresh"], state: Listener["state"], { initialRead = true, baseline }: SubscribeOptions = {}) {
+    subscribe(
+      refresh: Listener["refresh"],
+      state: Listener["state"],
+      { initialRead = true, baseline }: SubscribeOptions = {},
+    ) {
       const listener: Listener = {
-        refresh, state, running: false, loaded: !initialRead, pending: initialRead ? fullResync() : undefined,
+        refresh,
+        state,
+        running: false,
+        loaded: !initialRead,
+        pending: initialRead ? fullResync() : undefined,
       };
       listeners.add(listener);
       if (listeners.size === 1) {

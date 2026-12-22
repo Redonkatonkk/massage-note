@@ -4,10 +4,7 @@ export interface TimedWorkRecord {
   status: "PENDING_PAYMENT" | "CONFIRMED" | "PLACEHOLDER";
 }
 
-export function activeWorkRecord<T extends TimedWorkRecord>(
-  records: T[],
-  nowMs: number,
-): T | null {
+export function activeWorkRecord<T extends TimedWorkRecord>(records: T[], nowMs: number): T | null {
   let active: T | null = null;
   let activeEnd = Number.NEGATIVE_INFINITY;
 

@@ -25,14 +25,25 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function render() { await act(async () => root.render(<DailySnapshotPreview />)); }
-function selectedDate() { return host.querySelector<HTMLTimeElement>(".daily-snapshot-selected-date")!.dateTime; }
-function earnings() { return host.querySelector(".daily-snapshot-income strong")!.textContent; }
-function cards() { return host.querySelectorAll(".daily-snapshot-record"); }
-function button(label: string) { return host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!; }
+async function render() {
+  await act(async () => root.render(<DailySnapshotPreview />));
+}
+function selectedDate() {
+  return host.querySelector<HTMLTimeElement>(".daily-snapshot-selected-date")!.dateTime;
+}
+function earnings() {
+  return host.querySelector(".daily-snapshot-income strong")!.textContent;
+}
+function cards() {
+  return host.querySelectorAll(".daily-snapshot-record");
+}
+function button(label: string) {
+  return host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+}
 function calendarDay(day: number) {
-  return [...host.querySelectorAll<HTMLButtonElement>(".business-date-picker__days button")]
-    .find(node => node.querySelector("span")!.textContent === String(day))!;
+  return [...host.querySelectorAll<HTMLButtonElement>(".business-date-picker__days button")].find(
+    (node) => node.querySelector("span")!.textContent === String(day),
+  )!;
 }
 async function chooseDate(date: string) {
   await act(async () => calendarDay(Number(date.slice(-2))).click());
@@ -70,7 +81,9 @@ it("opens the sample daily card, switches the entire day and respects date bound
   expect(selectedDate()).toBe("2026-11-16");
   expect(earnings()).toBe("$124.00");
   expect(cards()).toHaveLength(3);
-  expect(host.querySelector(".daily-snapshot-calendar .business-date-picker__popover")).toBe(calendar);
+  expect(host.querySelector(".daily-snapshot-calendar .business-date-picker__popover")).toBe(
+    calendar,
+  );
   expect(calendarDay(16).getAttribute("aria-pressed")).toBe("true");
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -79,7 +92,9 @@ it("keeps a genuine empty day and zero tips distinct from unconfirmed pending ea
   await render();
   await chooseDate("2026-11-12");
   expect(earnings()).toBe("$0.00");
-  expect([...host.querySelectorAll(".daily-snapshot-breakdown dd")].map(node => node.textContent)).toEqual(["$0.00", "$0.00"]);
+  expect(
+    [...host.querySelectorAll(".daily-snapshot-breakdown dd")].map((node) => node.textContent),
+  ).toEqual(["$0.00", "$0.00"]);
   expect(host.textContent).toContain("0 笔已确认");
   expect(host.textContent).toContain("这一天没有记工。");
   expect(cards()).toHaveLength(0);
@@ -113,7 +128,10 @@ it("preserves the selected date when the language changes and translates the car
   expect(host.textContent).toContain("2 confirmed");
   expect(host.textContent).toContain("1 pending");
   expect(host.textContent).toContain("Pending checkout · excluded from totals");
-  expect(host.querySelector(".daily-snapshot-record.is-pending .daily-snapshot-record-income strong")!.textContent).toBe("Unconfirmed");
+  expect(
+    host.querySelector(".daily-snapshot-record.is-pending .daily-snapshot-record-income strong")!
+      .textContent,
+  ).toBe("Unconfirmed");
   expect(button("Next day").disabled).toBe(true);
   expect(button("Previous day").disabled).toBe(false);
   expect(calendarDay(16).getAttribute("aria-label")).toContain("November 16, 2026");
@@ -127,7 +145,10 @@ it("keeps out-of-range calendar days and months disabled without changing the ch
   expect(calendarDay(17).disabled).toBe(true);
   expect(button("上个月").disabled).toBe(true);
   expect(button("下个月").disabled).toBe(true);
-  await act(async () => { calendarDay(11).click(); calendarDay(17).click(); });
+  await act(async () => {
+    calendarDay(11).click();
+    calendarDay(17).click();
+  });
   expect(selectedDate()).toBe("2026-11-15");
   expect(earnings()).toBe("$265.00");
   expect(cards()).toHaveLength(4);
@@ -144,20 +165,50 @@ it("shows source totals and distinguishes card payments from cash with the amoun
   const sources = host.querySelector("section.daily-snapshot-sources")!;
   expect(sources).not.toBeNull();
   expect(host.querySelector("details.daily-snapshot-sources")).toBeNull();
-  const sourceRows = [...sources.querySelectorAll("tbody tr")].map(row => [...row.querySelectorAll("td")].map(cell => cell.textContent));
-  expect(sourceRows).toEqual([["$66.00", "$25.00", "$91.00", "$133.00"], ["$111.00", "$63.00", "$174.00", "$269.00"]]);
-  expect([...sources.querySelectorAll("tfoot td")].map(cell => cell.textContent)).toEqual(["$177.00", "$88.00", "$265.00", "$402.00"]);
-  expect([...sources.querySelectorAll("thead th")].map(cell => cell.textContent)).toEqual(["来源", "今日大费工资", "今日小费", "今日总额", "本月至今合计"]);
-  const paymentTexts = (method: string, selector: string) => [...host.querySelectorAll(`.daily-snapshot-payment--${method} ${selector}`)].map(node => node.textContent);
+  const sourceRows = [...sources.querySelectorAll("tbody tr")].map((row) =>
+    [...row.querySelectorAll("td")].map((cell) => cell.textContent),
+  );
+  expect(sourceRows).toEqual([
+    ["$66.00", "$25.00", "$91.00", "$133.00"],
+    ["$111.00", "$63.00", "$174.00", "$269.00"],
+  ]);
+  expect([...sources.querySelectorAll("tfoot td")].map((cell) => cell.textContent)).toEqual([
+    "$177.00",
+    "$88.00",
+    "$265.00",
+    "$402.00",
+  ]);
+  expect([...sources.querySelectorAll("thead th")].map((cell) => cell.textContent)).toEqual([
+    "来源",
+    "今日大费工资",
+    "今日小费",
+    "今日总额",
+    "本月至今合计",
+  ]);
+  const paymentTexts = (method: string, selector: string) =>
+    [...host.querySelectorAll(`.daily-snapshot-payment--${method} ${selector}`)].map(
+      (node) => node.textContent,
+    );
   expect(paymentTexts("cash", '[aria-hidden="true"]')).toEqual(["$70.00", "$25.00", "$40.00"]);
-  expect(paymentTexts("card", '[aria-hidden="true"]')).toEqual(["$100.00", "$35.00", "$30.00", "$10.00"]);
+  expect(paymentTexts("card", '[aria-hidden="true"]')).toEqual([
+    "$100.00",
+    "$35.00",
+    "$30.00",
+    "$10.00",
+  ]);
   expect(paymentTexts("cash", ".daily-snapshot-sr-only")[0]).toBe("现金 $70.00");
   expect(paymentTexts("card", ".daily-snapshot-sr-only")[0]).toBe("刷卡 $100.00");
   expect(host.querySelector(".daily-snapshot-payment--gift")!.textContent).toContain("礼物卡");
 
   preferences.locale = "en-US";
   await render();
-  expect([...sources.querySelectorAll("thead th")].map(cell => cell.textContent)).toEqual(["Source", "Today's service wages", "Today's tips", "Today's total", "Month-to-date total"]);
+  expect([...sources.querySelectorAll("thead th")].map((cell) => cell.textContent)).toEqual([
+    "Source",
+    "Today's service wages",
+    "Today's tips",
+    "Today's total",
+    "Month-to-date total",
+  ]);
   expect(paymentTexts("cash", '[aria-hidden="true"]')[0]).toBe("$70.00");
   expect(paymentTexts("card", '[aria-hidden="true"]')[0]).toBe("$100.00");
   expect(paymentTexts("cash", ".daily-snapshot-sr-only")[0]).toBe("Cash $70.00");
@@ -173,7 +224,10 @@ it("shows source totals and distinguishes card payments from cash with the amoun
 it("updates source month-to-date totals and their date range through the selected day only", async () => {
   await render();
   const sources = () => host.querySelector("section.daily-snapshot-sources")!;
-  const sourceTotals = () => [...sources().querySelectorAll("tbody tr")].map(row => row.querySelector("td:last-child")!.textContent);
+  const sourceTotals = () =>
+    [...sources().querySelectorAll("tbody tr")].map(
+      (row) => row.querySelector("td:last-child")!.textContent,
+    );
   const grandTotal = () => sources().querySelector("tfoot td:last-child")!.textContent;
   function expectRange(dateTo: string) {
     expect(sources().textContent).toContain("2026-11-01");
@@ -200,23 +254,43 @@ it("updates source month-to-date totals and their date range through the selecte
 
 it("keeps preview month-to-date totals inside their month and excludes later days", () => {
   expect(getPreviewMonthToDate("2026-11-14")).toEqual({
-    dateFrom: "2026-11-01", dateTo: "2026-11-14", cashIncomeCents: 4200, nonCashIncomeCents: 9500, totalIncomeCents: 13700,
+    dateFrom: "2026-11-01",
+    dateTo: "2026-11-14",
+    cashIncomeCents: 4200,
+    nonCashIncomeCents: 9500,
+    totalIncomeCents: 13700,
   });
   expect(getPreviewMonthToDate("2026-10-31")).toEqual({
-    dateFrom: "2026-10-01", dateTo: "2026-10-31", cashIncomeCents: 0, nonCashIncomeCents: 0, totalIncomeCents: 0,
+    dateFrom: "2026-10-01",
+    dateTo: "2026-10-31",
+    cashIncomeCents: 0,
+    nonCashIncomeCents: 0,
+    totalIncomeCents: 0,
   });
   expect(getPreviewMonthToDate("2026-12-01")).toEqual({
-    dateFrom: "2026-12-01", dateTo: "2026-12-01", cashIncomeCents: 0, nonCashIncomeCents: 0, totalIncomeCents: 0,
+    dateFrom: "2026-12-01",
+    dateTo: "2026-12-01",
+    cashIncomeCents: 0,
+    nonCashIncomeCents: 0,
+    totalIncomeCents: 0,
   });
 });
 
 it("uses synthetic totals that reconcile with their displayed earnings sources and confirmed records", () => {
   for (const snapshot of dailySnapshotFixtures) {
     const employee = snapshot.employee;
-    expect(employee.confirmedLargeFeeWageCents + employee.confirmedTipWageCents).toBe(employee.confirmedIncomeCents);
-    expect(employee.cashLargeFeeDividendCents + employee.cardLargeFeeDividendCents).toBe(employee.confirmedLargeFeeWageCents);
-    expect(employee.cashTipDividendCents + employee.cardTipDividendCents).toBe(employee.confirmedTipWageCents);
-    const confirmedIncome = snapshot.records.filter(record => record.status === "CONFIRMED").reduce((total, record) => total + (record.employeeIncomeCents ?? 0), 0);
+    expect(employee.confirmedLargeFeeWageCents + employee.confirmedTipWageCents).toBe(
+      employee.confirmedIncomeCents,
+    );
+    expect(employee.cashLargeFeeDividendCents + employee.cardLargeFeeDividendCents).toBe(
+      employee.confirmedLargeFeeWageCents,
+    );
+    expect(employee.cashTipDividendCents + employee.cardTipDividendCents).toBe(
+      employee.confirmedTipWageCents,
+    );
+    const confirmedIncome = snapshot.records
+      .filter((record) => record.status === "CONFIRMED")
+      .reduce((total, record) => total + (record.employeeIncomeCents ?? 0), 0);
     expect(confirmedIncome).toBe(employee.confirmedIncomeCents);
     expect(snapshot.storeName).toContain("Demo");
   }

@@ -2,75 +2,174 @@ import { readHandoffEarnings } from "./handoff-splits.js";
 import { dateAtUtc, dateOnly } from "../common/utc-date.js";
 import { BadRequestException } from "@nestjs/common";
 import type { Prisma } from "@massage-note/database";
-import type { DailyPayrollPayout, EmployeeSettlementQuery, PayrollPayoutTotals } from "@massage-note/contracts";
-import { calculateSettlementDays, type PayrollPayoutChannel, type SettlementScope, type SettlementAmountType } from "@massage-note/domain";
+import type {
+  DailyPayrollPayout,
+  EmployeeSettlementQuery,
+  PayrollPayoutTotals,
+} from "@massage-note/contracts";
+import {
+  calculateSettlementDays,
+  type PayrollPayoutChannel,
+  type SettlementScope,
+  type SettlementAmountType,
+} from "@massage-note/domain";
 import { payrollPayoutHistory } from "./payroll-payout-rules.js";
 import { sumConfiguredPayroll } from "./payroll-settlement-values.js";
 import { settlementDaysForMember } from "./settlement-income.js";
 import { idempotencyRequestHash } from "../common/idempotency.service.js";
 
-export async function dailyPayouts(tx: Prisma.TransactionClient, storeId: string, membershipIds: string[], businessDate: string) {
+export async function dailyPayouts(
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  membershipIds: string[],
+  businessDate: string,
+) {
   const payouts = new Map<string, DailyPayrollPayout>();
   if (!membershipIds.length) return payouts;
   const inputs = await loadSettlementInputs(tx, storeId, membershipIds, businessDate, businessDate);
   for (const membershipId of inputs.ranges.keys()) {
-    const query = { membershipId, dateFrom: businessDate, dateTo: businessDate, paymentScope: "ALL" } as const;
+    const query = {
+      membershipId,
+      dateFrom: businessDate,
+      dateTo: businessDate,
+      paymentScope: "ALL",
+    } as const;
     const state = await buildSettlementState(tx, storeId, query, inputs, false);
     const totals = payoutTotals(state.days, "ALL");
-    if (totals) payouts.set(membershipId, { ...totals, revision: settlementStateRevision(query, state) });
+    if (totals)
+      payouts.set(membershipId, { ...totals, revision: settlementStateRevision(query, state) });
   }
   return payouts;
 }
 
-export async function dailyPayout(tx: Prisma.TransactionClient, storeId: string, membershipId: string, businessDate: string) {
+export async function dailyPayout(
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  membershipId: string,
+  businessDate: string,
+) {
   return (await dailyPayouts(tx, storeId, [membershipId], businessDate)).get(membershipId);
 }
 
-export function settlementStateRevision(query: EmployeeSettlementQuery, state: Awaited<ReturnType<typeof readSettlementState>>) {
+export function settlementStateRevision(
+  query: EmployeeSettlementQuery,
+  state: Awaited<ReturnType<typeof readSettlementState>>,
+) {
   const { membershipId, dateFrom, dateTo, paymentScope, amountType = "ALL" } = query;
   const { records, cash, payroll, rules } = state;
-  return idempotencyRequestHash({ selection: { membershipId, dateFrom, dateTo, paymentScope, amountType }, records, cash, payroll, rules });
-}
-
-export async function configuredPayoutDue(tx: Prisma.TransactionClient, storeId: string, query: EmployeeSettlementQuery,
-  channel: string, dailyCashOnly: boolean, excludePaymentId?: string) {
-  const state = await readSettlementState(tx, storeId, query, excludePaymentId);
-  const payout = payoutTotals(state.days, query.paymentScope);
-  return channel === "CHECK" ? payout?.checkCents : dailyCashOnly ? payout?.dailyCashCents : payout?.cashCents;
-}
-
-export function payoutTotals(days: ReturnType<typeof calculateSettlementDays>, scope: SettlementScope): PayrollPayoutTotals | undefined {
-  return sumConfiguredPayroll(days, scope, () => {
-    throw new BadRequestException({ code: "AMOUNT_TOTAL_TOO_LARGE", messageZh: "结算金额超出系统允许范围" });
+  return idempotencyRequestHash({
+    selection: { membershipId, dateFrom, dateTo, paymentScope, amountType },
+    records,
+    cash,
+    payroll,
+    rules,
   });
 }
 
-export async function readSettlementState(tx: Prisma.TransactionClient, storeId: string, query: EmployeeSettlementQuery, excludePaymentId?: string, includeHandoffCalendar = false) {
-  const inputs = await loadSettlementInputs(tx, storeId, [query.membershipId], query.dateFrom, query.dateTo, excludePaymentId);
+export async function configuredPayoutDue(
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  query: EmployeeSettlementQuery,
+  channel: string,
+  dailyCashOnly: boolean,
+  excludePaymentId?: string,
+) {
+  const state = await readSettlementState(tx, storeId, query, excludePaymentId);
+  const payout = payoutTotals(state.days, query.paymentScope);
+  return channel === "CHECK"
+    ? payout?.checkCents
+    : dailyCashOnly
+      ? payout?.dailyCashCents
+      : payout?.cashCents;
+}
+
+export function payoutTotals(
+  days: ReturnType<typeof calculateSettlementDays>,
+  scope: SettlementScope,
+): PayrollPayoutTotals | undefined {
+  return sumConfiguredPayroll(days, scope, () => {
+    throw new BadRequestException({
+      code: "AMOUNT_TOTAL_TOO_LARGE",
+      messageZh: "结算金额超出系统允许范围",
+    });
+  });
+}
+
+export async function readSettlementState(
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  query: EmployeeSettlementQuery,
+  excludePaymentId?: string,
+  includeHandoffCalendar = false,
+) {
+  const inputs = await loadSettlementInputs(
+    tx,
+    storeId,
+    [query.membershipId],
+    query.dateFrom,
+    query.dateTo,
+    excludePaymentId,
+  );
   return buildSettlementState(tx, storeId, query, inputs, includeHandoffCalendar);
 }
 
-export async function readDrawerPayrollByWorkDate(tx: Prisma.TransactionClient, storeId: string, dateFrom: string, dateTo: string, membershipIds?: string[]) {
+export async function readDrawerPayrollByWorkDate(
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  dateFrom: string,
+  dateTo: string,
+  membershipIds?: string[],
+) {
   const members = await tx.storeMembership.findMany({
     where: {
-      storeId, role: { not: "OWNER" },
+      storeId,
+      role: { not: "OWNER" },
       ...(membershipIds && { id: { in: membershipIds } }),
-      workRecords: { some: { storeId, businessDate: { gte: dateAtUtc(dateFrom), lte: dateAtUtc(dateTo) }, status: "CONFIRMED", deletedAt: null } },
+      workRecords: {
+        some: {
+          storeId,
+          businessDate: { gte: dateAtUtc(dateFrom), lte: dateAtUtc(dateTo) },
+          status: "CONFIRMED",
+          deletedAt: null,
+        },
+      },
     },
     select: { id: true, displayName: true, role: true, dailySettlementEnabled: true },
   });
   if (!members.length) return [];
-  const inputs = await loadSettlementInputs(tx, storeId, members.map(member => member.id), dateFrom, dateTo);
-  const rows: Array<{ membershipId: string; name: string; businessDate: string; paid: bigint; unpaid: bigint;
-    deducted: bigint; paidByDate: Map<string, bigint> }> = [];
+  const inputs = await loadSettlementInputs(
+    tx,
+    storeId,
+    members.map((member) => member.id),
+    dateFrom,
+    dateTo,
+  );
+  const rows: Array<{
+    membershipId: string;
+    name: string;
+    businessDate: string;
+    paid: bigint;
+    unpaid: bigint;
+    deducted: bigint;
+    paidByDate: Map<string, bigint>;
+  }> = [];
   for (const member of members) {
     const query = { membershipId: member.id, dateFrom, dateTo, paymentScope: "ALL" } as const;
     const { days, cash } = await buildSettlementState(tx, storeId, query, inputs, false);
-    const settlementModes = new Map(cash.map(row => [dateOnly(row.businessDate), row.dailySettlementEnabled]));
+    const settlementModes = new Map(
+      cash.map((row) => [dateOnly(row.businessDate), row.dailySettlementEnabled]),
+    );
     for (const day of days) {
       const daily = settlementModes.get(day.businessDate) ?? member.dailySettlementEnabled;
-      const workDay = { membershipId: member.id, name: member.displayName, businessDate: day.businessDate,
-        paid: 0n, unpaid: 0n, deducted: 0n, paidByDate: new Map<string, bigint>() };
+      const workDay = {
+        membershipId: member.id,
+        name: member.displayName,
+        businessDate: day.businessDate,
+        paid: 0n,
+        unpaid: 0n,
+        deducted: 0n,
+        paidByDate: new Map<string, bigint>(),
+      };
       for (const item of day.payoutItems) {
         // Under inherited rules, cash tips go directly to staff. Non-cash earnings
         // only come out of the drawer for daily full settlement.
@@ -122,13 +221,31 @@ function byMember<K extends string, T extends Record<K, string>>(rows: T[], key:
   return grouped;
 }
 
-async function loadSettlementInputs(tx: Prisma.TransactionClient, storeId: string, ids: string[], from: string, to: string, excludePaymentId?: string) {
-  const selection = { storeId, deletedAt: null, ...(excludePaymentId ? { id: { not: excludePaymentId } } : {}) };
-  const periods = byMember(await tx.payrollSettlement.findMany({
-    where: { ...selection, membershipId: { in: ids }, confirmation: { is: { amountBased: true } } },
-    select: { membershipId: true, periodStart: true, periodEnd: true },
-    orderBy: [{ periodStart: "asc" }, { id: "asc" }],
-  }), "membershipId");
+async function loadSettlementInputs(
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  ids: string[],
+  from: string,
+  to: string,
+  excludePaymentId?: string,
+) {
+  const selection = {
+    storeId,
+    deletedAt: null,
+    ...(excludePaymentId ? { id: { not: excludePaymentId } } : {}),
+  };
+  const periods = byMember(
+    await tx.payrollSettlement.findMany({
+      where: {
+        ...selection,
+        membershipId: { in: ids },
+        confirmation: { is: { amountBased: true } },
+      },
+      select: { membershipId: true, periodStart: true, periodEnd: true },
+      orderBy: [{ periodStart: "asc" }, { id: "asc" }],
+    }),
+    "membershipId",
+  );
   const ranges = new Map<string, ReturnType<typeof connectedRange>>();
   const groups = new Map<string, { range: ReturnType<typeof connectedRange>; members: string[] }>();
   for (const id of new Set(ids)) {
@@ -140,59 +257,141 @@ async function loadSettlementInputs(tx: Prisma.TransactionClient, storeId: strin
     else groups.set(key, { range, members: [id] });
   }
   const batches = [...groups.values()];
-  const workFilters = batches.map(({ range, members }) => ({ employeeMembershipId: { in: members }, businessDate: range }));
-  const cashFilters = batches.map(({ range, members }) => ({ membershipId: { in: members }, businessDate: range }));
+  const workFilters = batches.map(({ range, members }) => ({
+    employeeMembershipId: { in: members },
+    businessDate: range,
+  }));
+  const cashFilters = batches.map(({ range, members }) => ({
+    membershipId: { in: members },
+    businessDate: range,
+  }));
   const payrollFilters = batches.map(({ range, members }) => ({
-    membershipId: { in: members }, periodStart: { lte: range.lte }, periodEnd: { gte: range.gte },
+    membershipId: { in: members },
+    periodStart: { lte: range.lte },
+    periodEnd: { gte: range.gte },
   }));
   const [records, cash, payroll, store] = await Promise.all([
     tx.workRecord.findMany({
       where: { storeId, OR: workFilters, status: "CONFIRMED", deletedAt: null },
-      select: { employeeMembershipId: true, id: true, businessDate: true, updatedAt: true, employee: { select: { dailySettlementEnabled: true } }, cashAllocatedServiceWageCents: true, totalLargeFeeWageCents: true,
-        cashTipCents: true, cardTipCents: true, giftCardTipCents: true, cashServiceCents: true, cardServiceCents: true, giftCardServiceCents: true },
+      select: {
+        employeeMembershipId: true,
+        id: true,
+        businessDate: true,
+        updatedAt: true,
+        employee: { select: { dailySettlementEnabled: true } },
+        cashAllocatedServiceWageCents: true,
+        totalLargeFeeWageCents: true,
+        cashTipCents: true,
+        cardTipCents: true,
+        giftCardTipCents: true,
+        cashServiceCents: true,
+        cardServiceCents: true,
+        giftCardServiceCents: true,
+      },
       orderBy: { id: "asc" },
     }),
     tx.dailyCashSettlement.findMany({
       where: { storeId, OR: cashFilters, status: "SETTLED", deletedAt: null },
-      select: { membershipId: true, businessDate: true, cashRetainedCents: true, cashTipCents: true, dailySettlementEnabled: true, version: true }, orderBy: [{ businessDate: "asc" }, { id: "asc" }],
+      select: {
+        membershipId: true,
+        businessDate: true,
+        cashRetainedCents: true,
+        cashTipCents: true,
+        dailySettlementEnabled: true,
+        version: true,
+      },
+      orderBy: [{ businessDate: "asc" }, { id: "asc" }],
     }),
     tx.payrollSettlement.findMany({
       where: { ...selection, OR: payrollFilters },
-      select: { membershipId: true, id: true, periodStart: true, periodEnd: true, settlementDate: true, paymentScope: true,
-        amountType: true, version: true, totalPaidCents: true, confirmation: true },
+      select: {
+        membershipId: true,
+        id: true,
+        periodStart: true,
+        periodEnd: true,
+        settlementDate: true,
+        paymentScope: true,
+        amountType: true,
+        version: true,
+        totalPaidCents: true,
+        confirmation: true,
+      },
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     }),
     tx.store.findUniqueOrThrow({ where: { id: storeId }, select: { payrollPayoutRules: true } }),
   ]);
   const rules = payrollPayoutHistory(store.payrollPayoutRules);
   // Keep display dates outside the rows used to hash an existing payment preview.
-  const paymentDates = new Map(payroll.map(row => [row.id, dateOnly(row.settlementDate)]));
-  return { ranges, rules, records: byMember(records, "employeeMembershipId"),
-    cash: byMember(cash, "membershipId"), payroll: byMember(payroll.map(({ settlementDate: _, ...row }) => row), "membershipId"), paymentDates };
+  const paymentDates = new Map(payroll.map((row) => [row.id, dateOnly(row.settlementDate)]));
+  return {
+    ranges,
+    rules,
+    records: byMember(records, "employeeMembershipId"),
+    cash: byMember(cash, "membershipId"),
+    payroll: byMember(
+      payroll.map(({ settlementDate: _, ...row }) => row),
+      "membershipId",
+    ),
+    paymentDates,
+  };
 }
 
-async function buildSettlementState(tx: Prisma.TransactionClient, storeId: string, query: EmployeeSettlementQuery,
-  inputs: Awaited<ReturnType<typeof loadSettlementInputs>>, includeHandoffCalendar: boolean) {
+async function buildSettlementState(
+  tx: Prisma.TransactionClient,
+  storeId: string,
+  query: EmployeeSettlementQuery,
+  inputs: Awaited<ReturnType<typeof loadSettlementInputs>>,
+  includeHandoffCalendar: boolean,
+) {
   const { rules } = inputs;
   const dateRange = inputs.ranges.get(query.membershipId)!;
   const records = inputs.records.get(query.membershipId) ?? [];
   const cash = inputs.cash.get(query.membershipId) ?? [];
   const payroll = inputs.payroll.get(query.membershipId) ?? [];
-  const handoffs = includeHandoffCalendar && query.paymentScope !== "NON_CASH" && query.amountType !== "TIP"
-    ? (await readHandoffEarnings(tx, storeId, dateRange, query.membershipId)).get(query.membershipId)?.entries
-    : undefined;
-  const confirmations = payroll.flatMap((entry) => entry.confirmation && ["CASH", "NON_CASH", "ALL"].includes(entry.paymentScope ?? "")
-    ? [{ periodStart: dateOnly(entry.periodStart), periodEnd: dateOnly(entry.periodEnd), paymentScope: entry.paymentScope as SettlementScope, amountType: entry.amountType as SettlementAmountType,
-      payoutChannel: (entry.confirmation.payoutChannel ?? undefined) as PayrollPayoutChannel | undefined,
-      dailyCashOnly: entry.confirmation.dailyCashOnly,
-      ...(entry.confirmation.amountBased ? {
-        appliedCents: entry.totalPaidCents + entry.confirmation.deductionCents,
-        ...(entry.confirmation.payoutChannel === "CASH"
-          ? { cashPaidCents: entry.totalPaidCents, cashPaymentDate: inputs.paymentDates.get(entry.id)! } : {}),
-      } : {}) }] : []);
-  const days = settlementDaysForMember(records, rules, confirmations,
-    cash.map((item) => ({ businessDate: dateOnly(item.businessDate), cashRetainedCents: item.cashRetainedCents,
-      cashTipCents: item.cashTipCents, dailySettlementEnabled: item.dailySettlementEnabled })), query.amountType ?? "ALL", handoffs)
-    .filter(day => day.businessDate >= query.dateFrom && day.businessDate <= query.dateTo);
+  const handoffs =
+    includeHandoffCalendar && query.paymentScope !== "NON_CASH" && query.amountType !== "TIP"
+      ? (await readHandoffEarnings(tx, storeId, dateRange, query.membershipId)).get(
+          query.membershipId,
+        )?.entries
+      : undefined;
+  const confirmations = payroll.flatMap((entry) =>
+    entry.confirmation && ["CASH", "NON_CASH", "ALL"].includes(entry.paymentScope ?? "")
+      ? [
+          {
+            periodStart: dateOnly(entry.periodStart),
+            periodEnd: dateOnly(entry.periodEnd),
+            paymentScope: entry.paymentScope as SettlementScope,
+            amountType: entry.amountType as SettlementAmountType,
+            payoutChannel: (entry.confirmation.payoutChannel ?? undefined) as
+              PayrollPayoutChannel | undefined,
+            dailyCashOnly: entry.confirmation.dailyCashOnly,
+            ...(entry.confirmation.amountBased
+              ? {
+                  appliedCents: entry.totalPaidCents + entry.confirmation.deductionCents,
+                  ...(entry.confirmation.payoutChannel === "CASH"
+                    ? {
+                        cashPaidCents: entry.totalPaidCents,
+                        cashPaymentDate: inputs.paymentDates.get(entry.id)!,
+                      }
+                    : {}),
+                }
+              : {}),
+          },
+        ]
+      : [],
+  );
+  const days = settlementDaysForMember(
+    records,
+    rules,
+    confirmations,
+    cash.map((item) => ({
+      businessDate: dateOnly(item.businessDate),
+      cashRetainedCents: item.cashRetainedCents,
+      cashTipCents: item.cashTipCents,
+      dailySettlementEnabled: item.dailySettlementEnabled,
+    })),
+    query.amountType ?? "ALL",
+    handoffs,
+  ).filter((day) => day.businessDate >= query.dateFrom && day.businessDate <= query.dateTo);
   return { days, records, cash, payroll, rules };
 }

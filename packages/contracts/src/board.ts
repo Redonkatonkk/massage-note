@@ -1,10 +1,6 @@
 import { firstToLastDispatchRule, fullTimePartTimeDispatchRule } from "./store.js";
 import { z } from "zod";
-import {
-  businessDateSchema,
-  uuidSchema,
-  versionSchema,
-} from "./common.js";
+import { businessDateSchema, uuidSchema, versionSchema } from "./common.js";
 
 export const clockInSchema = z.object({}).strict();
 
@@ -26,34 +22,44 @@ export const reorderBoardSchema = z.object({
   rowIds: z.array(uuidSchema).min(1, "排序列表不能为空").max(500),
 });
 
-export const rankBoardSchema = z.object({
-  version: versionSchema,
-}).strict();
+export const rankBoardSchema = z
+  .object({
+    version: versionSchema,
+  })
+  .strict();
 
-export const weeklyDispatchSchema = z.object({
-  monday: z.array(uuidSchema).max(200),
-  tuesday: z.array(uuidSchema).max(200),
-  wednesday: z.array(uuidSchema).max(200),
-  thursday: z.array(uuidSchema).max(200),
-  friday: z.array(uuidSchema).max(200),
-  saturday: z.array(uuidSchema).max(200),
-  sunday: z.array(uuidSchema).max(200),
-}).strict();
-export const updateWeeklyDispatchSchema = z.object({
-  version: versionSchema,
-  schedule: weeklyDispatchSchema,
-  businessDate: businessDateSchema.optional(),
-  boardVersion: z.number().int().nonnegative().optional(),
-  fullTimeOrder: z.array(uuidSchema).max(500).nullable().optional(),
-}).strict().superRefine((value, context) => {
-  const fields = [value.businessDate, value.boardVersion, value.fullTimeOrder];
-  if (fields.some(field => field !== undefined) && fields.some(field => field === undefined)) {
-    context.addIssue({ code: "custom", message: "日期、表格版本和全职顺序必须一起提交" });
-  }
-  if (value.fullTimeOrder && new Set(value.fullTimeOrder).size !== value.fullTimeOrder.length) {
-    context.addIssue({ code: "custom", message: "全职顺序不能重复" });
-  }
-});
+export const weeklyDispatchSchema = z
+  .object({
+    monday: z.array(uuidSchema).max(200),
+    tuesday: z.array(uuidSchema).max(200),
+    wednesday: z.array(uuidSchema).max(200),
+    thursday: z.array(uuidSchema).max(200),
+    friday: z.array(uuidSchema).max(200),
+    saturday: z.array(uuidSchema).max(200),
+    sunday: z.array(uuidSchema).max(200),
+  })
+  .strict();
+export const updateWeeklyDispatchSchema = z
+  .object({
+    version: versionSchema,
+    schedule: weeklyDispatchSchema,
+    businessDate: businessDateSchema.optional(),
+    boardVersion: z.number().int().nonnegative().optional(),
+    fullTimeOrder: z.array(uuidSchema).max(500).nullable().optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const fields = [value.businessDate, value.boardVersion, value.fullTimeOrder];
+    if (
+      fields.some((field) => field !== undefined) &&
+      fields.some((field) => field === undefined)
+    ) {
+      context.addIssue({ code: "custom", message: "日期、表格版本和全职顺序必须一起提交" });
+    }
+    if (value.fullTimeOrder && new Set(value.fullTimeOrder).size !== value.fullTimeOrder.length) {
+      context.addIssue({ code: "custom", message: "全职顺序不能重复" });
+    }
+  });
 
 export const removeBoardRowSchema = z.object({
   version: versionSchema,
@@ -71,13 +77,21 @@ export type UpdateWeeklyDispatchInput = z.input<typeof updateWeeklyDispatchSchem
 export type RemoveBoardRowInput = z.input<typeof removeBoardRowSchema>;
 
 export const fullTimeRotationBasisSchema = z.object({
-  rule: z.enum(["LEGACY_ONE_STEP", "PART_TIME_HEAD", "FULL_TIME_HEAD", "MANUAL_ORDER", "CLOSED_DAY"]),
-  referenceHead: z.object({
-    businessDate: businessDateSchema,
-    membershipId: z.string(),
-    displayName: z.string(),
-    employmentType: z.enum(["FULL_TIME", "PART_TIME"]),
-  }).optional(),
+  rule: z.enum([
+    "LEGACY_ONE_STEP",
+    "PART_TIME_HEAD",
+    "FULL_TIME_HEAD",
+    "MANUAL_ORDER",
+    "CLOSED_DAY",
+  ]),
+  referenceHead: z
+    .object({
+      businessDate: businessDateSchema,
+      membershipId: z.string(),
+      displayName: z.string(),
+      employmentType: z.enum(["FULL_TIME", "PART_TIME"]),
+    })
+    .optional(),
   movedMembershipIds: z.array(z.string()),
 });
 
@@ -95,28 +109,34 @@ const fullTimeRankingExplanationSchema = z.object({
   generatedAt: z.string(),
   fullTimeOrder: z.array(z.string()).optional(),
   fullTimeRotation: fullTimeRotationBasisSchema.optional(),
-  entries: z.array(visibleRankingEntrySchema.extend({
-    employmentType: z.enum(["FULL_TIME", "PART_TIME"]),
-    targetPosition: z.number().int().positive().nullable().optional(),
-    fullTimePosition: z.number().int().positive().nullable().optional(),
-    leaveStartDate: businessDateSchema.optional(),
-    ties: z.array(z.object({
-      membershipId: z.string(),
-      ahead: z.boolean(),
-      rule: z.enum(["EMPLOYMENT_TYPE", "RECENT_ATTENDANCE", "STABLE_ID", "EARLIER_ATTENDANCE"]),
-    })),
-  })),
+  entries: z.array(
+    visibleRankingEntrySchema.extend({
+      employmentType: z.enum(["FULL_TIME", "PART_TIME"]),
+      targetPosition: z.number().int().positive().nullable().optional(),
+      fullTimePosition: z.number().int().positive().nullable().optional(),
+      leaveStartDate: businessDateSchema.optional(),
+      ties: z.array(
+        z.object({
+          membershipId: z.string(),
+          ahead: z.boolean(),
+          rule: z.enum(["EMPLOYMENT_TYPE", "RECENT_ATTENDANCE", "STABLE_ID", "EARLIER_ATTENDANCE"]),
+        }),
+      ),
+    }),
+  ),
 });
 
 const firstToLastRankingExplanationSchema = z.object({
   ruleId: z.literal(firstToLastDispatchRule),
   schemaVersion: z.union([z.literal(4), z.literal(5)]),
   generatedAt: z.string(),
-  referenceHead: z.object({
-    businessDate: businessDateSchema,
-    membershipId: z.string(),
-    displayName: z.string(),
-  }).nullable(),
+  referenceHead: z
+    .object({
+      businessDate: businessDateSchema,
+      membershipId: z.string(),
+      displayName: z.string(),
+    })
+    .nullable(),
   entries: z.array(visibleRankingEntrySchema),
 });
 

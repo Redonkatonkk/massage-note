@@ -18,7 +18,7 @@ export function camelize(row: Record<string, unknown>) {
 
 // Read integer money through SQLite text to avoid the D1 JavaScript Number conversion.
 export function moneyProjection(alias: string, fields: readonly string[]) {
-  return fields.map(field => `CAST(${alias}.${field} AS TEXT) AS __${field}`).join(", ");
+  return fields.map((field) => `CAST(${alias}.${field} AS TEXT) AS __${field}`).join(", ");
 }
 
 export function restoreMoneyColumns(row: Record<string, unknown>) {
@@ -59,5 +59,8 @@ export function centTotal(column: string, key: string) {
 }
 
 export function readCentTotal(row: Record<string, unknown>, key: string) {
-  return BigInt((row[`${key}High`] ?? "0") as string) * BigInt(centLimb) + BigInt((row[`${key}Low`] ?? "0") as string);
+  return (
+    BigInt((row[`${key}High`] ?? "0") as string) * BigInt(centLimb) +
+    BigInt((row[`${key}Low`] ?? "0") as string)
+  );
 }

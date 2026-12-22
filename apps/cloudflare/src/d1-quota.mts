@@ -8,7 +8,8 @@ const quotaMessage = /free tier (?:daily )?rows? (?:read|write|written) limit/i;
 export function isD1DailyQuotaError(error: unknown): boolean {
   let current = error;
   for (let depth = 0; current && depth < 4; depth += 1) {
-    const message = current instanceof Error ? current.message : typeof current === "string" ? current : "";
+    const message =
+      current instanceof Error ? current.message : typeof current === "string" ? current : "";
     if (quotaMessage.test(message)) return true;
     current = current instanceof Error ? current.cause : undefined;
   }

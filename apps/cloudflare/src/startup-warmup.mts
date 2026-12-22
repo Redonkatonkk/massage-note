@@ -45,8 +45,15 @@ export function callKey(kind: string, sql: string | readonly string[]) {
 
 /** The parts of a D1 result the API reads; the rest (timings, sizes) differs between runs. */
 export function recordedResult(result: D1Result) {
-  return { success: result.success, results: result.results ?? [],
-    meta: { changes: result.meta?.changes ?? 0, last_row_id: result.meta?.last_row_id ?? 0, changed_db: result.meta?.changed_db ?? false } };
+  return {
+    success: result.success,
+    results: result.results ?? [],
+    meta: {
+      changes: result.meta?.changes ?? 0,
+      last_row_id: result.meta?.last_row_id ?? 0,
+      changed_db: result.meta?.changed_db ?? false,
+    },
+  };
 }
 
 interface ReplayState {
@@ -61,19 +68,36 @@ function replayed(state: ReplayState, key: string, empty: unknown) {
   return empty;
 }
 
-const emptyResult = () => ({ success: true, results: [], meta: { changes: 0, last_row_id: 0, changed_db: false } });
+const emptyResult = () => ({
+  success: true,
+  results: [],
+  meta: { changes: 0, last_row_id: 0, changed_db: false },
+});
 
 class ReplayStatement {
-  constructor(private readonly state: ReplayState, readonly sql: string) {}
-  bind() { return this; }
+  constructor(
+    private readonly state: ReplayState,
+    readonly sql: string,
+  ) {}
+  bind() {
+    return this;
+  }
   async first(column?: string) {
     const key = callKey(column === undefined ? "first" : `first:${column}`, this.sql);
     return replayed(this.state, key, null);
   }
-  async all() { return replayed(this.state, callKey("all", this.sql), emptyResult()); }
-  async run() { return replayed(this.state, callKey("run", this.sql), emptyResult()); }
+  async all() {
+    return replayed(this.state, callKey("all", this.sql), emptyResult());
+  }
+  async run() {
+    return replayed(this.state, callKey("run", this.sql), emptyResult());
+  }
   async raw(options?: { columnNames?: boolean }) {
-    return replayed(this.state, callKey(options?.columnNames ? "raw:columns" : "raw", this.sql), []);
+    return replayed(
+      this.state,
+      callKey(options?.columnNames ? "raw:columns" : "raw", this.sql),
+      [],
+    );
   }
 }
 
@@ -88,7 +112,10 @@ export function replayDatabase(calls: readonly RecordedCall[], misses: string[])
   return {
     prepare: (sql: string) => new ReplayStatement(state, sql),
     batch: async (statements: ReplayStatement[]) => {
-      const key = callKey("batch", statements.map(statement => statement.sql));
+      const key = callKey(
+        "batch",
+        statements.map((statement) => statement.sql),
+      );
       return replayed(state, key, statements.map(emptyResult));
     },
     exec: async () => ({ count: 0, duration: 0 }),
@@ -110,14 +137,24 @@ export function warmupEnv(database: D1Database) {
  * business day that reload after them. The recorder sends them against a real database and writes down each request;
  * the replay sends the recorded requests in the same order.
  */
-export async function warmupRequests(send: (method: string, path: string, body?: object) => Promise<Record<string, unknown>>) {
-  const created = await send("POST", "/work-records", { employeeMembershipId: warmupMemberId, startAt: new Date().toISOString(),
-    customService: { name: "Warm-up", shortName: "WU", amountCents: 5000, durationMinutes: 60 } });
+export async function warmupRequests(
+  send: (method: string, path: string, body?: object) => Promise<Record<string, unknown>>,
+) {
+  const created = await send("POST", "/work-records", {
+    employeeMembershipId: warmupMemberId,
+    startAt: new Date().toISOString(),
+    customService: { name: "Warm-up", shortName: "WU", amountCents: 5000, durationMinutes: 60 },
+  });
   const id = created.id as string;
   const businessDate = (created.businessDate as string).slice(0, 10);
-  const patched = await send("PATCH", `/work-records/${id}`, { version: created.version, isHighlighted: true }) as { version: number };
-  await send("POST", `/work-records/${id}/save`, { details: { version: patched.version, isHighlighted: false },
-    payment: { version: patched.version, cashServiceCents: 5000, cashTipCents: 1000 } });
+  const patched = (await send("PATCH", `/work-records/${id}`, {
+    version: created.version,
+    isHighlighted: true,
+  })) as { version: number };
+  await send("POST", `/work-records/${id}/save`, {
+    details: { version: patched.version, isHighlighted: false },
+    payment: { version: patched.version, cashServiceCents: 5000, cashTipCents: 1000 },
+  });
   await send("GET", `/boards/${businessDate}`);
   await send("GET", "/business-days/current");
 }
@@ -129,16 +166,24 @@ export async function warmupRequests(send: (method: string, path: string, body?:
  */
 function memoryRequest(method: string, url: string, headers: Headers, body?: string): Request {
   const bytes = body === undefined ? undefined : new TextEncoder().encode(body);
-  return { method, url, headers, body: bytes && {
-    getReader() {
-      let sent = false;
-      return {
-        read: async () => sent ? { done: true, value: undefined } : (sent = true, { done: false, value: bytes }),
-        cancel: async () => undefined,
-        releaseLock: () => undefined,
-      };
+  return {
+    method,
+    url,
+    headers,
+    body: bytes && {
+      getReader() {
+        let sent = false;
+        return {
+          read: async () =>
+            sent
+              ? { done: true, value: undefined }
+              : ((sent = true), { done: false, value: bytes }),
+          cancel: async () => undefined,
+          releaseLock: () => undefined,
+        };
+      },
     },
-  } } as unknown as Request;
+  } as unknown as Request;
 }
 
 /**
@@ -150,19 +195,31 @@ class MemoryResponse {
   readonly statusText = "";
   readonly headers: Headers;
   readonly webSocket = null;
-  constructor(readonly body: unknown = null, init: ResponseInit = {}) {
+  constructor(
+    readonly body: unknown = null,
+    init: ResponseInit = {},
+  ) {
     this.status = init.status ?? 200;
     this.headers = new Headers(init.headers);
   }
-  get ok() { return this.status >= 200 && this.status < 300; }
+  get ok() {
+    return this.status >= 200 && this.status < 300;
+  }
   static json(value: unknown, init: ResponseInit = {}) {
     const response = new MemoryResponse(JSON.stringify(value), init);
-    if (!response.headers.has("Content-Type")) response.headers.set("Content-Type", "application/json");
+    if (!response.headers.has("Content-Type"))
+      response.headers.set("Content-Type", "application/json");
     return response;
   }
-  async text() { return typeof this.body === "string" ? this.body : ""; }
-  async json() { return JSON.parse(await this.text()) as unknown; }
-  clone() { return new MemoryResponse(this.body, { status: this.status, headers: this.headers }); }
+  async text() {
+    return typeof this.body === "string" ? this.body : "";
+  }
+  async json() {
+    return JSON.parse(await this.text()) as unknown;
+  }
+  clone() {
+    return new MemoryResponse(this.body, { status: this.status, headers: this.headers });
+  }
 }
 
 /** Puts back a property the warm-up replaced: its own descriptor, or nothing when it came from the prototype. */
@@ -176,13 +233,21 @@ function restore(target: object, name: string, descriptor: PropertyDescriptor | 
  * drawing random ones. With `recorded` it replays those steps through in-memory requests; without, it sends the live
  * script through real requests and returns the steps it took (the recorder).
  */
-export async function runWarmupRequests(fetch: WarmupFetch, env: object, recorded?: WarmupRecording["steps"]) {
+export async function runWarmupRequests(
+  fetch: WarmupFetch,
+  env: object,
+  recorded?: WarmupRecording["steps"],
+) {
   const steps: WarmupRecording["steps"] = [];
   let sequence = 0;
   const numbered = () => `00000000-0000-4000-8000-${(++sequence).toString(16).padStart(12, "0")}`;
   const headersFor = (method: string) => {
-    const headers = new Headers({ Cookie: sessionCookie, "X-Request-Id": `startup-warmup-${steps.length + 1}`,
-      "X-Device-Timezone": "UTC", "X-Device-Time": new Date().toISOString() });
+    const headers = new Headers({
+      Cookie: sessionCookie,
+      "X-Request-Id": `startup-warmup-${steps.length + 1}`,
+      "X-Device-Timezone": "UTC",
+      "X-Device-Time": new Date().toISOString(),
+    });
     if (method !== "GET") {
       headers.set("Origin", warmupOrigin);
       headers.set("Content-Type", "application/json");
@@ -192,22 +257,40 @@ export async function runWarmupRequests(fetch: WarmupFetch, env: object, recorde
   };
   const randomUUID = Object.getOwnPropertyDescriptor(crypto, "randomUUID");
   const response = Object.getOwnPropertyDescriptor(globalThis, "Response");
-  Object.defineProperty(crypto, "randomUUID", { value: numbered, configurable: true, writable: true });
-  if (recorded) Object.defineProperty(globalThis, "Response", { configurable: true, writable: true, value: MemoryResponse });
+  Object.defineProperty(crypto, "randomUUID", {
+    value: numbered,
+    configurable: true,
+    writable: true,
+  });
+  if (recorded)
+    Object.defineProperty(globalThis, "Response", {
+      configurable: true,
+      writable: true,
+      value: MemoryResponse,
+    });
   try {
     if (recorded) {
       for (const step of recorded) {
         const url = `${warmupOrigin}/api/v1/stores/${warmupStoreId}${step.path}`;
-        const response = await fetch(memoryRequest(step.method, url, headersFor(step.method), step.body), env as never);
+        const response = await fetch(
+          memoryRequest(step.method, url, headersFor(step.method), step.body),
+          env as never,
+        );
         steps.push({ ...step, status: response.status });
       }
     } else {
       await warmupRequests(async (method, path, value) => {
         const body = value && JSON.stringify(value);
-        const response = await fetch(new Request(`${warmupOrigin}/api/v1/stores/${warmupStoreId}${path}`,
-          { method, headers: headersFor(method), ...(body && { body }) }), env as never);
+        const response = await fetch(
+          new Request(`${warmupOrigin}/api/v1/stores/${warmupStoreId}${path}`, {
+            method,
+            headers: headersFor(method),
+            ...(body && { body }),
+          }),
+          env as never,
+        );
         steps.push({ method, path, ...(body && { body }), status: response.status });
-        return await response.json() as Record<string, unknown>;
+        return (await response.json()) as Record<string, unknown>;
       });
     }
   } finally {
@@ -247,19 +330,33 @@ export async function warmUp(fetch: WarmupFetch, rounds = 2): Promise<WarmupRepo
   const logs: string[] = [];
   const started = performance.now();
   const methods = ["log", "info", "warn", "error"] as const;
-  const original = methods.map(method => console[method]);
-  for (const method of methods) console[method] = (...values: unknown[]) => { logs.push(values.map(String).join(" ")); };
+  const original = methods.map((method) => console[method]);
+  for (const method of methods)
+    console[method] = (...values: unknown[]) => {
+      logs.push(values.map(String).join(" "));
+    };
   try {
     warmCollation();
     const data = recording as WarmupRecording;
     for (let round = 0; round < rounds; round++) {
-      const steps = await runWarmupRequests(fetch, warmupEnv(replayDatabase(data.calls, misses)), data.steps);
-      statuses.push(...steps.map(step => step.status));
+      const steps = await runWarmupRequests(
+        fetch,
+        warmupEnv(replayDatabase(data.calls, misses)),
+        data.steps,
+      );
+      statuses.push(...steps.map((step) => step.status));
     }
     return { statuses, misses, logs, milliseconds: performance.now() - started };
   } catch (error) {
-    return { statuses, misses, logs, error: error instanceof Error ? `${error.message}\n${error.stack}` : String(error) };
+    return {
+      statuses,
+      misses,
+      logs,
+      error: error instanceof Error ? `${error.message}\n${error.stack}` : String(error),
+    };
   } finally {
-    methods.forEach((method, index) => { console[method] = original[index]!; });
+    methods.forEach((method, index) => {
+      console[method] = original[index]!;
+    });
   }
 }

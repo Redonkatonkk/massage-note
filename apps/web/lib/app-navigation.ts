@@ -17,8 +17,16 @@ export function financeNavigationTabs(role: NavigationRole): Array<[FinanceTab, 
 }
 
 export function manageNavigationTabs(role: NavigationRole): Array<[ManageTab, string]> {
-  if (role === "EMPLOYEE") return [["store", "店铺信息"], ["catalog", "项目说明"]];
-  const tabs: Array<[ManageTab, string]> = [["store", "店铺设置"], ["members", "成员管理"], ["catalog", "项目与提成"]];
+  if (role === "EMPLOYEE")
+    return [
+      ["store", "店铺信息"],
+      ["catalog", "项目说明"],
+    ];
+  const tabs: Array<[ManageTab, string]> = [
+    ["store", "店铺设置"],
+    ["members", "成员管理"],
+    ["catalog", "项目与提成"],
+  ];
   if (showWorkBot) tabs.push(["work-bot", "记工机器人"]);
   tabs.push(["recovery", "业务回收站"], ["audit", "数据操作"]);
   return tabs;
@@ -33,7 +41,11 @@ export function resolveManageTab(value: string | null, role: NavigationRole): Ma
   return manageNavigationTabs(role).find(([tab]) => tab === value)?.[0] ?? "store";
 }
 
-export function navigationTabHref(page: "finance" | "manage", tab: FinanceTab | ManageTab, storeId?: string | undefined): string {
+export function navigationTabHref(
+  page: "finance" | "manage",
+  tab: FinanceTab | ManageTab,
+  storeId?: string | undefined,
+): string {
   const params = new URLSearchParams();
   if (storeId) params.set("store", storeId);
   params.set("tab", tab);

@@ -8,23 +8,34 @@ import {
   zonedLocalToIso,
 } from "./time";
 
-it.each(["2026-03-08T02:30", "2026-02-30T12:00", "2026-09-08T25:00"])("拒绝不存在的当地时间 %s", (value) => {
-  expect(() => zonedLocalToIso(value, "America/New_York")).toThrow();
-});
-
+it.each(["2026-03-08T02:30", "2026-02-30T12:00", "2026-09-08T25:00"])(
+  "拒绝不存在的当地时间 %s",
+  (value) => {
+    expect(() => zonedLocalToIso(value, "America/New_York")).toThrow();
+  },
+);
 
 describe("12 小时记工", () => {
   it.each(Array.from({ length: 12 }, (_, i) => i + 1))("按白班规则推断 %s 点", (hour) => {
-    const expected = hour >= 9 && hour <= 11 ? hour : hour % 12 + 12;
+    const expected = hour >= 9 && hour <= 11 ? hour : (hour % 12) + 12;
     expect(parseWorkTime(String(hour))).toBe(`${String(expected).padStart(2, "0")}:00`);
     expect(parseWorkTime(`${hour}:30`)).toBe(`${String(expected).padStart(2, "0")}:30`);
   });
-  it.each([["9 PM", "21:00"], ["8:15 am", "08:15"], ["12 am", "00:00"], ["12 PM", "12:00"], [" 1:05pm ", "13:05"]])("明确时段优先：%s", (input, expected) => {
+  it.each([
+    ["9 PM", "21:00"],
+    ["8:15 am", "08:15"],
+    ["12 am", "00:00"],
+    ["12 PM", "12:00"],
+    [" 1:05pm ", "13:05"],
+  ])("明确时段优先：%s", (input, expected) => {
     expect(parseWorkTime(input!)).toBe(expected);
   });
-  it.each(["", "0", "13", "24:00", "1:60", "-1", "1:3", "1:300", "1:30xyz"])("拒绝无效输入 %s", (input) => {
-    expect(parseWorkTime(input)).toBeNull();
-  });
+  it.each(["", "0", "13", "24:00", "1:60", "-1", "1:3", "1:300", "1:30xyz"])(
+    "拒绝无效输入 %s",
+    (input) => {
+      expect(parseWorkTime(input)).toBeNull();
+    },
+  );
   it("所有已有钟点显示后可无损解析，不按白班规则改写历史", () => {
     for (let hour = 0; hour < 24; hour++) {
       const time = `${String(hour).padStart(2, "0")}:05`;
@@ -38,7 +49,9 @@ describe("12 小时记工", () => {
   });
   it("推断后的下午时间仍按店铺营业日转换", () => {
     const time = parseWorkTime("8:30")!;
-    expect(businessTimeToIso("2026-09-09", time, "America/New_York")).toBe("2026-09-10T00:30:00.000Z");
+    expect(businessTimeToIso("2026-09-09", time, "America/New_York")).toBe(
+      "2026-09-10T00:30:00.000Z",
+    );
   });
 });
 
@@ -50,12 +63,23 @@ describe("分栏时间输入", () => {
     expect(parseWorkTimeParts("9", "59", "am")).toBe("09:59");
   });
   it("不接受未完成或越界输入，不推断上午下午", () => {
-    for (const fields of [["", "09", "PM"], ["1", "", "PM"], ["1", "09", ""], ["0", "09", "AM"], ["13", "09", "PM"], ["1", "60", "PM"], ["1", "-1", "PM"], ["a", "09", "PM"]]) {
+    for (const fields of [
+      ["", "09", "PM"],
+      ["1", "", "PM"],
+      ["1", "09", ""],
+      ["0", "09", "AM"],
+      ["13", "09", "PM"],
+      ["1", "60", "PM"],
+      ["1", "-1", "PM"],
+      ["a", "09", "PM"],
+    ]) {
       expect(parseWorkTimeParts(fields[0]!, fields[1]!, fields[2]!)).toBeNull();
     }
   });
 });
 
 it("晚间输入保留所选自然日期", () => {
-  expect(businessTimeToIso("2026-09-09", "23:30", "America/New_York")).toBe("2026-09-10T03:30:00.000Z");
+  expect(businessTimeToIso("2026-09-09", "23:30", "America/New_York")).toBe(
+    "2026-09-10T03:30:00.000Z",
+  );
 });

@@ -70,15 +70,22 @@ export interface StoreIncomeInput {
 /** Expected drawer movement after daily wages are paid; cash tips bypass the drawer. */
 export function calculateCashChange(input: {
   giftCardSaleCashCents: Cents;
-  records: readonly (Pick<WorkRecordFinance,
-    "cashServiceCents" | "cashAllocatedServiceWageCents" | "totalLargeFeeWageCents" | "cardTipCents" | "giftCardTipCents"
+  records: readonly (Pick<
+    WorkRecordFinance,
+    | "cashServiceCents"
+    | "cashAllocatedServiceWageCents"
+    | "totalLargeFeeWageCents"
+    | "cardTipCents"
+    | "giftCardTipCents"
   > & { role: string; dailySettlementEnabled: boolean })[];
 }): bigint {
   return input.records.reduce((total, record) => {
     const received = cents(record.cashServiceCents);
     if (record.role !== "EMPLOYEE") return total + received;
     const payout = record.dailySettlementEnabled
-      ? cents(record.totalLargeFeeWageCents) + cents(record.cardTipCents) + cents(record.giftCardTipCents)
+      ? cents(record.totalLargeFeeWageCents) +
+        cents(record.cardTipCents) +
+        cents(record.giftCardTipCents)
       : cents(record.cashAllocatedServiceWageCents);
     return total + received - payout;
   }, cents(input.giftCardSaleCashCents));
@@ -97,9 +104,10 @@ export function calculateBoardTotalIncome(input: {
   drawerHandoffPaidCents?: Cents;
 }): bigint {
   return input.workers.reduce(
-    (total, worker) => worker.role === "OWNER" || worker.role === "MANAGER"
-      ? total + cents(worker.incomeCents)
-      : total,
+    (total, worker) =>
+      worker.role === "OWNER" || worker.role === "MANAGER"
+        ? total + cents(worker.incomeCents)
+        : total,
     input.storeIncomeCents - cents(input.drawerHandoffPaidCents ?? 0n),
   );
 }
@@ -110,13 +118,20 @@ export function calculateRevenue(input: {
   giftCardSalesAmountCents: Cents;
   giftCardServiceCents: Cents;
 }): bigint {
-  return cents(input.discountedFeePerformanceCents) + cents(input.giftCardSalesAmountCents) - cents(input.giftCardServiceCents);
+  return (
+    cents(input.discountedFeePerformanceCents) +
+    cents(input.giftCardSalesAmountCents) -
+    cents(input.giftCardServiceCents)
+  );
 }
 
 /** 已日结营业日的营业额平均值，空日结按零计入，四舍五入到美分。 */
 export function calculateAverageRevenue(amounts: readonly bigint[]): bigint | null {
   if (amounts.length === 0) return null;
-  return roundSignedHalfUp(amounts.reduce((sum, amount) => sum + amount, 0n), BigInt(amounts.length));
+  return roundSignedHalfUp(
+    amounts.reduce((sum, amount) => sum + amount, 0n),
+    BigInt(amounts.length),
+  );
 }
 
 export interface StoreSettlementInput {
@@ -152,9 +167,7 @@ export function calculateDailyTurnover(input: DailyTurnoverInput): bigint {
  * 店铺收入已加卖卡实收、减礼物卡核销；总结算复用看板总收入，再扣手续费。普通记工按刷卡金额的
  * 2.5% 收费，高亮且含刷卡付款的记工按每笔 3 美元收费。
  */
-export function calculateStoreSettlement(
-  input: StoreSettlementInput,
-): StoreSettlement {
+export function calculateStoreSettlement(input: StoreSettlementInput): StoreSettlement {
   const ownerWorkerIncomeCents = cents(input.ownerWorkerIncomeCents);
   const managerWorkerIncomeCents = cents(input.managerWorkerIncomeCents);
   if (
@@ -164,8 +177,7 @@ export function calculateStoreSettlement(
     throw new RangeError("高亮刷卡记工数量必须是非负整数");
   }
   const giftCardNetIncomeCents =
-    cents(input.giftCardSalesAmountCents) -
-    cents(input.giftCardRedemptionCents);
+    cents(input.giftCardSalesAmountCents) - cents(input.giftCardRedemptionCents);
   const creditCardFeeCents =
     multiplyByBps(cents(input.nonHighlightedCardAmountCents), 250) +
     BigInt(input.highlightedCardPaymentCount) * 300n;
@@ -191,15 +203,11 @@ export function calculateStoreSettlement(
  */
 export function calculateStoreIncome(input: StoreIncomeInput): bigint {
   return (
-    calculateDailyTurnover(input) +
-    cents(input.totalTipCents) -
-    cents(input.employeeIncomeCents)
+    calculateDailyTurnover(input) + cents(input.totalTipCents) - cents(input.employeeIncomeCents)
   );
 }
 
-export function calculateWorkRecordFinance(
-  input: WorkRecordFinanceInput,
-): WorkRecordFinance {
+export function calculateWorkRecordFinance(input: WorkRecordFinanceInput): WorkRecordFinance {
   const mainServiceAmountCents = cents(input.mainServiceAmountCents);
   const mainServiceCommissionBps = basisPoints(input.mainServiceCommissionBps);
   const addons = input.addons.map((addon) => ({
@@ -218,25 +226,16 @@ export function calculateWorkRecordFinance(
   const grossFeeBaseCents = mainServiceAmountCents + addonTotalCents;
   const discountTotalCents = sumCents(discounts);
   if (discountTotalCents > grossFeeBaseCents) {
-    throw new DomainError(
-      "DISCOUNT_EXCEEDS_GROSS",
-      "折扣不能超过大费总额",
-    );
+    throw new DomainError("DISCOUNT_EXCEEDS_GROSS", "折扣不能超过大费总额");
   }
 
   const discountedFeePerformanceCents = grossFeeBaseCents - discountTotalCents;
-  const actualServiceCollectedCents =
-    cashServiceCents + cardServiceCents + giftCardServiceCents;
+  const actualServiceCollectedCents = cashServiceCents + cardServiceCents + giftCardServiceCents;
   const totalTipCents = cashTipCents + cardTipCents + giftCardTipCents;
   const customerTotalPaidCents = actualServiceCollectedCents + totalTipCents;
-  const mainServiceWageCents = multiplyByBps(
-    mainServiceAmountCents,
-    mainServiceCommissionBps,
-  );
+  const mainServiceWageCents = multiplyByBps(mainServiceAmountCents, mainServiceCommissionBps);
   const addonWageCents = sumCents(
-    addons.map((addon) =>
-      multiplyByBps(addon.amountCents, addon.commissionBps),
-    ),
+    addons.map((addon) => multiplyByBps(addon.amountCents, addon.commissionBps)),
   );
   const totalLargeFeeWageCents = mainServiceWageCents + addonWageCents;
   const employeeTotalIncomeCents = totalLargeFeeWageCents + totalTipCents;
@@ -249,19 +248,12 @@ export function calculateWorkRecordFinance(
           totalLargeFeeWageCents * (cashServiceCents + discountTotalCents),
           actualServiceCollectedCents + discountTotalCents,
         );
-  const cashAcquiredServiceWageCents = minCents(
-    cashServiceCents,
-    cashAllocatedServiceWageCents,
-  );
-  const cashWageShortfallCents =
-    cashAllocatedServiceWageCents - cashAcquiredServiceWageCents;
+  const cashAcquiredServiceWageCents = minCents(cashServiceCents, cashAllocatedServiceWageCents);
+  const cashWageShortfallCents = cashAllocatedServiceWageCents - cashAcquiredServiceWageCents;
   const employeeCashReceivedCents = cashServiceCents + cashTipCents;
-  const employeeCashRetainedCents =
-    cashAcquiredServiceWageCents + cashTipCents;
-  const cashToSubmitToStoreCents =
-    cashServiceCents - cashAcquiredServiceWageCents;
-  const paymentDifferenceCents =
-    actualServiceCollectedCents - discountedFeePerformanceCents;
+  const employeeCashRetainedCents = cashAcquiredServiceWageCents + cashTipCents;
+  const cashToSubmitToStoreCents = cashServiceCents - cashAcquiredServiceWageCents;
+  const paymentDifferenceCents = actualServiceCollectedCents - discountedFeePerformanceCents;
 
   return {
     mainServiceAmountCents,
@@ -325,9 +317,7 @@ export function calculateDailyCashSettlement(
   const cashAcquiredServiceWageCents = sumCents(
     records.map((record) => record.cashAcquiredServiceWageCents),
   );
-  const cashWageShortfallCents = sumCents(
-    records.map((record) => record.cashWageShortfallCents),
-  );
+  const cashWageShortfallCents = sumCents(records.map((record) => record.cashWageShortfallCents));
 
   return {
     cashServiceCents,
@@ -390,19 +380,13 @@ export function calculatePersonalClosingPaymentDividends(
 ): PersonalClosingPaymentDividends {
   const wageDividends = records.map((record) => {
     const totalLargeFeeWageCents = cents(record.totalLargeFeeWageCents);
-    const cashAllocatedServiceWageCents = cents(
-      record.cashAllocatedServiceWageCents,
-    );
+    const cashAllocatedServiceWageCents = cents(record.cashAllocatedServiceWageCents);
     if (cashAllocatedServiceWageCents > totalLargeFeeWageCents) {
-      throw new DomainError(
-        "CASH_ALLOCATED_WAGE_EXCEEDS_TOTAL",
-        "现金对应工资不能超过大费工资",
-      );
+      throw new DomainError("CASH_ALLOCATED_WAGE_EXCEEDS_TOTAL", "现金对应工资不能超过大费工资");
     }
     return {
       cashLargeFeeDividendCents: cashAllocatedServiceWageCents,
-      cardLargeFeeDividendCents:
-        totalLargeFeeWageCents - cashAllocatedServiceWageCents,
+      cardLargeFeeDividendCents: totalLargeFeeWageCents - cashAllocatedServiceWageCents,
     };
   });
 
@@ -410,30 +394,33 @@ export function calculatePersonalClosingPaymentDividends(
     cashLargeFeeDividendCents: sumCents(
       wageDividends.map((record) => record.cashLargeFeeDividendCents),
     ),
-    cashTipDividendCents: sumCents(
-      records.map((record) => cents(record.cashTipCents)),
-    ),
+    cashTipDividendCents: sumCents(records.map((record) => cents(record.cashTipCents))),
     cardLargeFeeDividendCents: sumCents(
       wageDividends.map((record) => record.cardLargeFeeDividendCents),
     ),
     cardTipDividendCents: sumCents(
-      records.map(
-        (record) => cents(record.cardTipCents) + cents(record.giftCardTipCents ?? 0n),
-      ),
+      records.map((record) => cents(record.cardTipCents) + cents(record.giftCardTipCents ?? 0n)),
     ),
   };
 }
 
 /** Daily wage handoff excludes cash tips already received directly from guests. */
 export function calculateDailyFullSettlement(
-  records: readonly Pick<WorkRecordFinance, "totalLargeFeeWageCents" | "cashAcquiredServiceWageCents" | "cardTipCents" | "giftCardTipCents">[],
+  records: readonly Pick<
+    WorkRecordFinance,
+    "totalLargeFeeWageCents" | "cashAcquiredServiceWageCents" | "cardTipCents" | "giftCardTipCents"
+  >[],
 ) {
   const serviceWageCents = sumCents(records.map((record) => cents(record.totalLargeFeeWageCents)));
-  const acquiredServiceCents = sumCents(records.map((record) => cents(record.cashAcquiredServiceWageCents)));
+  const acquiredServiceCents = sumCents(
+    records.map((record) => cents(record.cashAcquiredServiceWageCents)),
+  );
   if (acquiredServiceCents > serviceWageCents) {
     throw new DomainError("CASH_ACQUIRED_WAGE_EXCEEDS_TOTAL", "已取得现金工资不能超过大费工资");
   }
-  const nonCashTipPaidCents = sumCents(records.map((record) => cents(record.cardTipCents) + cents(record.giftCardTipCents)));
+  const nonCashTipPaidCents = sumCents(
+    records.map((record) => cents(record.cardTipCents) + cents(record.giftCardTipCents)),
+  );
   return {
     payoutCents: serviceWageCents + nonCashTipPaidCents,
     additionalServiceWagePaidCents: serviceWageCents - acquiredServiceCents,

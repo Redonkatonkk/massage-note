@@ -31,8 +31,14 @@ export function bearerToken(value: string | null | undefined): string | undefine
  * The session string of a request. A native request reads it only from `Authorization: Bearer` and ignores cookies; any
  * other request reads it only from the session cookie and ignores `Authorization`. The two never fall back to each other.
  */
-export function sessionCredential(headers: { client: string | null | undefined; authorization: string | null | undefined; cookie: string | null | undefined },
-  cookieName: string): string | undefined {
+export function sessionCredential(
+  headers: {
+    client: string | null | undefined;
+    authorization: string | null | undefined;
+    cookie: string | null | undefined;
+  },
+  cookieName: string,
+): string | undefined {
   if (parseNativeClient(headers.client)) return bearerToken(headers.authorization);
   return parseCookieHeader(headers.cookie ?? undefined).get(cookieName);
 }
@@ -45,7 +51,10 @@ function versionParts(value: string) {
  * Whether a native client is older than `IOS_MIN_CLIENT_VERSION`. The three numbers are compared in order. An unset or
  * malformed minimum turns the check off, and a web request is never affected. Reads nothing but the two values.
  */
-export function clientUpgradeRequired(client: NativeClient | undefined, minimum: string | undefined): boolean {
+export function clientUpgradeRequired(
+  client: NativeClient | undefined,
+  minimum: string | undefined,
+): boolean {
   if (!client || !minimum || !versionPattern.test(minimum.trim())) return false;
   const current = versionParts(client.version);
   const required = versionParts(minimum.trim());

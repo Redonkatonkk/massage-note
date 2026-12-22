@@ -35,15 +35,12 @@ export function storeSnapshot(store: StoreSnapshotFields) {
     timezone: store.timezone,
     businessCutoffLocal: store.businessCutoffLocal,
     globalCommissionBps: store.globalCommissionBps,
-    mondayThursdayAutoDiscountEnabled:
-      store.mondayThursdayAutoDiscountEnabled,
+    mondayThursdayAutoDiscountEnabled: store.mondayThursdayAutoDiscountEnabled,
     mondayThursdayAutoDiscountThresholdCents:
       store.mondayThursdayAutoDiscountThresholdCents.toString(),
-    mondayThursdayAutoDiscountAmountCents:
-      store.mondayThursdayAutoDiscountAmountCents.toString(),
+    mondayThursdayAutoDiscountAmountCents: store.mondayThursdayAutoDiscountAmountCents.toString(),
     giftCardAutoDiscountEnabled: store.giftCardAutoDiscountEnabled,
-    giftCardAutoDiscountThresholdCents:
-      store.giftCardAutoDiscountThresholdCents.toString(),
+    giftCardAutoDiscountThresholdCents: store.giftCardAutoDiscountThresholdCents.toString(),
     giftCardAutoDiscountBps: store.giftCardAutoDiscountBps,
     cashSettlementEnabled: store.cashSettlementEnabled,
     cashSettlementCycle: store.cashSettlementCycle,
@@ -61,18 +58,33 @@ export function storeSnapshot(store: StoreSnapshotFields) {
   };
 }
 
-export function payrollRulesChanged(previous: PayrollPayoutRules | undefined, requested: PayrollPayoutRules) {
+export function payrollRulesChanged(
+  previous: PayrollPayoutRules | undefined,
+  requested: PayrollPayoutRules,
+) {
   return Object.entries(requested).some(([key, rule]) => {
     const saved = previous?.[key as keyof PayrollPayoutRules];
     return rule?.cashTiming !== saved?.cashTiming || rule?.checkBps !== saved?.checkBps;
   });
 }
 
-export function revisePayrollRules(history: readonly PayrollPayoutRevision[], rules: PayrollPayoutRules, today: string, hasActivity: boolean) {
+export function revisePayrollRules(
+  history: readonly PayrollPayoutRevision[],
+  rules: PayrollPayoutRules,
+  today: string,
+  hasActivity: boolean,
+) {
   const last = history.at(-1);
   const next = new Date(today);
   next.setUTCDate(next.getUTCDate() + 1);
-  const effectiveFrom = last && last.effectiveFrom > today ? last.effectiveFrom
-    : hasActivity ? next.toISOString().slice(0, 10) : today;
-  return [...history.filter(item => item.effectiveFrom < effectiveFrom), { effectiveFrom, rules }];
+  const effectiveFrom =
+    last && last.effectiveFrom > today
+      ? last.effectiveFrom
+      : hasActivity
+        ? next.toISOString().slice(0, 10)
+        : today;
+  return [
+    ...history.filter((item) => item.effectiveFrom < effectiveFrom),
+    { effectiveFrom, rules },
+  ];
 }

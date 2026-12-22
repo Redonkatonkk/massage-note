@@ -17,8 +17,10 @@ function section(document: Document, id: string) {
   return element;
 }
 
-const terms = (element: Element) => Array.from(element.querySelectorAll("dt"), term => term.textContent);
-const paragraphs = (element: Element) => Array.from(element.querySelectorAll("p"), paragraph => paragraph.textContent ?? "");
+const terms = (element: Element) =>
+  Array.from(element.querySelectorAll("dt"), (term) => term.textContent);
+const paragraphs = (element: Element) =>
+  Array.from(element.querySelectorAll("p"), (paragraph) => paragraph.textContent ?? "");
 
 describe("隐私政策页", () => {
   // The language provider translates each text node on its own, so every node with Chinese needs an exact entry.
@@ -35,7 +37,9 @@ describe("隐私政策页", () => {
 
   it("删除账号一段按技术文档 14.2 写明保留和删除的内容", () => {
     const html = renderToStaticMarkup(<PrivacyPage />);
-    expect(html).toContain("删除后，你的登录身份、手机号和密码会删除；各店的记工和账目保留在店里；助手对话记录不删除，但会与你的账号脱钩、匿名保留，任何人都无法再查看。");
+    expect(html).toContain(
+      "删除后，你的登录身份、手机号和密码会删除；各店的记工和账目保留在店里；助手对话记录不删除，但会与你的账号脱钩、匿名保留，任何人都无法再查看。",
+    );
     expect(html).toContain("最后更新：2026 年 12 月 19 日");
   });
 
@@ -45,13 +49,20 @@ describe("隐私政策页", () => {
     const deletion = paragraphs(section(renderPage(), "privacy-delete"));
     const text = deletion.join("\n");
     expect(text).not.toContain("店里为你登记的短信号码会清除");
-    expect(text).toContain("店里为你登记的日结短信号码会从成员资料里清除，之后不再给它发日结短信。");
-    const kept = deletion.find(paragraph => paragraph.startsWith("以下内容会留在店里"));
-    expect(kept).toContain("店里的操作记录和短信发送记录中出现的这个号码，包括删除账号时留下的成员停用记录");
+    expect(text).toContain(
+      "店里为你登记的日结短信号码会从成员资料里清除，之后不再给它发日结短信。",
+    );
+    const kept = deletion.find((paragraph) => paragraph.startsWith("以下内容会留在店里"));
+    expect(kept).toContain(
+      "店里的操作记录和短信发送记录中出现的这个号码，包括删除账号时留下的成员停用记录",
+    );
     // deleteAccount leaves work_bot_member_bindings and work_bot_operations alone.
     expect(kept).toContain("你的微信身份绑定和发给机器人的消息");
-    for (const paragraph of deletion) expect(translateText(paragraph, "en-US"), paragraph).not.toMatch(han);
-    expect(translateText(kept!, "en-US")).toContain("including the member-deactivation entry the deletion itself adds");
+    for (const paragraph of deletion)
+      expect(translateText(paragraph, "en-US"), paragraph).not.toMatch(han);
+    expect(translateText(kept!, "en-US")).toContain(
+      "including the member-deactivation entry the deletion itself adds",
+    );
   });
 
   // The work bot runs in production: WeChat sender IDs are bound to memberships, group messages and replies pass
@@ -60,8 +71,9 @@ describe("隐私政策页", () => {
     const document = renderPage();
     expect(terms(section(document, "privacy-collected"))).toContain("微信记工机器人");
     expect(terms(section(document, "privacy-storage"))).toContain("微信记工机器人");
-    const processor = Array.from(section(document, "privacy-storage").querySelectorAll("dt"))
-      .find(term => term.textContent === "微信记工机器人")!.nextElementSibling!.textContent!;
+    const processor = Array.from(section(document, "privacy-storage").querySelectorAll("dt")).find(
+      (term) => term.textContent === "微信记工机器人",
+    )!.nextElementSibling!.textContent!;
     expect(processor).toContain("微信（腾讯）");
     expect(processor).toContain("语言模型");
     expect(translateText(processor, "en-US")).toContain("WeChat (Tencent)");
@@ -71,10 +83,15 @@ describe("隐私政策页", () => {
   it("谁能看到一节写明不用登录的链接和微信群，有效期与服务端一致", () => {
     const access = paragraphs(section(renderPage(), "privacy-access"));
     expect(access[0]).toMatch(/^在 App 和网页里，店里的记录只对这家店的成员开放/);
-    const outside = access.find(paragraph => paragraph.startsWith("有两种情况，店外的人也可能看到部分记录。"));
-    expect(outside).toContain("日结短信里的当日快照链接，以及店主或经理分享的员工结算单链接，不用登录就能打开");
+    const outside = access.find((paragraph) =>
+      paragraph.startsWith("有两种情况，店外的人也可能看到部分记录。"),
+    );
+    expect(outside).toContain(
+      "日结短信里的当日快照链接，以及店主或经理分享的员工结算单链接，不用登录就能打开",
+    );
     expect(outside).toContain("群里的人都能看到");
-    const days = Math.max(DAILY_SNAPSHOT_TTL_MS, EMPLOYEE_SETTLEMENT_SHARE_TTL_MS) / (24 * 60 * 60 * 1000);
+    const days =
+      Math.max(DAILY_SNAPSHOT_TTL_MS, EMPLOYEE_SETTLEMENT_SHARE_TTL_MS) / (24 * 60 * 60 * 1000);
     expect(outside).toContain(`最长 ${days} 天`);
     expect(translateText(outside!, "en-US")).toContain(`at most ${days} days`);
   });

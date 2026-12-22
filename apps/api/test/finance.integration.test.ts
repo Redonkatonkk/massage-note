@@ -1,9 +1,5 @@
 import { randomInt, randomUUID } from "node:crypto";
-import {
-  ConflictException,
-  NotFoundException,
-  ForbiddenException,
-} from "@nestjs/common";
+import { ConflictException, NotFoundException, ForbiddenException } from "@nestjs/common";
 import type { User } from "@massage-note/database";
 import { CLOSING_DELIVERY_TEXT_PROTOCOL } from "@massage-note/contracts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -181,12 +177,8 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     recordVersion = confirmed.version;
 
     const preview = await cash.list(actor(managerId), storeId, businessDate);
-    expect(preview.rows.map((row) => row.membershipId)).toEqual([
-      employeeMembershipId,
-    ]);
-    const employeeCash = preview.rows.find(
-      (row) => row.membershipId === employeeMembershipId,
-    );
+    expect(preview.rows.map((row) => row.membershipId)).toEqual([employeeMembershipId]);
+    const employeeCash = preview.rows.find((row) => row.membershipId === employeeMembershipId);
     expect(employeeCash).toMatchObject({
       cashServiceCents: 4_000n,
       cashTipCents: 1_000n,
@@ -221,7 +213,9 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
       ),
     ]);
     const fulfilled = attempts.filter(
-      (result): result is PromiseFulfilledResult<Awaited<ReturnType<CashSettlementsService["settle"]>>> =>
+      (
+        result,
+      ): result is PromiseFulfilledResult<Awaited<ReturnType<CashSettlementsService["settle"]>>> =>
         result.status === "fulfilled",
     );
     const rejected = attempts.filter(
@@ -299,16 +293,11 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     expect(own).not.toHaveProperty("storeTotals");
     expect(own).not.toHaveProperty("employees");
     await expect(
-      closings.previewMember(
-        actor(employeeId),
-        storeId,
-        businessDate,
-        managerMembershipId,
-      ),
+      closings.previewMember(actor(employeeId), storeId, businessDate, managerMembershipId),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(
-      closings.preview(actor(employeeId), storeId, businessDate),
-    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(closings.preview(actor(employeeId), storeId, businessDate)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
 
     const managerView = await closings.previewMember(
       actor(managerId),
@@ -320,35 +309,144 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
   });
 
   it("个人日结现金标记支持无理由取消、版本保护与重新结清", async () => {
-    const preview = await closings.previewMember(actor(managerId), storeId, businessDate, employeeMembershipId);
+    const preview = await closings.previewMember(
+      actor(managerId),
+      storeId,
+      businessDate,
+      employeeMembershipId,
+    );
     expect(preview.cashSettlement).toMatchObject({ status: "SETTLED", version: 1 });
-    await expect(cash.reopen(actor(employeeId), storeId, businessDate, employeeMembershipId, { version: 1 }, "cash-forbidden", "cash-forbidden")).rejects.toBeInstanceOf(ForbiddenException);
-    const reopened = await cash.reopen(actor(managerId), storeId, businessDate, employeeMembershipId, { version: 1 }, "cash-reopen-personal", "cash-reopen-personal");
+    await expect(
+      cash.reopen(
+        actor(employeeId),
+        storeId,
+        businessDate,
+        employeeMembershipId,
+        { version: 1 },
+        "cash-forbidden",
+        "cash-forbidden",
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const reopened = await cash.reopen(
+      actor(managerId),
+      storeId,
+      businessDate,
+      employeeMembershipId,
+      { version: 1 },
+      "cash-reopen-personal",
+      "cash-reopen-personal",
+    );
     expect(reopened).toMatchObject({ status: "UNSETTLED", version: 2 });
-    await expect(cash.reopen(actor(managerId), storeId, businessDate, employeeMembershipId, { version: 1 }, "cash-reopen-personal", "cash-reopen-repeat")).resolves.toMatchObject({ status: "UNSETTLED", version: 2 });
-    await expect(cash.settle(actor(managerId), storeId, businessDate, employeeMembershipId, { version: 1 }, "cash-stale-personal", "cash-stale-personal")).rejects.toBeInstanceOf(ConflictException);
-    expect((await closings.previewMember(actor(employeeId), storeId, businessDate, employeeMembershipId)).cashSettlement.status).toBe("UNSETTLED");
-    await cash.settle(actor(managerId), storeId, businessDate, employeeMembershipId, { version: 2 }, "cash-resettle-personal", "cash-resettle-personal");
-    expect((await closings.previewMember(actor(employeeId), storeId, businessDate, employeeMembershipId)).cashSettlement.status).toBe("SETTLED");
+    await expect(
+      cash.reopen(
+        actor(managerId),
+        storeId,
+        businessDate,
+        employeeMembershipId,
+        { version: 1 },
+        "cash-reopen-personal",
+        "cash-reopen-repeat",
+      ),
+    ).resolves.toMatchObject({ status: "UNSETTLED", version: 2 });
+    await expect(
+      cash.settle(
+        actor(managerId),
+        storeId,
+        businessDate,
+        employeeMembershipId,
+        { version: 1 },
+        "cash-stale-personal",
+        "cash-stale-personal",
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(
+      (await closings.previewMember(actor(employeeId), storeId, businessDate, employeeMembershipId))
+        .cashSettlement.status,
+    ).toBe("UNSETTLED");
+    await cash.settle(
+      actor(managerId),
+      storeId,
+      businessDate,
+      employeeMembershipId,
+      { version: 2 },
+      "cash-resettle-personal",
+      "cash-resettle-personal",
+    );
+    expect(
+      (await closings.previewMember(actor(employeeId), storeId, businessDate, employeeMembershipId))
+        .cashSettlement.status,
+    ).toBe("SETTLED");
   });
 
   it("未日结也可逐人发送快照、重复请求不重复排队，员工不能发送", async () => {
-    await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { closingDeliveryEnabled: true } });
-    await expect(closingDeliveries.queueMember(actor(employeeId), storeId, businessDate, employeeMembershipId, "open-forbidden", "open-forbidden")).rejects.toBeInstanceOf(ForbiddenException);
-    const queued = await closingDeliveries.queueMember(actor(managerId), storeId, businessDate, employeeMembershipId, "open-send", "open-send");
+    await prisma.storeMembership.update({
+      where: { id: employeeMembershipId },
+      data: { closingDeliveryEnabled: true },
+    });
+    await expect(
+      closingDeliveries.queueMember(
+        actor(employeeId),
+        storeId,
+        businessDate,
+        employeeMembershipId,
+        "open-forbidden",
+        "open-forbidden",
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const queued = await closingDeliveries.queueMember(
+      actor(managerId),
+      storeId,
+      businessDate,
+      employeeMembershipId,
+      "open-send",
+      "open-send",
+    );
     expect(queued.closingId).toBeNull();
     expect(queued.snapshotJson).toMatchObject({ isClosed: false, businessDate });
-    const duplicate = await closingDeliveries.queueMember(actor(managerId), storeId, businessDate, employeeMembershipId, "open-send", "open-repeat");
+    const duplicate = await closingDeliveries.queueMember(
+      actor(managerId),
+      storeId,
+      businessDate,
+      employeeMembershipId,
+      "open-send",
+      "open-repeat",
+    );
     expect(duplicate.id).toBe(queued.id);
-    expect((await closingDeliveries.list(actor(managerId), storeId, businessDate)).deliveries.some(item => item.id === queued.id)).toBe(true);
-    const credential = await closingDeliveries.rotateAgentCredential(actor(managerId), storeId, "open-agent");
+    expect(
+      (await closingDeliveries.list(actor(managerId), storeId, businessDate)).deliveries.some(
+        (item) => item.id === queued.id,
+      ),
+    ).toBe(true);
+    const credential = await closingDeliveries.rotateAgentCredential(
+      actor(managerId),
+      storeId,
+      "open-agent",
+    );
     await expect(closingDeliveries.claim(`Bearer ${credential.token}`)).resolves.toBeNull();
-    const claimed = await closingDeliveries.claim(`Bearer ${credential.token}`, CLOSING_DELIVERY_TEXT_PROTOCOL);
+    const claimed = await closingDeliveries.claim(
+      `Bearer ${credential.token}`,
+      CLOSING_DELIVERY_TEXT_PROTOCOL,
+    );
     expect(claimed?.id).toBe(queued.id);
-    await expect(closingDeliveries.authorize(`Bearer ${credential.token}`, claimed!.id, claimed!.leaseToken)).resolves.toEqual({ authorized: true });
-    await closingDeliveries.complete(`Bearer ${credential.token}`, claimed!.id, claimed!.leaseToken);
-    const cancel = await closingDeliveries.queueMember(actor(managerId), storeId, businessDate, employeeMembershipId, "open-cancel", "open-cancel");
-    await expect(closingDeliveries.cancel(actor(managerId), storeId, businessDate, cancel.id, "open-cancel")).resolves.toMatchObject({ status: "CANCELLED" });
+    await expect(
+      closingDeliveries.authorize(`Bearer ${credential.token}`, claimed!.id, claimed!.leaseToken),
+    ).resolves.toEqual({ authorized: true });
+    await closingDeliveries.complete(
+      `Bearer ${credential.token}`,
+      claimed!.id,
+      claimed!.leaseToken,
+    );
+    const cancel = await closingDeliveries.queueMember(
+      actor(managerId),
+      storeId,
+      businessDate,
+      employeeMembershipId,
+      "open-cancel",
+      "open-cancel",
+    );
+    await expect(
+      closingDeliveries.cancel(actor(managerId), storeId, businessDate, cancel.id, "open-cancel"),
+    ).resolves.toMatchObject({ status: "CANCELLED" });
   });
 
   it("工资账本支持部分支付、超付、软删除与恢复，并排除店主", async () => {
@@ -404,12 +502,31 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     );
     payrollVersion = updated.version;
     expect(updated.totalPaidCents).toBe(6_000n);
-    const simplified = await payroll.update(actor(managerId), storeId, payrollId,
+    const simplified = await payroll.update(
+      actor(managerId),
+      storeId,
+      payrollId,
       { version: payrollVersion, totalPaidCents: 6_001, paymentScope: "ALL" },
-      "payroll-compact-edit-0001", "payroll-compact-edit");
-    expect(simplified).toMatchObject({ serviceWageCents: 6_000n, cashTipCents: 0n, cardTipCents: 0n, adjustmentCents: 1n, totalPaidCents: 6_001n, paymentScope: "ALL", note: "超额支付" });
-    const reset = await payroll.update(actor(managerId), storeId, payrollId,
-      { version: simplified.version, totalPaidCents: 6_000 }, "payroll-compact-reset-0001", "payroll-compact-edit");
+      "payroll-compact-edit-0001",
+      "payroll-compact-edit",
+    );
+    expect(simplified).toMatchObject({
+      serviceWageCents: 6_000n,
+      cashTipCents: 0n,
+      cardTipCents: 0n,
+      adjustmentCents: 1n,
+      totalPaidCents: 6_001n,
+      paymentScope: "ALL",
+      note: "超额支付",
+    });
+    const reset = await payroll.update(
+      actor(managerId),
+      storeId,
+      payrollId,
+      { version: simplified.version, totalPaidCents: 6_000 },
+      "payroll-compact-reset-0001",
+      "payroll-compact-edit",
+    );
     payrollVersion = reset.version;
     await expect(finance.myBalance(actor(employeeId), storeId)).resolves.toMatchObject({
       employerOwesCents: 0n,
@@ -461,11 +578,23 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     );
     closingVersion = closed.closing.version;
     expect(closed.closing).toMatchObject({ status: "CLOSED", cycleNo: 1 });
-    const firstBatch = await closingDeliveries.queueBatch(actor(managerId), storeId, businessDate, "batch-first-request");
-    const duplicateBatch = await closingDeliveries.queueBatch(actor(managerId), storeId, businessDate, "batch-second-request");
+    const firstBatch = await closingDeliveries.queueBatch(
+      actor(managerId),
+      storeId,
+      businessDate,
+      "batch-first-request",
+    );
+    const duplicateBatch = await closingDeliveries.queueBatch(
+      actor(managerId),
+      storeId,
+      businessDate,
+      "batch-second-request",
+    );
     expect(firstBatch).toMatchObject({ queuedCount: 1, skippedCount: 0 });
     expect(duplicateBatch.queuedCount).toBe(1);
-    expect(await prisma.employeeClosingDelivery.count({ where: { closingId: closed.closing.id } })).toBe(1);
+    expect(
+      await prisma.employeeClosingDelivery.count({ where: { closingId: closed.closing.id } }),
+    ).toBe(1);
     const queuedDelivery = firstBatch.deliveries[0]!;
     await expect(
       closingDeliveries.cancel(
@@ -486,7 +615,11 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
       ),
     ).rejects.toBeInstanceOf(ConflictException);
 
-    const credential = await closingDeliveries.rotateAgentCredential(actor(managerId), storeId, "agent-credential-request");
+    const credential = await closingDeliveries.rotateAgentCredential(
+      actor(managerId),
+      storeId,
+      "agent-credential-request",
+    );
     const invalidDelivery = await closingDeliveries.queueMember(
       actor(managerId),
       storeId,
@@ -499,8 +632,12 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
       where: { id: invalidDelivery.id },
       data: { recipientPhoneE164: "" },
     });
-    await expect(closingDeliveries.claim(`Bearer ${credential.token}`, CLOSING_DELIVERY_TEXT_PROTOCOL)).resolves.toBeNull();
-    await expect(prisma.employeeClosingDelivery.findUnique({ where: { id: invalidDelivery.id } })).resolves.toMatchObject({
+    await expect(
+      closingDeliveries.claim(`Bearer ${credential.token}`, CLOSING_DELIVERY_TEXT_PROTOCOL),
+    ).resolves.toBeNull();
+    await expect(
+      prisma.employeeClosingDelivery.findUnique({ where: { id: invalidDelivery.id } }),
+    ).resolves.toMatchObject({
       status: "FAILED",
       lastErrorCode: "RECIPIENT_PHONE_INVALID",
     });
@@ -513,9 +650,19 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
       "valid-after-invalid",
       "valid-after-invalid-request",
     );
-    const claimed = await closingDeliveries.claim(`Bearer ${credential.token}`, CLOSING_DELIVERY_TEXT_PROTOCOL);
-    expect(claimed).toMatchObject({ phoneE164: expect.stringMatching(/^\+1/), locale: "zh_CN", cycleNo: 1, deliveryMode: "TEXT" });
-    await expect(closingDeliveries.authorize(`Bearer ${credential.token}`, claimed!.id, claimed!.leaseToken)).resolves.toEqual({ authorized: true });
+    const claimed = await closingDeliveries.claim(
+      `Bearer ${credential.token}`,
+      CLOSING_DELIVERY_TEXT_PROTOCOL,
+    );
+    expect(claimed).toMatchObject({
+      phoneE164: expect.stringMatching(/^\+1/),
+      locale: "zh_CN",
+      cycleNo: 1,
+      deliveryMode: "TEXT",
+    });
+    await expect(
+      closingDeliveries.authorize(`Bearer ${credential.token}`, claimed!.id, claimed!.leaseToken),
+    ).resolves.toEqual({ authorized: true });
     await expect(
       workRecords.update(
         actor(employeeId),
@@ -528,7 +675,9 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     ).rejects.toBeInstanceOf(ConflictException);
 
     const beforeCancel = await cash.list(actor(managerId), storeId, businessDate);
-    expect(beforeCancel.rows.find((row) => row.membershipId === employeeMembershipId)).toMatchObject({ status: "SETTLED" });
+    expect(
+      beforeCancel.rows.find((row) => row.membershipId === employeeMembershipId),
+    ).toMatchObject({ status: "SETTLED" });
     const cancelled = await closings.cancel(
       actor(managerId),
       storeId,
@@ -537,12 +686,33 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
       "closing-cancel-0001",
       "closing-cancel",
     );
-    expect(cancelled).toMatchObject({ closing: { status: "CANCELLED" }, reopenedCashSettlementCount: 0, cancelledDeliveryCount: 2 });
-    await expect(prisma.employeeClosingDelivery.findFirst({ where: { closingId: closed.closing.id } })).resolves.toMatchObject({ status: "CANCELLED" });
-    expect((await cash.list(actor(managerId), storeId, businessDate)).rows).toEqual(beforeCancel.rows);
-    const afterReopen = await closingDeliveries.queueMember(actor(managerId), storeId, businessDate, employeeMembershipId, "after-reopen-send", "after-reopen-send");
+    expect(cancelled).toMatchObject({
+      closing: { status: "CANCELLED" },
+      reopenedCashSettlementCount: 0,
+      cancelledDeliveryCount: 2,
+    });
+    await expect(
+      prisma.employeeClosingDelivery.findFirst({ where: { closingId: closed.closing.id } }),
+    ).resolves.toMatchObject({ status: "CANCELLED" });
+    expect((await cash.list(actor(managerId), storeId, businessDate)).rows).toEqual(
+      beforeCancel.rows,
+    );
+    const afterReopen = await closingDeliveries.queueMember(
+      actor(managerId),
+      storeId,
+      businessDate,
+      employeeMembershipId,
+      "after-reopen-send",
+      "after-reopen-send",
+    );
     expect(afterReopen.closingId).toBeNull();
-    await closingDeliveries.cancel(actor(managerId), storeId, businessDate, afterReopen.id, "after-reopen-cancel");
+    await closingDeliveries.cancel(
+      actor(managerId),
+      storeId,
+      businessDate,
+      afterReopen.id,
+      "after-reopen-cancel",
+    );
   });
 
   it("一键现金结清使用完整版本集合，只回退当天应结金额变化的员工", async () => {
@@ -573,9 +743,7 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     );
     const before = await cash.list(actor(managerId), storeId, businessDate);
     expect(before.rows).toHaveLength(2);
-    expect(before.rows.some((row) => row.membershipId === ownerMembershipId)).toBe(
-      false,
-    );
+    expect(before.rows.some((row) => row.membershipId === ownerMembershipId)).toBe(false);
     const settled = await cash.settleAll(
       actor(managerId),
       storeId,
@@ -590,9 +758,7 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
       "cash-settle-all",
     );
     expect(settled.settlements).toHaveLength(2);
-    expect(settled.settlements.every((item) => item.status === "SETTLED")).toBe(
-      true,
-    );
+    expect(settled.settlements.every((item) => item.status === "SETTLED")).toBe(true);
 
     const updated = await workRecords.update(
       actor(employeeId),
@@ -605,38 +771,98 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     recordVersion = updated.version;
     const readCash = async () => (await cash.list(actor(managerId), storeId, businessDate)).rows;
     const marked = await readCash();
-    const settledEmployee = marked.find(row => row.membershipId === employeeMembershipId)!;
-    const settledManager = marked.find(row => row.membershipId === managerMembershipId)!;
-    expect(marked.every(row => row.status === "SETTLED")).toBe(true);
-    const payment = { cashServiceCents: 4_000, cardServiceCents: 6_000, cashTipCents: 1_000, cardTipCents: 2_000,
-      giftCardSerialNumber: null, giftCardServiceCents: 0, giftCardTipCents: 0 };
-    const increasedPrice = await workRecords.save(actor(managerId), storeId, recordId, {
-      details: { version: recordVersion, mainServiceAmountCents: 11_000 },
-      payment: { ...payment, version: recordVersion, cardServiceCents: 7_000 },
-    }, randomUUID(), "same-final-cash");
-    expect(increasedPrice.cashAllocatedServiceWageCents).toBe(settledEmployee.cashAllocatedServiceWageCents);
-    const restoredPrice = await workRecords.save(actor(managerId), storeId, recordId, {
-      details: { version: increasedPrice.version, mainServiceAmountCents: 10_000 },
-      payment: { ...payment, version: increasedPrice.version },
-    }, randomUUID(), "restore-price-same-final-cash");
+    const settledEmployee = marked.find((row) => row.membershipId === employeeMembershipId)!;
+    const settledManager = marked.find((row) => row.membershipId === managerMembershipId)!;
+    expect(marked.every((row) => row.status === "SETTLED")).toBe(true);
+    const payment = {
+      cashServiceCents: 4_000,
+      cardServiceCents: 6_000,
+      cashTipCents: 1_000,
+      cardTipCents: 2_000,
+      giftCardSerialNumber: null,
+      giftCardServiceCents: 0,
+      giftCardTipCents: 0,
+    };
+    const increasedPrice = await workRecords.save(
+      actor(managerId),
+      storeId,
+      recordId,
+      {
+        details: { version: recordVersion, mainServiceAmountCents: 11_000 },
+        payment: { ...payment, version: recordVersion, cardServiceCents: 7_000 },
+      },
+      randomUUID(),
+      "same-final-cash",
+    );
+    expect(increasedPrice.cashAllocatedServiceWageCents).toBe(
+      settledEmployee.cashAllocatedServiceWageCents,
+    );
+    const restoredPrice = await workRecords.save(
+      actor(managerId),
+      storeId,
+      recordId,
+      {
+        details: { version: increasedPrice.version, mainServiceAmountCents: 10_000 },
+        payment: { ...payment, version: increasedPrice.version },
+      },
+      randomUUID(),
+      "restore-price-same-final-cash",
+    );
     expect(await readCash()).toEqual(marked);
 
-    const changePayment = await workRecords.confirmPayment(actor(managerId), storeId, recordId, {
-      ...payment, version: restoredPrice.version, cashServiceCents: 4_500, cardServiceCents: 5_500,
-    }, randomUUID(), "record-cash-amount-changed");
+    const changePayment = await workRecords.confirmPayment(
+      actor(managerId),
+      storeId,
+      recordId,
+      {
+        ...payment,
+        version: restoredPrice.version,
+        cashServiceCents: 4_500,
+        cardServiceCents: 5_500,
+      },
+      randomUUID(),
+      "record-cash-amount-changed",
+    );
     const reopened = await cash.list(actor(managerId), storeId, businessDate);
-    expect(reopened.rows.find(row => row.membershipId === employeeMembershipId))
-      .toMatchObject({ status: "UNSETTLED", version: settledEmployee.version + 1, settledAt: null });
-    expect(reopened.rows.find(row => row.membershipId === managerMembershipId)).toEqual(settledManager);
+    expect(reopened.rows.find((row) => row.membershipId === employeeMembershipId)).toMatchObject({
+      status: "UNSETTLED",
+      version: settledEmployee.version + 1,
+      settledAt: null,
+    });
+    expect(reopened.rows.find((row) => row.membershipId === managerMembershipId)).toEqual(
+      settledManager,
+    );
     const automaticAudits = await prisma.auditLog.findMany({
-      where: { storeId, requestId: { in: ["record-reopen-cash", "same-final-cash", "restore-price-same-final-cash", "record-cash-amount-changed"] },
-        action: "cash_settlement.reopened_automatically" },
+      where: {
+        storeId,
+        requestId: {
+          in: [
+            "record-reopen-cash",
+            "same-final-cash",
+            "restore-price-same-final-cash",
+            "record-cash-amount-changed",
+          ],
+        },
+        action: "cash_settlement.reopened_automatically",
+      },
       select: { requestId: true, entityId: true },
     });
-    expect(automaticAudits).toEqual([{ requestId: "record-cash-amount-changed", entityId: settledEmployee.settlementId }]);
-    recordVersion = (await workRecords.confirmPayment(actor(managerId), storeId, recordId, {
-      ...payment, version: changePayment.version,
-    }, randomUUID(), "restore-cash-payment")).version;
+    expect(automaticAudits).toEqual([
+      { requestId: "record-cash-amount-changed", entityId: settledEmployee.settlementId },
+    ]);
+    recordVersion = (
+      await workRecords.confirmPayment(
+        actor(managerId),
+        storeId,
+        recordId,
+        {
+          ...payment,
+          version: changePayment.version,
+        },
+        randomUUID(),
+        "restore-cash-payment",
+      )
+    ).version;
 
     await cash.settleAll(
       actor(managerId),
@@ -656,9 +882,7 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     const unchangedEmployee = allSettled.rows.find(
       (row) => row.membershipId === employeeMembershipId,
     );
-    const managerRow = allSettled.rows.find(
-      (row) => row.membershipId === managerMembershipId,
-    );
+    const managerRow = allSettled.rows.find((row) => row.membershipId === managerMembershipId);
     expect(unchangedEmployee?.status).toBe("SETTLED");
     expect(managerRow?.status).toBe("SETTLED");
     await cash.reopen(
@@ -733,8 +957,12 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
       overpaidCents: 400n,
     });
     const duplicateFilter = await finance.summary(actor(managerId), storeId, {
-      dateFrom: businessDate, dateTo: businessDate, membershipIds: [employeeMembershipId, employeeMembershipId],
-      paymentMethod: "ALL", amountType: "ALL", highlightFilter: "ALL",
+      dateFrom: businessDate,
+      dateTo: businessDate,
+      membershipIds: [employeeMembershipId, employeeMembershipId],
+      paymentMethod: "ALL",
+      amountType: "ALL",
+      highlightFilter: "ALL",
     });
     expect(duplicateFilter.totals).toEqual(summary.totals);
     expect(summary.employees).toHaveLength(1);
@@ -752,9 +980,23 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
       amountType: "ALL",
       highlightFilter: "ALL",
     });
-    expect(cashSummary.totals).toMatchObject({ totalLargeFeeWageCents: 2_400n, totalTipCents: 1_000n, employeeIncomeCents: 3_400n, storeIncomeCents: 7_600n });
-    expect(cashSummary.employees[0]).toMatchObject({ totalLargeFeeWageCents: 2_400n, totalTipCents: 1_000n, employeeIncomeCents: 3_400n });
-    expect(cashSummary.days[0]).toMatchObject({ totalLargeFeeWageCents: 2_400n, totalTipCents: 1_000n, employeeIncomeCents: 3_400n, totalIncomeCents: 7_600n });
+    expect(cashSummary.totals).toMatchObject({
+      totalLargeFeeWageCents: 2_400n,
+      totalTipCents: 1_000n,
+      employeeIncomeCents: 3_400n,
+      storeIncomeCents: 7_600n,
+    });
+    expect(cashSummary.employees[0]).toMatchObject({
+      totalLargeFeeWageCents: 2_400n,
+      totalTipCents: 1_000n,
+      employeeIncomeCents: 3_400n,
+    });
+    expect(cashSummary.days[0]).toMatchObject({
+      totalLargeFeeWageCents: 2_400n,
+      totalTipCents: 1_000n,
+      employeeIncomeCents: 3_400n,
+      totalIncomeCents: 7_600n,
+    });
     const nonCashSummary = await finance.summary(actor(managerId), storeId, {
       dateFrom: businessDate,
       dateTo: businessDate,
@@ -763,9 +1005,25 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
       amountType: "ALL",
       highlightFilter: "ALL",
     });
-    expect(nonCashSummary.totals).toMatchObject({ totalLargeFeeWageCents: 3_600n, totalTipCents: 2_000n, employeeIncomeCents: 5_600n, storeIncomeCents: 6_400n, creditCardFeeCents: 300n, totalIncomeCents: 6_100n, settledCashAcquiredWithinRangeCents: 0n });
-    expect(nonCashSummary.employees[0]).toMatchObject({ totalLargeFeeWageCents: 3_600n, totalTipCents: 2_000n, employeeIncomeCents: 5_600n });
-    expect(nonCashSummary.days[0]).toMatchObject({ totalLargeFeeWageCents: 3_600n, totalTipCents: 2_000n, employeeIncomeCents: 5_600n });
+    expect(nonCashSummary.totals).toMatchObject({
+      totalLargeFeeWageCents: 3_600n,
+      totalTipCents: 2_000n,
+      employeeIncomeCents: 5_600n,
+      storeIncomeCents: 6_400n,
+      creditCardFeeCents: 300n,
+      totalIncomeCents: 6_100n,
+      settledCashAcquiredWithinRangeCents: 0n,
+    });
+    expect(nonCashSummary.employees[0]).toMatchObject({
+      totalLargeFeeWageCents: 3_600n,
+      totalTipCents: 2_000n,
+      employeeIncomeCents: 5_600n,
+    });
+    expect(nonCashSummary.days[0]).toMatchObject({
+      totalLargeFeeWageCents: 3_600n,
+      totalTipCents: 2_000n,
+      employeeIncomeCents: 5_600n,
+    });
     const nonCashDetails = await finance.details(actor(managerId), storeId, {
       dateFrom: businessDate,
       dateTo: businessDate,
@@ -774,7 +1032,12 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
       amountType: "ALL",
       highlightFilter: "ALL",
     });
-    expect(nonCashDetails.records[0]).toMatchObject({ selectedLargeFeeWageCents: 3_600n, selectedTipCents: 2_000n, selectedEmployeeIncomeCents: 5_600n, hasCashAndNonCashPayment: true });
+    expect(nonCashDetails.records[0]).toMatchObject({
+      selectedLargeFeeWageCents: 3_600n,
+      selectedTipCents: 2_000n,
+      selectedEmployeeIncomeCents: 5_600n,
+      hasCashAndNonCashPayment: true,
+    });
     const allEmployeesSummary = await finance.summary(actor(managerId), storeId, {
       dateFrom: businessDate,
       dateTo: businessDate,
@@ -793,7 +1056,9 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     });
     expect(allEmployeesSummary.days[0]).toMatchObject({ totalIncomeCents: 14_000n });
     const payrollLedger = await payroll.list(actor(managerId), storeId, { includeDeleted: true });
-    expect(payrollLedger.find((item) => item.id === payrollId)).toMatchObject({ historyChangedAfterSettlement: true });
+    expect(payrollLedger.find((item) => item.id === payrollId)).toMatchObject({
+      historyChangedAfterSettlement: true,
+    });
     const csv = await finance.exportCsv(actor(managerId), storeId, {
       dateFrom: businessDate,
       dateTo: businessDate,
@@ -802,11 +1067,11 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
       amountType: "ALL",
       highlightFilter: "ALL",
     });
-    expect(csv.startsWith("\uFEFF\"记录类型\",\"营业日\"")).toBe(true);
-    expect(csv).toContain("\"财务员工\"");
-    expect(csv).toContain("\"100.00\"");
-    expect(csv).toContain("\"高亮标记\"");
-    expect(csv).toContain("\"高亮\"");
+    expect(csv.startsWith('\uFEFF"记录类型","营业日"')).toBe(true);
+    expect(csv).toContain('"财务员工"');
+    expect(csv).toContain('"100.00"');
+    expect(csv).toContain('"高亮标记"');
+    expect(csv).toContain('"高亮"');
     const nonCashCsv = await finance.exportCsv(actor(managerId), storeId, {
       dateFrom: businessDate,
       dateTo: businessDate,
@@ -815,8 +1080,8 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
       amountType: "ALL",
       highlightFilter: "ALL",
     });
-    expect(nonCashCsv).toContain("\"所选大费工资\",\"所选小费\",\"所选员工收入\"");
-    expect(nonCashCsv).toContain("\"36.00\",\"20.00\",\"56.00\"");
+    expect(nonCashCsv).toContain('"所选大费工资","所选小费","所选员工收入"');
+    expect(nonCashCsv).toContain('"36.00","20.00","56.00"');
     const highlighted = await finance.summary(actor(managerId), storeId, {
       dateFrom: businessDate,
       dateTo: businessDate,
@@ -877,8 +1142,18 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     );
     recordVersion = reconfirmed.version;
 
-    const cashRow = (await cash.list(actor(managerId), storeId, businessDate)).rows.find(row => row.membershipId === employeeMembershipId)!;
-    await cash.settle(actor(managerId), storeId, businessDate, employeeMembershipId, { version: cashRow.version }, randomUUID(), randomUUID());
+    const cashRow = (await cash.list(actor(managerId), storeId, businessDate)).rows.find(
+      (row) => row.membershipId === employeeMembershipId,
+    )!;
+    await cash.settle(
+      actor(managerId),
+      storeId,
+      businessDate,
+      employeeMembershipId,
+      { version: cashRow.version },
+      randomUUID(),
+      randomUUID(),
+    );
     const preview = await closings.preview(actor(managerId), storeId, businessDate);
     expect(preview.warnings).toEqual([
       expect.objectContaining({
@@ -890,7 +1165,17 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
       }),
     ]);
 
-    await expect(closings.close(actor(ownerId), storeId, businessDate, { force: false }, "auto-manual-price", "auto-warning-test", true)).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      closings.close(
+        actor(ownerId),
+        storeId,
+        businessDate,
+        { force: false },
+        "auto-manual-price",
+        "auto-warning-test",
+        true,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
     const closed = await closings.close(
       actor(managerId),
       storeId,
@@ -970,107 +1255,285 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
     expect(pending.status).toBe("PENDING_PAYMENT");
   });
   async function addClosingRecord(date: string, paidInCash = false) {
-    const record = await workRecords.create(actor(managerId), storeId, {
-      employeeMembershipId, serviceItemId,
-      startAt: `${date}T15:00:00.000Z`,
-    }, `closing-record-${date}`, "closing-record");
-    await workRecords.confirmPayment(actor(managerId), storeId, record.id, {
-      version: record.version, cashServiceCents: paidInCash ? 10_000 : 0, cardServiceCents: paidInCash ? 0 : 10_000,
-      cashTipCents: 0, cardTipCents: 0,
-    }, `closing-payment-${date}`, "closing-payment");
+    const record = await workRecords.create(
+      actor(managerId),
+      storeId,
+      {
+        employeeMembershipId,
+        serviceItemId,
+        startAt: `${date}T15:00:00.000Z`,
+      },
+      `closing-record-${date}`,
+      "closing-record",
+    );
+    await workRecords.confirmPayment(
+      actor(managerId),
+      storeId,
+      record.id,
+      {
+        version: record.version,
+        cashServiceCents: paidInCash ? 10_000 : 0,
+        cardServiceCents: paidInCash ? 0 : 10_000,
+        cashTipCents: 0,
+        cardTipCents: 0,
+      },
+      `closing-payment-${date}`,
+      "closing-payment",
+    );
   }
 
-  it.each([0, 1, 2])("现金已结清 %i/2 时只检查普通员工，强制日结后仍可结清", async settledCount => {
-    const date = `2026-02-0${settledCount + 1}`;
-    await addClosingRecord(date, true);
-    const record = await workRecords.create(actor(managerId), storeId, {
-      employeeMembershipId: managerMembershipId, serviceItemId,
-      startAt: `${date}T16:00:00.000Z`,
-    }, `independent-cash-record-${date}`, "independent-cash");
-    await workRecords.confirmPayment(actor(managerId), storeId, record.id, {
-      version: record.version, cashServiceCents: 10_000, cardServiceCents: 0,
-      cashTipCents: 0, cardTipCents: 0,
-    }, `independent-cash-payment-${date}`, "independent-cash");
-    const initial = await cash.list(actor(managerId), storeId, date);
-    expect(initial.rows).toHaveLength(2);
-    for (const row of initial.rows.slice(0, settledCount)) {
-      await cash.settle(actor(managerId), storeId, date, row.membershipId, { version: row.version }, `independent-settle-${date}-${row.membershipId}`, "independent-cash");
-    }
-    const before = await cash.list(actor(managerId), storeId, date);
-    expect(before.rows.filter(row => row.status === "SETTLED")).toHaveLength(settledCount);
-    const employeeUnsettled = before.rows.some(row => row.membershipId === employeeMembershipId && row.status === "UNSETTLED");
-    const preview = await closings.preview(actor(managerId), storeId, date);
-    expect(preview.warnings).toEqual(employeeUnsettled ? [expect.objectContaining({ code: "CASH_UNSETTLED", count: 1 })] : []);
-    if (employeeUnsettled) {
-      await expect(closings.close(actor(managerId), storeId, date, { force: false }, randomUUID(), randomUUID()))
-        .rejects.toMatchObject({ response: { code: "CLOSING_UNSETTLED_CASH_REQUIRE_CONFIRMATION" } });
-      await expect(closings.close(actor(ownerId), storeId, date, { force: false, confirmUnsettledCash: true }, randomUUID(), randomUUID(), true))
-        .rejects.toMatchObject({ response: { code: "CLOSING_WARNINGS_REQUIRE_FORCE" } });
-    }
-    const closed = await closings.close(actor(managerId), storeId, date, { force: false, ...(employeeUnsettled ? { confirmUnsettledCash: true } : {}) }, `independent-close-${date}`, "independent-cash");
-    expect(closed.closing).toMatchObject({ status: "CLOSED", isForced: employeeUnsettled });
-    const boardRows = (await boards.getBoard(actor(managerId), storeId, date)).rows;
-    expect(boardRows.find(row => row.membershipId === employeeMembershipId)).toMatchObject({
-      cashSettled: !employeeUnsettled, cashUnsettled: employeeUnsettled,
-    });
-    expect(boardRows.find(row => row.membershipId === managerMembershipId)?.cashUnsettled).toBe(false);
-    expect((await cash.list(actor(managerId), storeId, date)).rows).toEqual(before.rows);
-    await expect(cash.settle(actor(employeeId), storeId, date, employeeMembershipId, { version: 0 }, `forbidden-post-close-${date}`, "independent-cash")).rejects.toBeInstanceOf(ForbiddenException);
-    const pending = before.rows.filter(row => row.status === "UNSETTLED");
-    if (pending.length) {
-      const row = pending[0]!;
-      await cash.settle(actor(managerId), storeId, date, row.membershipId, { version: row.version }, `post-close-single-${date}`, "independent-cash");
-      await expect(cash.settle(actor(managerId), storeId, date, row.membershipId, { version: row.version }, `post-close-stale-${date}`, "independent-cash")).rejects.toBeInstanceOf(ConflictException);
-    }
-    const afterSingle = await cash.list(actor(managerId), storeId, date);
-    await cash.settleAll(actor(managerId), storeId, date, { settlements: afterSingle.rows.map(row => ({ membershipId: row.membershipId, version: row.version })) }, `post-close-all-${date}`, "independent-cash");
-    const allSettled = await cash.list(actor(managerId), storeId, date);
-    expect(allSettled.rows.every(row => row.status === "SETTLED")).toBe(true);
-    expect((await boards.getBoard(actor(managerId), storeId, date)).rows.every(row => !row.cashUnsettled)).toBe(true);
-    const own = await cash.list(actor(employeeId), storeId, date);
-    expect(own.rows.map(row => row.membershipId)).toEqual([employeeMembershipId]);
-    await closings.cancel(actor(managerId), storeId, date, { version: closed.closing.version }, `independent-cancel-${date}`, "independent-cash");
-    expect((await cash.list(actor(managerId), storeId, date)).rows).toEqual(allSettled.rows);
-    expect(await boards.getBoard(actor(managerId), storeId, date)).toMatchObject({
-      isClosed: false,
-      rows: expect.arrayContaining(allSettled.rows.map(row => expect.objectContaining({
-        membershipId: row.membershipId, cashSettled: true,
-      }))),
-    });
-  });
+  it.each([0, 1, 2])(
+    "现金已结清 %i/2 时只检查普通员工，强制日结后仍可结清",
+    async (settledCount) => {
+      const date = `2026-02-0${settledCount + 1}`;
+      await addClosingRecord(date, true);
+      const record = await workRecords.create(
+        actor(managerId),
+        storeId,
+        {
+          employeeMembershipId: managerMembershipId,
+          serviceItemId,
+          startAt: `${date}T16:00:00.000Z`,
+        },
+        `independent-cash-record-${date}`,
+        "independent-cash",
+      );
+      await workRecords.confirmPayment(
+        actor(managerId),
+        storeId,
+        record.id,
+        {
+          version: record.version,
+          cashServiceCents: 10_000,
+          cardServiceCents: 0,
+          cashTipCents: 0,
+          cardTipCents: 0,
+        },
+        `independent-cash-payment-${date}`,
+        "independent-cash",
+      );
+      const initial = await cash.list(actor(managerId), storeId, date);
+      expect(initial.rows).toHaveLength(2);
+      for (const row of initial.rows.slice(0, settledCount)) {
+        await cash.settle(
+          actor(managerId),
+          storeId,
+          date,
+          row.membershipId,
+          { version: row.version },
+          `independent-settle-${date}-${row.membershipId}`,
+          "independent-cash",
+        );
+      }
+      const before = await cash.list(actor(managerId), storeId, date);
+      expect(before.rows.filter((row) => row.status === "SETTLED")).toHaveLength(settledCount);
+      const employeeUnsettled = before.rows.some(
+        (row) => row.membershipId === employeeMembershipId && row.status === "UNSETTLED",
+      );
+      const preview = await closings.preview(actor(managerId), storeId, date);
+      expect(preview.warnings).toEqual(
+        employeeUnsettled ? [expect.objectContaining({ code: "CASH_UNSETTLED", count: 1 })] : [],
+      );
+      if (employeeUnsettled) {
+        await expect(
+          closings.close(
+            actor(managerId),
+            storeId,
+            date,
+            { force: false },
+            randomUUID(),
+            randomUUID(),
+          ),
+        ).rejects.toMatchObject({
+          response: { code: "CLOSING_UNSETTLED_CASH_REQUIRE_CONFIRMATION" },
+        });
+        await expect(
+          closings.close(
+            actor(ownerId),
+            storeId,
+            date,
+            { force: false, confirmUnsettledCash: true },
+            randomUUID(),
+            randomUUID(),
+            true,
+          ),
+        ).rejects.toMatchObject({ response: { code: "CLOSING_WARNINGS_REQUIRE_FORCE" } });
+      }
+      const closed = await closings.close(
+        actor(managerId),
+        storeId,
+        date,
+        { force: false, ...(employeeUnsettled ? { confirmUnsettledCash: true } : {}) },
+        `independent-close-${date}`,
+        "independent-cash",
+      );
+      expect(closed.closing).toMatchObject({ status: "CLOSED", isForced: employeeUnsettled });
+      const boardRows = (await boards.getBoard(actor(managerId), storeId, date)).rows;
+      expect(boardRows.find((row) => row.membershipId === employeeMembershipId)).toMatchObject({
+        cashSettled: !employeeUnsettled,
+        cashUnsettled: employeeUnsettled,
+      });
+      expect(boardRows.find((row) => row.membershipId === managerMembershipId)?.cashUnsettled).toBe(
+        false,
+      );
+      expect((await cash.list(actor(managerId), storeId, date)).rows).toEqual(before.rows);
+      await expect(
+        cash.settle(
+          actor(employeeId),
+          storeId,
+          date,
+          employeeMembershipId,
+          { version: 0 },
+          `forbidden-post-close-${date}`,
+          "independent-cash",
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      const pending = before.rows.filter((row) => row.status === "UNSETTLED");
+      if (pending.length) {
+        const row = pending[0]!;
+        await cash.settle(
+          actor(managerId),
+          storeId,
+          date,
+          row.membershipId,
+          { version: row.version },
+          `post-close-single-${date}`,
+          "independent-cash",
+        );
+        await expect(
+          cash.settle(
+            actor(managerId),
+            storeId,
+            date,
+            row.membershipId,
+            { version: row.version },
+            `post-close-stale-${date}`,
+            "independent-cash",
+          ),
+        ).rejects.toBeInstanceOf(ConflictException);
+      }
+      const afterSingle = await cash.list(actor(managerId), storeId, date);
+      await cash.settleAll(
+        actor(managerId),
+        storeId,
+        date,
+        {
+          settlements: afterSingle.rows.map((row) => ({
+            membershipId: row.membershipId,
+            version: row.version,
+          })),
+        },
+        `post-close-all-${date}`,
+        "independent-cash",
+      );
+      const allSettled = await cash.list(actor(managerId), storeId, date);
+      expect(allSettled.rows.every((row) => row.status === "SETTLED")).toBe(true);
+      expect(
+        (await boards.getBoard(actor(managerId), storeId, date)).rows.every(
+          (row) => !row.cashUnsettled,
+        ),
+      ).toBe(true);
+      const own = await cash.list(actor(employeeId), storeId, date);
+      expect(own.rows.map((row) => row.membershipId)).toEqual([employeeMembershipId]);
+      await closings.cancel(
+        actor(managerId),
+        storeId,
+        date,
+        { version: closed.closing.version },
+        `independent-cancel-${date}`,
+        "independent-cash",
+      );
+      expect((await cash.list(actor(managerId), storeId, date)).rows).toEqual(allSettled.rows);
+      expect(await boards.getBoard(actor(managerId), storeId, date)).toMatchObject({
+        isClosed: false,
+        rows: expect.arrayContaining(
+          allSettled.rows.map((row) =>
+            expect.objectContaining({
+              membershipId: row.membershipId,
+              cashSettled: true,
+            }),
+          ),
+        ),
+      });
+    },
+  );
 
-  it.each([false, true])("只刷卡且开启每日全额结清为 %s 时，日结状态按应付金额标记", async (dailySettlementEnabled) => {
-    const date = dailySettlementEnabled ? "2026-02-06" : "2026-02-05";
-    const where = { id: employeeMembershipId };
-    const savedSetting = await prisma.storeMembership.findUniqueOrThrow({ where, select: { dailySettlementEnabled: true } });
-    await prisma.storeMembership.update({ where, data: { dailySettlementEnabled } });
-    try {
-      await addClosingRecord(date);
-      const getRow = async () => (await boards.getBoard(actor(employeeId), storeId, date)).rows
-        .find(row => row.membershipId === employeeMembershipId);
-      expect((await getRow())?.cashUnsettled).toBe(false);
-      await closings.close(actor(managerId), storeId, date, {
-        force: false,
-        ...(dailySettlementEnabled ? { confirmUnsettledCash: true } : {}),
-      }, randomUUID(), randomUUID());
-      expect((await getRow())?.cashUnsettled).toBe(dailySettlementEnabled);
-    } finally {
-      await prisma.storeMembership.update({ where, data: savedSetting });
-    }
-  });
+  it.each([false, true])(
+    "只刷卡且开启每日全额结清为 %s 时，日结状态按应付金额标记",
+    async (dailySettlementEnabled) => {
+      const date = dailySettlementEnabled ? "2026-02-06" : "2026-02-05";
+      const where = { id: employeeMembershipId };
+      const savedSetting = await prisma.storeMembership.findUniqueOrThrow({
+        where,
+        select: { dailySettlementEnabled: true },
+      });
+      await prisma.storeMembership.update({ where, data: { dailySettlementEnabled } });
+      try {
+        await addClosingRecord(date);
+        const getRow = async () =>
+          (await boards.getBoard(actor(employeeId), storeId, date)).rows.find(
+            (row) => row.membershipId === employeeMembershipId,
+          );
+        expect((await getRow())?.cashUnsettled).toBe(false);
+        await closings.close(
+          actor(managerId),
+          storeId,
+          date,
+          {
+            force: false,
+            ...(dailySettlementEnabled ? { confirmUnsettledCash: true } : {}),
+          },
+          randomUUID(),
+          randomUUID(),
+        );
+        expect((await getRow())?.cashUnsettled).toBe(dailySettlementEnabled);
+      } finally {
+        await prisma.storeMembership.update({ where, data: savedSetting });
+      }
+    },
+  );
 
   it("空日结不排队，取消后补录记工并重新日结时创建首批短信任务", async () => {
     const date = "2026-01-01";
-    await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { closingDeliveryEnabled: true } });
-    const closed = await closings.close(actor(ownerId), storeId, date, { force: false }, "empty-auto", "empty-auto", true);
+    await prisma.storeMembership.update({
+      where: { id: employeeMembershipId },
+      data: { closingDeliveryEnabled: true },
+    });
+    const closed = await closings.close(
+      actor(ownerId),
+      storeId,
+      date,
+      { force: false },
+      "empty-auto",
+      "empty-auto",
+      true,
+    );
     expect(closed.closing.status).toBe("CLOSED");
-    expect(await prisma.employeeClosingDelivery.count({ where: { closingId: closed.closing.id } })).toBe(0);
+    expect(
+      await prisma.employeeClosingDelivery.count({ where: { closingId: closed.closing.id } }),
+    ).toBe(0);
 
-    await closings.cancel(actor(managerId), storeId, date, { version: closed.closing.version }, "empty-cancel", "empty-cancel");
+    await closings.cancel(
+      actor(managerId),
+      storeId,
+      date,
+      { version: closed.closing.version },
+      "empty-cancel",
+      "empty-cancel",
+    );
     await addClosingRecord(date);
-    const reclosed = await closings.close(actor(managerId), storeId, date, { force: false }, "empty-reclose", "empty-reclose");
+    const reclosed = await closings.close(
+      actor(managerId),
+      storeId,
+      date,
+      { force: false },
+      "empty-reclose",
+      "empty-reclose",
+    );
     expect(reclosed.closing.cycleNo).toBe(2);
-    const deliveries = await prisma.employeeClosingDelivery.findMany({ where: { storeId, businessDate: new Date(date) } });
+    const deliveries = await prisma.employeeClosingDelivery.findMany({
+      where: { storeId, businessDate: new Date(date) },
+    });
     expect(deliveries).toHaveLength(1);
     expect(deliveries[0]).toMatchObject({
       closingId: reclosed.closing.id,
@@ -1083,152 +1546,538 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
   it("首次日结原子排队，幂等与取消重结不重复发送", async () => {
     const date = "2026-01-02";
     await addClosingRecord(date);
-    await prisma.storeMembership.update({ where: { id: managerMembershipId }, data: { closingDeliveryEnabled: true } });
-    await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { closingDeliveryEnabled: true } });
-    const close = () => closings.close(actor(managerId), storeId, date, { force: false }, "auto-summary-first", "auto-summary-test");
+    await prisma.storeMembership.update({
+      where: { id: managerMembershipId },
+      data: { closingDeliveryEnabled: true },
+    });
+    await prisma.storeMembership.update({
+      where: { id: employeeMembershipId },
+      data: { closingDeliveryEnabled: true },
+    });
+    const close = () =>
+      closings.close(
+        actor(managerId),
+        storeId,
+        date,
+        { force: false },
+        "auto-summary-first",
+        "auto-summary-test",
+      );
     const results = await Promise.all([close(), close()]);
     expect(results[0].closing.id).toBe(results[1].closing.id);
-    const rows = await prisma.employeeClosingDelivery.findMany({ where: { storeId, businessDate: new Date(date) } });
+    const rows = await prisma.employeeClosingDelivery.findMany({
+      where: { storeId, businessDate: new Date(date) },
+    });
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ membershipId: employeeMembershipId, status: "QUEUED", kind: "INITIAL" });
+    expect(rows[0]).toMatchObject({
+      membershipId: employeeMembershipId,
+      status: "QUEUED",
+      kind: "INITIAL",
+    });
     expect(await prisma.auditLog.count({ where: { storeId, entityId: rows[0]!.id } })).toBe(1);
-    await closings.cancel(actor(managerId), storeId, date, { version: 1 }, "auto-summary-cancel", "auto-summary-test");
-    await expect(closings.close(actor(ownerId), storeId, date, { force: false }, "auto-reclose", "auto-summary-test", true)).rejects.toBeInstanceOf(ConflictException);
-    const reclosed = await closings.close(actor(managerId), storeId, date, { force: false }, "manual-reclose", "auto-summary-test");
+    await closings.cancel(
+      actor(managerId),
+      storeId,
+      date,
+      { version: 1 },
+      "auto-summary-cancel",
+      "auto-summary-test",
+    );
+    await expect(
+      closings.close(
+        actor(ownerId),
+        storeId,
+        date,
+        { force: false },
+        "auto-reclose",
+        "auto-summary-test",
+        true,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    const reclosed = await closings.close(
+      actor(managerId),
+      storeId,
+      date,
+      { force: false },
+      "manual-reclose",
+      "auto-summary-test",
+    );
     expect(reclosed.closing.cycleNo).toBe(2);
-    expect(await prisma.employeeClosingDelivery.count({ where: { closingId: reclosed.closing.id } })).toBe(0);
+    expect(
+      await prisma.employeeClosingDelivery.count({ where: { closingId: reclosed.closing.id } }),
+    ).toBe(0);
   });
 
   it("自动日结跳过已发送、待发和关闭接收的成员，支持未绑定账号的号码", async () => {
     for (const [index, status] of ["SENT", "QUEUED", "CLAIMED"].entries()) {
       const date = `2026-01-${10 + index}`;
       await addClosingRecord(date);
-      const existing = await closingDeliveries.queueMember(actor(managerId), storeId, date, employeeMembershipId, `before-close-${status}`, "auto-summary-test");
-      await prisma.employeeClosingDelivery.update({ where: { id: existing.id }, data: { status: status as "SENT" | "QUEUED" | "CLAIMED" } });
-      const closed = await closings.close(actor(ownerId), storeId, date, { force: false }, `auto-skip-${status}`, "auto-summary-test", true);
+      const existing = await closingDeliveries.queueMember(
+        actor(managerId),
+        storeId,
+        date,
+        employeeMembershipId,
+        `before-close-${status}`,
+        "auto-summary-test",
+      );
+      await prisma.employeeClosingDelivery.update({
+        where: { id: existing.id },
+        data: { status: status as "SENT" | "QUEUED" | "CLAIMED" },
+      });
+      const closed = await closings.close(
+        actor(ownerId),
+        storeId,
+        date,
+        { force: false },
+        `auto-skip-${status}`,
+        "auto-summary-test",
+        true,
+      );
       expect(closed.closing.status).toBe("CLOSED");
-      expect(await prisma.employeeClosingDelivery.count({ where: { closingId: closed.closing.id } })).toBe(0);
+      expect(
+        await prisma.employeeClosingDelivery.count({ where: { closingId: closed.closing.id } }),
+      ).toBe(0);
     }
-    await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { closingDeliveryEnabled: false } });
+    await prisma.storeMembership.update({
+      where: { id: employeeMembershipId },
+      data: { closingDeliveryEnabled: false },
+    });
     await addClosingRecord("2026-01-13");
-    const closed = await closings.close(actor(ownerId), storeId, "2026-01-13", { force: false }, "auto-disabled", "auto-summary-test", true);
-    expect(await prisma.employeeClosingDelivery.count({ where: { closingId: closed.closing.id } })).toBe(0);
-    await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { closingDeliveryEnabled: true, userId: null, closingDeliveryPhoneE164: "+16465550123" } });
+    const closed = await closings.close(
+      actor(ownerId),
+      storeId,
+      "2026-01-13",
+      { force: false },
+      "auto-disabled",
+      "auto-summary-test",
+      true,
+    );
+    expect(
+      await prisma.employeeClosingDelivery.count({ where: { closingId: closed.closing.id } }),
+    ).toBe(0);
+    await prisma.storeMembership.update({
+      where: { id: employeeMembershipId },
+      data: {
+        closingDeliveryEnabled: true,
+        userId: null,
+        closingDeliveryPhoneE164: "+16465550123",
+      },
+    });
     await addClosingRecord("2026-01-14");
-    const pending = await closings.close(actor(ownerId), storeId, "2026-01-14", { force: false }, "auto-unclaimed", "auto-summary-test", true);
-    expect(await prisma.employeeClosingDelivery.count({ where: { closingId: pending.closing.id } })).toBe(1);
-    await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { userId: employeeId, closingDeliveryPhoneE164: null } });
+    const pending = await closings.close(
+      actor(ownerId),
+      storeId,
+      "2026-01-14",
+      { force: false },
+      "auto-unclaimed",
+      "auto-summary-test",
+      true,
+    );
+    expect(
+      await prisma.employeeClosingDelivery.count({ where: { closingId: pending.closing.id } }),
+    ).toBe(1);
+    await prisma.storeMembership.update({
+      where: { id: employeeMembershipId },
+      data: { userId: employeeId, closingDeliveryPhoneE164: null },
+    });
   });
 
   it("创建小结失败时回滚日结，恢复后可重试", async () => {
     const date = "2026-01-15";
     await addClosingRecord(date);
-    const snapshot = vi.spyOn(closings, "previewMember").mockRejectedValueOnce(new Error("snapshot unavailable"));
+    const snapshot = vi
+      .spyOn(closings, "previewMember")
+      .mockRejectedValueOnce(new Error("snapshot unavailable"));
     try {
-      await expect(closings.close(actor(ownerId), storeId, date, { force: false }, "auto-rollback", "auto-summary-test", true)).rejects.toThrow("snapshot unavailable");
-    } finally { snapshot.mockRestore(); }
-    expect(await prisma.businessDayClosing.count({ where: { storeId, businessDate: new Date(date) } })).toBe(0);
-    const closed = await closings.close(actor(ownerId), storeId, date, { force: false }, "auto-rollback", "auto-summary-test", true);
+      await expect(
+        closings.close(
+          actor(ownerId),
+          storeId,
+          date,
+          { force: false },
+          "auto-rollback",
+          "auto-summary-test",
+          true,
+        ),
+      ).rejects.toThrow("snapshot unavailable");
+    } finally {
+      snapshot.mockRestore();
+    }
+    expect(
+      await prisma.businessDayClosing.count({ where: { storeId, businessDate: new Date(date) } }),
+    ).toBe(0);
+    const closed = await closings.close(
+      actor(ownerId),
+      storeId,
+      date,
+      { force: false },
+      "auto-rollback",
+      "auto-summary-test",
+      true,
+    );
     expect(closed.closing.cycleNo).toBe(1);
-    expect(await prisma.employeeClosingDelivery.count({ where: { closingId: closed.closing.id } })).toBe(1);
+    expect(
+      await prisma.employeeClosingDelivery.count({ where: { closingId: closed.closing.id } }),
+    ).toBe(1);
   });
 
-
-  it.each(["CASH", "NON_CASH", "ALL"] as const)("简化工资登记持久化 %s 来源、幂等、版本与余额", async (paymentScope) => {
-    const before = await finance.myBalance(actor(employeeId), storeId);
-    const input = { membershipId: employeeMembershipId, periodStart: "2026-09-01", periodEnd: "2026-09-30", totalPaidCents: 12345, paymentScope };
-    const key = `compact-payroll-${paymentScope}-0001`;
-    const created = await deviceTimeContext.run({ timezone: "America/Los_Angeles", now: new Date("2026-10-01T05:00:00Z") }, () => payroll.create(actor(managerId), storeId, input, key, key));
-    expect(created).toMatchObject({ membershipId: employeeMembershipId, paymentScope, totalPaidCents: 12345n, settlementDate: new Date("2026-09-30T00:00:00Z"), note: "" });
-    const replay = await payroll.create(actor(managerId), storeId, input, key, key);
-    expect(replay.id).toBe(created.id);
-    expect(await prisma.payrollSettlement.count({ where: { id: created.id } })).toBe(1);
-    expect(await prisma.auditLog.count({ where: { storeId, entityId: created.id, action: "payroll_settlement.created" } })).toBe(1);
-    await expect(payroll.create(actor(managerId), storeId, { ...input, totalPaidCents: 1 }, key, key)).rejects.toBeInstanceOf(ConflictException);
-    await expect(payroll.create(actor(employeeId), storeId, input, `${key}-employee`, key)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(payroll.create(actor(managerId), storeId, { ...input, membershipId: ownerMembershipId }, `${key}-owner`, key)).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(payroll.create(actor(managerId), storeId, { ...input, membershipId: randomUUID() }, `${key}-foreign`, key)).rejects.toBeInstanceOf(NotFoundException);
-    const after = await finance.myBalance(actor(employeeId), storeId);
-    expect(after.payrollPaidCents).toBe(before.payrollPaidCents + 12345n);
-    const updated = await payroll.update(actor(managerId), storeId, created.id, { version: 1, totalPaidCents: 54321, paymentScope: "ALL" }, `${key}-update`, key);
-    expect(updated).toMatchObject({ totalPaidCents: 54321n, paymentScope: "ALL", version: 2 });
-    await expect(payroll.update(actor(managerId), storeId, created.id, { version: 1, totalPaidCents: 1 }, `${key}-stale`, key)).rejects.toBeInstanceOf(ConflictException);
-    await expect(payroll.update(actor(managerId), storeId, created.id, { version: 2, membershipId: ownerMembershipId }, `${key}-move-owner`, key)).rejects.toBeInstanceOf(ForbiddenException);
-    await payroll.remove(actor(managerId), storeId, created.id, { version: 2 }, `${key}-delete`, key);
-    const restored = await payroll.restore(actor(managerId), storeId, created.id, { version: 3 }, `${key}-restore`, key);
-    expect(restored).toMatchObject({ totalPaidCents: 54321n, paymentScope: "ALL", version: 4 });
-    await payroll.remove(actor(managerId), storeId, created.id, { version: 4 }, `${key}-cleanup`, key);
-    const final = await finance.myBalance(actor(employeeId), storeId);
-    expect(final.payrollPaidCents).toBe(before.payrollPaidCents);
-  });
-
+  it.each(["CASH", "NON_CASH", "ALL"] as const)(
+    "简化工资登记持久化 %s 来源、幂等、版本与余额",
+    async (paymentScope) => {
+      const before = await finance.myBalance(actor(employeeId), storeId);
+      const input = {
+        membershipId: employeeMembershipId,
+        periodStart: "2026-09-01",
+        periodEnd: "2026-09-30",
+        totalPaidCents: 12345,
+        paymentScope,
+      };
+      const key = `compact-payroll-${paymentScope}-0001`;
+      const created = await deviceTimeContext.run(
+        { timezone: "America/Los_Angeles", now: new Date("2026-10-01T05:00:00Z") },
+        () => payroll.create(actor(managerId), storeId, input, key, key),
+      );
+      expect(created).toMatchObject({
+        membershipId: employeeMembershipId,
+        paymentScope,
+        totalPaidCents: 12345n,
+        settlementDate: new Date("2026-09-30T00:00:00Z"),
+        note: "",
+      });
+      const replay = await payroll.create(actor(managerId), storeId, input, key, key);
+      expect(replay.id).toBe(created.id);
+      expect(await prisma.payrollSettlement.count({ where: { id: created.id } })).toBe(1);
+      expect(
+        await prisma.auditLog.count({
+          where: { storeId, entityId: created.id, action: "payroll_settlement.created" },
+        }),
+      ).toBe(1);
+      await expect(
+        payroll.create(actor(managerId), storeId, { ...input, totalPaidCents: 1 }, key, key),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        payroll.create(actor(employeeId), storeId, input, `${key}-employee`, key),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        payroll.create(
+          actor(managerId),
+          storeId,
+          { ...input, membershipId: ownerMembershipId },
+          `${key}-owner`,
+          key,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        payroll.create(
+          actor(managerId),
+          storeId,
+          { ...input, membershipId: randomUUID() },
+          `${key}-foreign`,
+          key,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      const after = await finance.myBalance(actor(employeeId), storeId);
+      expect(after.payrollPaidCents).toBe(before.payrollPaidCents + 12345n);
+      const updated = await payroll.update(
+        actor(managerId),
+        storeId,
+        created.id,
+        { version: 1, totalPaidCents: 54321, paymentScope: "ALL" },
+        `${key}-update`,
+        key,
+      );
+      expect(updated).toMatchObject({ totalPaidCents: 54321n, paymentScope: "ALL", version: 2 });
+      await expect(
+        payroll.update(
+          actor(managerId),
+          storeId,
+          created.id,
+          { version: 1, totalPaidCents: 1 },
+          `${key}-stale`,
+          key,
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        payroll.update(
+          actor(managerId),
+          storeId,
+          created.id,
+          { version: 2, membershipId: ownerMembershipId },
+          `${key}-move-owner`,
+          key,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await payroll.remove(
+        actor(managerId),
+        storeId,
+        created.id,
+        { version: 2 },
+        `${key}-delete`,
+        key,
+      );
+      const restored = await payroll.restore(
+        actor(managerId),
+        storeId,
+        created.id,
+        { version: 3 },
+        `${key}-restore`,
+        key,
+      );
+      expect(restored).toMatchObject({ totalPaidCents: 54321n, paymentScope: "ALL", version: 4 });
+      await payroll.remove(
+        actor(managerId),
+        storeId,
+        created.id,
+        { version: 4 },
+        `${key}-cleanup`,
+        key,
+      );
+      const final = await finance.myBalance(actor(employeeId), storeId);
+      expect(final.payrollPaidCents).toBe(before.payrollPaidCents);
+    },
+  );
 
   it("现金变化保存冻结快照，结清状态不影响，取消重结使用新设置且只计有效已确认记录", async () => {
     const date = "2026-02-15";
-    await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { dailySettlementEnabled: false } });
-    const created = await workRecords.create(actor(managerId), storeId, {
-      employeeMembershipId, serviceItemId, startAt: `${date}T15:00:00.000Z`,
-    }, "cash-change-create", "cash-change");
-    await workRecords.confirmPayment(actor(managerId), storeId, created.id, {
-      version: created.version, cashServiceCents: 5000, cardServiceCents: 5000,
-      cashTipCents: 999, cardTipCents: 501, giftCardTipCents: 200, giftCardSerialNumber: "cash-change-card",
-    }, "cash-change-payment", "cash-change");
-    const sale = { storeId, businessDate: new Date(date), serialNumber: "cash-change-sale", serialNumberNormalized: "cash-change-sale",
-      faceValueCents: 4001n, cashCents: 1501n, cardCents: 2500n, amountCents: 4001n,
-      operatorMembershipId: managerMembershipId, createdBy: managerId, updatedBy: managerId };
+    await prisma.storeMembership.update({
+      where: { id: employeeMembershipId },
+      data: { dailySettlementEnabled: false },
+    });
+    const created = await workRecords.create(
+      actor(managerId),
+      storeId,
+      {
+        employeeMembershipId,
+        serviceItemId,
+        startAt: `${date}T15:00:00.000Z`,
+      },
+      "cash-change-create",
+      "cash-change",
+    );
+    await workRecords.confirmPayment(
+      actor(managerId),
+      storeId,
+      created.id,
+      {
+        version: created.version,
+        cashServiceCents: 5000,
+        cardServiceCents: 5000,
+        cashTipCents: 999,
+        cardTipCents: 501,
+        giftCardTipCents: 200,
+        giftCardSerialNumber: "cash-change-card",
+      },
+      "cash-change-payment",
+      "cash-change",
+    );
+    const sale = {
+      storeId,
+      businessDate: new Date(date),
+      serialNumber: "cash-change-sale",
+      serialNumberNormalized: "cash-change-sale",
+      faceValueCents: 4001n,
+      cashCents: 1501n,
+      cardCents: 2500n,
+      amountCents: 4001n,
+      operatorMembershipId: managerMembershipId,
+      createdBy: managerId,
+      updatedBy: managerId,
+    };
     await prisma.giftCardSale.create({ data: sale });
-    await prisma.giftCardSale.create({ data: { ...sale, serialNumber: "cash-change-deleted", serialNumberNormalized: "cash-change-deleted",
-      deletedAt: new Date(), deletedBy: managerId, deleteReason: "test deleted sale" } });
+    await prisma.giftCardSale.create({
+      data: {
+        ...sale,
+        serialNumber: "cash-change-deleted",
+        serialNumberNormalized: "cash-change-deleted",
+        deletedAt: new Date(),
+        deletedBy: managerId,
+        deleteReason: "test deleted sale",
+      },
+    });
     const read = (userId = managerId) => boards.getBoard(actor(userId), storeId, date);
     expect((await read()).statistics.cashChangeCents).toBeNull();
-    const first = await closings.close(actor(managerId), storeId, date, { force: false, confirmUnsettledCash: true }, "cash-change-close", "cash-change");
+    const first = await closings.close(
+      actor(managerId),
+      storeId,
+      date,
+      { force: false, confirmUnsettledCash: true },
+      "cash-change-close",
+      "cash-change",
+    );
     expect(first.preview.storeTotals.cashChangeCents).toBe(3501);
     expect(first.closing.totalsSnapshotJson).toMatchObject({ store: { cashChangeCents: 3501 } });
     expect((await read(ownerId)).statistics.cashChangeCents).toBe(3501);
     const employeeView = await read(employeeId);
     expect(employeeView.statistics.cashChangeCents).toBeNull();
     expect(employeeView.closing).toBeNull();
-    await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { dailySettlementEnabled: true } });
+    await prisma.storeMembership.update({
+      where: { id: employeeMembershipId },
+      data: { dailySettlementEnabled: true },
+    });
     expect((await read()).statistics.cashChangeCents).toBe(3501);
     const row = (await cash.list(actor(managerId), storeId, date)).rows[0]!;
-    await cash.settle(actor(managerId), storeId, date, employeeMembershipId, { version: row.version, dailySettlementEnabled: true }, "cash-change-settle", "cash-change");
+    await cash.settle(
+      actor(managerId),
+      storeId,
+      date,
+      employeeMembershipId,
+      { version: row.version, dailySettlementEnabled: true },
+      "cash-change-settle",
+      "cash-change",
+    );
     expect((await read()).statistics.cashChangeCents).toBe(3501);
-    await closings.cancel(actor(managerId), storeId, date, { version: first.closing.version }, "cash-change-cancel", "cash-change");
+    await closings.cancel(
+      actor(managerId),
+      storeId,
+      date,
+      { version: first.closing.version },
+      "cash-change-cancel",
+      "cash-change",
+    );
     expect((await read()).statistics.cashChangeCents).toBeNull();
-    const pending = await workRecords.create(actor(managerId), storeId, {
-      employeeMembershipId, serviceItemId, startAt: `${date}T17:00:00.000Z`,
-    }, "cash-change-pending", "cash-change");
-    const removed = await workRecords.create(actor(managerId), storeId, {
-      employeeMembershipId, serviceItemId, startAt: `${date}T18:00:00.000Z`,
-    }, "cash-change-removed", "cash-change");
-    await workRecords.confirmPayment(actor(managerId), storeId, removed.id, {
-      version: removed.version, cashServiceCents: 10000, cardServiceCents: 0, cashTipCents: 0, cardTipCents: 0,
-    }, "cash-change-removed-payment", "cash-change");
-    await prisma.workRecord.update({ where: { id: removed.id }, data: { deletedAt: new Date(), deletedBy: managerId, deleteReason: "test deleted record" } });
-    const second = await closings.close(actor(managerId), storeId, date, { force: true, forceReason: "test pending excluded" }, "cash-change-reclose", "cash-change");
-    expect(second.preview.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ recordIds: expect.arrayContaining([pending.id]) })]));
+    const pending = await workRecords.create(
+      actor(managerId),
+      storeId,
+      {
+        employeeMembershipId,
+        serviceItemId,
+        startAt: `${date}T17:00:00.000Z`,
+      },
+      "cash-change-pending",
+      "cash-change",
+    );
+    const removed = await workRecords.create(
+      actor(managerId),
+      storeId,
+      {
+        employeeMembershipId,
+        serviceItemId,
+        startAt: `${date}T18:00:00.000Z`,
+      },
+      "cash-change-removed",
+      "cash-change",
+    );
+    await workRecords.confirmPayment(
+      actor(managerId),
+      storeId,
+      removed.id,
+      {
+        version: removed.version,
+        cashServiceCents: 10000,
+        cardServiceCents: 0,
+        cashTipCents: 0,
+        cardTipCents: 0,
+      },
+      "cash-change-removed-payment",
+      "cash-change",
+    );
+    await prisma.workRecord.update({
+      where: { id: removed.id },
+      data: { deletedAt: new Date(), deletedBy: managerId, deleteReason: "test deleted record" },
+    });
+    const second = await closings.close(
+      actor(managerId),
+      storeId,
+      date,
+      { force: true, forceReason: "test pending excluded" },
+      "cash-change-reclose",
+      "cash-change",
+    );
+    expect(second.preview.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ recordIds: expect.arrayContaining([pending.id]) }),
+      ]),
+    );
     expect((await read()).statistics.cashChangeCents).toBe(-200);
-    await prisma.businessDayClosing.update({ where: { id: second.closing.id }, data: { totalsSnapshotJson: { store: {} } } });
+    await prisma.businessDayClosing.update({
+      where: { id: second.closing.id },
+      data: { totalsSnapshotJson: { store: {} } },
+    });
     expect((await read()).statistics.cashChangeCents).toBeNull();
-    await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { dailySettlementEnabled: false } });
+    await prisma.storeMembership.update({
+      where: { id: employeeMembershipId },
+      data: { dailySettlementEnabled: false },
+    });
   });
 
   it("现金余额只扣已结工资，历史日结和漏日结使用同一规则", async () => {
     const management = new StoreManagementService(prisma, access, idempotency);
     const dates = ["2025-03-03", "2025-03-04", "2025-03-05"];
-    await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { dailySettlementEnabled: false } });
+    await prisma.storeMembership.update({
+      where: { id: employeeMembershipId },
+      data: { dailySettlementEnabled: false },
+    });
     for (const date of dates) {
-      const record = await workRecords.create(actor(managerId), storeId, { employeeMembershipId, serviceItemId, startAt: `${date}T15:00:00Z` }, randomUUID(), randomUUID());
-      await workRecords.confirmPayment(actor(managerId), storeId, record.id, { version: record.version, cashServiceCents: 5000, cardServiceCents: 5000, cashTipCents: 999, cardTipCents: 501, giftCardTipCents: 200, giftCardSerialNumber: "balance-test" }, randomUUID(), randomUUID());
+      const record = await workRecords.create(
+        actor(managerId),
+        storeId,
+        { employeeMembershipId, serviceItemId, startAt: `${date}T15:00:00Z` },
+        randomUUID(),
+        randomUUID(),
+      );
+      await workRecords.confirmPayment(
+        actor(managerId),
+        storeId,
+        record.id,
+        {
+          version: record.version,
+          cashServiceCents: 5000,
+          cardServiceCents: 5000,
+          cashTipCents: 999,
+          cardTipCents: 501,
+          giftCardTipCents: 200,
+          giftCardSerialNumber: "balance-test",
+        },
+        randomUUID(),
+        randomUUID(),
+      );
     }
-    await prisma.giftCardSale.create({ data: { storeId, businessDate: new Date(dates[1]!), serialNumber: "balance-sale", serialNumberNormalized: "balance-sale", faceValueCents: 1501n, amountCents: 1501n, cashCents: 1501n, cardCents: 0n, operatorMembershipId: managerMembershipId, createdBy: managerId, updatedBy: managerId } });
-    const monday = await closings.close(actor(managerId), storeId, dates[0]!, { force: false, confirmUnsettledCash: true }, randomUUID(), randomUUID());
-    const wednesday = await closings.close(actor(managerId), storeId, dates[2]!, { force: false, confirmUnsettledCash: true }, randomUUID(), randomUUID());
+    await prisma.giftCardSale.create({
+      data: {
+        storeId,
+        businessDate: new Date(dates[1]!),
+        serialNumber: "balance-sale",
+        serialNumberNormalized: "balance-sale",
+        faceValueCents: 1501n,
+        amountCents: 1501n,
+        cashCents: 1501n,
+        cardCents: 0n,
+        operatorMembershipId: managerMembershipId,
+        createdBy: managerId,
+        updatedBy: managerId,
+      },
+    });
+    const monday = await closings.close(
+      actor(managerId),
+      storeId,
+      dates[0]!,
+      { force: false, confirmUnsettledCash: true },
+      randomUUID(),
+      randomUUID(),
+    );
+    const wednesday = await closings.close(
+      actor(managerId),
+      storeId,
+      dates[2]!,
+      { force: false, confirmUnsettledCash: true },
+      randomUUID(),
+      randomUUID(),
+    );
     const read = () => boards.getBoard(actor(managerId), storeId, dates[2]!);
-    const readOpenDay = (userId = managerId, currentDate = dates[1]!) => deviceTimeContext.run({
-      timezone: "America/New_York", now: new Date(`${currentDate}T18:00:00Z`),
-    }, () => boards.getBoard(actor(userId), storeId, dates[1]!));
-    async function updateSettings(userId: string, at: string, input: Parameters<StoreManagementService["update"]>[2], key = randomUUID()) {
+    const readOpenDay = (userId = managerId, currentDate = dates[1]!) =>
+      deviceTimeContext.run(
+        {
+          timezone: "America/New_York",
+          now: new Date(`${currentDate}T18:00:00Z`),
+        },
+        () => boards.getBoard(actor(userId), storeId, dates[1]!),
+      );
+    async function updateSettings(
+      userId: string,
+      at: string,
+      input: Parameters<StoreManagementService["update"]>[2],
+      key = randomUUID(),
+    ) {
       vi.setSystemTime(new Date(at));
       try {
         return await management.update(actor(userId), storeId, input, key, key);
@@ -1236,111 +2085,337 @@ describe.skipIf(!enabled).sequential("日结、现金、工资与财务持久化
         vi.useRealTimers();
       }
     }
-    expect((await read()).statistics.cashBalance).toMatchObject({ enabled: false, balanceCents: null });
-    expect((await readOpenDay()).statistics.cashBalance).toMatchObject({ enabled: false, balanceCents: null });
+    expect((await read()).statistics.cashBalance).toMatchObject({
+      enabled: false,
+      balanceCents: null,
+    });
+    expect((await readOpenDay()).statistics.cashBalance).toMatchObject({
+      enabled: false,
+      balanceCents: null,
+    });
     const current = await management.get(actor(managerId), storeId);
-    const settings = { version: current.version, cashSettlementEnabled: true, cashSettlementCycle: "WEEKLY" as const, cashResetWeekday: 1, cashResetMonthDay: 1, cashResetAmountCents: 20000 };
+    const settings = {
+      version: current.version,
+      cashSettlementEnabled: true,
+      cashSettlementCycle: "WEEKLY" as const,
+      cashResetWeekday: 1,
+      cashResetMonthDay: 1,
+      cashResetAmountCents: 20000,
+    };
     const key = randomUUID();
     const updated = await updateSettings(managerId, "2025-03-03T15:00:00Z", settings, key);
-    expect(await updateSettings(managerId, "2025-03-03T15:00:00Z", settings, key)).toMatchObject({ id: updated.id, version: updated.version });
-    await expect(management.update(actor(managerId), storeId, settings, randomUUID(), randomUUID())).rejects.toBeInstanceOf(ConflictException);
-    await expect(management.update(actor(employeeId), storeId, { ...settings, version: updated.version }, randomUUID(), randomUUID())).rejects.toBeInstanceOf(ForbiddenException);
-    expect((await read()).statistics.cashBalance).toMatchObject({
-      enabled: true, resetDate: dates[0], balanceCents: 36501, missingClosingDates: [],
-      breakdown: { openingCents: 20000, serviceReceiptsCents: 15000, giftCardReceiptsCents: 1501, payrollPaidCents: 0, payments: [],
-        workDays: dates.map(businessDate => ({ businessDate, membershipId: employeeMembershipId, expectedCents: 3000, paidCents: 0, unpaidCents: 3000 })) },
+    expect(await updateSettings(managerId, "2025-03-03T15:00:00Z", settings, key)).toMatchObject({
+      id: updated.id,
+      version: updated.version,
     });
-    expect((await boards.getBoard(actor(employeeId), storeId, dates[2]!)).statistics.cashBalance).toBeNull();
+    await expect(
+      management.update(actor(managerId), storeId, settings, randomUUID(), randomUUID()),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      management.update(
+        actor(employeeId),
+        storeId,
+        { ...settings, version: updated.version },
+        randomUUID(),
+        randomUUID(),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect((await read()).statistics.cashBalance).toMatchObject({
+      enabled: true,
+      resetDate: dates[0],
+      balanceCents: 36501,
+      missingClosingDates: [],
+      breakdown: {
+        openingCents: 20000,
+        serviceReceiptsCents: 15000,
+        giftCardReceiptsCents: 1501,
+        payrollPaidCents: 0,
+        payments: [],
+        workDays: dates.map((businessDate) => ({
+          businessDate,
+          membershipId: employeeMembershipId,
+          expectedCents: 3000,
+          paidCents: 0,
+          unpaidCents: 3000,
+        })),
+      },
+    });
+    expect(
+      (await boards.getBoard(actor(employeeId), storeId, dates[2]!)).statistics.cashBalance,
+    ).toBeNull();
     expect(await readOpenDay()).toMatchObject({
       isClosed: false,
-      statistics: { cashChangeCents: null, cashBalance: { enabled: true, resetDate: dates[0], balanceCents: 31501, missingClosingDates: [] } },
+      statistics: {
+        cashChangeCents: null,
+        cashBalance: {
+          enabled: true,
+          resetDate: dates[0],
+          balanceCents: 31501,
+          missingClosingDates: [],
+        },
+      },
     });
     expect((await readOpenDay(employeeId)).statistics.cashBalance).toBeNull();
     expect((await readOpenDay(managerId, dates[2])).statistics.cashBalance).toBeNull();
     const mondayRow = (await cash.list(actor(managerId), storeId, dates[0]!)).rows[0]!;
     vi.setSystemTime(new Date("2025-03-06T02:30:00Z"));
     try {
-      await cash.settle(actor(managerId), storeId, dates[0]!, employeeMembershipId, { version: mondayRow.version }, randomUUID(), randomUUID());
+      await cash.settle(
+        actor(managerId),
+        storeId,
+        dates[0]!,
+        employeeMembershipId,
+        { version: mondayRow.version },
+        randomUUID(),
+        randomUUID(),
+      );
     } finally {
       vi.useRealTimers();
     }
     expect((await read()).statistics.cashBalance).toMatchObject({
       balanceCents: 33501,
       breakdown: {
-        payments: [{ date: dates[0], paymentDate: dates[2], membershipId: employeeMembershipId, amountCents: 3000 }],
+        payments: [
+          {
+            date: dates[0],
+            paymentDate: dates[2],
+            membershipId: employeeMembershipId,
+            amountCents: 3000,
+          },
+        ],
         workDays: dates.map((businessDate, index) => ({
-          businessDate, membershipId: employeeMembershipId, expectedCents: 3000,
-          paidCents: index === 0 ? 3000 : 0, unpaidCents: index === 0 ? 0 : 3000,
+          businessDate,
+          membershipId: employeeMembershipId,
+          expectedCents: 3000,
+          paidCents: index === 0 ? 3000 : 0,
+          unpaidCents: index === 0 ? 0 : 3000,
           paymentDates: index === 0 ? [{ date: dates[2], amountCents: 3000 }] : [],
         })),
       },
     });
-    await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { dailySettlementEnabled: true } });
+    await prisma.storeMembership.update({
+      where: { id: employeeMembershipId },
+      data: { dailySettlementEnabled: true },
+    });
     expect((await read()).statistics.cashBalance?.balanceCents).toBe(33501);
     const wednesdayRow = (await cash.list(actor(managerId), storeId, dates[2]!)).rows[0]!;
-    const paid = await cash.settle(actor(managerId), storeId, dates[2]!, employeeMembershipId,
-      { version: wednesdayRow.version, dailySettlementEnabled: true }, randomUUID(), randomUUID());
+    const paid = await cash.settle(
+      actor(managerId),
+      storeId,
+      dates[2]!,
+      employeeMembershipId,
+      { version: wednesdayRow.version, dailySettlementEnabled: true },
+      randomUUID(),
+      randomUUID(),
+    );
     expect((await read()).statistics.cashBalance?.balanceCents).toBe(26800);
     expect((await readOpenDay(ownerId)).statistics.cashBalance?.balanceCents).toBe(28501);
-    const changed = await updateSettings(ownerId, "2025-03-06T03:00:00Z", { ...settings, version: updated.version, cashResetAmountCents: 0 });
+    const changed = await updateSettings(ownerId, "2025-03-06T03:00:00Z", {
+      ...settings,
+      version: updated.version,
+      cashResetAmountCents: 0,
+    });
     expect((await read()).statistics.cashBalance?.balanceCents).toBe(6800);
-    expect((await readOpenDay()).statistics.cashBalance).toMatchObject({ resetDate: dates[0], balanceCents: 28501 });
-    expect((await prisma.businessDayClosing.findUniqueOrThrow({ where: { id: wednesday.closing.id } })).totalsSnapshotJson).toEqual(wednesday.closing.totalsSnapshotJson);
-    await closings.cancel(actor(managerId), storeId, dates[0]!, { version: monday.closing.version }, randomUUID(), randomUUID());
+    expect((await readOpenDay()).statistics.cashBalance).toMatchObject({
+      resetDate: dates[0],
+      balanceCents: 28501,
+    });
+    expect(
+      (await prisma.businessDayClosing.findUniqueOrThrow({ where: { id: wednesday.closing.id } }))
+        .totalsSnapshotJson,
+    ).toEqual(wednesday.closing.totalsSnapshotJson);
+    await closings.cancel(
+      actor(managerId),
+      storeId,
+      dates[0]!,
+      { version: monday.closing.version },
+      randomUUID(),
+      randomUUID(),
+    );
     expect((await read()).statistics.cashBalance?.balanceCents).toBe(6800);
-    const reclosed = await closings.close(actor(managerId), storeId, dates[0]!, { force: false }, randomUUID(), randomUUID());
+    const reclosed = await closings.close(
+      actor(managerId),
+      storeId,
+      dates[0]!,
+      { force: false },
+      randomUUID(),
+      randomUUID(),
+    );
     expect((await read()).statistics.cashBalance?.balanceCents).toBe(6800);
-    await prisma.businessDayClosing.update({ where: { id: reclosed.closing.id }, data: { totalsSnapshotJson: { store: {} } } });
-    expect((await read()).statistics.cashBalance).toMatchObject({ balanceCents: 6800, missingClosingDates: [] });
-    expect((await readOpenDay()).statistics.cashBalance).toMatchObject({ balanceCents: 28501, missingClosingDates: [] });
-    await closings.cancel(actor(managerId), storeId, dates[0]!, { version: reclosed.closing.version }, randomUUID(), randomUUID());
-    await closings.close(actor(managerId), storeId, dates[0]!, { force: false }, randomUUID(), randomUUID());
+    await prisma.businessDayClosing.update({
+      where: { id: reclosed.closing.id },
+      data: { totalsSnapshotJson: { store: {} } },
+    });
+    expect((await read()).statistics.cashBalance).toMatchObject({
+      balanceCents: 6800,
+      missingClosingDates: [],
+    });
+    expect((await readOpenDay()).statistics.cashBalance).toMatchObject({
+      balanceCents: 28501,
+      missingClosingDates: [],
+    });
+    await closings.cancel(
+      actor(managerId),
+      storeId,
+      dates[0]!,
+      { version: reclosed.closing.version },
+      randomUUID(),
+      randomUUID(),
+    );
+    await closings.close(
+      actor(managerId),
+      storeId,
+      dates[0]!,
+      { force: false },
+      randomUUID(),
+      randomUUID(),
+    );
     expect((await read()).statistics.cashBalance?.balanceCents).toBe(6800);
-    const shifted = await updateSettings(managerId, "2025-03-06T03:30:00Z", { ...settings, version: changed.version, cashResetAmountCents: 0, cashResetWeekday: 3 });
-    expect((await read()).statistics.cashBalance).toMatchObject({ resetDate: dates[2], balanceCents: -1701 });
-    expect((await readOpenDay()).statistics.cashBalance).toMatchObject({ resetDate: dates[0], balanceCents: 28501 });
-    await cash.reopen(actor(managerId), storeId, dates[2]!, employeeMembershipId, { version: paid.version }, randomUUID(), randomUUID());
+    const shifted = await updateSettings(managerId, "2025-03-06T03:30:00Z", {
+      ...settings,
+      version: changed.version,
+      cashResetAmountCents: 0,
+      cashResetWeekday: 3,
+    });
+    expect((await read()).statistics.cashBalance).toMatchObject({
+      resetDate: dates[2],
+      balanceCents: -1701,
+    });
+    expect((await readOpenDay()).statistics.cashBalance).toMatchObject({
+      resetDate: dates[0],
+      balanceCents: 28501,
+    });
+    await cash.reopen(
+      actor(managerId),
+      storeId,
+      dates[2]!,
+      employeeMembershipId,
+      { version: paid.version },
+      randomUUID(),
+      randomUUID(),
+    );
     expect((await read()).statistics.cashBalance?.balanceCents).toBe(5000);
-    await updateSettings(managerId, "2025-03-06T16:00:00Z", { ...settings, version: shifted.version, cashSettlementEnabled: false });
-    expect((await read()).statistics.cashBalance).toMatchObject({ enabled: true, balanceCents: 5000 });
+    await updateSettings(managerId, "2025-03-06T16:00:00Z", {
+      ...settings,
+      version: shifted.version,
+      cashSettlementEnabled: false,
+    });
+    expect((await read()).statistics.cashBalance).toMatchObject({
+      enabled: true,
+      balanceCents: 5000,
+    });
     const nextDay = "2025-03-06";
-    const nextBoard = await deviceTimeContext.run({ timezone: "America/New_York", now: new Date(`${nextDay}T18:00:00Z`) },
-      () => boards.getBoard(actor(managerId), storeId, nextDay));
+    const nextBoard = await deviceTimeContext.run(
+      { timezone: "America/New_York", now: new Date(`${nextDay}T18:00:00Z`) },
+      () => boards.getBoard(actor(managerId), storeId, nextDay),
+    );
     expect(nextBoard.statistics.cashBalance).toMatchObject({ enabled: false, balanceCents: null });
-    await prisma.storeMembership.update({ where: { id: employeeMembershipId }, data: { dailySettlementEnabled: false } });
+    await prisma.storeMembership.update({
+      where: { id: employeeMembershipId },
+      data: { dailySettlementEnabled: false },
+    });
   });
 
   it("仅每日全额结清会因同一员工的非现金小费变动回退", async () => {
     const date = "2026-02-07";
     const where = { id: employeeMembershipId };
-    const member = await prisma.storeMembership.findUniqueOrThrow({ where, select: { dailySettlementEnabled: true } });
+    const member = await prisma.storeMembership.findUniqueOrThrow({
+      where,
+      select: { dailySettlementEnabled: true },
+    });
     const manager = actor(managerId);
     try {
-      const record = await workRecords.create(manager, storeId, {
-        employeeMembershipId, serviceItemId, startAt: `${date}T16:00:00.000Z`,
-      }, randomUUID(), randomUUID());
+      const record = await workRecords.create(
+        manager,
+        storeId,
+        {
+          employeeMembershipId,
+          serviceItemId,
+          startAt: `${date}T16:00:00.000Z`,
+        },
+        randomUUID(),
+        randomUUID(),
+      );
       const payment = { cashServiceCents: 0, cardServiceCents: 10_000, cashTipCents: 0 };
-      const paid = await workRecords.confirmPayment(manager, storeId, record.id, {
-        ...payment, version: record.version, cardTipCents: 1_000,
-      }, randomUUID(), randomUUID());
+      const paid = await workRecords.confirmPayment(
+        manager,
+        storeId,
+        record.id,
+        {
+          ...payment,
+          version: record.version,
+          cardTipCents: 1_000,
+        },
+        randomUUID(),
+        randomUUID(),
+      );
       await prisma.storeMembership.update({ where, data: { dailySettlementEnabled: false } });
-      const ordinary = await cash.settle(manager, storeId, date, employeeMembershipId, { version: 0 }, randomUUID(), randomUUID());
-      const edited = await workRecords.confirmPayment(manager, storeId, record.id, {
-        ...payment, version: paid.version, cardTipCents: 1_500,
-      }, randomUUID(), randomUUID());
+      const ordinary = await cash.settle(
+        manager,
+        storeId,
+        date,
+        employeeMembershipId,
+        { version: 0 },
+        randomUUID(),
+        randomUUID(),
+      );
+      const edited = await workRecords.confirmPayment(
+        manager,
+        storeId,
+        record.id,
+        {
+          ...payment,
+          version: paid.version,
+          cardTipCents: 1_500,
+        },
+        randomUUID(),
+        randomUUID(),
+      );
       const read = async () => (await cash.list(manager, storeId, date)).rows[0];
-      expect(await read()).toMatchObject({ status: "SETTLED", version: ordinary.version, settledAt: ordinary.settledAt });
-      const reopened = await cash.reopen(manager, storeId, date, employeeMembershipId, { version: ordinary.version }, randomUUID(), randomUUID());
+      expect(await read()).toMatchObject({
+        status: "SETTLED",
+        version: ordinary.version,
+        settledAt: ordinary.settledAt,
+      });
+      const reopened = await cash.reopen(
+        manager,
+        storeId,
+        date,
+        employeeMembershipId,
+        { version: ordinary.version },
+        randomUUID(),
+        randomUUID(),
+      );
       await prisma.storeMembership.update({ where, data: { dailySettlementEnabled: true } });
-      const full = await cash.settle(manager, storeId, date, employeeMembershipId, { version: reopened.version }, randomUUID(), randomUUID());
+      const full = await cash.settle(
+        manager,
+        storeId,
+        date,
+        employeeMembershipId,
+        { version: reopened.version },
+        randomUUID(),
+        randomUUID(),
+      );
       await prisma.storeMembership.update({ where, data: { dailySettlementEnabled: false } });
-      await workRecords.confirmPayment(manager, storeId, record.id, {
-        ...payment, version: edited.version, cardTipCents: 2_000,
-      }, randomUUID(), randomUUID());
-      expect(await read()).toMatchObject({ status: "UNSETTLED", version: full.version + 1, settledAt: null });
+      await workRecords.confirmPayment(
+        manager,
+        storeId,
+        record.id,
+        {
+          ...payment,
+          version: edited.version,
+          cardTipCents: 2_000,
+        },
+        randomUUID(),
+        randomUUID(),
+      );
+      expect(await read()).toMatchObject({
+        status: "UNSETTLED",
+        version: full.version + 1,
+        settledAt: null,
+      });
     } finally {
       await prisma.storeMembership.update({ where, data: member });
     }
   });
-
 });

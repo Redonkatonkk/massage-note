@@ -28,24 +28,35 @@ async function graphql(token, query, variables) {
     const message = String(payload.errors[0]?.message ?? "unknown GraphQL error");
     throw new Error(`Cloudflare Analytics: ${message}`);
   }
-  if (!payload.data?.viewer?.zones?.[0]) throw new Error("Cloudflare Analytics returned no authorized zone");
+  if (!payload.data?.viewer?.zones?.[0])
+    throw new Error("Cloudflare Analytics returned no authorized zone");
   return payload.data.viewer.zones[0];
 }
 
 const [baselineConfig, zoneId, output] = process.argv.slice(2);
 if (!baselineConfig || !/^[0-9a-f]{32}$/i.test(zoneId ?? "") || !output) {
-  throw new Error("Usage: node scripts/collect-nas-traffic.mjs BASELINE_CONFIG.json ZONE_ID OUTPUT.json");
+  throw new Error(
+    "Usage: node scripts/collect-nas-traffic.mjs BASELINE_CONFIG.json ZONE_ID OUTPUT.json",
+  );
 }
 
 const { origin, from, until } = JSON.parse(await readFile(baselineConfig, "utf8"));
 const host = new URL(origin).hostname;
 const start = Date.parse(from);
 const stop = Math.min(Date.parse(until), Math.floor((Date.now() - 15 * minute) / hour) * hour);
-if (!Number.isFinite(start) || !Number.isFinite(stop) || start >= stop) throw new Error("No settled baseline window is available yet");
+if (!Number.isFinite(start) || !Number.isFinite(stop) || start >= stop)
+  throw new Error("No settled baseline window is available yet");
 
-const token = process.env.MASSAGE_NOTE_CLOUDFLARE_ANALYTICS_TOKEN?.trim() || execFileSync("/usr/bin/security", ["find-generic-password", "-s", "com.massagenote.cloudflare-analytics", "-w"], {
-  encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
-}).trim();
+const token =
+  process.env.MASSAGE_NOTE_CLOUDFLARE_ANALYTICS_TOKEN?.trim() ||
+  execFileSync(
+    "/usr/bin/security",
+    ["find-generic-password", "-s", "com.massagenote.cloudflare-analytics", "-w"],
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    },
+  ).trim();
 if (!token) throw new Error("Cloudflare Analytics credentials are missing");
 
 const windows = [];
@@ -64,10 +75,25 @@ const query = `query NasBaseline($zone: string, $host: string, $path: string, $s
 
 for (let cursor = start; cursor < stop;) {
   const end = Math.min((Math.floor(cursor / (24 * hour)) + 1) * 24 * hour, stop);
-  const window = { from: new Date(cursor).toISOString(), until: new Date(end).toISOString(), groups: {} };
+  const window = {
+    from: new Date(cursor).toISOString(),
+    until: new Date(end).toISOString(),
+    groups: {},
+  };
   for (const [group, path] of Object.entries(groups)) {
-    const result = await graphql(token, query, { zone: zoneId, host, path, start: window.from, end: window.until });
-    if (!Array.isArray(result.volume) || !Array.isArray(result.latency) || result.volume.length >= 1500 || result.latency.length >= 25) {
+    const result = await graphql(token, query, {
+      zone: zoneId,
+      host,
+      path,
+      start: window.from,
+      end: window.until,
+    });
+    if (
+      !Array.isArray(result.volume) ||
+      !Array.isArray(result.latency) ||
+      result.volume.length >= 1500 ||
+      result.latency.length >= 25
+    ) {
       throw new Error(`Cloudflare Analytics returned an incomplete window for ${group}`);
     }
     window.groups[group] = result;
@@ -76,5 +102,9 @@ for (let cursor = start; cursor < stop;) {
   cursor = end;
 }
 
-await writeFile(output, `${JSON.stringify({ source: "cloudflare-zone-adaptive", sampled: true, windows }, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+await writeFile(
+  output,
+  `${JSON.stringify({ source: "cloudflare-zone-adaptive", sampled: true, windows }, null, 2)}\n`,
+  { flag: "wx", mode: 0o600 },
+);
 console.log(`Cloudflare traffic counts and edge TTFB saved for ${windows.length} windows`);

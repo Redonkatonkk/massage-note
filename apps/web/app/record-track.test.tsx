@@ -17,35 +17,64 @@ const translations = new Map<HTMLElement, number>();
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   stackInput = Object.assign(new EventTarget(), { matches: false });
-  vi.stubGlobal("matchMedia", (query: string) => query.includes("(hover: hover)") ? stackInput : {
-    matches: query === "(prefers-reduced-motion: no-preference)" ? !reduced : query === "(max-width: 760px)" && width < 760,
-  });
-  vi.stubGlobal("ResizeObserver", class {
-    constructor(private readonly callback: () => void) {}
-    observe() { resizeCallbacks.add(this.callback); }
-    disconnect() { resizeCallbacks.delete(this.callback); }
-  });
+  vi.stubGlobal("matchMedia", (query: string) =>
+    query.includes("(hover: hover)")
+      ? stackInput
+      : {
+          matches:
+            query === "(prefers-reduced-motion: no-preference)"
+              ? !reduced
+              : query === "(max-width: 760px)" && width < 760,
+        },
+  );
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private readonly callback: () => void) {}
+      observe() {
+        resizeCallbacks.add(this.callback);
+      }
+      disconnect() {
+        resizeCallbacks.delete(this.callback);
+      }
+    },
+  );
   width = 900;
   sideWidth = 0;
   reduced = false;
   moves.mockClear();
-  vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
     return 16 + Array.from(this.parentElement?.children ?? []).indexOf(this) * 189;
   });
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(177);
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
     return width + (this === container ? sideWidth : 0);
   });
-  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
     return Math.max(width, this.children.length * 189);
   });
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: HTMLElement,
+  ) {
     if (this.classList.contains("record-track")) return new DOMRect(10, 0, width, 132);
-    return new DOMRect(10 + this.offsetLeft - (this.parentElement?.scrollLeft ?? 0) + (translations.get(this) ?? 0), 0, 177, 132);
+    return new DOMRect(
+      10 + this.offsetLeft - (this.parentElement?.scrollLeft ?? 0) + (translations.get(this) ?? 0),
+      0,
+      177,
+      132,
+    );
   });
   Object.defineProperty(HTMLElement.prototype, "scrollTo", {
     configurable: true,
-    value(this: HTMLElement, options: ScrollToOptions) { this.scrollLeft = options.left ?? 0; },
+    value(this: HTMLElement, options: ScrollToOptions) {
+      this.scrollLeft = options.left ?? 0;
+    },
   });
   Object.defineProperty(HTMLElement.prototype, "animate", {
     configurable: true,
@@ -70,13 +99,27 @@ afterEach(async () => {
 });
 
 async function render(ids: string[]) {
-  await act(async () => root.render(
-    <RecordTrack alignAddRecord movementKey={ids.join(" ")}>
-      {ids.map(id => <button type="button" key={id}
-        className={id === "add-record" ? id : `record-card${id.startsWith("right") ? " record-card--right-group" : ""}`}
-        data-motion-item={id} data-motion-skip-in>{id}</button>)}
-    </RecordTrack>
-  ));
+  await act(async () =>
+    root.render(
+      <RecordTrack alignAddRecord movementKey={ids.join(" ")}>
+        {ids.map((id) => (
+          <button
+            type="button"
+            key={id}
+            className={
+              id === "add-record"
+                ? id
+                : `record-card${id.startsWith("right") ? " record-card--right-group" : ""}`
+            }
+            data-motion-item={id}
+            data-motion-skip-in
+          >
+            {id}
+          </button>
+        ))}
+      </RecordTrack>,
+    ),
+  );
 }
 
 it("adapts the overlap to available width and enables scrolling at the 56px exposure limit", async () => {
@@ -86,10 +129,11 @@ it("adapts the overlap to available width and enables scrolling at the 56px expo
   const track = container.querySelector<HTMLElement>(".record-track")!;
   track.style.padding = "0 16px";
   track.style.columnGap = "12px";
-  const resize = async (nextWidth: number) => act(async () => {
-    width = nextWidth;
-    for (const callback of resizeCallbacks) callback();
-  });
+  const resize = async (nextWidth: number) =>
+    act(async () => {
+      width = nextWidth;
+      for (const callback of resizeCallbacks) callback();
+    });
   const stacked = () => track.hasAttribute("data-record-stack");
   const scrollable = () => track.hasAttribute("data-record-scroll");
   const inset = () => track.style.getPropertyValue("--record-stack-inset");
@@ -126,7 +170,9 @@ it("adapts the overlap to available width and enables scrolling at the 56px expo
   await resize(400);
   expect(scrollable()).toBe(true);
   stackInput.matches = false;
-  await act(async () => { stackInput.dispatchEvent(new Event("change")); });
+  await act(async () => {
+    stackInput.dispatchEvent(new Event("change"));
+  });
   expect(stacked()).toBe(false);
   expect(scrollable()).toBe(false);
 });
@@ -150,7 +196,10 @@ it("compresses pairs within each group and leaves the add card and group boundar
 it("slides the add card and its neighbors from their visible positions and preserves an interrupted move", async () => {
   await render(["first", "add-record", "highlight"]);
   await render(["first", "new", "add-record", "highlight"]);
-  expect(moves.mock.calls).toEqual([["add-record", "-189px 0px"], ["highlight", "-189px 0px"]]);
+  expect(moves.mock.calls).toEqual([
+    ["add-record", "-189px 0px"],
+    ["highlight", "-189px 0px"],
+  ]);
 
   translations.set(container.querySelector<HTMLElement>(".add-record")!, -90);
   moves.mockClear();

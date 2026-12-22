@@ -60,11 +60,7 @@ export function zonedLocalToIso(value: string, timezone: string): string {
   return result;
 }
 
-export function businessTimeToIso(
-  businessDate: string,
-  time: string,
-  timezone: string,
-): string {
+export function businessTimeToIso(businessDate: string, time: string, timezone: string): string {
   return zonedLocalToIso(`${businessDate}T${time}`, timezone);
 }
 
@@ -75,9 +71,7 @@ export function displayTime(instant: string | null, timezone: string): string {
 
 export function currentStoreTime(timezone: string): string {
   const value = partsAt(new Date(), timezone);
-  return `${value.hour.toString().padStart(2, "0")}:${value.minute
-    .toString()
-    .padStart(2, "0")}`;
+  return `${value.hour.toString().padStart(2, "0")}:${value.minute.toString().padStart(2, "0")}`;
 }
 
 // Bare clock hours follow the shop's usual daytime shift; explicit AM/PM wins.
@@ -88,7 +82,7 @@ export function parseWorkTime(value: string): string | null {
   const minute = Number(match[2] ?? 0);
   if (hour < 1 || hour > 12 || minute > 59) return null;
   const period = match[3]?.toLowerCase() ?? (hour >= 9 && hour <= 11 ? "am" : "pm");
-  const hour24 = hour % 12 + (period === "pm" ? 12 : 0);
+  const hour24 = (hour % 12) + (period === "pm" ? 12 : 0);
   return `${String(hour24).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
@@ -100,6 +94,11 @@ export function formatWorkTime(value: string): string {
 
 export function parseWorkTimeParts(hour: string, minute: string, period: string): string | null {
   const normalizedPeriod = period.trim().toUpperCase().replace("上午", "AM").replace("下午", "PM");
-  if (!/^\d{1,2}$/.test(hour.trim()) || !/^\d{1,2}$/.test(minute.trim()) || !/^(AM|PM)$/.test(normalizedPeriod)) return null;
+  if (
+    !/^\d{1,2}$/.test(hour.trim()) ||
+    !/^\d{1,2}$/.test(minute.trim()) ||
+    !/^(AM|PM)$/.test(normalizedPeriod)
+  )
+    return null;
   return parseWorkTime(`${hour.trim()}:${minute.trim().padStart(2, "0")} ${normalizedPeriod}`);
 }

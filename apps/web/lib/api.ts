@@ -8,8 +8,9 @@ import { isPortfolioDemo } from "./demo-mode";
 import { reportDatabaseQuotaExhausted, reportServiceAvailable } from "./service-pause";
 import { noteServerVersion, serverVersionHeader, trackPendingWrite } from "./version-reload";
 
-export const apiBase =
-  isPortfolioDemo ? "/__demo_api_disabled__" : process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1";
+export const apiBase = isPortfolioDemo
+  ? "/__demo_api_disabled__"
+  : (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:4000/api/v1");
 
 export class ApiError extends Error {
   readonly status: number;
@@ -17,14 +18,19 @@ export class ApiError extends Error {
   readonly latestResource?: unknown;
 
   constructor(status: number, payload: unknown) {
-    const body = payload as
-      | { messageZh?: string; message?: string; code?: string; latestResource?: unknown; resumesAt?: unknown }
-      | null;
+    const body = payload as {
+      messageZh?: string;
+      message?: string;
+      code?: string;
+      latestResource?: unknown;
+      resumesAt?: unknown;
+    } | null;
     const code = body?.code ?? "REQUEST_FAILED";
     const message = body?.messageZh ?? body?.message ?? "请求失败，请稍后重试";
-    const locale = typeof document !== "undefined" && isAppLocale(document.documentElement.lang)
-      ? document.documentElement.lang
-      : "zh-CN";
+    const locale =
+      typeof document !== "undefined" && isAppLocale(document.documentElement.lang)
+        ? document.documentElement.lang
+        : "zh-CN";
     super(translateApiError(code, message, locale));
     this.name = "ApiError";
     this.status = status;
@@ -55,33 +61,40 @@ export const refreshReadTimeoutMs = 15_000;
 
 export class RequestTimeoutError extends Error {
   constructor() {
-    const locale = typeof document !== "undefined" && isAppLocale(document.documentElement.lang)
-      ? document.documentElement.lang
-      : "zh-CN";
+    const locale =
+      typeof document !== "undefined" && isAppLocale(document.documentElement.lang)
+        ? document.documentElement.lang
+        : "zh-CN";
     super(translateText("网络连接失败，请检查网络后重试", locale));
     this.name = "RequestTimeoutError";
   }
 }
 
-function timeoutSignal(timeoutMs: number | undefined, callerSignal: AbortSignal | null | undefined) {
+function timeoutSignal(
+  timeoutMs: number | undefined,
+  callerSignal: AbortSignal | null | undefined,
+) {
   if (timeoutMs === undefined || !(timeoutMs > 0)) return undefined;
   const controller = new AbortController();
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   const forward = () => controller.abort(callerSignal?.reason);
   if (callerSignal?.aborted) forward();
   else callerSignal?.addEventListener("abort", forward, { once: true });
   return {
     signal: controller.signal,
     timedOut: () => timedOut,
-    dispose() { clearTimeout(timer); callerSignal?.removeEventListener("abort", forward); },
+    dispose() {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", forward);
+    },
   };
 }
 
-export async function apiRequest<T>(
-  path: string,
-  options: ApiRequestOptions = {},
-): Promise<T> {
+export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
   if (process.env.NEXT_PUBLIC_PORTFOLIO_DEMO === "true") {
     if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
     const { demoRequest } = await import("../demo/client");
@@ -106,7 +119,8 @@ export async function apiRequest<T>(
     headers.set("X-Device-Timezone", Intl.DateTimeFormat().resolvedOptions().timeZone);
     headers.set("X-Device-Time", new Date().toISOString());
   }
-  if (idempotent && !headers.has("Idempotency-Key")) headers.set("Idempotency-Key", crypto.randomUUID());
+  if (idempotent && !headers.has("Idempotency-Key"))
+    headers.set("Idempotency-Key", crypto.randomUUID());
   const timeout = timeoutSignal(timeoutMs, requestOptions.signal);
   // A version reload waits for every write to settle, so its outcome is always shown.
   const method = (requestOptions.method ?? "GET").toUpperCase();
@@ -121,9 +135,7 @@ export async function apiRequest<T>(
       credentials: "include",
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    payload = response.status === 204
-      ? null
-      : await response.json().catch(() => null);
+    payload = response.status === 204 ? null : await response.json().catch(() => null);
   } catch (error) {
     if (timeout?.timedOut()) throw new RequestTimeoutError();
     throw error;
@@ -132,7 +144,10 @@ export async function apiRequest<T>(
     writeSettled?.();
   }
   // An abort while reading the body leaves no payload; it must not resolve as an empty success.
-  if (timeout?.signal.aborted) throw timeout.timedOut() ? new RequestTimeoutError() : new DOMException("Aborted", "AbortError");
+  if (timeout?.signal.aborted)
+    throw timeout.timedOut()
+      ? new RequestTimeoutError()
+      : new DOMException("Aborted", "AbortError");
   noteServerVersion(response.headers?.get(serverVersionHeader) ?? null);
   if (!response.ok) throw new ApiError(response.status, payload);
   reportServiceAvailable();
@@ -143,8 +158,9 @@ export async function apiRequest<T>(
 
 export function errorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : "操作失败，请稍后重试";
-  const locale = typeof document !== "undefined" && isAppLocale(document.documentElement.lang)
-    ? document.documentElement.lang
-    : "zh-CN";
+  const locale =
+    typeof document !== "undefined" && isAppLocale(document.documentElement.lang)
+      ? document.documentElement.lang
+      : "zh-CN";
   return translateText(message, locale);
 }

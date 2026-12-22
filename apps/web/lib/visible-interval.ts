@@ -3,5 +3,7 @@
  * the next visible tick (or a realtime refresh) catches up.
  */
 export function setVisibleInterval(callback: () => void, ms: number) {
-  return window.setInterval(() => { if (document.visibilityState !== "hidden") callback(); }, ms);
+  return window.setInterval(() => {
+    if (document.visibilityState !== "hidden") callback();
+  }, ms);
 }

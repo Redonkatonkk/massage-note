@@ -21,7 +21,15 @@ describe("页面金额格式", () => {
   });
 
   it("preserves cents up to the JSON safe integer limit", () => {
-    for (const amount of [0, 1, 10, 29, 100, Number.MAX_SAFE_INTEGER - 1, Number.MAX_SAFE_INTEGER]) {
+    for (const amount of [
+      0,
+      1,
+      10,
+      29,
+      100,
+      Number.MAX_SAFE_INTEGER - 1,
+      Number.MAX_SAFE_INTEGER,
+    ]) {
       expect(draftCents(formatMoneyInput(amount))).toBe(amount);
     }
     expect(formatUsdPrecise(Number.MAX_SAFE_INTEGER - 1)).toBe("$90,071,992,547,409.90");

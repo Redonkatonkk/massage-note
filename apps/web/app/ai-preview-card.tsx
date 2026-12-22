@@ -26,15 +26,51 @@ export function AiPreviewCard({
       <header>
         <div>
           <strong>{operationText[preview.operation]}</strong>
-          <span>预览将在 {new Date(preview.expiresAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })} 过期</span>
+          <span>
+            预览将在{" "}
+            {new Date(preview.expiresAt).toLocaleTimeString("zh-CN", {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}{" "}
+            过期
+          </span>
         </div>
         <em>尚未写入</em>
       </header>
-      <dl>{rows.map(([label, value]) => <div key={String(label)}><dt>{String(label)}</dt><dd>{previewValue(value)}</dd></div>)}</dl>
-      {preview.warnings.length > 0 && <div className="preview-warnings">{preview.warnings.map((warning) => <span key={warning}>{warning}</span>)}</div>}
+      <dl>
+        {rows.map(([label, value]) => (
+          <div key={String(label)}>
+            <dt>{String(label)}</dt>
+            <dd>{previewValue(value)}</dd>
+          </div>
+        ))}
+      </dl>
+      {preview.warnings.length > 0 && (
+        <div className="preview-warnings">
+          {preview.warnings.map((warning) => (
+            <span key={warning}>{warning}</span>
+          ))}
+        </div>
+      )}
       <div className="preview-actions">
-        <button className={preview.operation === "DELETE_WORK_RECORD" ? "danger-button" : "primary-action"} type="button" disabled={busy} onClick={() => void confirm(preview.previewId)}>确认执行</button>
-        <button className="secondary-action" type="button" disabled={busy} onClick={() => void cancel(preview.previewId)}>放弃</button>
+        <button
+          className={
+            preview.operation === "DELETE_WORK_RECORD" ? "danger-button" : "primary-action"
+          }
+          type="button"
+          disabled={busy}
+          onClick={() => void confirm(preview.previewId)}
+        >
+          确认执行
+        </button>
+        <button
+          className="secondary-action"
+          type="button"
+          disabled={busy}
+          onClick={() => void cancel(preview.previewId)}
+        >
+          放弃
+        </button>
       </div>
     </section>
   );

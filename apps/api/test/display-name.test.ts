@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  normalizeDisplayName,
-  profileDisplayName,
-} from "../src/stores/display-name.js";
+import { normalizeDisplayName, profileDisplayName } from "../src/stores/display-name.js";
 
 describe("店内显示名称", () => {
   it("统一全角字符、空格和大小写用于唯一性比较", () => {

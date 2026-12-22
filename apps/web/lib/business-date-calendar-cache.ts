@@ -5,7 +5,10 @@ export interface OpenWorkDatesResponse {
 
 /** Page-local memory only: survives board remounts, never persists business data. */
 export function createBusinessDateCalendarCache() {
-  const entries = new Map<string, { data?: OpenWorkDatesResponse; request: Promise<OpenWorkDatesResponse> }>();
+  const entries = new Map<
+    string,
+    { data?: OpenWorkDatesResponse; request: Promise<OpenWorkDatesResponse> }
+  >();
   const keyFor = (storeId: string, month: string) => `${storeId}/${month}`;
 
   return {
@@ -18,14 +21,17 @@ export function createBusinessDateCalendarCache() {
       if (cached) return cached.request;
 
       const entry: { data?: OpenWorkDatesResponse; request: Promise<OpenWorkDatesResponse> } = {
-        request: Promise.resolve().then(fetchDates).then(data => {
-          // Invalidated requests may finish, but cannot restore old cache entries.
-          if (entries.get(key) === entry) entry.data = data;
-          return data;
-        }).catch(error => {
-          if (entries.get(key) === entry) entries.delete(key);
-          throw error;
-        }),
+        request: Promise.resolve()
+          .then(fetchDates)
+          .then((data) => {
+            // Invalidated requests may finish, but cannot restore old cache entries.
+            if (entries.get(key) === entry) entry.data = data;
+            return data;
+          })
+          .catch((error) => {
+            if (entries.get(key) === entry) entries.delete(key);
+            throw error;
+          }),
       };
       entries.set(key, entry);
       if (entries.size > 12) entries.delete(entries.keys().next().value!);
@@ -42,13 +48,16 @@ export function createBusinessDateCalendarCache() {
       if (!entry) return true;
       if (!entry.data) return false;
       const { data } = entry;
-      if (data.dates.includes(date) || data.closedDates.some(closed => closed.date === date)) return true;
+      if (data.dates.includes(date) || data.closedDates.some((closed) => closed.date === date))
+        return true;
       const next = { ...data, dates: [...data.dates, date].sort() };
       entry.data = next;
       entry.request = Promise.resolve(next);
       return true;
     },
-    invalidate() { entries.clear(); },
+    invalidate() {
+      entries.clear();
+    },
   };
 }
 

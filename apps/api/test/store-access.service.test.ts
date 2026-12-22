@@ -16,9 +16,9 @@ describe("店铺权限入口", () => {
       storeMembership: { findFirst: vi.fn().mockResolvedValue(membership) },
     } as unknown as PrismaService);
 
-    await expect(
-      access.requireCapability("user-1", "store-1", "MEMBERSHIP_MANAGE"),
-    ).resolves.toBe(membership);
+    await expect(access.requireCapability("user-1", "store-1", "MEMBERSHIP_MANAGE")).resolves.toBe(
+      membership,
+    );
   });
 
   it("拒绝普通员工执行成员管理", async () => {

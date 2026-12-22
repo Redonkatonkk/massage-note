@@ -42,7 +42,7 @@ export async function dispatchRankingContext(
           WHERE ahead.board_id = latest.board_id AND NOT ahead.is_hidden
             AND (ahead.position, ahead.created_at, ahead.id) < (latest.position, latest.created_at, latest.row_id)
         ), false
-      FROM unnest(ARRAY[${Prisma.join(rows.map(row => row.membershipId))}]::uuid[]) AS attendee(id)
+      FROM unnest(ARRAY[${Prisma.join(rows.map((row) => row.membershipId))}]::uuid[]) AS attendee(id)
       CROSS JOIN reference_board reference
       CROSS JOIN LATERAL (
         SELECT board.id AS board_id, board.business_date, employee.position, employee.created_at, employee.id AS row_id
@@ -60,13 +60,16 @@ export async function dispatchRankingContext(
 
   const context = await rotationContext(tx, storeId, date, rows);
   return {
-    explanation: context.entries && context.order ? {
-      ruleId,
-      schemaVersion: 3 as const,
-      fullTimeOrder: context.order,
-      fullTimeRotation: context.fullTimeRotation,
-      entries: context.entries,
-    } : null,
+    explanation:
+      context.entries && context.order
+        ? {
+            ruleId,
+            schemaVersion: 3 as const,
+            fullTimeOrder: context.order,
+            fullTimeRotation: context.fullTimeRotation,
+            entries: context.entries,
+          }
+        : null,
     missingDate: context.missingDate,
   };
 }

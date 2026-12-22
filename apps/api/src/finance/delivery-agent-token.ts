@@ -13,5 +13,7 @@ export function deliveryAgentToken(authorization: string | null | undefined) {
 export function matchesDeliveryAgentHash(stored: string, presented: string) {
   const storedBytes = Buffer.from(stored);
   const presentedBytes = Buffer.from(presented);
-  return storedBytes.length === presentedBytes.length && timingSafeEqual(storedBytes, presentedBytes);
+  return (
+    storedBytes.length === presentedBytes.length && timingSafeEqual(storedBytes, presentedBytes)
+  );
 }

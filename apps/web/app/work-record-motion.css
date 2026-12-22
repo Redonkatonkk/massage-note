@@ -1,5 +1,7 @@
 /* Work-record interactions. */
-.modal-backdrop--editor.modal-backdrop--record-detail { place-items: center; }
+.modal-backdrop--editor.modal-backdrop--record-detail {
+  place-items: center;
+}
 
 .record-editor.record-editor--card-detail {
   width: clamp(min(360px, calc(100vw - 24px)), 70vw, calc(100vw - 24px));
@@ -16,11 +18,24 @@
 }
 
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
-  .record-placeholder-delete { opacity: 0; pointer-events: none; }
-  .record-card--placeholder:hover > .record-placeholder-delete, .record-placeholder-delete:focus-visible { opacity: 1; pointer-events: auto; }
+  .record-placeholder-delete {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .record-card--placeholder:hover > .record-placeholder-delete,
+  .record-placeholder-delete:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
 
   @media (prefers-reduced-motion: no-preference) {
-    .record-placeholder-delete { transition: opacity 160ms ease-out, background-color 180ms ease-out, border-color 180ms ease-out, color 180ms ease-out; }
+    .record-placeholder-delete {
+      transition:
+        opacity 160ms ease-out,
+        background-color 180ms ease-out,
+        border-color 180ms ease-out,
+        color 180ms ease-out;
+    }
   }
 }
 
@@ -50,29 +65,57 @@
   :root:has([data-record-detail-source]) .modal-backdrop--record-detail > .record-editor {
     view-transition-name: work-record-detail;
   }
-  :is(:root:not(:has(.modal-backdrop--record-detail)) [data-record-detail-source],
-      :root:has([data-record-detail-source]) .modal-backdrop--record-detail > .record-editor) [data-record-detail-part] {
+  :is(
+      :root:not(:has(.modal-backdrop--record-detail)) [data-record-detail-source],
+      :root:has([data-record-detail-source]) .modal-backdrop--record-detail > .record-editor
+    )
+    [data-record-detail-part] {
     view-transition-name: var(--record-detail-part);
   }
-  [data-record-detail-part="service"] { --record-detail-part: work-record-detail-service; }
-  [data-record-detail-part="time"] { --record-detail-part: work-record-detail-time; }
-  [data-record-detail-part="gross"] { --record-detail-part: work-record-detail-gross; }
-  [data-record-detail-part="payment"] { --record-detail-part: work-record-detail-payment; }
-  [data-record-detail-part="tip"] { --record-detail-part: work-record-detail-tip; }
+  [data-record-detail-part="service"] {
+    --record-detail-part: work-record-detail-service;
+  }
+  [data-record-detail-part="time"] {
+    --record-detail-part: work-record-detail-time;
+  }
+  [data-record-detail-part="gross"] {
+    --record-detail-part: work-record-detail-gross;
+  }
+  [data-record-detail-part="payment"] {
+    --record-detail-part: work-record-detail-payment;
+  }
+  [data-record-detail-part="tip"] {
+    --record-detail-part: work-record-detail-tip;
+  }
   [data-record-detail-source] :is(.record-time, [data-record-detail-part="tip"]),
-  :root:has([data-record-detail-source]) .modal-backdrop--record-detail [data-record-detail-part="tip"],
-  :root:has([data-record-detail-source]) .modal-backdrop--record-detail dd[data-record-detail-part] { width: fit-content; }
+  :root:has([data-record-detail-source])
+    .modal-backdrop--record-detail
+    [data-record-detail-part="tip"],
+  :root:has([data-record-detail-source])
+    .modal-backdrop--record-detail
+    dd[data-record-detail-part] {
+    width: fit-content;
+  }
 
   /* Hide badges and accents in the old snapshot without shifting the card's fields. */
-  [data-record-detail-source] :is(.record-card__open, .record-card__badges, .record-customer-type, .record-card__indicators) {
+  [data-record-detail-source]
+    :is(.record-card__open, .record-card__badges, .record-customer-type, .record-card__indicators) {
     opacity: 0;
   }
   [data-record-detail-source]::before,
-  [data-record-detail-source]::after { visibility: hidden; }
+  [data-record-detail-source]::after {
+    visibility: hidden;
+  }
 
-  :root:has(.modal-backdrop--record-detail) [data-record-detail-source] { opacity: 0; }
-  :root:has([data-record-detail-source]) .modal-backdrop--record-detail { animation-duration: var(--record-detail-duration); }
-  :root:has([data-record-detail-source])::view-transition { pointer-events: none; }
+  :root:has(.modal-backdrop--record-detail) [data-record-detail-source] {
+    opacity: 0;
+  }
+  :root:has([data-record-detail-source]) .modal-backdrop--record-detail {
+    animation-duration: var(--record-detail-duration);
+  }
+  :root:has([data-record-detail-source])::view-transition {
+    pointer-events: none;
+  }
   ::view-transition-group(work-record-detail),
   ::view-transition-group(work-record-detail-service),
   ::view-transition-group(work-record-detail-time),
@@ -80,7 +123,7 @@
   ::view-transition-group(work-record-detail-payment),
   ::view-transition-group(work-record-detail-tip) {
     animation-duration: var(--record-detail-duration);
-    animation-timing-function: cubic-bezier(.32, .1, .35, 1);
+    animation-timing-function: cubic-bezier(0.32, 0.1, 0.35, 1);
   }
 
   ::view-transition-image-pair(work-record-detail) {
@@ -91,7 +134,9 @@
     animation-name: work-record-detail-corners;
   }
   ::view-transition-old(work-record-detail),
-  ::view-transition-new(work-record-detail) { height: 100%; }
+  ::view-transition-new(work-record-detail) {
+    height: 100%;
+  }
   ::view-transition-new(work-record-detail) {
     mix-blend-mode: normal;
     animation-name: work-record-detail-content-in;
@@ -134,7 +179,10 @@
 
 @media (any-hover: hover) and (any-pointer: fine) and (prefers-reduced-motion: no-preference) {
   .board[data-work-record-motion] .record-card:not([data-record-unavailable]) {
-    transition: background-color var(--motion-fast), box-shadow var(--motion-fast), transform 180ms var(--ease-out);
+    transition:
+      background-color var(--motion-fast),
+      box-shadow var(--motion-fast),
+      transform 180ms var(--ease-out);
   }
 
   .board[data-work-record-motion] .record-card:hover:not([data-record-unavailable]) {
@@ -151,12 +199,17 @@
     isolation: isolate;
   }
 
-  .record-track[data-record-scroll] { overflow-x: auto; overflow-anchor: none; }
+  .record-track[data-record-scroll] {
+    overflow-x: auto;
+    overflow-anchor: none;
+  }
 
-  .record-track:has(> .record-card:is(:hover, :focus-visible), > .record-card :focus-visible) { z-index: 1; }
+  .record-track:has(> .record-card:is(:hover, :focus-visible), > .record-card :focus-visible) {
+    z-index: 1;
+  }
 
   .record-track[data-record-stack] {
-    --record-stack-spring: cubic-bezier(.2, .8, .32, 1.18);
+    --record-stack-spring: cubic-bezier(0.2, 0.8, 0.32, 1.18);
   }
 
   .board[data-work-record-motion] .record-track[data-record-stack] > .record-card {
@@ -164,7 +217,13 @@
     z-index: var(--record-stack-layer, 0);
   }
 
-  .board[data-work-record-motion] .record-track[data-record-stack] > .record-card:is(:focus-visible, :has(:focus-visible), .record-track:not(:has(> .record-card:focus-visible, > .record-card :focus-visible)) > :hover) {
+  .board[data-work-record-motion]
+    .record-track[data-record-stack]
+    > .record-card:is(
+      :focus-visible,
+      :has(:focus-visible),
+      .record-track:not(:has(> .record-card:focus-visible, > .record-card :focus-visible)) > :hover
+    ) {
     z-index: var(--record-stack-front);
   }
 
@@ -180,20 +239,42 @@
     }
   }
 
-  .record-track[data-record-stack] > .record-card:not(.record-card--right-group) + .record-card:not(.record-card--right-group),
+  .record-track[data-record-stack]
+    > .record-card:not(.record-card--right-group)
+    + .record-card:not(.record-card--right-group),
   .record-track[data-record-stack] > .record-card--right-group + .record-card--right-group {
     margin-left: var(--record-stack-gap, var(--record-stack-inset));
   }
 
   /* Open one gap. Keep the active card in place when the track scrolls. */
-  .record-track[data-record-stack] > .record-card:not(.record-card--right-group):is(:focus-visible, :has(:focus-visible), .record-track:not(:has(> .record-card:focus-visible, > .record-card :focus-visible)) > :hover) + .record-card:not(.record-card--right-group),
-  .record-track[data-record-stack][data-record-reveal-after] > .record-card--right-group:is(:focus-visible, :has(:focus-visible), .record-track:not(:has(> .record-card:focus-visible, > .record-card :focus-visible)) > :hover) + .record-card--right-group,
-  .record-track[data-record-stack]:not([data-record-reveal-after]) > .record-card--right-group + .record-card--right-group:is(:focus-visible, :has(:focus-visible), .record-track:not(:has(> .record-card:focus-visible, > .record-card :focus-visible)) > :hover) {
+  .record-track[data-record-stack]
+    > .record-card:not(.record-card--right-group):is(
+      :focus-visible,
+      :has(:focus-visible),
+      .record-track:not(:has(> .record-card:focus-visible, > .record-card :focus-visible)) > :hover
+    )
+    + .record-card:not(.record-card--right-group),
+  .record-track[data-record-stack][data-record-reveal-after]
+    > .record-card--right-group:is(
+      :focus-visible,
+      :has(:focus-visible),
+      .record-track:not(:has(> .record-card:focus-visible, > .record-card :focus-visible)) > :hover
+    )
+    + .record-card--right-group,
+  .record-track[data-record-stack]:not([data-record-reveal-after])
+    > .record-card--right-group
+    + .record-card--right-group:is(
+      :focus-visible,
+      :has(:focus-visible),
+      .record-track:not(:has(> .record-card:focus-visible, > .record-card :focus-visible)) > :hover
+    ) {
     --record-stack-gap: var(--record-stack-open-inset);
   }
 
   /* Keep the pointer on a right-group card as the opening gap moves its left edge. */
-  .record-track[data-record-stack]:not([data-record-reveal-after]) > .record-card--right-group + .record-card--right-group::before {
+  .record-track[data-record-stack]:not([data-record-reveal-after])
+    > .record-card--right-group
+    + .record-card--right-group::before {
     content: "";
     position: absolute;
     inset: 0 100% 0 auto;
@@ -201,66 +282,116 @@
     pointer-events: none;
   }
 
-  .record-track[data-record-stack]:not([data-record-reveal-after]) > .record-card--right-group + .record-card--right-group:hover::before {
+  .record-track[data-record-stack]:not([data-record-reveal-after])
+    > .record-card--right-group
+    + .record-card--right-group:hover::before {
     width: calc(var(--record-stack-gap, var(--record-stack-inset)) - var(--record-stack-inset));
     pointer-events: auto;
   }
 
   @supports (animation-timing-function: linear(0, 1)) {
     .record-track[data-record-stack] {
-      --record-stack-spring: linear(0, .42 16%, .87 34%, 1.08 52%, .988 75%, 1.008 88%, 1);
+      --record-stack-spring: linear(0, 0.42 16%, 0.87 34%, 1.08 52%, 0.988 75%, 1.008 88%, 1);
     }
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .record-track[data-record-reflow] { --record-stack-spacing-duration: 0ms; }
-
-    .board[data-work-record-motion] .record-track[data-record-stack] > .record-card {
-      transition: background-color var(--motion-fast), box-shadow var(--motion-fast), transform 180ms var(--ease-out),
-        margin-left var(--record-stack-spacing-duration, 360ms) var(--record-stack-spring), scale 360ms var(--record-stack-spring);
+    .record-track[data-record-reflow] {
+      --record-stack-spacing-duration: 0ms;
     }
 
-    .record-track[data-record-stack]:not([data-record-reveal-after]) > .record-card--right-group + .record-card--right-group::before {
+    .board[data-work-record-motion] .record-track[data-record-stack] > .record-card {
+      transition:
+        background-color var(--motion-fast),
+        box-shadow var(--motion-fast),
+        transform 180ms var(--ease-out),
+        margin-left var(--record-stack-spacing-duration, 360ms) var(--record-stack-spring),
+        scale 360ms var(--record-stack-spring);
+    }
+
+    .record-track[data-record-stack]:not([data-record-reveal-after])
+      > .record-card--right-group
+      + .record-card--right-group::before {
       transition: width var(--record-stack-spacing-duration, 360ms) var(--record-stack-spring);
     }
 
-    .record-track[data-record-stack] > .record-card:is(:focus-visible, :has(:focus-visible), .record-track:not(:has(> .record-card:focus-visible, > .record-card :focus-visible)) > :hover) {
-      scale: 1.018 .988;
+    .record-track[data-record-stack]
+      > .record-card:is(
+        :focus-visible,
+        :has(:focus-visible),
+        .record-track:not(:has(> .record-card:focus-visible, > .record-card :focus-visible))
+          > :hover
+      ) {
+      scale: 1.018 0.988;
     }
   }
 }
 
 @keyframes work-record-employee-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes work-record-quick-in {
-  0% { transform: scale(.95); }
-  65% { transform: scale(1.01); }
-  85% { transform: scale(.998); }
-  100% { transform: scale(1); }
+  0% {
+    transform: scale(0.95);
+  }
+  65% {
+    transform: scale(1.01);
+  }
+  85% {
+    transform: scale(0.998);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
 @keyframes work-record-detail-scrim {
-  from { background-color: transparent; }
+  from {
+    background-color: transparent;
+  }
 }
 
 @keyframes work-record-detail-corners {
-  from { border-radius: var(--radius-control); }
+  from {
+    border-radius: var(--radius-control);
+  }
 }
 
 @keyframes work-record-detail-content-in {
-  0%, 23% { opacity: 0; }
-  80%, 100% { opacity: 1; }
+  0%,
+  23% {
+    opacity: 0;
+  }
+  80%,
+  100% {
+    opacity: 1;
+  }
 }
 
 @keyframes work-record-detail-field-out {
-  0%, 26% { opacity: 1; }
-  76%, 100% { opacity: 0; }
+  0%,
+  26% {
+    opacity: 1;
+  }
+  76%,
+  100% {
+    opacity: 0;
+  }
 }
 
 @keyframes work-record-detail-field-in {
-  0%, 26% { opacity: 0; }
-  76%, 100% { opacity: 1; }
+  0%,
+  26% {
+    opacity: 0;
+  }
+  76%,
+  100% {
+    opacity: 1;
+  }
 }

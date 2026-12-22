@@ -18,6 +18,9 @@ export class DailySnapshotSharesController {
   @Header("X-Robots-Tag", "noindex, nofollow, noarchive")
   @Header("Cache-Control", "no-store")
   calendar(@Headers("authorization") authorization: string | undefined, @Query() query: unknown) {
-    return this.shares.calendar(authorization, parseRequest(dailySnapshotCalendarQuery, query).month);
+    return this.shares.calendar(
+      authorization,
+      parseRequest(dailySnapshotCalendarQuery, query).month,
+    );
   }
 }

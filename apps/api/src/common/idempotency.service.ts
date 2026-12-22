@@ -62,13 +62,22 @@ export class IdempotencyService {
         });
         return result;
       };
-      return parentTransaction ? await execute(parentTransaction) : await this.prisma.$transaction(execute, options.isolationLevel ? { isolationLevel: options.isolationLevel } : undefined);
+      return parentTransaction
+        ? await execute(parentTransaction)
+        : await this.prisma.$transaction(
+            execute,
+            options.isolationLevel ? { isolationLevel: options.isolationLevel } : undefined,
+          );
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
-        throw new ConflictException({ code: "SETTLEMENT_DATA_CHANGED", messageZh: "结算数据已发生变化，请重新生成结算单后核对付款" });
+        throw new ConflictException({
+          code: "SETTLEMENT_DATA_CHANGED",
+          messageZh: "结算数据已发生变化，请重新生成结算单后核对付款",
+        });
       }
       if (
-        !parentTransaction && error instanceof Prisma.PrismaClientKnownRequestError &&
+        !parentTransaction &&
+        error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === "P2002"
       ) {
         const existing = await this.prisma.idempotencyRequest.findUnique({
@@ -87,11 +96,18 @@ export class IdempotencyService {
     }
   }
 
-  async replayCompleted<T>(options: Pick<IdempotencyOptions, "storeId" | "userId" | "key" | "route" | "payload">): Promise<T | null> {
+  async replayCompleted<T>(
+    options: Pick<IdempotencyOptions, "storeId" | "userId" | "key" | "route" | "payload">,
+  ): Promise<T | null> {
     const receipt = await this.prisma.idempotencyRequest.findFirst({
       where: {
-        storeId: options.storeId, userId: options.userId, key: options.key, route: options.route,
-        requestHash: idempotencyRequestHash(options.payload), status: "COMPLETED", expiresAt: { gt: new Date() },
+        storeId: options.storeId,
+        userId: options.userId,
+        key: options.key,
+        route: options.route,
+        requestHash: idempotencyRequestHash(options.payload),
+        status: "COMPLETED",
+        expiresAt: { gt: new Date() },
         responseCode: 200,
       },
       select: { responseJson: true },

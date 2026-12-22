@@ -5,14 +5,17 @@ import { checkUiStyles } from "../check-ui-styles.mjs";
 const check = (css) => checkUiStyles([{ name: "fixture.css", css }]);
 
 test("shared tokens allow semantic states, round markers and compact radii", () => {
-  assert.deepEqual(check(`
+  assert.deepEqual(
+    check(`
     :root { --surface: #fff; --radius-panel: 10px; }
     .board-panel { background: var(--surface); border-radius: var(--radius-panel); }
     .record-card--highlighted:hover { background: var(--highlight); }
     .badge { border-radius: 999px; }
     .dot { border-radius: 50%; }
     .calendar-marker { border-radius: 4px; }
-  `), []);
+  `),
+    [],
+  );
 });
 
 test("responsive overrides cannot introduce a second palette or large radius", () => {

@@ -1,16 +1,34 @@
-import { firstToLastRanking, type VisibleAttendance } from "../../api/src/boards/first-to-last-ranking.ts";
-import { fullTimeOrderFromHistory, rankFullTimeCandidates, type RankingEmployee } from "../../api/src/boards/rotation-values.ts";
-import { firstToLastDispatchRule, type DispatchRuleId } from "../../../packages/contracts/src/store.ts";
+import {
+  firstToLastRanking,
+  type VisibleAttendance,
+} from "../../api/src/boards/first-to-last-ranking.ts";
+import {
+  fullTimeOrderFromHistory,
+  rankFullTimeCandidates,
+  type RankingEmployee,
+} from "../../api/src/boards/rotation-values.ts";
+import {
+  firstToLastDispatchRule,
+  type DispatchRuleId,
+} from "../../../packages/contracts/src/store.ts";
 
 type Row = Record<string, unknown>;
 
 export function rankingVersion(database: D1Database, store: string) {
-  return database.prepare("SELECT COALESCE((SELECT version FROM store_ranking_versions WHERE store_id = ?), 0) AS version").bind(store);
+  return database
+    .prepare(
+      "SELECT COALESCE((SELECT version FROM store_ranking_versions WHERE store_id = ?), 0) AS version",
+    )
+    .bind(store);
 }
 
 export function requireRankingVersion(database: D1Database, store: string, version: number) {
-  return database.prepare(`INSERT INTO command_preconditions (kind, ok) VALUES ('version',
-    COALESCE((SELECT version FROM store_ranking_versions WHERE store_id = ?), 0) = ?)`).bind(store, version);
+  return database
+    .prepare(
+      `INSERT INTO command_preconditions (kind, ok) VALUES ('version',
+    COALESCE((SELECT version FROM store_ranking_versions WHERE store_id = ?), 0) = ?)`,
+    )
+    .bind(store, version);
 }
 
 // Two lookups instead of one OR, so each uses an index (migration 0011) rather than scanning the store's undos per row.
@@ -40,8 +58,15 @@ const validOrder = (column: string) => `CASE WHEN json_type(${column}) = 'array'
  *    leave up to `stop`) and the employee is back on a board from `stop` to `date` (or in `targets`, the rows that will
  *    replace the stored ones on `date`). Its date is where the return's leave start is found.
  */
-export function rotationHistoryStart(database: D1Database, store: string, date: string, targets: string[] = []) {
-  return database.prepare(`WITH stop AS MATERIALIZED (
+export function rotationHistoryStart(
+  database: D1Database,
+  store: string,
+  date: string,
+  targets: string[] = [],
+) {
+  return database
+    .prepare(
+      `WITH stop AS MATERIALIZED (
     SELECT CASE WHEN EXISTS (SELECT 1 FROM daily_boards WHERE store_id = ?1 AND business_date = date(?2, '-1 day')) THEN (
       SELECT CASE WHEN ${validOrder("b.full_time_order_override")} THEN b.business_date ELSE date(b.business_date, '-1 day') END
       FROM daily_boards b WHERE b.store_id = ?1 AND b.business_date < ?2 AND (${validOrder("b.full_time_order_override")}
@@ -73,27 +98,51 @@ export function rotationHistoryStart(database: D1Database, store: string, date: 
   )
   SELECT min(COALESCE((SELECT day FROM working), (SELECT day FROM stop)), COALESCE((
     SELECT min(l.day) FROM leave l JOIN returner r ON r.membership_id = l.membership_id WHERE r.seen IS NULL OR l.day > r.seen
-  ), (SELECT day FROM stop))) AS start`).bind(store, date, JSON.stringify(targets));
+  ), (SELECT day FROM stop))) AS start`,
+    )
+    .bind(store, date, JSON.stringify(targets));
 }
 
-export const rosterQuery = (database: D1Database, store: string) => database.prepare(`SELECT id, joined_at FROM store_memberships
+export const rosterQuery = (database: D1Database, store: string) =>
+  database
+    .prepare(
+      `SELECT id, joined_at FROM store_memberships
   WHERE store_id = ? AND status = 'ACTIVE' AND deleted_at IS NULL AND is_service_provider = 1 AND employment_type = 'FULL_TIME'
-  ORDER BY joined_at, id`).bind(store);
+  ORDER BY joined_at, id`,
+    )
+    .bind(store);
 
 /** Boards, visible rows and full-time leaves from `start` through `date`; `start` "" reads the whole history. */
-export function rotationHistoryQueries(database: D1Database, store: string, date: string, start: string) {
+export function rotationHistoryQueries(
+  database: D1Database,
+  store: string,
+  date: string,
+  start: string,
+) {
   return [
-    database.prepare(`SELECT id, business_date, full_time_order_override, full_time_order, ranking_explanation
-      FROM daily_boards WHERE store_id = ? AND business_date >= ? AND business_date <= ? ORDER BY business_date DESC`).bind(store, start, date),
-    database.prepare(`SELECT r.membership_id, b.business_date, m.display_name, m.employment_type
+    database
+      .prepare(
+        `SELECT id, business_date, full_time_order_override, full_time_order, ranking_explanation
+      FROM daily_boards WHERE store_id = ? AND business_date >= ? AND business_date <= ? ORDER BY business_date DESC`,
+      )
+      .bind(store, start, date),
+    database
+      .prepare(
+        `SELECT r.membership_id, b.business_date, m.display_name, m.employment_type
       FROM daily_boards b JOIN daily_employee_rows r ON r.board_id = b.id AND ${sameStore("r", "b")} AND r.is_hidden = 0
       JOIN store_memberships m ON m.id = r.membership_id AND m.store_id = b.store_id
       WHERE b.store_id = ? AND b.business_date >= ? AND b.business_date <= ?
-      ORDER BY b.business_date DESC, r.position, r.created_at, r.id`).bind(store, start, date),
-    database.prepare(`SELECT a.business_date, a.before_json, a.after_json FROM audit_logs a WHERE a.store_id = ?
+      ORDER BY b.business_date DESC, r.position, r.created_at, r.id`,
+      )
+      .bind(store, start, date),
+    database
+      .prepare(
+        `SELECT a.business_date, a.before_json, a.after_json FROM audit_logs a WHERE a.store_id = ?
       AND a.business_date >= ? AND a.business_date <= ?
       AND a.action IN ('board.row_removed', 'board.row_hidden') AND json_extract(a.after_json, '$.isFullTimeLeave') = 1
-      AND ${notUndone}`).bind(store, start, date),
+      AND ${notUndone}`,
+      )
+      .bind(store, start, date),
   ];
 }
 
@@ -105,14 +154,37 @@ export function rotationHistoryQueries(database: D1Database, store: string, date
  * batches are not one snapshot, as the ranking revision read and the history read never were: every caller checks the
  * revision it read first before it writes or answers.
  */
-export async function rotationHistory(database: D1Database, store: string, date: string,
-  { targets = [], extra = [], extraLast = [] }: { targets?: string[] | undefined; extra?: D1PreparedStatement[]; extraLast?: D1PreparedStatement[] } = {}) {
-  const [roster, start, ...rest] = await database.batch<Row>([rosterQuery(database, store), rotationHistoryStart(database, store, date, targets), ...extra]);
+export async function rotationHistory(
+  database: D1Database,
+  store: string,
+  date: string,
+  {
+    targets = [],
+    extra = [],
+    extraLast = [],
+  }: {
+    targets?: string[] | undefined;
+    extra?: D1PreparedStatement[];
+    extraLast?: D1PreparedStatement[];
+  } = {},
+) {
+  const [roster, start, ...rest] = await database.batch<Row>([
+    rosterQuery(database, store),
+    rotationHistoryStart(database, store, date, targets),
+    ...extra,
+  ]);
   // Without full-time staff the order is empty whatever the history says.
   const [boards, rows, leaves, ...last] = roster!.results.length
-    ? await database.batch<Row>([...rotationHistoryQueries(database, store, date, start!.results[0]!.start as string), ...extraLast])
-    : [{ results: [] }, { results: [] }, { results: [] }] as unknown as D1Result<Row>[];
-  return { ...historyFromResults([roster!, boards!, rows!, leaves!]), extra: rest, last: roster!.results.length ? last : null };
+    ? await database.batch<Row>([
+        ...rotationHistoryQueries(database, store, date, start!.results[0]!.start as string),
+        ...extraLast,
+      ])
+    : ([{ results: [] }, { results: [] }, { results: [] }] as unknown as D1Result<Row>[]);
+  return {
+    ...historyFromResults([roster!, boards!, rows!, leaves!]),
+    extra: rest,
+    last: roster!.results.length ? last : null,
+  };
 }
 
 /**
@@ -121,7 +193,9 @@ export async function rotationHistory(database: D1Database, store: string, date:
  * skip it.
  */
 function lastAttendance(database: D1Database, store: string, date: string, ids: string[]) {
-  return database.prepare(`WITH candidate AS (
+  return database
+    .prepare(
+      `WITH candidate AS (
     SELECT value AS membership_id, CASE WHEN EXISTS (
       SELECT 1 FROM daily_employee_rows g JOIN daily_boards gb ON gb.id = g.board_id
       WHERE +g.store_id = ?1 AND g.membership_id = value AND g.is_hidden = 0 AND gb.business_date < ?2
@@ -136,7 +210,8 @@ function lastAttendance(database: D1Database, store: string, date: string, ids: 
     WHERE ahead.board_id = last.board_id AND ${sameStore("ahead", "last")} AND ahead.is_hidden = 0
       AND (ahead.position, ahead.created_at, ahead.id) < (last.position, last.created_at, last.id)
   ) AS position
-  FROM candidate c JOIN daily_employee_rows last ON last.id = c.row_id JOIN daily_boards b ON b.id = last.board_id`)
+  FROM candidate c JOIN daily_employee_rows last ON last.id = c.row_id JOIN daily_boards b ON b.id = last.board_id`,
+    )
     .bind(store, date, JSON.stringify(ids));
 }
 
@@ -149,27 +224,46 @@ function dateValue(value: unknown) {
 }
 
 export function historyFromResults(results: D1Result<Row>[]) {
-  const roster = results[0]!.results.map(r => ({ id: r.id as string, joinedAt: new Date(r.joined_at as string) }));
+  const roster = results[0]!.results.map((r) => ({
+    id: r.id as string,
+    joinedAt: new Date(r.joined_at as string),
+  }));
   const rows = new Map<string, RankingEmployee[]>();
   for (const row of results[2]!.results) {
     const date = row.business_date as string;
     if (!rows.has(date)) rows.set(date, []);
     rows.get(date)!.push({
       membershipId: row.membership_id as string,
-      membership: { displayName: row.display_name as string, employmentType: row.employment_type as RankingEmployee["membership"]["employmentType"] },
+      membership: {
+        displayName: row.display_name as string,
+        employmentType: row.employment_type as RankingEmployee["membership"]["employmentType"],
+      },
     });
   }
-  const boards = results[1]!.results.map(r => ({
-    businessDate: dateValue(r.business_date), fullTimeOrderOverride: parseJson(r.full_time_order_override),
-    fullTimeOrder: parseJson(r.full_time_order), rankingExplanation: parseJson(r.ranking_explanation),
+  const boards = results[1]!.results.map((r) => ({
+    businessDate: dateValue(r.business_date),
+    fullTimeOrderOverride: parseJson(r.full_time_order_override),
+    fullTimeOrder: parseJson(r.full_time_order),
+    rankingExplanation: parseJson(r.ranking_explanation),
     rows: rows.get(r.business_date as string) ?? [],
   }));
-  const leaves = results[3]!.results.map(r => ({ businessDate: dateValue(r.business_date), beforeJson: parseJson(r.before_json), afterJson: parseJson(r.after_json) }));
+  const leaves = results[3]!.results.map((r) => ({
+    businessDate: dateValue(r.business_date),
+    beforeJson: parseJson(r.before_json),
+    afterJson: parseJson(r.after_json),
+  }));
   return { roster, boards, leaves, rows };
 }
 
-function priorAttendance(database: D1Database, store: string, date: string, rows: RankingEmployee[]) {
-  return database.prepare(`WITH reference_board AS (
+function priorAttendance(
+  database: D1Database,
+  store: string,
+  date: string,
+  rows: RankingEmployee[],
+) {
+  return database
+    .prepare(
+      `WITH reference_board AS (
     SELECT b.id, b.business_date FROM daily_boards b WHERE b.store_id = ? AND b.business_date < ?
       AND EXISTS (SELECT 1 FROM daily_employee_rows r WHERE r.board_id = b.id AND r.is_hidden = 0)
     ORDER BY b.business_date DESC LIMIT 1
@@ -190,35 +284,97 @@ function priorAttendance(database: D1Database, store: string, date: string, rows
   SELECT last.membership_id, NULL, last.business_date, (
     SELECT COUNT(*) + 1 FROM daily_employee_rows ahead WHERE ahead.board_id = last.board_id AND ahead.is_hidden = 0
       AND (ahead.position, ahead.created_at, ahead.id) < (last.position, last.created_at, last.id)
-  ), 0 FROM latest last WHERE recency = 1`).bind(store, date, JSON.stringify(rows.map(row => row.membershipId)), store);
+  ), 0 FROM latest last WHERE recency = 1`,
+    )
+    .bind(store, date, JSON.stringify(rows.map((row) => row.membershipId)), store);
 }
 
-export async function dispatchRanking(database: D1Database, store: string, date: string, rule: DispatchRuleId, visible: RankingEmployee[],
-  targetRows?: RankingEmployee[]) {
+export async function dispatchRanking(
+  database: D1Database,
+  store: string,
+  date: string,
+  rule: DispatchRuleId,
+  visible: RankingEmployee[],
+  targetRows?: RankingEmployee[],
+) {
   if (rule === firstToLastDispatchRule) {
-    const attendance = await priorAttendance(database, store, date, visible).all<Omit<VisibleAttendance, "businessDate" | "isReference"> &
-      { businessDate: string; isReference: number }>();
-    return firstToLastRanking(attendance.results.map(row => ({ ...row, businessDate: dateValue(row.businessDate), isReference: Boolean(row.isReference) })), visible);
+    const attendance = await priorAttendance(database, store, date, visible).all<
+      Omit<VisibleAttendance, "businessDate" | "isReference"> & {
+        businessDate: string;
+        isReference: number;
+      }
+    >();
+    return firstToLastRanking(
+      attendance.results.map((row) => ({
+        ...row,
+        businessDate: dateValue(row.businessDate),
+        isReference: Boolean(row.isReference),
+      })),
+      visible,
+    );
   }
-  const { roster, boards, leaves, extra: [attendance] } = await rotationHistory(database, store, date, {
-    targets: targetRows?.map(row => row.membershipId), extra: [lastAttendance(database, store, date, visible.map(row => row.membershipId))],
+  const {
+    roster,
+    boards,
+    leaves,
+    extra: [attendance],
+  } = await rotationHistory(database, store, date, {
+    targets: targetRows?.map((row) => row.membershipId),
+    extra: [
+      lastAttendance(
+        database,
+        store,
+        date,
+        visible.map((row) => row.membershipId),
+      ),
+    ],
   });
   if (targetRows) {
-    const index = boards.findIndex(board => board.businessDate.toISOString().slice(0, 10) === date);
-    if (index === -1) boards.unshift({ businessDate: dateValue(date), fullTimeOrder: null, fullTimeOrderOverride: null, rankingExplanation: null, rows: targetRows });
+    const index = boards.findIndex(
+      (board) => board.businessDate.toISOString().slice(0, 10) === date,
+    );
+    if (index === -1)
+      boards.unshift({
+        businessDate: dateValue(date),
+        fullTimeOrder: null,
+        fullTimeOrderOverride: null,
+        rankingExplanation: null,
+        rows: targetRows,
+      });
     else boards[index] = { ...boards[index]!, rows: targetRows };
   }
   const full = fullTimeOrderFromHistory(roster, boards, leaves, date);
-  const previous = new Map(attendance!.results.map(row => [row.membership_id as string, { date: row.business_date as string, position: row.position as number }]));
-  const candidates = visible.map(row => {
+  const previous = new Map(
+    attendance!.results.map((row) => [
+      row.membership_id as string,
+      { date: row.business_date as string, position: row.position as number },
+    ]),
+  );
+  const candidates = visible.map((row) => {
     const last = previous.get(row.membershipId);
-    const leave = row.membership.employmentType === "FULL_TIME" && full.leaveReturns.find(entry => entry.membershipId === row.membershipId);
-    return { membershipId: row.membershipId, employmentType: row.membership.employmentType!,
-      lastPosition: last?.position ?? null, lastBusinessDate: last?.date ?? null, ...(leave && { leaveStartDate: leave.leaveStartDate }) };
+    const leave =
+      row.membership.employmentType === "FULL_TIME" &&
+      full.leaveReturns.find((entry) => entry.membershipId === row.membershipId);
+    return {
+      membershipId: row.membershipId,
+      employmentType: row.membership.employmentType!,
+      lastPosition: last?.position ?? null,
+      lastBusinessDate: last?.date ?? null,
+      ...(leave && { leaveStartDate: leave.leaveStartDate }),
+    };
   });
   const context = rankFullTimeCandidates(full, visible, candidates);
-  return { explanation: context.entries && context.order ? {
-    ruleId: rule, schemaVersion: 3 as const, fullTimeOrder: context.order, fullTimeRotation: context.fullTimeRotation,
-    entries: context.entries,
-  } : null, missingDate: context.missingDate };
+  return {
+    explanation:
+      context.entries && context.order
+        ? {
+            ruleId: rule,
+            schemaVersion: 3 as const,
+            fullTimeOrder: context.order,
+            fullTimeRotation: context.fullTimeRotation,
+            entries: context.entries,
+          }
+        : null,
+    missingDate: context.missingDate,
+  };
 }

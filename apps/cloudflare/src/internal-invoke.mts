@@ -28,15 +28,20 @@ export interface InternalApiResult {
  * transactions as a browser request. AI store actions and the work bot use it instead of calling D1 modules directly,
  * so they cannot bypass the rules of the workspace forms. Errors propagate as `ApiHttpError`.
  */
-export async function invokeApiRoute(context: ApiContext, call: InternalApiCall): Promise<InternalApiResult> {
-  if (call.actingUid && call.actingWorkBot) throw new Error("An internal call has one acting identity");
+export async function invokeApiRoute(
+  context: ApiContext,
+  call: InternalApiCall,
+): Promise<InternalApiResult> {
+  if (call.actingUid && call.actingWorkBot)
+    throw new Error("An internal call has one acting identity");
   const route = findApiRoute(call.method, call.path);
   if (!route) throw new ApiHttpError(404, "HTTP_404", "没有找到请求的内容");
   const origin = new URL(context.request.url).origin;
   const url = new URL(`/api/v1${call.path}`, origin);
   for (const [name, value] of Object.entries(call.query ?? {})) {
     if (value === undefined) continue;
-    for (const item of typeof value === "string" ? [value] : value) url.searchParams.append(name, item);
+    for (const item of typeof value === "string" ? [value] : value)
+      url.searchParams.append(name, item);
   }
   const headers = new Headers({ Origin: origin, Accept: "application/json" });
   const cookie = context.request.headers.get("Cookie");
@@ -48,7 +53,11 @@ export async function invokeApiRoute(context: ApiContext, call: InternalApiCall)
   if (call.idempotencyKey) headers.set("Idempotency-Key", call.idempotencyKey);
   const hasBody = call.body !== undefined && call.method !== "GET";
   if (hasBody) headers.set("Content-Type", "application/json");
-  const request = new Request(url, { method: call.method, headers, ...(hasBody && { body: JSON.stringify(call.body) }) });
+  const request = new Request(url, {
+    method: call.method,
+    headers,
+    ...(hasBody && { body: JSON.stringify(call.body) }),
+  });
   const response = await route.handler({
     ...context,
     request,
@@ -59,12 +68,26 @@ export async function invokeApiRoute(context: ApiContext, call: InternalApiCall)
   const text = await response.text();
   let body: unknown = null;
   if (text) {
-    try { body = JSON.parse(text); }
-    catch { body = text; }
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
   }
   if (!response.ok) {
-    const error = (body && typeof body === "object" ? body : {}) as { code?: string; messageZh?: string; fieldErrors?: Record<string, string[]>; latestResource?: object };
-    throw new ApiHttpError(response.status, error.code ?? `HTTP_${response.status}`, error.messageZh ?? "请求失败", error.fieldErrors, error.latestResource);
+    const error = (body && typeof body === "object" ? body : {}) as {
+      code?: string;
+      messageZh?: string;
+      fieldErrors?: Record<string, string[]>;
+      latestResource?: object;
+    };
+    throw new ApiHttpError(
+      response.status,
+      error.code ?? `HTTP_${response.status}`,
+      error.messageZh ?? "请求失败",
+      error.fieldErrors,
+      error.latestResource,
+    );
   }
   return { status: response.status, body, headers: response.headers };
 }

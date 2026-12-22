@@ -4,7 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BusinessDatePicker } from "./business-date-picker";
 import { apiRequest } from "../lib/api";
-import { createBusinessDateCalendarCache, type OpenWorkDatesResponse } from "../lib/business-date-calendar-cache";
+import {
+  createBusinessDateCalendarCache,
+  type OpenWorkDatesResponse,
+} from "../lib/business-date-calendar-cache";
 
 vi.mock("../lib/api", () => ({ apiRequest: vi.fn() }));
 const marks: OpenWorkDatesResponse = {
@@ -15,16 +18,38 @@ let host: HTMLDivElement, root: Root;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.mocked(apiRequest).mockReset();
-  host = document.createElement("div"); document.body.append(host); root = createRoot(host);
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
-function button(label: string) { return host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!; }
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+function button(label: string) {
+  return host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+}
 
 it("keeps supplied inline calendar data visible, applies date bounds and avoids API and cache access", async () => {
   const cache = createBusinessDateCalendarCache();
-  const peek = vi.spyOn(cache, "peek"), load = vi.spyOn(cache, "load");
+  const peek = vi.spyOn(cache, "peek"),
+    load = vi.spyOn(cache, "load");
   const change = vi.fn();
-  await act(async () => root.render(<BusinessDatePicker inline storeId="preview" value="2026-11-15" min="2026-11-12" max="2026-11-16" calendarData={marks} cache={cache} ariaLabel="记工日期" onChange={change} />));
+  await act(async () =>
+    root.render(
+      <BusinessDatePicker
+        inline
+        storeId="preview"
+        value="2026-11-15"
+        min="2026-11-12"
+        max="2026-11-16"
+        calendarData={marks}
+        cache={cache}
+        ariaLabel="记工日期"
+        onChange={change}
+      />,
+    ),
+  );
   expect(host.querySelector(".business-date-picker__trigger")).toBeNull();
   expect(host.querySelector('[role="group"]')!.getAttribute("aria-busy")).toBe("false");
   expect(button("上个月").disabled).toBe(true);
@@ -34,8 +59,13 @@ it("keeps supplied inline calendar data visible, applies date bounds and avoids 
   const selected = button("2026 年 11 月 15 日");
   expect(selected.getAttribute("aria-pressed")).toBe("true");
   expect(selected.querySelector("small")!.textContent).toBe("265");
-  expect(button("2026 年 11 月 16 日，有记工但未日结").classList.contains("has-open-work")).toBe(true);
-  await act(async () => { button("2026 年 11 月 11 日").click(); button("2026 年 11 月 14 日").click(); });
+  expect(button("2026 年 11 月 16 日，有记工但未日结").classList.contains("has-open-work")).toBe(
+    true,
+  );
+  await act(async () => {
+    button("2026 年 11 月 11 日").click();
+    button("2026 年 11 月 14 日").click();
+  });
   expect(change).toHaveBeenCalledExactlyOnceWith("2026-11-14");
   expect(host.querySelector(".business-date-picker__popover")).not.toBeNull();
   expect(apiRequest).not.toHaveBeenCalled();
@@ -45,10 +75,28 @@ it("keeps supplied inline calendar data visible, applies date bounds and avoids 
 
 it("localizes English and permits only months and dates within the supplied window", async () => {
   const change = vi.fn();
-  await act(async () => root.render(<BusinessDatePicker inline storeId="preview" value="2026-11-15" min="2026-10-30" max="2026-12-02" calendarData={marks} locale="en-US" ariaLabel="Work date" onChange={change} />));
-  expect(host.querySelector('[role="group"]')!.getAttribute("aria-label")).toBe("Work date calendar");
+  await act(async () =>
+    root.render(
+      <BusinessDatePicker
+        inline
+        storeId="preview"
+        value="2026-11-15"
+        min="2026-10-30"
+        max="2026-12-02"
+        calendarData={marks}
+        locale="en-US"
+        ariaLabel="Work date"
+        onChange={change}
+      />,
+    ),
+  );
+  expect(host.querySelector('[role="group"]')!.getAttribute("aria-label")).toBe(
+    "Work date calendar",
+  );
   expect(host.querySelector("header strong")!.textContent).toBe("November 2026");
-  expect(host.querySelector(".business-date-picker__weekdays")!.textContent).toBe("SunMonTueWedThuFriSat");
+  expect(host.querySelector(".business-date-picker__weekdays")!.textContent).toBe(
+    "SunMonTueWedThuFriSat",
+  );
   expect(button("November 16, 2026, work recorded, not closed")).not.toBeNull();
   await act(async () => button("Previous month").click());
   expect(host.querySelector("header strong")!.textContent).toBe("October 2026");
@@ -67,23 +115,53 @@ it("localizes English and permits only months and dates within the supplied wind
 
 it("retains the original API-backed Chinese calendar when no supplied data is provided", async () => {
   vi.mocked(apiRequest).mockResolvedValue(marks);
-  await act(async () => root.render(<BusinessDatePicker inline storeId="store" value="2026-11-15" max="2026-11-16" ariaLabel="日期" onChange={() => undefined} />));
-  expect(apiRequest).toHaveBeenCalledExactlyOnceWith("/stores/store/business-days/open-work-dates?dateFrom=2026-11-01&dateTo=2026-11-30");
+  await act(async () =>
+    root.render(
+      <BusinessDatePicker
+        inline
+        storeId="store"
+        value="2026-11-15"
+        max="2026-11-16"
+        ariaLabel="日期"
+        onChange={() => undefined}
+      />,
+    ),
+  );
+  expect(apiRequest).toHaveBeenCalledExactlyOnceWith(
+    "/stores/store/business-days/open-work-dates?dateFrom=2026-11-01&dateTo=2026-11-30",
+  );
   expect(host.querySelector("header strong")!.textContent).toBe("2026 年 11 月");
   expect(button("上个月").disabled).toBe(false);
   expect(button("2026 年 11 月 15 日").querySelector("small")!.textContent).toBe("265");
-  expect(button("2026 年 11 月 16 日，有记工但未日结").classList.contains("has-open-work")).toBe(true);
+  expect(button("2026 年 11 月 16 日，有记工但未日结").classList.contains("has-open-work")).toBe(
+    true,
+  );
 });
 
 it("follows the displayed date across months while the popover is open", async () => {
   const onChange = vi.fn();
-  const render = (value: string) => root.render(<BusinessDatePicker storeId="store" value={value} calendarData={marks} ariaLabel="日期" onChange={onChange} />);
+  const render = (value: string) =>
+    root.render(
+      <BusinessDatePicker
+        storeId="store"
+        value={value}
+        calendarData={marks}
+        ariaLabel="日期"
+        onChange={onChange}
+      />,
+    );
   await act(async () => render("2026-11-15"));
-  await act(async () => host.querySelector<HTMLButtonElement>(".business-date-picker__trigger")!.click());
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>(".business-date-picker__trigger")!.click(),
+  );
   await act(async () => button("下个月").click());
   expect(host.querySelector('button[aria-pressed="true"]')).toBeNull();
 
-  for (const [value, label] of [["2026-12-02", "2026 年 12 月 2 日"], ["2026-12-05", "2026 年 12 月 5 日"], ["2026-11-15", "2026 年 11 月 15 日"]] as const) {
+  for (const [value, label] of [
+    ["2026-12-02", "2026 年 12 月 2 日"],
+    ["2026-12-05", "2026 年 12 月 5 日"],
+    ["2026-11-15", "2026 年 11 月 15 日"],
+  ] as const) {
     await act(async () => render(value));
     const selected = host.querySelectorAll('button[aria-pressed="true"]');
     expect(Array.from(selected)).toEqual([button(label)]);
@@ -94,16 +172,34 @@ it("follows the displayed date across months while the popover is open", async (
 
 it("removes the popover without displaying a copy of the old selection", async () => {
   const onChange = vi.fn();
-  await act(async () => root.render(<BusinessDatePicker storeId="store" value="2026-11-15" calendarData={marks} ariaLabel="日期" onChange={onChange} />));
+  await act(async () =>
+    root.render(
+      <BusinessDatePicker
+        storeId="store"
+        value="2026-11-15"
+        calendarData={marks}
+        ariaLabel="日期"
+        onChange={onChange}
+      />,
+    ),
+  );
   const trigger = host.querySelector<HTMLButtonElement>(".business-date-picker__trigger")!;
   await act(async () => trigger.click());
   const panel = host.querySelector<HTMLElement>('[role="dialog"]')!;
   vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 300, 240));
-  vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true })));
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => ({ matches: true })),
+  );
   const originalAnimate = Object.getOwnPropertyDescriptor(Element.prototype, "animate");
   let finish!: () => void;
-  const finished = new Promise<void>(resolve => { finish = resolve; });
-  Object.defineProperty(Element.prototype, "animate", { configurable: true, value: () => ({ finished }) });
+  const finished = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  Object.defineProperty(Element.prototype, "animate", {
+    configurable: true,
+    value: () => ({ finished }),
+  });
   try {
     await act(async () => button("2026 年 11 月 14 日").click());
     expect(onChange).toHaveBeenCalledExactlyOnceWith("2026-11-14");

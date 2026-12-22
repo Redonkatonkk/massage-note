@@ -41,19 +41,9 @@ export class BoardQueries {
     };
   }
 
-  async openWorkDates(
-    actor: User,
-    storeId: string,
-    query: CalendarDateRangeQuery,
-  ) {
-    const actorMembership = await this.access.requireActiveMembership(
-      actor.id,
-      storeId,
-    );
-    const canReadStore = hasStoreCapability(
-      actorMembership.role,
-      "FINANCE_READ_STORE",
-    );
+  async openWorkDates(actor: User, storeId: string, query: CalendarDateRangeQuery) {
+    const actorMembership = await this.access.requireActiveMembership(actor.id, storeId);
+    const canReadStore = hasStoreCapability(actorMembership.role, "FINANCE_READ_STORE");
     const dateRange = {
       gte: dateAtUtc(query.dateFrom),
       lte: dateAtUtc(query.dateTo),
@@ -65,9 +55,7 @@ export class BoardQueries {
           businessDate: dateRange,
           status: { not: "PLACEHOLDER" },
           deletedAt: null,
-          ...(canReadStore
-            ? {}
-            : { employeeMembershipId: actorMembership.id }),
+          ...(canReadStore ? {} : { employeeMembershipId: actorMembership.id }),
         },
         by: ["businessDate"],
         _sum: { discountedFeePerformanceCents: true, giftCardServiceCents: true },
@@ -77,26 +65,46 @@ export class BoardQueries {
         select: { businessDate: true },
         distinct: ["businessDate"],
       }),
-      canReadStore ? this.prisma.giftCardSale.groupBy({
-        where: { storeId, businessDate: dateRange, deletedAt: null },
-        by: ["businessDate"],
-        _sum: { amountCents: true },
-      }) : Promise.resolve([]),
+      canReadStore
+        ? this.prisma.giftCardSale.groupBy({
+            where: { storeId, businessDate: dateRange, deletedAt: null },
+            by: ["businessDate"],
+            _sum: { amountCents: true },
+          })
+        : Promise.resolve([]),
     ]);
-    const closed = new Set(
-      closedDates.map((item) => item.businessDate.toISOString().slice(0, 10)),
+    const closed = new Set(closedDates.map((item) => item.businessDate.toISOString().slice(0, 10)));
+    const revenueByDate = new Map(
+      workDates.map((item) => [
+        item.businessDate.toISOString().slice(0, 10),
+        item._sum.discountedFeePerformanceCents ?? 0n,
+      ]),
     );
-    const revenueByDate = new Map(workDates.map((item) => [
-      item.businessDate.toISOString().slice(0, 10),
-      item._sum.discountedFeePerformanceCents ?? 0n,
-    ]));
-    const salesByDate = new Map(giftCardDates.map((item) => [item.businessDate.toISOString().slice(0, 10), item._sum.amountCents ?? 0n]));
-    const giftCardServiceByDate = new Map(workDates.map((item) => [item.businessDate.toISOString().slice(0, 10), item._sum.giftCardServiceCents ?? 0n]));
+    const salesByDate = new Map(
+      giftCardDates.map((item) => [
+        item.businessDate.toISOString().slice(0, 10),
+        item._sum.amountCents ?? 0n,
+      ]),
+    );
+    const giftCardServiceByDate = new Map(
+      workDates.map((item) => [
+        item.businessDate.toISOString().slice(0, 10),
+        item._sum.giftCardServiceCents ?? 0n,
+      ]),
+    );
     return {
       closedDates: [...closed]
         .filter((date) => canReadStore || revenueByDate.has(date))
         .sort()
-        .map((date) => ({ date, discountedFeePerformanceCents: revenueByDate.get(date) ?? 0n, revenueCents: calculateRevenue({ discountedFeePerformanceCents: revenueByDate.get(date) ?? 0n, giftCardSalesAmountCents: salesByDate.get(date) ?? 0n, giftCardServiceCents: giftCardServiceByDate.get(date) ?? 0n }) })),
+        .map((date) => ({
+          date,
+          discountedFeePerformanceCents: revenueByDate.get(date) ?? 0n,
+          revenueCents: calculateRevenue({
+            discountedFeePerformanceCents: revenueByDate.get(date) ?? 0n,
+            giftCardSalesAmountCents: salesByDate.get(date) ?? 0n,
+            giftCardServiceCents: giftCardServiceByDate.get(date) ?? 0n,
+          }),
+        })),
       dates: workDates
         .map((item) => item.businessDate.toISOString().slice(0, 10))
         .filter((date) => !closed.has(date))
@@ -104,14 +112,22 @@ export class BoardQueries {
     };
   }
 
-  async getCashBalanceWorkRecords(actor: User, storeId: string, businessDate: string, membershipId: string) {
+  async getCashBalanceWorkRecords(
+    actor: User,
+    storeId: string,
+    businessDate: string,
+    membershipId: string,
+  ) {
     await this.access.requireCapability(actor.id, storeId, "FINANCE_READ_STORE");
     const day = dateAtUtc(businessDate);
     const [records, settlement, store] = await Promise.all([
       this.prisma.workRecord.findMany({
         where: {
-          storeId, businessDate: day, employeeMembershipId: membershipId,
-          status: { in: ["PENDING_PAYMENT", "CONFIRMED"] }, deletedAt: null,
+          storeId,
+          businessDate: day,
+          employeeMembershipId: membershipId,
+          status: { in: ["PENDING_PAYMENT", "CONFIRMED"] },
+          deletedAt: null,
         },
         orderBy: [{ startAt: "asc" }, { id: "asc" }],
         select: {
@@ -135,17 +151,20 @@ export class BoardQueries {
         where: { storeId, businessDate: day, membershipId, status: "SETTLED", deletedAt: null },
         select: { dailySettlementEnabled: true },
       }),
-      this.prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { payrollPayoutRules: true } }),
+      this.prisma.store.findUniqueOrThrow({
+        where: { id: storeId },
+        select: { payrollPayoutRules: true },
+      }),
     ]);
-    const rules = payrollPayoutRulesOn(payrollPayoutHistory(store.payrollPayoutRules), businessDate);
+    const rules = payrollPayoutRulesOn(
+      payrollPayoutHistory(store.payrollPayoutRules),
+      businessDate,
+    );
     return cashBalanceRecordRows(records, settlement?.dailySettlementEnabled, rules);
   }
 
   async getBoard(actor: User, storeId: string, businessDate: string) {
-    const actorMembership = await this.access.requireActiveMembership(
-      actor.id,
-      storeId,
-    );
+    const actorMembership = await this.access.requireActiveMembership(actor.id, storeId);
     const store = await findBoardStore(this.prisma, storeId);
     const currentDate = businessDateFor({
       startAt: deviceNow(),
@@ -153,9 +172,7 @@ export class BoardQueries {
     });
     const mayReadStoreFinance = hasStoreCapability(actorMembership.role, "FINANCE_READ_STORE");
     const personalHistoryMembershipId =
-      businessDate !== currentDate && !mayReadStoreFinance
-        ? actorMembership.id
-        : null;
+      businessDate !== currentDate && !mayReadStoreFinance ? actorMembership.id : null;
 
     const board = await this.prisma.dailyBoard.findUnique({
       where: { storeId_businessDate: { storeId, businessDate: dateAtUtc(businessDate) } },
@@ -204,9 +221,7 @@ export class BoardQueries {
         where: {
           storeId,
           businessDate: dateAtUtc(businessDate),
-          ...(personalHistoryMembershipId
-            ? { membershipId: personalHistoryMembershipId }
-            : {}),
+          ...(personalHistoryMembershipId ? { membershipId: personalHistoryMembershipId } : {}),
         },
         orderBy: { clockInAt: "asc" },
       }),
@@ -233,17 +248,25 @@ export class BoardQueries {
         },
         orderBy: { cycleNo: "desc" },
       }),
-      board?.rows.length ? this.prisma.dailyCashSettlement.findMany({
-        where: {
-          storeId, businessDate: dateAtUtc(businessDate), status: "SETTLED", deletedAt: null,
-          membershipId: { in: board.rows.map(row => row.membershipId) },
-        },
-        select: { membershipId: true, dailySettlementEnabled: true },
-      }) : [],
+      board?.rows.length
+        ? this.prisma.dailyCashSettlement.findMany({
+            where: {
+              storeId,
+              businessDate: dateAtUtc(businessDate),
+              status: "SETTLED",
+              deletedAt: null,
+              membershipId: { in: board.rows.map((row) => row.membershipId) },
+            },
+            select: { membershipId: true, dailySettlementEnabled: true },
+          })
+        : [],
     ]);
 
     const serviceRecords = records.filter((record) => record.status !== "PLACEHOLDER");
-    const giftCardServiceCents = serviceRecords.reduce((total, record) => total + (record.giftCardServiceCents ?? 0n), 0n);
+    const giftCardServiceCents = serviceRecords.reduce(
+      (total, record) => total + (record.giftCardServiceCents ?? 0n),
+      0n,
+    );
     let recentClosedRevenue = null;
     if (closing && mayReadStoreFinance) {
       const start = dateAtUtc(businessDate);
@@ -256,11 +279,19 @@ export class BoardQueries {
         .filter((day) => day.date !== businessDate)
         .map((day) => day.revenueCents);
       // Include the selected closed day exactly once using the board’s current records.
-      revenues.push(calculateRevenue({
-        discountedFeePerformanceCents: serviceRecords.reduce((total, record) => total + record.discountedFeePerformanceCents, 0n),
-        giftCardServiceCents,
-        giftCardSalesAmountCents: giftCardSales.reduce((total, sale) => total + sale.amountCents, 0n),
-      }));
+      revenues.push(
+        calculateRevenue({
+          discountedFeePerformanceCents: serviceRecords.reduce(
+            (total, record) => total + record.discountedFeePerformanceCents,
+            0n,
+          ),
+          giftCardServiceCents,
+          giftCardSalesAmountCents: giftCardSales.reduce(
+            (total, sale) => total + sale.amountCents,
+            0n,
+          ),
+        }),
+      );
       const averageCents = calculateAverageRevenue(revenues);
       if (averageCents !== null) {
         recentClosedRevenue = { dayCount: revenues.length, averageCents };
@@ -268,27 +299,55 @@ export class BoardQueries {
     }
 
     const boardRows = personalHistoryMembershipId
-      ? board?.rows ?? []
+      ? (board?.rows ?? [])
       : (board?.rows ?? []).filter(
-          (row) =>
-            !row.isHidden ||
-            hasStoreCapability(actorMembership.role, "MEMBERSHIP_MANAGE"),
+          (row) => !row.isHidden || hasStoreCapability(actorMembership.role, "MEMBERSHIP_MANAGE"),
         );
-    const settledMemberships = new Map(settledCash.map(row => [row.membershipId, row.dailySettlementEnabled]));
-    const payoutRules = payrollPayoutRulesOn(payrollPayoutHistory(store.payrollPayoutRules), businessDate);
-    const hasDailyCashRules = payoutRules && Object.values(payoutRules).some(rule => rule?.cashTiming === "DAILY" && rule.checkBps < 10000);
-    const confirmedMembers = new Set(records.filter(record => record.status === "CONFIRMED").map(record => record.employeeMembershipId));
-    const payoutIds = payoutRules ? boardRows.filter(row =>
-      row.membership.role === "EMPLOYEE" && confirmedMembers.has(row.membershipId) &&
-      (hasDailyCashRules || (settledMemberships.get(row.membershipId) ?? row.membership.dailySettlementEnabled))
-    ).map(row => row.membershipId) : [];
+    const settledMemberships = new Map(
+      settledCash.map((row) => [row.membershipId, row.dailySettlementEnabled]),
+    );
+    const payoutRules = payrollPayoutRulesOn(
+      payrollPayoutHistory(store.payrollPayoutRules),
+      businessDate,
+    );
+    const hasDailyCashRules =
+      payoutRules &&
+      Object.values(payoutRules).some(
+        (rule) => rule?.cashTiming === "DAILY" && rule.checkBps < 10000,
+      );
+    const confirmedMembers = new Set(
+      records
+        .filter((record) => record.status === "CONFIRMED")
+        .map((record) => record.employeeMembershipId),
+    );
+    const payoutIds = payoutRules
+      ? boardRows
+          .filter(
+            (row) =>
+              row.membership.role === "EMPLOYEE" &&
+              confirmedMembers.has(row.membershipId) &&
+              (hasDailyCashRules ||
+                (settledMemberships.get(row.membershipId) ??
+                  row.membership.dailySettlementEnabled)),
+          )
+          .map((row) => row.membershipId)
+      : [];
     const payouts = await dailyPayouts(this.prisma, storeId, payoutIds, businessDate);
-    const rows = boardRows.map(row => {
-      const employeeRecords = records.filter(record => record.employeeMembershipId === row.membershipId);
-      const employeeShifts = shifts.filter(shift => shift.membershipId === row.membershipId);
+    const rows = boardRows.map((row) => {
+      const employeeRecords = records.filter(
+        (record) => record.employeeMembershipId === row.membershipId,
+      );
+      const employeeShifts = shifts.filter((shift) => shift.membershipId === row.membershipId);
       const { dailySettlementEnabled, ...membership } = row.membership;
-      const cash = boardCashState(employeeRecords, membership.role, Boolean(closing), settledMemberships.has(row.membershipId),
-        dailySettlementEnabled, (payouts.get(row.membershipId)?.dailyCashCents ?? 0) > 0, payoutRules);
+      const cash = boardCashState(
+        employeeRecords,
+        membership.role,
+        Boolean(closing),
+        settledMemberships.has(row.membershipId),
+        dailySettlementEnabled,
+        (payouts.get(row.membershipId)?.dailyCashCents ?? 0) > 0,
+        payoutRules,
+      );
       return {
         ...row,
         membership,
@@ -298,13 +357,21 @@ export class BoardQueries {
         statistics: boardStatistics(employeeRecords),
       };
     });
-    const cashChangeCents = mayReadStoreFinance ? savedCashChange(closing?.totalsSnapshotJson) : null;
+    const cashChangeCents = mayReadStoreFinance
+      ? savedCashChange(closing?.totalsSnapshotJson)
+      : null;
     const [cashBalance, drawerHandoffPaid] = mayReadStoreFinance
-      ? await this.prisma.$transaction(transaction => Promise.all([
-        closing || businessDate === currentDate ? readBoardCashBalance(transaction, storeId, businessDate) : null,
-        drawerHandoffPaidCents(transaction, storeId, { equals: dateAtUtc(businessDate) }),
-      ]), { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead })
-      : [null, 0n] as const;
+      ? await this.prisma.$transaction(
+          (transaction) =>
+            Promise.all([
+              closing || businessDate === currentDate
+                ? readBoardCashBalance(transaction, storeId, businessDate)
+                : null,
+              drawerHandoffPaidCents(transaction, storeId, { equals: dateAtUtc(businessDate) }),
+            ]),
+          { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+        )
+      : ([null, 0n] as const);
     return {
       id: board?.id ?? null,
       storeId,
@@ -319,7 +386,8 @@ export class BoardQueries {
           sensitivity: "base",
         }),
       ),
-      nextGiftCardSerialNumber: store.nextGiftCardSerialNumber <= 9999 ? String(store.nextGiftCardSerialNumber) : "",
+      nextGiftCardSerialNumber:
+        store.nextGiftCardSerialNumber <= 9999 ? String(store.nextGiftCardSerialNumber) : "",
       statistics: {
         ...boardIncome(records, giftCardSales, drawerHandoffPaid),
         cashChangeCents,
@@ -327,12 +395,10 @@ export class BoardQueries {
         recentClosedRevenue,
       },
       ranking: {
-        enabled: personalHistoryMembershipId
-          ? false
-          : activeDispatchRule(store) !== null,
-        rankedAt: personalHistoryMembershipId ? null : board?.rankedAt ?? null,
+        enabled: personalHistoryMembershipId ? false : activeDispatchRule(store) !== null,
+        rankedAt: personalHistoryMembershipId ? null : (board?.rankedAt ?? null),
         explanation: hasStoreCapability(actorMembership.role, "MEMBERSHIP_MANAGE")
-          ? rankingExplanationSchema.safeParse(board?.rankingExplanation).data ?? null
+          ? (rankingExplanationSchema.safeParse(board?.rankingExplanation).data ?? null)
           : null,
       },
     };

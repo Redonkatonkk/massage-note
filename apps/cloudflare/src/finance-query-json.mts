@@ -8,19 +8,26 @@ const pairsPerChunk = 16;
 
 export function jsonObjectSql(fields: readonly JsonField[]) {
   // A chunk that is not last may only end in a scalar value: its closing brace is trimmed with rtrim().
-  const ordered = [...fields.filter(field => !field[2]), ...fields.filter(field => field[2])];
+  const ordered = [...fields.filter((field) => !field[2]), ...fields.filter((field) => field[2])];
   const chunks: string[] = [];
   for (let index = 0; index < ordered.length; index += pairsPerChunk) {
-    chunks.push(`json_object(${ordered.slice(index, index + pairsPerChunk).map(([key, sql]) => `'${key}', ${sql}`).join(", ")})`);
+    chunks.push(
+      `json_object(${ordered
+        .slice(index, index + pairsPerChunk)
+        .map(([key, sql]) => `'${key}', ${sql}`)
+        .join(", ")})`,
+    );
   }
   if (chunks.length === 1) return chunks[0]!;
-  if (ordered.slice(0, (chunks.length - 1) * pairsPerChunk).some(field => field[2])) {
+  if (ordered.slice(0, (chunks.length - 1) * pairsPerChunk).some((field) => field[2])) {
     throw new Error("Nested JSON fields must fit in the last object chunk");
   }
-  return chunks.map((chunk, index) => {
-    const body = index === chunks.length - 1 ? chunk : `rtrim(${chunk}, '}')`;
-    return index === 0 ? body : `',' || substr(${body}, 2)`;
-  }).join(" || ");
+  return chunks
+    .map((chunk, index) => {
+      const body = index === chunks.length - 1 ? chunk : `rtrim(${chunk}, '}')`;
+      return index === 0 ? body : `',' || substr(${body}, 2)`;
+    })
+    .join(" || ");
 }
 
 /** Embeds a JSON text expression as nested JSON instead of a string. */
@@ -46,10 +53,21 @@ interface ColumnKinds {
 }
 
 /** Every column of a table as a Prisma field, with booleans and `@db.Date` columns converted. */
-export function tableFields(alias: string, columns: readonly string[], kinds: ColumnKinds = {}): JsonField[] {
-  return columns.map(column => {
+export function tableFields(
+  alias: string,
+  columns: readonly string[],
+  kinds: ColumnKinds = {},
+): JsonField[] {
+  return columns.map((column) => {
     const sql = `${alias}.${column}`;
-    return [camelKey(column), kinds.booleans?.includes(column) ? booleanJson(sql) : kinds.dates?.includes(column) ? prismaDateJson(sql) : sql] as const;
+    return [
+      camelKey(column),
+      kinds.booleans?.includes(column)
+        ? booleanJson(sql)
+        : kinds.dates?.includes(column)
+          ? prismaDateJson(sql)
+          : sql,
+    ] as const;
   });
 }
 
@@ -57,5 +75,7 @@ const maximumSafeInteger = "9007199254740991";
 
 /** True when any listed integer would make the NAS JSON serializer reject the response. */
 export function unsafeIntegerSql(alias: string, columns: readonly string[]) {
-  return columns.map(column => `abs(COALESCE(${alias}.${column}, 0)) > ${maximumSafeInteger}`).join(" OR ");
+  return columns
+    .map((column) => `abs(COALESCE(${alias}.${column}, 0)) > ${maximumSafeInteger}`)
+    .join(" OR ");
 }

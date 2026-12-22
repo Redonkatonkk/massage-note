@@ -31,18 +31,12 @@ export class GiftCardsController {
   constructor(private readonly giftCards: GiftCardsService) {}
 
   @Get()
-  list(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param("storeId") storeId: string,
-  ) {
+  list(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string) {
     return this.giftCards.list(user, parseRequest(uuidSchema, storeId));
   }
 
   @Get("deleted")
-  listDeleted(
-    @CurrentUser() user: AuthenticatedUser,
-    @Param("storeId") storeId: string,
-  ) {
+  listDeleted(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string) {
     return this.giftCards.listDeleted(user, parseRequest(uuidSchema, storeId));
   }
 

@@ -20,13 +20,21 @@ export default {
     }
     if (path === "/result") {
       const [closings, deliveries, receipts, audit] = await env.DB.batch([
-        env.DB.prepare(`SELECT s.store_code, b.business_date, b.cycle_no, b.status, b.is_forced FROM business_day_closings b
+        env.DB
+          .prepare(`SELECT s.store_code, b.business_date, b.cycle_no, b.status, b.is_forced FROM business_day_closings b
           JOIN stores s ON s.id = b.store_id ORDER BY s.store_code`),
-        env.DB.prepare(`SELECT kind, status, business_date, snapshot_json FROM employee_closing_deliveries ORDER BY id`),
+        env.DB.prepare(
+          `SELECT kind, status, business_date, snapshot_json FROM employee_closing_deliveries ORDER BY id`,
+        ),
         env.DB.prepare("SELECT key, route, status FROM idempotency_requests ORDER BY id"),
         env.DB.prepare("SELECT source, action FROM audit_logs ORDER BY action"),
       ]);
-      return Response.json({ closings: closings!.results, deliveries: deliveries!.results, receipts: receipts!.results, audit: audit!.results });
+      return Response.json({
+        closings: closings!.results,
+        deliveries: deliveries!.results,
+        receipts: receipts!.results,
+        audit: audit!.results,
+      });
     }
     return new Response(null, { status: 404 });
   },

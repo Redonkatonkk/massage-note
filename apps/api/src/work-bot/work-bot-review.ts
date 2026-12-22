@@ -42,7 +42,12 @@ export function workBotFingerprint(value: unknown): string {
 }
 
 export function workBotConfirmation(raw: string) {
-  const text = raw.normalize("NFKC").replace(/^[@＠][^\s]+\s+/u, "").trim();
+  const text = raw
+    .normalize("NFKC")
+    .replace(/^[@＠][^\s]+\s+/u, "")
+    .trim();
   const match = /^(确认|取消|confirm|cancel)\s+([0-9a-f]{8})[。！!]?$/iu.exec(text);
-  return match ? { confirm: /^(确认|confirm)$/iu.test(match[1]!), code: match[2]!.toUpperCase() } : null;
+  return match
+    ? { confirm: /^(确认|confirm)$/iu.test(match[1]!), code: match[2]!.toUpperCase() }
+    : null;
 }

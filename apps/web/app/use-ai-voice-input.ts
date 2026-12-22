@@ -46,7 +46,7 @@ function releaseMicrophone(recording: Recording) {
     recording.node.port.close();
     recording.node.disconnect();
   }
-  recording.stream?.getTracks().forEach(track => track.stop());
+  recording.stream?.getTracks().forEach((track) => track.stop());
   if (recording.context && recording.context.state !== "closed") {
     void recording.context.close().catch(() => undefined);
   }
@@ -61,14 +61,20 @@ async function transcribeSegment(recording: Recording, audio: Blob) {
   recording.abort.signal.addEventListener("abort", cancel, { once: true });
   const deadline = setTimeout(cancel, 14_000);
   try {
-    const response = await fetch(`${apiBase}/stores/${recording.storeId}/ai/work/transcribe-segment`, {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "audio/wav", "Accept-Language": recording.locale },
-      body: audio,
-      signal: abort.signal,
-    });
-    const payload = await response.json().catch(() => null) as { text?: string; code?: string } | null;
+    const response = await fetch(
+      `${apiBase}/stores/${recording.storeId}/ai/work/transcribe-segment`,
+      {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "audio/wav", "Accept-Language": recording.locale },
+        body: audio,
+        signal: abort.signal,
+      },
+    );
+    const payload = (await response.json().catch(() => null)) as {
+      text?: string;
+      code?: string;
+    } | null;
     if (payload?.code === "STT_EMPTY") return "";
     if (!response.ok) throw new ApiError(response.status, payload);
     return payload?.text?.trim() ?? "";
@@ -78,7 +84,13 @@ async function transcribeSegment(recording: Recording, audio: Blob) {
   }
 }
 
-export function useAiVoiceInput({ storeId, conversationId, locale, onText, onError }: {
+export function useAiVoiceInput({
+  storeId,
+  conversationId,
+  locale,
+  onText,
+  onError,
+}: {
   storeId: string;
   conversationId: string;
   locale: AppLocale;
@@ -91,8 +103,11 @@ export function useAiVoiceInput({ storeId, conversationId, locale, onText, onErr
   current.current = { storeId, conversationId, onText, onError };
 
   function isCurrent(recording: Recording) {
-    return session.current === recording && current.current.storeId === recording.storeId &&
-      current.current.conversationId === recording.conversationId;
+    return (
+      session.current === recording &&
+      current.current.storeId === recording.storeId &&
+      current.current.conversationId === recording.conversationId
+    );
   }
 
   function dispose() {
@@ -119,7 +134,9 @@ export function useAiVoiceInput({ storeId, conversationId, locale, onText, onErr
     // Keep results in speech order even when later segments finish first.
     while (recording.uploads[0]?.status === "done") {
       const result = recording.uploads.shift()!;
-      const text = result.continues ? result.text?.replace(/[.,!?;:，。！？；：、]+$/u, "") : result.text;
+      const text = result.continues
+        ? result.text?.replace(/[.,!?;:，。！？；：、]+$/u, "")
+        : result.text;
       if (text) {
         recording.hasText = true;
         current.current.onText(text);
@@ -141,12 +158,18 @@ export function useAiVoiceInput({ storeId, conversationId, locale, onText, onErr
       try {
         upload.text = await transcribeSegment(recording, upload.audio);
       } catch (error) {
-        const retryable = error instanceof TypeError || (error instanceof ApiError && [502, 504].includes(error.status));
+        const retryable =
+          error instanceof TypeError ||
+          (error instanceof ApiError && [502, 504].includes(error.status));
         if (!retryable || !isCurrent(recording)) throw error;
         upload.text = await transcribeSegment(recording, upload.audio);
       }
     } catch (error) {
-      if (isCurrent(recording) && error instanceof ApiError && ["STT_NOT_CONFIGURED", "RATE_LIMITED", "SESSION_REQUIRED"].includes(error.code)) {
+      if (
+        isCurrent(recording) &&
+        error instanceof ApiError &&
+        ["STT_NOT_CONFIGURED", "RATE_LIMITED", "SESSION_REQUIRED"].includes(error.code)
+      ) {
         current.current.onError(errorMessage(error));
         cancelRecording();
         return;
@@ -163,7 +186,7 @@ export function useAiVoiceInput({ storeId, conversationId, locale, onText, onErr
   function pump(recording: Recording) {
     if (!isCurrent(recording)) return;
     while (recording.inFlight < maxConcurrentSegments) {
-      const upload = recording.uploads.find(item => item.status === "waiting");
+      const upload = recording.uploads.find((item) => item.status === "waiting");
       if (!upload) break;
       upload.status = "sending";
       recording.inFlight++;
@@ -192,13 +215,27 @@ export function useAiVoiceInput({ storeId, conversationId, locale, onText, onErr
   async function startRecording() {
     if (isPortfolioDemo || !storeId || session.current) return;
     current.current.onError("");
-    if (!navigator.mediaDevices?.getUserMedia || typeof AudioContext === "undefined" || typeof AudioWorkletNode === "undefined") {
-      current.current.onError(errorMessage(new Error("当前浏览器不支持录音，请使用文字输入或手机键盘听写")));
+    if (
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof AudioContext === "undefined" ||
+      typeof AudioWorkletNode === "undefined"
+    ) {
+      current.current.onError(
+        errorMessage(new Error("当前浏览器不支持录音，请使用文字输入或手机键盘听写")),
+      );
       return;
     }
     const recording: Recording = {
-      storeId, conversationId, locale, abort: new AbortController(), uploads: [], inFlight: 0,
-      captureEnded: false, stopping: false, hasText: false, hasError: false,
+      storeId,
+      conversationId,
+      locale,
+      abort: new AbortController(),
+      uploads: [],
+      inFlight: 0,
+      captureEnded: false,
+      stopping: false,
+      hasText: false,
+      hasError: false,
     };
     session.current = recording;
     setStatus("starting");
@@ -209,7 +246,12 @@ export function useAiVoiceInput({ storeId, conversationId, locale, onText, onErr
       const resume = context.resume();
       void resume.catch(() => undefined);
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
       });
       recording.stream = stream;
       if (!isCurrent(recording)) {
@@ -225,7 +267,9 @@ export function useAiVoiceInput({ storeId, conversationId, locale, onText, onErr
       });
       recording.segments = segments;
       const node = new AudioWorkletNode(context, "store-voice-capture", {
-        channelCount: 1, channelCountMode: "explicit", outputChannelCount: [1],
+        channelCount: 1,
+        channelCountMode: "explicit",
+        outputChannelCount: [1],
       });
       recording.node = node;
       node.port.onmessage = ({ data }: MessageEvent<Float32Array | "flushed">) => {
@@ -242,14 +286,19 @@ export function useAiVoiceInput({ storeId, conversationId, locale, onText, onErr
       };
       const source = context.createMediaStreamSource(stream);
       source.connect(node).connect(context.destination);
-      for (const track of stream.getAudioTracks()) track.addEventListener("ended", () => stopCapture(recording), { once: true });
+      for (const track of stream.getAudioTracks())
+        track.addEventListener("ended", () => stopCapture(recording), { once: true });
       recording.timer = setTimeout(() => stopCapture(recording), recordingLimitMs);
       setStatus("recording");
     } catch (error) {
       if (!isCurrent(recording)) return;
-      current.current.onError(errorMessage(error instanceof DOMException && error.name === "NotAllowedError"
-        ? new Error("没有获得麦克风权限，请在浏览器设置中允许后重试")
-        : new Error("无法启动录音，请使用文字输入或手机键盘听写")));
+      current.current.onError(
+        errorMessage(
+          error instanceof DOMException && error.name === "NotAllowedError"
+            ? new Error("没有获得麦克风权限，请在浏览器设置中允许后重试")
+            : new Error("无法启动录音，请使用文字输入或手机键盘听写"),
+        ),
+      );
       cancelRecording();
     }
   }

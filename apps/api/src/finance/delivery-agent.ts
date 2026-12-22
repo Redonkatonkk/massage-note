@@ -1,6 +1,10 @@
 import { UnauthorizedException } from "@nestjs/common";
 import type { Prisma } from "@massage-note/database";
-import { deliveryAgentToken, hashDeliveryAgentToken, matchesDeliveryAgentHash } from "./delivery-agent-token.js";
+import {
+  deliveryAgentToken,
+  hashDeliveryAgentToken,
+  matchesDeliveryAgentHash,
+} from "./delivery-agent-token.js";
 export { hashDeliveryAgentToken } from "./delivery-agent-token.js";
 
 /** Shared authentication for daily-closing and range-settlement deliveries. */

@@ -9,7 +9,14 @@ type CashClosingConfirmProps = ComponentProps<"button"> & {
   onConfirm: () => void;
 };
 
-export function CashClosingConfirm({ open, onDismiss, onConfirm, onClick, children, ...buttonProps }: CashClosingConfirmProps) {
+export function CashClosingConfirm({
+  open,
+  onDismiss,
+  onConfirm,
+  onClick,
+  children,
+  ...buttonProps
+}: CashClosingConfirmProps) {
   const { t } = useLanguage();
   const id = useId();
   const anchor = useRef<HTMLDivElement>(null);
@@ -49,15 +56,53 @@ export function CashClosingConfirm({ open, onDismiss, onConfirm, onClick, childr
     };
   }, [open, onDismiss]);
 
-  return <div className="cash-closing-confirm" ref={anchor}>
-    <button {...buttonProps} ref={trigger} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
-      onClick={event => open ? onDismiss() : onClick?.(event)}>{children}</button>
-    {open && <div className="cash-closing-confirm__panel" ref={panel} id={id} role="alertdialog" aria-labelledby={`${id}-message`}>
-      <p id={`${id}-message`}>{t("还有员工没有结现金，是否强制日结？")}</p>
-      <div>
-        <button className="secondary-action" type="button" ref={cancel} onClick={() => { trigger.current?.focus(); onDismiss(); }}>{t("取消")}</button>
-        <button className="danger-button" type="button" disabled={buttonProps.disabled} onClick={() => { trigger.current?.focus(); onConfirm(); }}>{t("强制日结")}</button>
-      </div>
-    </div>}
-  </div>;
+  return (
+    <div className="cash-closing-confirm" ref={anchor}>
+      <button
+        {...buttonProps}
+        ref={trigger}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={(event) => (open ? onDismiss() : onClick?.(event))}
+      >
+        {children}
+      </button>
+      {open && (
+        <div
+          className="cash-closing-confirm__panel"
+          ref={panel}
+          id={id}
+          role="alertdialog"
+          aria-labelledby={`${id}-message`}
+        >
+          <p id={`${id}-message`}>{t("还有员工没有结现金，是否强制日结？")}</p>
+          <div>
+            <button
+              className="secondary-action"
+              type="button"
+              ref={cancel}
+              onClick={() => {
+                trigger.current?.focus();
+                onDismiss();
+              }}
+            >
+              {t("取消")}
+            </button>
+            <button
+              className="danger-button"
+              type="button"
+              disabled={buttonProps.disabled}
+              onClick={() => {
+                trigger.current?.focus();
+                onConfirm();
+              }}
+            >
+              {t("强制日结")}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }

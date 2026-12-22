@@ -15,7 +15,10 @@ export class DispatchSmsScheduler implements OnModuleInit, OnModuleDestroy {
   private running = false;
   private preparing = false;
 
-  constructor(private readonly prisma: PrismaService, private readonly boards: BoardsService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly boards: BoardsService,
+  ) {}
 
   onModuleInit() {
     this.timer = setInterval(() => void this.tick(), 15_000);
@@ -38,7 +41,10 @@ export class DispatchSmsScheduler implements OnModuleInit, OnModuleDestroy {
     try {
       const stores = await this.prisma.store.findMany({
         where: {
-          status: "ACTIVE", deletedAt: null, automaticDispatchEnabled: true, weeklyDispatchEffectiveFrom: { not: null },
+          status: "ACTIVE",
+          deletedAt: null,
+          automaticDispatchEnabled: true,
+          weeklyDispatchEffectiveFrom: { not: null },
           ownerMembership: { status: "ACTIVE", deletedAt: null, user: { status: "ACTIVE" } },
         },
         select: { id: true, timezone: true, automaticDispatchEnabled: true, dispatchRuleId: true },
@@ -48,19 +54,30 @@ export class DispatchSmsScheduler implements OnModuleInit, OnModuleDestroy {
         try {
           // In date order: each day's ranking reads the board before it.
           for (const date of upcomingDispatchDates(time ?? new Date(), settings.timezone)) {
-            await this.prisma.$transaction(async tx => {
+            await this.prisma.$transaction(async (tx) => {
               await lockBusinessDay(tx, storeId, date);
               await tx.$queryRaw`SELECT id FROM stores WHERE id = ${storeId}::uuid FOR SHARE`;
               const store = await tx.store.findUnique({
-                where: { id: storeId, status: "ACTIVE", deletedAt: null, automaticDispatchEnabled: true },
+                where: {
+                  id: storeId,
+                  status: "ACTIVE",
+                  deletedAt: null,
+                  automaticDispatchEnabled: true,
+                },
                 include: { ownerMembership: { select: { userId: true } } },
               });
               const ownerId = store?.ownerMembership?.userId;
               if (!store || !ownerId || !activeDispatchRule(store)) return;
               const today = dispatchSmsClock(time ?? new Date(), store.timezone).date;
               if (date <= today) return;
-              await this.boards.prepareWeeklyDispatch(tx, store, date, today, { userId: ownerId, membershipId: null },
-                `dispatch-upcoming:${storeId}:${date}`);
+              await this.boards.prepareWeeklyDispatch(
+                tx,
+                store,
+                date,
+                today,
+                { userId: ownerId, membershipId: null },
+                `dispatch-upcoming:${storeId}:${date}`,
+              );
             });
           }
         } catch {
@@ -69,7 +86,9 @@ export class DispatchSmsScheduler implements OnModuleInit, OnModuleDestroy {
       }
     } catch {
       this.logger.error("Unable to scan stores for upcoming dispatch days");
-    } finally { this.preparing = false; }
+    } finally {
+      this.preparing = false;
+    }
   }
 
   async tick(time?: Date) {
@@ -77,8 +96,23 @@ export class DispatchSmsScheduler implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     try {
       const stores = await this.prisma.dispatchSmsSettings.findMany({
-        where: { enabled: true, store: { status: "ACTIVE", deletedAt: null, automaticDispatchEnabled: true } },
-        select: { storeId: true, startOnDate: true, sendTimeLocal: true, store: { select: { id: true, timezone: true, automaticDispatchEnabled: true, dispatchRuleId: true } } },
+        where: {
+          enabled: true,
+          store: { status: "ACTIVE", deletedAt: null, automaticDispatchEnabled: true },
+        },
+        select: {
+          storeId: true,
+          startOnDate: true,
+          sendTimeLocal: true,
+          store: {
+            select: {
+              id: true,
+              timezone: true,
+              automaticDispatchEnabled: true,
+              dispatchRuleId: true,
+            },
+          },
+        },
       });
       for (const settings of stores) {
         if (!activeDispatchRule(settings.store)) continue;
@@ -88,41 +122,89 @@ export class DispatchSmsScheduler implements OnModuleInit, OnModuleDestroy {
           const targetDate = dateAtUtc(clock.targetDate);
           await this.prisma.dispatchSmsDelivery.updateMany({
             where: {
-              storeId: settings.storeId, store: { timezone: settings.store.timezone },
-              targetDate: { lt: targetDate }, dispatchStartedAt: null, status: { in: ["QUEUED", "CLAIMED"] },
+              storeId: settings.storeId,
+              store: { timezone: settings.store.timezone },
+              targetDate: { lt: targetDate },
+              dispatchStartedAt: null,
+              status: { in: ["QUEUED", "CLAIMED"] },
             },
-            data: { status: "CANCELLED", leaseToken: null, leaseExpiresAt: null, lastErrorCode: "EXPIRED" },
+            data: {
+              status: "CANCELLED",
+              leaseToken: null,
+              leaseExpiresAt: null,
+              lastErrorCode: "EXPIRED",
+            },
           });
-          if (!settings.startOnDate || dateAtUtc(clock.date) < settings.startOnDate || clock.time < settings.sendTimeLocal) continue;
+          if (
+            !settings.startOnDate ||
+            dateAtUtc(clock.date) < settings.startOnDate ||
+            clock.time < settings.sendTimeLocal
+          )
+            continue;
 
           const where = { storeId_targetDate: { storeId: settings.storeId, targetDate } };
-          if (await this.prisma.dispatchSmsDelivery.findUnique({ where, select: { id: true } })) continue;
-          await this.prisma.$transaction(async tx => {
+          if (await this.prisma.dispatchSmsDelivery.findUnique({ where, select: { id: true } }))
+            continue;
+          await this.prisma.$transaction(async (tx) => {
             await lockBusinessDay(tx, settings.storeId, clock.targetDate);
             await tx.$queryRaw`SELECT id FROM stores WHERE id = ${settings.storeId}::uuid FOR UPDATE`;
             if (await tx.dispatchSmsDelivery.findUnique({ where, select: { id: true } })) return;
             const store = await tx.store.findUnique({
-              where: { id: settings.storeId, status: "ACTIVE", deletedAt: null, automaticDispatchEnabled: true },
+              where: {
+                id: settings.storeId,
+                status: "ACTIVE",
+                deletedAt: null,
+                automaticDispatchEnabled: true,
+              },
               include: {
                 dispatchSmsSettings: true,
-                ownerMembership: { select: { status: true, deletedAt: true, user: { select: { id: true, status: true } } } },
+                ownerMembership: {
+                  select: {
+                    status: true,
+                    deletedAt: true,
+                    user: { select: { id: true, status: true } },
+                  },
+                },
               },
             });
             const current = store?.dispatchSmsSettings;
-            if (!store || !activeDispatchRule(store) || !current?.enabled || !current.phoneE164 || !current.startOnDate) return;
+            if (
+              !store ||
+              !activeDispatchRule(store) ||
+              !current?.enabled ||
+              !current.phoneE164 ||
+              !current.startOnDate
+            )
+              return;
             const latestClock = dispatchSmsClock(time ?? new Date(), store.timezone);
-            if (latestClock.targetDate !== clock.targetDate || dateAtUtc(latestClock.date) < current.startOnDate || latestClock.time < current.sendTimeLocal) return;
+            if (
+              latestClock.targetDate !== clock.targetDate ||
+              dateAtUtc(latestClock.date) < current.startOnDate ||
+              latestClock.time < current.sendTimeLocal
+            )
+              return;
 
             const owner = store.ownerMembership;
-            const readyOwner = owner?.status === "ACTIVE" && !owner.deletedAt && owner.user?.status === "ACTIVE" ? owner.user : null;
-            const prepared = readyOwner ? await this.boards.prepareWeeklyDispatch(
-              tx, store, clock.targetDate, clock.date, { userId: readyOwner.id, membershipId: null },
-              `dispatch-sms:${store.id}:${clock.targetDate}`,
-            ) : null;
+            const readyOwner =
+              owner?.status === "ACTIVE" && !owner.deletedAt && owner.user?.status === "ACTIVE"
+                ? owner.user
+                : null;
+            const prepared = readyOwner
+              ? await this.boards.prepareWeeklyDispatch(
+                  tx,
+                  store,
+                  clock.targetDate,
+                  clock.date,
+                  { userId: readyOwner.id, membershipId: null },
+                  `dispatch-sms:${store.id}:${clock.targetDate}`,
+                )
+              : null;
             const board = await tx.dailyBoard.findUnique({
               where: { storeId_businessDate: { storeId: store.id, businessDate: targetDate } },
               select: {
-                id: true, rankedAt: true, rankingPending: true,
+                id: true,
+                rankedAt: true,
+                rankingPending: true,
                 rows: {
                   where: { isHidden: false },
                   orderBy: [{ position: "asc" }, { createdAt: "asc" }, { id: "asc" }],
@@ -130,14 +212,27 @@ export class DispatchSmsScheduler implements OnModuleInit, OnModuleDestroy {
                 },
               },
             });
-            const ready = prepared?.rankingReady ?? (board && !board.rankingPending &&
-              (board.rankedAt !== null || await this.boards.hasManualDispatchOrder(tx, store.id, board.id)));
-            const body = ready && board ? dispatchSmsText(clock.targetDate, board.rows.map(row => row.membership.displayName)) : null;
+            const ready =
+              prepared?.rankingReady ??
+              (board &&
+                !board.rankingPending &&
+                (board.rankedAt !== null ||
+                  (await this.boards.hasManualDispatchOrder(tx, store.id, board.id))));
+            const body =
+              ready && board
+                ? dispatchSmsText(
+                    clock.targetDate,
+                    board.rows.map((row) => row.membership.displayName),
+                  )
+                : null;
             const tooLong = body !== null && Buffer.byteLength(body) > 4096;
             await tx.dispatchSmsDelivery.create({
               data: {
-                storeId: store.id, targetDate, recipientPhoneE164: current.phoneE164,
-                createdAt: now, nextAttemptAt: now,
+                storeId: store.id,
+                targetDate,
+                recipientPhoneE164: current.phoneE164,
+                createdAt: now,
+                nextAttemptAt: now,
                 body: tooLong ? null : body,
                 status: tooLong ? "FAILED" : body ? "QUEUED" : "CANCELLED",
                 lastErrorCode: tooLong ? "TEXT_TOO_LONG" : body ? null : "RANKING_NOT_READY",
@@ -145,11 +240,15 @@ export class DispatchSmsScheduler implements OnModuleInit, OnModuleDestroy {
             });
           });
         } catch {
-          this.logger.error(`Automatic dispatch SMS preparation failed for store ${settings.storeId}`);
+          this.logger.error(
+            `Automatic dispatch SMS preparation failed for store ${settings.storeId}`,
+          );
         }
       }
     } catch {
       this.logger.error("Unable to scan stores for automatic dispatch SMS");
-    } finally { this.running = false; }
+    } finally {
+      this.running = false;
+    }
   }
 }

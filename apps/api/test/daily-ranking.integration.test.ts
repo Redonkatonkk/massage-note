@@ -152,7 +152,13 @@ describe.skipIf(!enabled).sequential("每日开门排位", () => {
           create: [
             { storeId, membershipId: employeeIds[0], position: 1, addedBy: ownerId },
             { storeId, membershipId: employeeIds[1], position: 2, addedBy: ownerId },
-            { storeId, membershipId: employeeIds[2], position: 3, isHidden: true, addedBy: ownerId },
+            {
+              storeId,
+              membershipId: employeeIds[2],
+              position: 3,
+              isHidden: true,
+              addedBy: ownerId,
+            },
           ],
         },
       },
@@ -218,16 +224,42 @@ describe.skipIf(!enabled).sequential("每日开门排位", () => {
     const original = await currentBoard();
     const snapshot = rankingExplanationSchema.parse(original.rankingExplanation);
     expect(snapshot.entries.map((entry) => entry.displayName)).toEqual(["C", "B", "A", "D"]);
-    expect(snapshot.entries[1]).toMatchObject({ lastBusinessDate: yesterday, lastPosition: 2, generatedPosition: 2 });
+    expect(snapshot.entries[1]).toMatchObject({
+      lastBusinessDate: yesterday,
+      lastPosition: 2,
+      generatedPosition: 2,
+    });
     expect(snapshot.entries[0]).toMatchObject({ lastBusinessDate: olderDay, lastPosition: 2 });
     expect(snapshot.entries[3]).toMatchObject({ lastPosition: null, lastBusinessDate: null });
-    expect((await boards.getBoard(actor(ownerId), storeId, today)).ranking.explanation).toEqual(snapshot);
-    expect((await boards.getBoard(actor(employeeUserId), storeId, today)).ranking.explanation).toBeNull();
-    const rows = await prisma.dailyEmployeeRow.findMany({ where: { boardId: original.id }, orderBy: { position: "desc" } });
-    await boards.reorder(actor(ownerId), storeId, today, { version: original.version, rowIds: rows.map((row) => row.id) }, "explanation-reorder-0001", "explanation-reorder");
-    await prisma.storeMembership.update({ where: { id: employeeIds[1] }, data: { displayName: "B renamed", employmentType: "PART_TIME" } });
-    expect((await boards.getBoard(actor(ownerId), storeId, today)).ranking.explanation).toEqual(snapshot);
-    await prisma.storeMembership.update({ where: { id: employeeIds[1] }, data: { displayName: "B", employmentType: "FULL_TIME" } });
+    expect((await boards.getBoard(actor(ownerId), storeId, today)).ranking.explanation).toEqual(
+      snapshot,
+    );
+    expect(
+      (await boards.getBoard(actor(employeeUserId), storeId, today)).ranking.explanation,
+    ).toBeNull();
+    const rows = await prisma.dailyEmployeeRow.findMany({
+      where: { boardId: original.id },
+      orderBy: { position: "desc" },
+    });
+    await boards.reorder(
+      actor(ownerId),
+      storeId,
+      today,
+      { version: original.version, rowIds: rows.map((row) => row.id) },
+      "explanation-reorder-0001",
+      "explanation-reorder",
+    );
+    await prisma.storeMembership.update({
+      where: { id: employeeIds[1] },
+      data: { displayName: "B renamed", employmentType: "PART_TIME" },
+    });
+    expect((await boards.getBoard(actor(ownerId), storeId, today)).ranking.explanation).toEqual(
+      snapshot,
+    );
+    await prisma.storeMembership.update({
+      where: { id: employeeIds[1] },
+      data: { displayName: "B", employmentType: "FULL_TIME" },
+    });
   });
 
   it("does not couple ordinary or AI-compatible work records to ranking", async () => {
@@ -260,12 +292,20 @@ describe.skipIf(!enabled).sequential("每日开门排位", () => {
   it("replays the same idempotency key without ranking twice", async () => {
     const board = await currentBoard();
     const first = await ranking.rank(
-      actor(ownerId), storeId, today, { version: board.version },
-      "daily-ranking-replay-0001", "daily-ranking-replay-first",
+      actor(ownerId),
+      storeId,
+      today,
+      { version: board.version },
+      "daily-ranking-replay-0001",
+      "daily-ranking-replay-first",
     );
     const replay = await ranking.rank(
-      actor(ownerId), storeId, today, { version: board.version },
-      "daily-ranking-replay-0001", "daily-ranking-replay-second",
+      actor(ownerId),
+      storeId,
+      today,
+      { version: board.version },
+      "daily-ranking-replay-0001",
+      "daily-ranking-replay-second",
     );
     expect(replay.version).toBe(first.version);
     expect(replay.rankingExplanation).toEqual(first.rankingExplanation);
@@ -275,8 +315,22 @@ describe.skipIf(!enabled).sequential("每日开门排位", () => {
   it("allows only one device to use a board version", async () => {
     const board = await currentBoard();
     const results = await Promise.allSettled([
-      ranking.rank(actor(ownerId), storeId, today, { version: board.version }, "daily-ranking-concurrent-a", "concurrent-a"),
-      ranking.rank(actor(ownerId), storeId, today, { version: board.version }, "daily-ranking-concurrent-b", "concurrent-b"),
+      ranking.rank(
+        actor(ownerId),
+        storeId,
+        today,
+        { version: board.version },
+        "daily-ranking-concurrent-a",
+        "concurrent-a",
+      ),
+      ranking.rank(
+        actor(ownerId),
+        storeId,
+        today,
+        { version: board.version },
+        "daily-ranking-concurrent-b",
+        "concurrent-b",
+      ),
     ]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
@@ -285,13 +339,29 @@ describe.skipIf(!enabled).sequential("每日开门排位", () => {
   it("rejects employees and non-current business dates", async () => {
     const board = await currentBoard();
     await expect(
-      ranking.rank(actor(employeeUserId), storeId, today, { version: board.version }, "employee-ranking-0001", "employee-ranking"),
+      ranking.rank(
+        actor(employeeUserId),
+        storeId,
+        today,
+        { version: board.version },
+        "employee-ranking-0001",
+        "employee-ranking",
+      ),
     ).rejects.toBeInstanceOf(ForbiddenException);
     const oldBoard = await prisma.dailyBoard.findUniqueOrThrow({
-      where: { storeId_businessDate: { storeId, businessDate: new Date(`${yesterday}T00:00:00.000Z`) } },
+      where: {
+        storeId_businessDate: { storeId, businessDate: new Date(`${yesterday}T00:00:00.000Z`) },
+      },
     });
     await expect(
-      ranking.rank(actor(ownerId), storeId, yesterday, { version: oldBoard.version }, "past-ranking-0001", "past-ranking"),
+      ranking.rank(
+        actor(ownerId),
+        storeId,
+        yesterday,
+        { version: oldBoard.version },
+        "past-ranking-0001",
+        "past-ranking",
+      ),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
@@ -317,8 +387,12 @@ describe.skipIf(!enabled).sequential("每日开门排位", () => {
     });
 
     const first = await ranking.rank(
-      actor(ownerId), storeId, tomorrow, { version: 1 },
-      "future-ranking-generate-0001", "future-ranking-generate",
+      actor(ownerId),
+      storeId,
+      tomorrow,
+      { version: 1 },
+      "future-ranking-generate-0001",
+      "future-ranking-generate",
     );
     const snapshot = rankingExplanationSchema.parse(first.rankingExplanation);
     expect(first.businessDate.toISOString().slice(0, 10)).toBe(tomorrow);
@@ -332,22 +406,41 @@ describe.skipIf(!enabled).sequential("每日开门排位", () => {
     }
 
     const regenerated = await ranking.rank(
-      actor(ownerId), storeId, tomorrow, { version: first.version },
-      "future-ranking-regenerate-0001", "future-ranking-regenerate",
+      actor(ownerId),
+      storeId,
+      tomorrow,
+      { version: first.version },
+      "future-ranking-regenerate-0001",
+      "future-ranking-regenerate",
     );
     expect(regenerated.version).toBe(first.version + 1);
     expect(regenerated.businessDate.toISOString().slice(0, 10)).toBe(tomorrow);
-    expect(rankingExplanationSchema.parse(regenerated.rankingExplanation).entries).toEqual(snapshot.entries);
+    expect(rankingExplanationSchema.parse(regenerated.rankingExplanation).entries).toEqual(
+      snapshot.entries,
+    );
   });
 
   it("rejects missing employment types during every membership lifecycle", async () => {
     await expect(
-      memberships.createEmployee(actor(ownerId), storeId, { name: "无类型新员工" }, "create-untyped"),
+      memberships.createEmployee(
+        actor(ownerId),
+        storeId,
+        { name: "无类型新员工" },
+        "create-untyped",
+      ),
     ).rejects.toBeInstanceOf(ConflictException);
 
-    const current = await prisma.storeMembership.findUniqueOrThrow({ where: { id: employeeIds[0] } });
+    const current = await prisma.storeMembership.findUniqueOrThrow({
+      where: { id: employeeIds[0] },
+    });
     await expect(
-      memberships.updateMember(actor(ownerId), storeId, employeeIds[0], { version: current.version, employmentType: null }, "clear-type"),
+      memberships.updateMember(
+        actor(ownerId),
+        storeId,
+        employeeIds[0],
+        { version: current.version, employmentType: null },
+        "clear-type",
+      ),
     ).rejects.toBeInstanceOf(ConflictException);
 
     const inactiveId = randomUUID();
@@ -363,7 +456,13 @@ describe.skipIf(!enabled).sequential("每日开门排位", () => {
       },
     });
     await expect(
-      memberships.restoreMember(actor(ownerId), storeId, inactiveId, { version: 1 }, "restore-untyped"),
+      memberships.restoreMember(
+        actor(ownerId),
+        storeId,
+        inactiveId,
+        { version: 1 },
+        "restore-untyped",
+      ),
     ).rejects.toBeInstanceOf(ConflictException);
 
     const joinRequest = await prisma.storeJoinRequest.create({
@@ -374,7 +473,13 @@ describe.skipIf(!enabled).sequential("每日开门排位", () => {
       },
     });
     await expect(
-      memberships.approveJoinRequest(actor(ownerId), storeId, joinRequest.id, { version: joinRequest.version, role: "EMPLOYEE", isServiceProvider: true }, "approve-untyped"),
+      memberships.approveJoinRequest(
+        actor(ownerId),
+        storeId,
+        joinRequest.id,
+        { version: joinRequest.version, role: "EMPLOYEE", isServiceProvider: true },
+        "approve-untyped",
+      ),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
@@ -392,7 +497,15 @@ describe.skipIf(!enabled).sequential("每日开门排位", () => {
       },
     });
     await expect(
-      boards.removeRow(actor(ownerId), storeId, today, row.id, { version: row.version }, "remove-used-row-0001", "remove-used-row"),
+      boards.removeRow(
+        actor(ownerId),
+        storeId,
+        today,
+        row.id,
+        { version: row.version },
+        "remove-used-row-0001",
+        "remove-used-row",
+      ),
     ).rejects.toBeInstanceOf(ConflictException);
   });
 });

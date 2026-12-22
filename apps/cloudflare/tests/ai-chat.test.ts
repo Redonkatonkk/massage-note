@@ -15,9 +15,14 @@ let db: Env["DB"];
 let dispose: () => Promise<void>;
 const origin = "https://ai-chat-fixture.test";
 const modelBase = "https://model.test/v1";
-const storeId = randomUUID(), ownerId = randomUUID(), employeeId = randomUUID(), outsiderId = randomUUID();
-const ownerMember = randomUUID(), employeeMember = randomUUID();
-const serviceItemId = randomUUID(), optionId = randomUUID();
+const storeId = randomUUID(),
+  ownerId = randomUUID(),
+  employeeId = randomUUID(),
+  outsiderId = randomUUID();
+const ownerMember = randomUUID(),
+  employeeMember = randomUUID();
+const serviceItemId = randomUUID(),
+  optionId = randomUUID();
 const storeName = "AI chat fixture";
 const realFetch = globalThis.fetch;
 
@@ -27,37 +32,61 @@ let replies: Array<ModelReply | ((request: ModelRequest) => ModelReply)> = [];
 const modelRequests: ModelRequest[] = [];
 let callNumber = 0;
 
-const say = (text: string): ModelReply => ({ output: [{ type: "message", content: [{ type: "output_text", text }] }] });
+const say = (text: string): ModelReply => ({
+  output: [{ type: "message", content: [{ type: "output_text", text }] }],
+});
 const use = (name: string, args: object): ModelReply => ({
-  output: [{ type: "reasoning", id: `rs_${++callNumber}` }, { type: "function_call", name, arguments: JSON.stringify(args), call_id: `call_${callNumber}` }],
+  output: [
+    { type: "reasoning", id: `rs_${++callNumber}` },
+    { type: "function_call", name, arguments: JSON.stringify(args), call_id: `call_${callNumber}` },
+  ],
 });
 const act = (action: string, data: object, evidence?: string, params: object = {}) =>
   use("call_store_action", { action, params, data, ...(evidence !== undefined && { evidence }) });
 
 beforeAll(async () => {
   const proxy = await getPlatformProxy<Pick<Env, "DB">>({
-    configPath: fileURLToPath(new URL("../wrangler.jsonc", import.meta.url)), persist: false, envFiles: [], remoteBindings: false,
+    configPath: fileURLToPath(new URL("../wrangler.jsonc", import.meta.url)),
+    persist: false,
+    envFiles: [],
+    remoteBindings: false,
   });
   db = proxy.env.DB;
   dispose = proxy.dispose;
   await applyD1Migrations(db);
   const now = new Date().toISOString();
-  const user = db.prepare("INSERT INTO users (id, firebase_uid, phone_e164, updated_at) VALUES (?, ?, ?, ?)");
-  const member = db.prepare(`INSERT INTO store_memberships (id, store_id, user_id, role, display_name, display_name_normalized,
+  const user = db.prepare(
+    "INSERT INTO users (id, firebase_uid, phone_e164, updated_at) VALUES (?, ?, ?, ?)",
+  );
+  const member =
+    db.prepare(`INSERT INTO store_memberships (id, store_id, user_id, role, display_name, display_name_normalized,
     employment_type, is_service_provider, joined_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'FULL_TIME', 1, ?, ?)`);
   await db.batch([
     db.prepare("UPDATE application_write_control SET enabled = 1 WHERE id = 1"),
-    db.prepare(`INSERT INTO stores (id, store_code, name, timezone, business_cutoff_local, global_commission_bps, status, updated_at)
-      VALUES (?, '381940', ?, 'America/New_York', '22:00', 5000, 'ACTIVE', ?)`).bind(storeId, storeName, now),
-    user.bind(ownerId, "owner", "+12025550181", now), user.bind(employeeId, "amy", "+12025550182", now),
+    db
+      .prepare(
+        `INSERT INTO stores (id, store_code, name, timezone, business_cutoff_local, global_commission_bps, status, updated_at)
+      VALUES (?, '381940', ?, 'America/New_York', '22:00', 5000, 'ACTIVE', ?)`,
+      )
+      .bind(storeId, storeName, now),
+    user.bind(ownerId, "owner", "+12025550181", now),
+    user.bind(employeeId, "amy", "+12025550182", now),
     user.bind(outsiderId, "outsider", "+12025550183", now),
     member.bind(ownerMember, storeId, ownerId, "OWNER", "Owner", "owner", now, now),
     member.bind(employeeMember, storeId, employeeId, "EMPLOYEE", "Amy", "amy", now, now),
     db.prepare("UPDATE stores SET owner_membership_id = ? WHERE id = ?").bind(ownerMember, storeId),
-    db.prepare(`INSERT INTO service_items (id, store_id, full_name, short_name, duration_minutes, price_cents, default_commission_bps, position, updated_at)
-      VALUES (?, ?, 'Massage', 'M', 60, 10000, 5000, 0, ?)`).bind(serviceItemId, storeId, now),
-    db.prepare(`INSERT INTO service_item_price_options (id, service_item_id, duration_minutes, price_cents, position)
-      VALUES (?, ?, 60, 10000, 0)`).bind(optionId, serviceItemId),
+    db
+      .prepare(
+        `INSERT INTO service_items (id, store_id, full_name, short_name, duration_minutes, price_cents, default_commission_bps, position, updated_at)
+      VALUES (?, ?, 'Massage', 'M', 60, 10000, 5000, 0, ?)`,
+      )
+      .bind(serviceItemId, storeId, now),
+    db
+      .prepare(
+        `INSERT INTO service_item_price_options (id, service_item_id, duration_minutes, price_cents, position)
+      VALUES (?, ?, 60, 10000, 0)`,
+      )
+      .bind(optionId, serviceItemId),
   ]);
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -66,7 +95,10 @@ beforeAll(async () => {
     modelRequests.push(structuredClone(request));
     const reply = replies.shift();
     if (!reply) return new Response("{}", { status: 500 });
-    return Response.json({ status: "completed", ...(typeof reply === "function" ? reply(request) : reply) });
+    return Response.json({
+      status: "completed",
+      ...(typeof reply === "function" ? reply(request) : reply),
+    });
   });
 });
 
@@ -80,20 +112,39 @@ beforeEach(() => {
   modelRequests.length = 0;
 });
 
-interface Call { status: number; body: any; queries: number }
+interface Call {
+  status: number;
+  body: any;
+  queries: number;
+}
 
-async function call(uid: string, method: string, path: string, body?: object, options: { configured?: boolean } = {}): Promise<Call> {
+async function call(
+  uid: string,
+  method: string,
+  path: string,
+  body?: object,
+  options: { configured?: boolean } = {},
+): Promise<Call> {
   const budget = new D1QueryBudget(10_000);
   const env = {
-    DB: countedDatabase(db, budget), WEB_ORIGIN: origin,
+    DB: countedDatabase(db, budget),
+    WEB_ORIGIN: origin,
     RATE_LIMIT: { getByName: () => ({ fetch: async () => new Response(null, { status: 204 }) }) },
     AUTH_PROCESSOR: { getByName: () => ({ fetch: async () => Response.json({ uid }) }) },
     ...(options.configured !== false && { OPENAI_API_KEY: "test-key", OPENAI_BASE_URL: modelBase }),
   } as unknown as Env;
-  const response = await worker.fetch(new Request(`${origin}/api/v1/stores/${storeId}${path}`, {
-    method, headers: { Origin: origin, Cookie: "massage_note_session=ai-chat", "Content-Type": "application/json" },
-    ...(body && { body: JSON.stringify(body) }),
-  }), env);
+  const response = await worker.fetch(
+    new Request(`${origin}/api/v1/stores/${storeId}${path}`, {
+      method,
+      headers: {
+        Origin: origin,
+        Cookie: "massage_note_session=ai-chat",
+        "Content-Type": "application/json",
+      },
+      ...(body && { body: JSON.stringify(body) }),
+    }),
+    env,
+  );
   const text = await response.text();
   return { status: response.status, body: text ? JSON.parse(text) : null, queries: budget.used };
 }
@@ -107,8 +158,11 @@ let conversationId: string;
 describe("store AI chat", () => {
   it("maps every store action to a registered Worker route", () => {
     for (const action of Object.keys(storeActionCatalog) as StoreAction[]) {
-      const params = Object.fromEntries((storeActionCatalog[action] as { parameters?: readonly string[] }).parameters?.map(name =>
-        [name, name === "businessDate" ? "2026-12-16" : randomUUID()]) ?? []);
+      const params = Object.fromEntries(
+        (storeActionCatalog[action] as { parameters?: readonly string[] }).parameters?.map(
+          (name) => [name, name === "businessDate" ? "2026-12-16" : randomUUID()],
+        ) ?? [],
+      );
       const target = storeActionCall(storeId, action, params, {});
       expect(findApiRoute(target.method, target.path), action).toBeDefined();
       expect(target.path).not.toContain(":");
@@ -120,233 +174,628 @@ describe("store AI chat", () => {
     const first = await call("owner", "POST", "/ai/conversations", {});
     expect(first.status).toBe(201);
     conversationId = first.body.id;
-    expect((await call("owner", "POST", "/ai/conversations", {})).body).toEqual({ id: conversationId });
+    expect((await call("owner", "POST", "/ai/conversations", {})).body).toEqual({
+      id: conversationId,
+    });
     const fresh = await call("owner", "POST", "/ai/conversations", { startNew: true });
     expect(fresh.body.id).not.toBe(conversationId);
-    expect((await call("owner", "POST", "/ai/conversations", { startNew: "yes" })).body).toMatchObject({ code: "VALIDATION_FAILED" });
+    expect(
+      (await call("owner", "POST", "/ai/conversations", { startNew: "yes" })).body,
+    ).toMatchObject({ code: "VALIDATION_FAILED" });
     let list = await call("owner", "GET", "/ai/conversations");
     expect(list.body.map((row: Json) => row.id)).toEqual([fresh.body.id, conversationId]);
-    expect(list.body[0]).toEqual({ id: fresh.body.id, assistantType: "STORE", createdAt: expect.any(String), lastMessageAt: expect.any(String) });
-    expect(await call("owner", "POST", `/ai/conversations/${conversationId}/select`)).toMatchObject({ status: 201, body: { id: conversationId } });
+    expect(list.body[0]).toEqual({
+      id: fresh.body.id,
+      assistantType: "STORE",
+      createdAt: expect.any(String),
+      lastMessageAt: expect.any(String),
+    });
+    expect(await call("owner", "POST", `/ai/conversations/${conversationId}/select`)).toMatchObject(
+      { status: 201, body: { id: conversationId } },
+    );
     list = await call("owner", "GET", "/ai/conversations");
     expect(list.body[0].id).toBe(conversationId);
     expect((await call("amy", "GET", "/ai/conversations")).body).toEqual([]);
-    expect(await call("amy", "GET", `/ai/conversations/${conversationId}`)).toMatchObject({ status: 404, body: { code: "AI_CONVERSATION_NOT_FOUND", messageZh: "没有找到这段 AI 对话" } });
-    expect(await call("outsider", "GET", "/ai/conversations")).toMatchObject({ status: 403, body: { code: "ACTIVE_MEMBERSHIP_REQUIRED" } });
-    expect(await call("owner", "GET", `/ai/conversations/${conversationId}`)).toMatchObject({ status: 200, body: { turns: [], nextBefore: null } });
-    expect(await call("owner", "GET", "/ai/conversations/not-a-uuid")).toMatchObject({ status: 400, body: { code: "VALIDATION_FAILED" } });
+    expect(await call("amy", "GET", `/ai/conversations/${conversationId}`)).toMatchObject({
+      status: 404,
+      body: { code: "AI_CONVERSATION_NOT_FOUND", messageZh: "没有找到这段 AI 对话" },
+    });
+    expect(await call("outsider", "GET", "/ai/conversations")).toMatchObject({
+      status: 403,
+      body: { code: "ACTIVE_MEMBERSHIP_REQUIRED" },
+    });
+    expect(await call("owner", "GET", `/ai/conversations/${conversationId}`)).toMatchObject({
+      status: 200,
+      body: { turns: [], nextBefore: null },
+    });
+    expect(await call("owner", "GET", "/ai/conversations/not-a-uuid")).toMatchObject({
+      status: 400,
+      body: { code: "VALIDATION_FAILED" },
+    });
   });
 
   it("answers without a model key and replays the same client message", async () => {
     const input = turn("Hello", "zh-CN");
-    const answer = await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, input, { configured: false });
+    const answer = await call(
+      "owner",
+      "POST",
+      `/ai/conversations/${conversationId}/messages`,
+      input,
+      { configured: false },
+    );
     expect(answer.status).toBe(201);
-    expect(answer.body).toMatchObject({ clientMessageId: input.clientMessageId, text: "Hello", outcome: "SUCCESS", answer: "AI 助手尚未配置，仍可在工作台直接操作。", preview: null });
-    expect((await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, input, { configured: false })).body).toEqual(answer.body);
-    expect(await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, { ...input, text: "Other" }))
-      .toMatchObject({ status: 409, body: { code: "AI_MESSAGE_ID_REUSED" } });
+    expect(answer.body).toMatchObject({
+      clientMessageId: input.clientMessageId,
+      text: "Hello",
+      outcome: "SUCCESS",
+      answer: "AI 助手尚未配置，仍可在工作台直接操作。",
+      preview: null,
+    });
+    expect(
+      (
+        await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, input, {
+          configured: false,
+        })
+      ).body,
+    ).toEqual(answer.body);
+    expect(
+      await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, {
+        ...input,
+        text: "Other",
+      }),
+    ).toMatchObject({ status: 409, body: { code: "AI_MESSAGE_ID_REUSED" } });
     expect(modelRequests).toHaveLength(0);
   });
 
   it("reports an unavailable model as an error turn", async () => {
-    const response = await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, turn("Anything new?"));
+    const response = await call(
+      "owner",
+      "POST",
+      `/ai/conversations/${conversationId}/messages`,
+      turn("Anything new?"),
+    );
     expect(response.body).toMatchObject({ outcome: "ERROR", error: "AI_PROVIDER_UNAVAILABLE" });
   });
 
   it("answers from a read route and keeps reads private to the turn", async () => {
-    replies = [use("describe_store_action", { action: "catalog_list" }), act("catalog_list", {}), say("Massage costs $100.")];
-    const response = await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, turn("What services do we have?"));
+    replies = [
+      use("describe_store_action", { action: "catalog_list" }),
+      act("catalog_list", {}),
+      say("Massage costs $100."),
+    ];
+    const response = await call(
+      "owner",
+      "POST",
+      `/ai/conversations/${conversationId}/messages`,
+      turn("What services do we have?"),
+    );
     expect(response.body).toMatchObject({ outcome: "SUCCESS", answer: "Massage costs $100." });
     expect(modelRequests).toHaveLength(3);
-    const outputs = modelRequests[2]!.input.filter(item => item.type === "function_call_output").map(item => item.output as string);
-    expect(JSON.parse(outputs[0]!)).toMatchObject({ action: "catalog_list", mode: "read", params: [] });
+    const outputs = modelRequests[2]!.input
+      .filter((item) => item.type === "function_call_output")
+      .map((item) => item.output as string);
+    expect(JSON.parse(outputs[0]!)).toMatchObject({
+      action: "catalog_list",
+      mode: "read",
+      params: [],
+    });
     expect(outputs[1]).toContain("Massage");
-    expect(modelRequests[0]!.instructions).toContain("\"name\":\"work_create_detailed\",\"mode\":\"direct\"");
-    expect(modelRequests[0]!.tools!.map(tool => tool.name)).toEqual(["describe_store_action", "call_store_action", "search_chat_history", "open_store_import"]);
-    const stored = await db.prepare("SELECT tool_results_redacted_json AS json FROM ai_query_logs WHERE id = ?").bind(response.body.id).first<string>("json");
-    expect(JSON.parse(stored!).reads.map((read: Json) => read.tool)).toEqual(["describe_store_action", "call_store_action"]);
+    expect(modelRequests[0]!.instructions).toContain(
+      '"name":"work_create_detailed","mode":"direct"',
+    );
+    expect(modelRequests[0]!.tools!.map((tool) => tool.name)).toEqual([
+      "describe_store_action",
+      "call_store_action",
+      "search_chat_history",
+      "open_store_import",
+    ]);
+    const stored = await db
+      .prepare("SELECT tool_results_redacted_json AS json FROM ai_query_logs WHERE id = ?")
+      .bind(response.body.id)
+      .first<string>("json");
+    expect(JSON.parse(stored!).reads.map((read: Json) => read.tool)).toEqual([
+      "describe_store_action",
+      "call_store_action",
+    ]);
     expect(response.queries).toBeLessThanOrEqual(50);
   });
 
   it("saves a stated same-day paid work entry once and audits the AI write", async () => {
     const evidence = "Record Amy's massage today for $100 cash with a $20 card tip";
-    replies = [act("work_create_detailed", {
-      create: { employeeMembershipId: employeeMember, startAt: new Date().toISOString(), serviceItemId, serviceDurationMinutes: 60 },
-      details: { version: 1 },
-      payment: { version: 1, cashServiceCents: 10_000, cardTipCents: 2_000 },
-    }, evidence)];
+    replies = [
+      act(
+        "work_create_detailed",
+        {
+          create: {
+            employeeMembershipId: employeeMember,
+            startAt: new Date().toISOString(),
+            serviceItemId,
+            serviceDurationMinutes: 60,
+          },
+          details: { version: 1 },
+          payment: { version: 1, cashServiceCents: 10_000, cardTipCents: 2_000 },
+        },
+        evidence,
+      ),
+    ];
     const input = turn(evidence);
-    const response = await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, input);
-    expect(response.body).toMatchObject({ outcome: "SUCCESS", answer: "Saved.", result: { operation: "work_create_detailed", record: { status: "CONFIRMED" } } });
+    const response = await call(
+      "owner",
+      "POST",
+      `/ai/conversations/${conversationId}/messages`,
+      input,
+    );
+    expect(response.body).toMatchObject({
+      outcome: "SUCCESS",
+      answer: "Saved.",
+      result: { operation: "work_create_detailed", record: { status: "CONFIRMED" } },
+    });
     expect(response.queries).toBeLessThanOrEqual(50);
-    expect((await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, input)).body).toEqual(response.body);
-    expect((await db.prepare("SELECT cash_service_cents AS cash, card_tip_cents AS tip FROM work_records WHERE store_id = ?").bind(storeId).all()).results)
-      .toEqual([{ cash: 10_000, tip: 2_000 }]);
-    const audit = await db.prepare(`SELECT a.source, a.entity_type, a.after_json, a.actor_snapshot_json, a.request_id,
+    expect(
+      (await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, input)).body,
+    ).toEqual(response.body);
+    expect(
+      (
+        await db
+          .prepare(
+            "SELECT cash_service_cents AS cash, card_tip_cents AS tip FROM work_records WHERE store_id = ?",
+          )
+          .bind(storeId)
+          .all()
+      ).results,
+    ).toEqual([{ cash: 10_000, tip: 2_000 }]);
+    const audit = await db
+      .prepare(
+        `SELECT a.source, a.entity_type, a.after_json, a.actor_snapshot_json, a.request_id,
         (SELECT count(*) FROM domain_outbox o WHERE json_extract(o.payload_json, '$.auditLogId') = a.id) AS outbox,
         (SELECT count(*) FROM audit_log_transactions t WHERE t.audit_log_id = a.id) AS indexed
-      FROM audit_logs a WHERE a.store_id = ? AND a.action = 'ai.store_action'`).bind(storeId).all<Json>();
-    expect(audit.results).toEqual([{ source: "ai", entity_type: "ai_query_log", after_json: "{\"operation\":\"work_create_detailed\"}",
-      actor_snapshot_json: JSON.stringify({ id: ownerMember, displayName: "Owner", role: "OWNER" }), request_id: response.body.id, outbox: 1, indexed: 1 }]);
+      FROM audit_logs a WHERE a.store_id = ? AND a.action = 'ai.store_action'`,
+      )
+      .bind(storeId)
+      .all<Json>();
+    expect(audit.results).toEqual([
+      {
+        source: "ai",
+        entity_type: "ai_query_log",
+        after_json: '{"operation":"work_create_detailed"}',
+        actor_snapshot_json: JSON.stringify({
+          id: ownerMember,
+          displayName: "Owner",
+          role: "OWNER",
+        }),
+        request_id: response.body.id,
+        outbox: 1,
+        indexed: 1,
+      },
+    ]);
     replies = [say("Amy was paid in cash with a card tip.")];
-    await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, turn("How did she pay"));
-    expect(modelRequests.at(-1)!.input).toEqual(expect.arrayContaining([
-      { role: "user", content: evidence },
-      expect.objectContaining({ role: "assistant", content: expect.stringContaining("work_create_detailed") }),
-    ]));
+    await call(
+      "owner",
+      "POST",
+      `/ai/conversations/${conversationId}/messages`,
+      turn("How did she pay"),
+    );
+    expect(modelRequests.at(-1)!.input).toEqual(
+      expect.arrayContaining([
+        { role: "user", content: evidence },
+        expect.objectContaining({
+          role: "assistant",
+          content: expect.stringContaining("work_create_detailed"),
+        }),
+      ]),
+    );
   });
 
   it("requires an explicit current instruction before any write", async () => {
-    replies = [act("store_update", { version: 1, name: "Renamed" }, "Rename the store"), say("Please tell me exactly what to change.")];
-    const response = await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, turn("Can you rename the store?"));
-    expect(response.body).toMatchObject({ outcome: "SUCCESS", answer: "Please tell me exactly what to change." });
-    const output = modelRequests[1]!.input.find(item => item.type === "function_call_output")!.output as string;
-    expect(JSON.parse(output)).toEqual({ code: "AI_EXPLICIT_WRITE_REQUIRED", message: "请明确说明要改变的记录和内容" });
-    expect(await db.prepare("SELECT name FROM stores WHERE id = ?").bind(storeId).first("name")).toBe(storeName);
+    replies = [
+      act("store_update", { version: 1, name: "Renamed" }, "Rename the store"),
+      say("Please tell me exactly what to change."),
+    ];
+    const response = await call(
+      "owner",
+      "POST",
+      `/ai/conversations/${conversationId}/messages`,
+      turn("Can you rename the store?"),
+    );
+    expect(response.body).toMatchObject({
+      outcome: "SUCCESS",
+      answer: "Please tell me exactly what to change.",
+    });
+    const output = modelRequests[1]!.input.find((item) => item.type === "function_call_output")!
+      .output as string;
+    expect(JSON.parse(output)).toEqual({
+      code: "AI_EXPLICIT_WRITE_REQUIRED",
+      message: "请明确说明要改变的记录和内容",
+    });
+    expect(
+      await db.prepare("SELECT name FROM stores WHERE id = ?").bind(storeId).first("name"),
+    ).toBe(storeName);
   });
 
   it("previews a sensitive change, rejects other users and confirms it once", async () => {
     const evidence = "Change the store name to AI chat renamed";
     replies = [act("store_update", { version: 1, name: "AI chat renamed" }, evidence)];
-    const response = await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, turn(evidence));
+    const response = await call(
+      "owner",
+      "POST",
+      `/ai/conversations/${conversationId}/messages`,
+      turn(evidence),
+    );
     expect(response.body).toMatchObject({
-      outcome: "PREVIEW", answer: "Review the proposed change and confirm it below.",
-      preview: { operation: "store_update", status: "PENDING", payload: { params: {}, data: { version: 1, name: "AI chat renamed" } } },
+      outcome: "PREVIEW",
+      answer: "Review the proposed change and confirm it below.",
+      preview: {
+        operation: "store_update",
+        status: "PENDING",
+        payload: { params: {}, data: { version: 1, name: "AI chat renamed" } },
+      },
     });
     const previewId = response.body.preview.previewId as string;
-    expect(await db.prepare("SELECT name FROM stores WHERE id = ?").bind(storeId).first("name")).toBe(storeName);
+    expect(
+      await db.prepare("SELECT name FROM stores WHERE id = ?").bind(storeId).first("name"),
+    ).toBe(storeName);
     const confirmPath = `/ai/conversations/${conversationId}/previews/${previewId}/confirm`;
-    expect(await call("amy", "POST", confirmPath, { confirm: true })).toMatchObject({ status: 404, body: { code: "AI_CONVERSATION_NOT_FOUND" } });
+    expect(await call("amy", "POST", confirmPath, { confirm: true })).toMatchObject({
+      status: 404,
+      body: { code: "AI_CONVERSATION_NOT_FOUND" },
+    });
     const amyChat = (await call("amy", "POST", "/ai/conversations", {})).body.id as string;
-    expect(await call("amy", "POST", `/ai/conversations/${amyChat}/previews/${previewId}/confirm`, { confirm: true }))
-      .toMatchObject({ status: 404, body: { code: "AI_PREVIEW_NOT_FOUND" } });
-    expect(await call("owner", "POST", confirmPath, {})).toMatchObject({ status: 400, body: { code: "VALIDATION_FAILED" } });
+    expect(
+      await call("amy", "POST", `/ai/conversations/${amyChat}/previews/${previewId}/confirm`, {
+        confirm: true,
+      }),
+    ).toMatchObject({ status: 404, body: { code: "AI_PREVIEW_NOT_FOUND" } });
+    expect(await call("owner", "POST", confirmPath, {})).toMatchObject({
+      status: 400,
+      body: { code: "VALIDATION_FAILED" },
+    });
     const confirmed = await call("owner", "POST", confirmPath, { confirm: true, locale: "en-US" });
-    expect(confirmed).toMatchObject({ status: 201, body: { previewId, status: "CONSUMED", operation: "store_update", result: { name: "AI chat renamed", version: 2 } } });
+    expect(confirmed).toMatchObject({
+      status: 201,
+      body: {
+        previewId,
+        status: "CONSUMED",
+        operation: "store_update",
+        result: { name: "AI chat renamed", version: 2 },
+      },
+    });
     expect(confirmed.body.result).not.toHaveProperty("storeCode");
-    expect(await db.prepare("SELECT name FROM stores WHERE id = ?").bind(storeId).first("name")).toBe("AI chat renamed");
-    expect((await call("owner", "POST", confirmPath, { confirm: true })).body).toEqual({ previewId, status: "CONSUMED", operation: "store_update" });
-    expect(await db.prepare("SELECT count(*) AS n FROM audit_logs WHERE entity_type = 'ai_change_preview' AND entity_id = ?").bind(previewId).first("n")).toBe(1);
+    expect(
+      await db.prepare("SELECT name FROM stores WHERE id = ?").bind(storeId).first("name"),
+    ).toBe("AI chat renamed");
+    expect((await call("owner", "POST", confirmPath, { confirm: true })).body).toEqual({
+      previewId,
+      status: "CONSUMED",
+      operation: "store_update",
+    });
+    expect(
+      await db
+        .prepare(
+          "SELECT count(*) AS n FROM audit_logs WHERE entity_type = 'ai_change_preview' AND entity_id = ?",
+        )
+        .bind(previewId)
+        .first("n"),
+    ).toBe(1);
     const history = (await call("owner", "GET", `/ai/conversations/${conversationId}`)).body;
-    expect(history.turns.find((item: Json) => item.id === response.body.id).preview).toMatchObject({ previewId, status: "CONSUMED" });
+    expect(history.turns.find((item: Json) => item.id === response.body.id).preview).toMatchObject({
+      previewId,
+      status: "CONSUMED",
+    });
     expect(history.turns.filter((item: Json) => item.clientMessageId === previewId)).toEqual([
-      expect.objectContaining({ text: "", answer: "Change saved.", outcome: "CONFIRMED", result: expect.objectContaining({ previewId, decision: "confirm" }) }),
+      expect.objectContaining({
+        text: "",
+        answer: "Change saved.",
+        outcome: "CONFIRMED",
+        result: expect.objectContaining({ previewId, decision: "confirm" }),
+      }),
     ]);
   });
 
   it("cancels a pending preview and refuses to confirm it afterwards", async () => {
     const evidence = "Change the store name to Cancelled name";
     replies = [act("store_update", { version: 2, name: "Cancelled name" }, evidence)];
-    const response = await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, turn(evidence, "zh-CN"));
+    const response = await call(
+      "owner",
+      "POST",
+      `/ai/conversations/${conversationId}/messages`,
+      turn(evidence, "zh-CN"),
+    );
     const previewId = response.body.preview.previewId as string;
-    const cancelled = await call("owner", "DELETE", `/ai/conversations/${conversationId}/previews/${previewId}?locale=en-US`);
-    expect(cancelled).toMatchObject({ status: 200, body: { previewId, status: "CANCELLED", operation: "store_update" } });
-    expect(await call("owner", "POST", `/ai/conversations/${conversationId}/previews/${previewId}/confirm`, { confirm: true }))
-      .toMatchObject({ status: 409, body: { code: "AI_PREVIEW_NOT_PENDING", messageZh: "预览已失效、已放弃或正在执行" } });
-    const events = await db.prepare(`SELECT outcome, json_extract(tool_results_redacted_json, '$.answer') AS answer FROM ai_query_logs
-      WHERE conversation_id = ? AND model_provider = 'system' AND json_extract(tool_results_redacted_json, '$.result.previewId') = ? ORDER BY created_at`)
-      .bind(conversationId, previewId).all();
-    expect(events.results).toEqual([{ outcome: "CANCELLED", answer: "Change cancelled." }, { outcome: "ERROR", answer: "" }]);
-    expect(await db.prepare("SELECT name FROM stores WHERE id = ?").bind(storeId).first("name")).toBe("AI chat renamed");
+    const cancelled = await call(
+      "owner",
+      "DELETE",
+      `/ai/conversations/${conversationId}/previews/${previewId}?locale=en-US`,
+    );
+    expect(cancelled).toMatchObject({
+      status: 200,
+      body: { previewId, status: "CANCELLED", operation: "store_update" },
+    });
+    expect(
+      await call(
+        "owner",
+        "POST",
+        `/ai/conversations/${conversationId}/previews/${previewId}/confirm`,
+        { confirm: true },
+      ),
+    ).toMatchObject({
+      status: 409,
+      body: { code: "AI_PREVIEW_NOT_PENDING", messageZh: "预览已失效、已放弃或正在执行" },
+    });
+    const events = await db
+      .prepare(
+        `SELECT outcome, json_extract(tool_results_redacted_json, '$.answer') AS answer FROM ai_query_logs
+      WHERE conversation_id = ? AND model_provider = 'system' AND json_extract(tool_results_redacted_json, '$.result.previewId') = ? ORDER BY created_at`,
+      )
+      .bind(conversationId, previewId)
+      .all();
+    expect(events.results).toEqual([
+      { outcome: "CANCELLED", answer: "Change cancelled." },
+      { outcome: "ERROR", answer: "" },
+    ]);
+    expect(
+      await db.prepare("SELECT name FROM stores WHERE id = ?").bind(storeId).first("name"),
+    ).toBe("AI chat renamed");
   });
 
   it("delegates an earlier work assistant preview to its own route", async () => {
     const previewId = randomUUID();
     const now = new Date();
     await db.batch([
-      db.prepare(`INSERT INTO ai_change_previews (id, store_id, user_id, operation, canonical_payload_json, base_versions_json, warnings_json,
-        status, expires_at, created_at) VALUES (?, ?, ?, 'CREATE_WORK_RECORD', '{}', '{}', '[]', 'PENDING', ?, ?)`)
-        .bind(previewId, storeId, ownerId, new Date(now.getTime() + 600_000).toISOString(), now.toISOString()),
-      db.prepare(`INSERT INTO ai_query_logs (id, conversation_id, store_id, user_id, client_message_id, permission_scope, input_text, outcome,
-        model_provider, model_name, latency_ms, created_at, tool_results_redacted_json) VALUES (?, ?, ?, ?, ?, ?, 'Log it', 'PREVIEW', 'openai', 'test', 0, ?, ?)`)
-        .bind(randomUUID(), conversationId, storeId, ownerId, randomUUID(), `${ownerMember}:OWNER`, now.toISOString(),
-          JSON.stringify({ answer: "Check it", preview: { previewId, kind: "work" } })),
+      db
+        .prepare(
+          `INSERT INTO ai_change_previews (id, store_id, user_id, operation, canonical_payload_json, base_versions_json, warnings_json,
+        status, expires_at, created_at) VALUES (?, ?, ?, 'CREATE_WORK_RECORD', '{}', '{}', '[]', 'PENDING', ?, ?)`,
+        )
+        .bind(
+          previewId,
+          storeId,
+          ownerId,
+          new Date(now.getTime() + 600_000).toISOString(),
+          now.toISOString(),
+        ),
+      db
+        .prepare(
+          `INSERT INTO ai_query_logs (id, conversation_id, store_id, user_id, client_message_id, permission_scope, input_text, outcome,
+        model_provider, model_name, latency_ms, created_at, tool_results_redacted_json) VALUES (?, ?, ?, ?, ?, ?, 'Log it', 'PREVIEW', 'openai', 'test', 0, ?, ?)`,
+        )
+        .bind(
+          randomUUID(),
+          conversationId,
+          storeId,
+          ownerId,
+          randomUUID(),
+          `${ownerMember}:OWNER`,
+          now.toISOString(),
+          JSON.stringify({ answer: "Check it", preview: { previewId, kind: "work" } }),
+        ),
     ]);
     const history = (await call("owner", "GET", `/ai/conversations/${conversationId}`)).body;
-    expect(history.turns.at(-1)).toMatchObject({ answer: "Check it", preview: { previewId, kind: "work", status: "PENDING" } });
-    expect(await call("owner", "DELETE", `/ai/conversations/${conversationId}/previews/${previewId}`))
-      .toMatchObject({ status: 200, body: { previewId, status: "CANCELLED" } });
-    expect(await db.prepare("SELECT outcome, json_extract(tool_results_redacted_json, '$.answer') AS answer FROM ai_query_logs WHERE client_message_id = ?")
-      .bind(previewId).first()).toEqual({ outcome: "CANCELLED", answer: "已取消变更。" });
+    expect(history.turns.at(-1)).toMatchObject({
+      answer: "Check it",
+      preview: { previewId, kind: "work", status: "PENDING" },
+    });
+    expect(
+      await call("owner", "DELETE", `/ai/conversations/${conversationId}/previews/${previewId}`),
+    ).toMatchObject({ status: 200, body: { previewId, status: "CANCELLED" } });
+    expect(
+      await db
+        .prepare(
+          "SELECT outcome, json_extract(tool_results_redacted_json, '$.answer') AS answer FROM ai_query_logs WHERE client_message_id = ?",
+        )
+        .bind(previewId)
+        .first(),
+    ).toEqual({ outcome: "CANCELLED", answer: "已取消变更。" });
   });
 
   it("rolls a confirmed preview back to cancelled when the route rejects it", async () => {
     const evidence = "Change the store name to Stale name";
     replies = [act("store_update", { version: 1, name: "Stale name" }, evidence)];
-    const previewId = (await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, turn(evidence))).body.preview.previewId as string;
-    expect(await call("owner", "POST", `/ai/conversations/${conversationId}/previews/${previewId}/confirm`, { confirm: true }))
-      .toMatchObject({ status: 409, body: { code: "STORE_VERSION_CONFLICT" } });
-    expect(await db.prepare("SELECT status, consumed_at FROM ai_change_previews WHERE id = ?").bind(previewId).first())
-      .toEqual({ status: "CANCELLED", consumed_at: null });
+    const previewId = (
+      await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, turn(evidence))
+    ).body.preview.previewId as string;
+    expect(
+      await call(
+        "owner",
+        "POST",
+        `/ai/conversations/${conversationId}/previews/${previewId}/confirm`,
+        { confirm: true },
+      ),
+    ).toMatchObject({ status: 409, body: { code: "STORE_VERSION_CONFLICT" } });
+    expect(
+      await db
+        .prepare("SELECT status, consumed_at FROM ai_change_previews WHERE id = ?")
+        .bind(previewId)
+        .first(),
+    ).toEqual({ status: "CANCELLED", consumed_at: null });
   });
 
   it("keeps owner-only workflows away from employees", async () => {
     const amyChat = (await call("amy", "POST", "/ai/conversations", {})).body.id as string;
-    replies = [use("open_store_import", { evidence: "Import the backup" }), say("Only the owner can import.")];
-    expect((await call("amy", "POST", `/ai/conversations/${amyChat}/messages`, turn("Import the backup"))).body)
-      .toMatchObject({ answer: "Only the owner can import." });
-    expect(JSON.parse(modelRequests[1]!.input.at(-1)!.output)).toMatchObject({ code: "STORE_DATA_OWNER_REQUIRED" });
-    replies = [act("store_delete", { version: 2, reason: "Testing" }, "Delete this store"), say("Not allowed.")];
+    replies = [
+      use("open_store_import", { evidence: "Import the backup" }),
+      say("Only the owner can import."),
+    ];
+    expect(
+      (
+        await call(
+          "amy",
+          "POST",
+          `/ai/conversations/${amyChat}/messages`,
+          turn("Import the backup"),
+        )
+      ).body,
+    ).toMatchObject({ answer: "Only the owner can import." });
+    expect(JSON.parse(modelRequests[1]!.input.at(-1)!.output)).toMatchObject({
+      code: "STORE_DATA_OWNER_REQUIRED",
+    });
+    replies = [
+      act("store_delete", { version: 2, reason: "Testing" }, "Delete this store"),
+      say("Not allowed."),
+    ];
     await call("amy", "POST", `/ai/conversations/${amyChat}/messages`, turn("Delete this store"));
-    expect(JSON.parse(modelRequests.at(-1)!.input.at(-1)!.output)).toMatchObject({ code: "STORE_CAPABILITY_REQUIRED" });
-    expect(await call("amy", "POST", `/ai/conversations/${amyChat}/import-completed`, { previewId: randomUUID() }))
-      .toMatchObject({ status: 403, body: { code: "STORE_DATA_OWNER_REQUIRED" } });
+    expect(JSON.parse(modelRequests.at(-1)!.input.at(-1)!.output)).toMatchObject({
+      code: "STORE_CAPABILITY_REQUIRED",
+    });
+    expect(
+      await call("amy", "POST", `/ai/conversations/${amyChat}/import-completed`, {
+        previewId: randomUUID(),
+      }),
+    ).toMatchObject({ status: 403, body: { code: "STORE_DATA_OWNER_REQUIRED" } });
 
     replies = [use("open_store_import", { evidence: "Import the backup" })];
-    expect((await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, turn("Import the backup"))).body)
-      .toMatchObject({ outcome: "SUCCESS", workflow: "store_import", answer: "Choose a backup file and review the import below." });
-    expect(await call("owner", "POST", `/ai/conversations/${conversationId}/import-completed`, { previewId: randomUUID() }))
-      .toMatchObject({ status: 404, body: { code: "STORE_IMPORT_PREVIEW_INVALID" } });
+    expect(
+      (
+        await call(
+          "owner",
+          "POST",
+          `/ai/conversations/${conversationId}/messages`,
+          turn("Import the backup"),
+        )
+      ).body,
+    ).toMatchObject({
+      outcome: "SUCCESS",
+      workflow: "store_import",
+      answer: "Choose a backup file and review the import below.",
+    });
+    expect(
+      await call("owner", "POST", `/ai/conversations/${conversationId}/import-completed`, {
+        previewId: randomUUID(),
+      }),
+    ).toMatchObject({ status: 404, body: { code: "STORE_IMPORT_PREVIEW_INVALID" } });
     const importId = randomUUID();
-    await db.prepare(`INSERT INTO store_data_import_previews (id, store_id, user_id, checksum, target_fingerprint, expires_at, result_json)
-      VALUES (?, ?, ?, 'checksum', 'fingerprint', ?, '{}')`).bind(importId, storeId, ownerId, new Date().toISOString()).run();
+    await db
+      .prepare(
+        `INSERT INTO store_data_import_previews (id, store_id, user_id, checksum, target_fingerprint, expires_at, result_json)
+      VALUES (?, ?, ?, 'checksum', 'fingerprint', ?, '{}')`,
+      )
+      .bind(importId, storeId, ownerId, new Date().toISOString())
+      .run();
     for (let attempt = 0; attempt < 2; attempt++) {
-      expect(await call("owner", "POST", `/ai/conversations/${conversationId}/import-completed`, { previewId: importId, locale: "en-US" }))
-        .toMatchObject({ status: 201, body: { recorded: true } });
+      expect(
+        await call("owner", "POST", `/ai/conversations/${conversationId}/import-completed`, {
+          previewId: importId,
+          locale: "en-US",
+        }),
+      ).toMatchObject({ status: 201, body: { recorded: true } });
     }
-    expect(await db.prepare("SELECT count(*) AS n FROM ai_query_logs WHERE client_message_id = ? AND outcome = 'CONFIRMED'").bind(importId).first("n")).toBe(1);
+    expect(
+      await db
+        .prepare(
+          "SELECT count(*) AS n FROM ai_query_logs WHERE client_message_id = ? AND outcome = 'CONFIRMED'",
+        )
+        .bind(importId)
+        .first("n"),
+    ).toBe(1);
   });
 
   it("stops tool loops inside the free plan query budget", async () => {
-    const reply = (request: ModelRequest) => request.tools?.length
-      ? act("schedule_get_board", {}, undefined, { businessDate: "2026-12-16" }) : say("Stopped early.");
+    const reply = (request: ModelRequest) =>
+      request.tools?.length
+        ? act("schedule_get_board", {}, undefined, { businessDate: "2026-12-16" })
+        : say("Stopped early.");
     replies = Array.from({ length: 12 }, () => reply);
-    const response = await call("owner", "POST", `/ai/conversations/${conversationId}/messages`, turn("Show the board again and again"));
+    const response = await call(
+      "owner",
+      "POST",
+      `/ai/conversations/${conversationId}/messages`,
+      turn("Show the board again and again"),
+    );
     expect(response.body).toMatchObject({ outcome: "SUCCESS", answer: "Stopped early." });
     expect(response.queries).toBeLessThanOrEqual(49);
     expect(modelRequests.length).toBeLessThan(12);
-    expect(modelRequests.at(-2)!.input.at(-1)!.output).toContain("\"businessDate\":\"2026-12-16\"");
+    expect(modelRequests.at(-2)!.input.at(-1)!.output).toContain('"businessDate":"2026-12-16"');
   });
 
   it("rejects a new message while another turn of the chat is processing, and pages history", async () => {
     const at = (offset: number) => new Date(Date.now() - offset).toISOString();
-    const insert = db.prepare(`INSERT INTO ai_query_logs (id, conversation_id, store_id, user_id, client_message_id, permission_scope, input_text,
+    const insert =
+      db.prepare(`INSERT INTO ai_query_logs (id, conversation_id, store_id, user_id, client_message_id, permission_scope, input_text,
       outcome, model_provider, model_name, latency_ms, created_at, tool_results_redacted_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'openai', 'test', 0, ?, ?)`);
-    const pageChat = (await call("owner", "POST", "/ai/conversations", { startNew: true })).body.id as string;
-    await db.batch(Array.from({ length: 45 }, (_, index) => insert.bind(randomUUID(), pageChat, storeId, ownerId, randomUUID(),
-      `${ownerMember}:OWNER`, `Older ${index}`, "SUCCESS", at(100_000 * (50 - index)), JSON.stringify({ answer: `Answer ${index}${index === 3 ? " ARCHIVE-ORIGINAL" : ""}` }))));
+    const pageChat = (await call("owner", "POST", "/ai/conversations", { startNew: true })).body
+      .id as string;
+    await db.batch(
+      Array.from({ length: 45 }, (_, index) =>
+        insert.bind(
+          randomUUID(),
+          pageChat,
+          storeId,
+          ownerId,
+          randomUUID(),
+          `${ownerMember}:OWNER`,
+          `Older ${index}`,
+          "SUCCESS",
+          at(100_000 * (50 - index)),
+          JSON.stringify({ answer: `Answer ${index}${index === 3 ? " ARCHIVE-ORIGINAL" : ""}` }),
+        ),
+      ),
+    );
     const first = (await call("owner", "GET", `/ai/conversations/${pageChat}`)).body;
     expect(first.turns).toHaveLength(40);
     expect(first.turns[0].text).toBe("Older 5");
-    const second = (await call("owner", "GET", `/ai/conversations/${pageChat}?before=${first.nextBefore}`)).body;
+    const second = (
+      await call("owner", "GET", `/ai/conversations/${pageChat}?before=${first.nextBefore}`)
+    ).body;
     expect(second).toMatchObject({ nextBefore: null });
-    expect(second.turns.map((item: Json) => item.text)).toEqual(["Older 0", "Older 1", "Older 2", "Older 3", "Older 4"]);
-    expect(await call("owner", "GET", `/ai/conversations/${pageChat}?before=${randomUUID()}`)).toMatchObject({ status: 404, body: { code: "AI_MESSAGE_NOT_FOUND" } });
+    expect(second.turns.map((item: Json) => item.text)).toEqual([
+      "Older 0",
+      "Older 1",
+      "Older 2",
+      "Older 3",
+      "Older 4",
+    ]);
+    expect(
+      await call("owner", "GET", `/ai/conversations/${pageChat}?before=${randomUUID()}`),
+    ).toMatchObject({ status: 404, body: { code: "AI_MESSAGE_NOT_FOUND" } });
 
     replies = [use("search_chat_history", { query: "ARCHIVE-ORIGINAL" }), say("Found it.")];
-    expect((await call("owner", "POST", `/ai/conversations/${pageChat}/messages`, turn("Find the original archive entry"))).body).toMatchObject({ answer: "Found it." });
+    expect(
+      (
+        await call(
+          "owner",
+          "POST",
+          `/ai/conversations/${pageChat}/messages`,
+          turn("Find the original archive entry"),
+        )
+      ).body,
+    ).toMatchObject({ answer: "Found it." });
     const found = JSON.parse(modelRequests[1]!.input.at(-1)!.output);
-    expect(found.turns).toEqual([{ role: "user", content: "Older 3" }, { role: "assistant", content: expect.stringContaining("Answer 3") }]);
+    expect(found.turns).toEqual([
+      { role: "user", content: "Older 3" },
+      { role: "assistant", content: expect.stringContaining("Answer 3") },
+    ]);
 
-    await insert.bind(randomUUID(), pageChat, storeId, ownerId, randomUUID(), `${ownerMember}:OWNER`, "Pending", "PROCESSING", at(1_000), null).run();
-    expect(await call("owner", "POST", `/ai/conversations/${pageChat}/messages`, turn("Next")))
-      .toMatchObject({ status: 409, body: { code: "AI_MESSAGE_PROCESSING", messageZh: "请等待这段聊天的上一条消息处理完成" } });
+    await insert
+      .bind(
+        randomUUID(),
+        pageChat,
+        storeId,
+        ownerId,
+        randomUUID(),
+        `${ownerMember}:OWNER`,
+        "Pending",
+        "PROCESSING",
+        at(1_000),
+        null,
+      )
+      .run();
+    expect(
+      await call("owner", "POST", `/ai/conversations/${pageChat}/messages`, turn("Next")),
+    ).toMatchObject({
+      status: 409,
+      body: { code: "AI_MESSAGE_PROCESSING", messageZh: "请等待这段聊天的上一条消息处理完成" },
+    });
 
-    await db.prepare("UPDATE store_memberships SET role = 'MANAGER' WHERE id = ?").bind(ownerMember).run();
+    await db
+      .prepare("UPDATE store_memberships SET role = 'MANAGER' WHERE id = ?")
+      .bind(ownerMember)
+      .run();
     try {
       expect((await call("owner", "GET", `/ai/conversations/${pageChat}`)).body.turns).toEqual([]);
     } finally {
-      await db.prepare("UPDATE store_memberships SET role = 'OWNER' WHERE id = ?").bind(ownerMember).run();
+      await db
+        .prepare("UPDATE store_memberships SET role = 'OWNER' WHERE id = ?")
+        .bind(ownerMember)
+        .run();
     }
   });
 
@@ -355,7 +804,9 @@ describe("store AI chat", () => {
     const counted = countedDatabase(db, budget);
     await counted.prepare("SELECT 1").first();
     await counted.batch([counted.prepare("SELECT ?").bind(1), counted.prepare("SELECT 2")]);
-    await expect(counted.prepare("SELECT 3").all()).rejects.toMatchObject({ code: "AI_QUERY_BUDGET_EXHAUSTED" });
+    await expect(counted.prepare("SELECT 3").all()).rejects.toMatchObject({
+      code: "AI_QUERY_BUDGET_EXHAUSTED",
+    });
     expect(budget.used).toBe(2);
   });
 });

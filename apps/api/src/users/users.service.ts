@@ -51,10 +51,7 @@ export class UsersService {
     return { ...profile, hasPassword: Boolean(passwordHash) };
   }
 
-  async updateProfile(
-    user: AuthenticatedUser,
-    input: { firstName: string; lastName: string },
-  ) {
+  async updateProfile(user: AuthenticatedUser, input: { firstName: string; lastName: string }) {
     return this.prisma.user.update({
       where: { id: user.id },
       data: input,
@@ -93,7 +90,11 @@ export class UsersService {
       where: { id: user.id, passwordHash: current.passwordHash },
       data: { passwordHash },
     });
-    if (changed.count !== 1) throw new ConflictException({ code: "PASSWORD_CHANGED", messageZh: "密码已被修改，请使用最新密码重试" });
+    if (changed.count !== 1)
+      throw new ConflictException({
+        code: "PASSWORD_CHANGED",
+        messageZh: "密码已被修改，请使用最新密码重试",
+      });
     return { hasPassword: true };
   }
 }

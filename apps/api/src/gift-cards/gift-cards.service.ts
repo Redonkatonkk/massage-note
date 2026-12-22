@@ -15,16 +15,11 @@ import type {
   UpdateGiftCardSaleInput,
 } from "@massage-note/contracts";
 import { isGiftCardUsername } from "@massage-note/contracts";
-import {
-  canWriteWorkRecord,
-  hasStoreCapability,
-  multiplyByBps,
-} from "@massage-note/domain";
+import { canWriteWorkRecord, hasStoreCapability, multiplyByBps } from "@massage-note/domain";
 import { lockBusinessDay } from "../common/business-day-lock.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
-
 
 import { giftCardLedger, normalizeGiftCardSerial } from "./gift-card-ledger.js";
 
@@ -108,7 +103,11 @@ export class GiftCardsService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    input = { ...input, serialNumber: input.serialNumber?.trim(), isOnline: isGiftCardUsername(input.serialNumber) };
+    input = {
+      ...input,
+      serialNumber: input.serialNumber?.trim(),
+      isOnline: isGiftCardUsername(input.serialNumber),
+    };
     const actorMembership = await this.access.requireActiveMembership(actor.id, storeId);
     try {
       return await this.idempotency.execute(
@@ -136,9 +135,7 @@ export class GiftCardsService {
           const faceValueCents = usesLegacyPricing
             ? cashCents + cardCents
             : BigInt(input.faceValueCents!);
-          const discountThresholdCents = usesLegacyPricing
-            ? 0n
-            : allocation.discountThresholdCents;
+          const discountThresholdCents = usesLegacyPricing ? 0n : allocation.discountThresholdCents;
           const discountRateBps = usesLegacyPricing ? 0 : allocation.discountRateBps;
           const pricing = this.calculatePricing(
             faceValueCents,
@@ -217,12 +214,16 @@ export class GiftCardsService {
           if (!current) this.throwNotFound();
           const businessDate = dateOnly(current.businessDate);
           await this.assertCanWrite(transaction, actorMembership, storeId, businessDate);
-          const operatorMembershipId =
-            input.operatorMembershipId ?? current.operatorMembershipId;
+          const operatorMembershipId = input.operatorMembershipId ?? current.operatorMembershipId;
           await this.requireOperator(transaction, storeId, operatorMembershipId);
           const serialNumber = input.serialNumber?.trim() ?? current.serialNumber;
           const isOnline = isGiftCardUsername(serialNumber);
-          if (!isOnline && (current.isOnline || normalizeGiftCardSerial(serialNumber) !== normalizeGiftCardSerial(current.serialNumber))) {
+          if (
+            !isOnline &&
+            (current.isOnline ||
+              normalizeGiftCardSerial(serialNumber) !==
+                normalizeGiftCardSerial(current.serialNumber))
+          ) {
             await this.allocateSerialNumber(transaction, storeId, serialNumber);
           }
           const faceValueCents = BigInt(input.faceValueCents ?? current.faceValueCents);
@@ -457,11 +458,13 @@ export class GiftCardsService {
       startAt: deviceNow(),
       timezone: store.timezone,
     });
-    if (!canWriteWorkRecord({
-      role: actorMembership.role,
-      isCurrentBusinessDay: businessDate === currentBusinessDate,
-      isDayClosed: Boolean(closing),
-    })) {
+    if (
+      !canWriteWorkRecord({
+        role: actorMembership.role,
+        isCurrentBusinessDay: businessDate === currentBusinessDate,
+        isDayClosed: Boolean(closing),
+      })
+    ) {
       throw new ConflictException({
         code: closing ? "BUSINESS_DAY_CLOSED" : "GIFT_CARD_SALE_WRITE_FORBIDDEN",
         messageZh: closing
@@ -508,7 +511,10 @@ export class GiftCardsService {
   }> {
     const isOnline = isGiftCardUsername(requestedSerialNumber);
     if (requestedSerialNumber !== undefined && !requestedSerialNumber.trim()) {
-      throw new BadRequestException({ code: "GIFT_CARD_IDENTIFIER_REQUIRED", messageZh: "请填写礼物卡序列号或用户名" });
+      throw new BadRequestException({
+        code: "GIFT_CARD_IDENTIFIER_REQUIRED",
+        messageZh: "请填写礼物卡序列号或用户名",
+      });
     }
     await transaction.$queryRaw`
       WITH acquired_lock AS (
@@ -539,7 +545,9 @@ export class GiftCardsService {
       if (isOnline) {
         return {
           serialNumber,
-          discountThresholdCents: store.giftCardAutoDiscountEnabled ? store.giftCardAutoDiscountThresholdCents : 0n,
+          discountThresholdCents: store.giftCardAutoDiscountEnabled
+            ? store.giftCardAutoDiscountThresholdCents
+            : 0n,
           discountRateBps: store.giftCardAutoDiscountEnabled ? store.giftCardAutoDiscountBps : 0,
         };
       }
@@ -572,22 +580,21 @@ export class GiftCardsService {
         discountThresholdCents: store.giftCardAutoDiscountEnabled
           ? store.giftCardAutoDiscountThresholdCents
           : 0n,
-        discountRateBps: store.giftCardAutoDiscountEnabled
-          ? store.giftCardAutoDiscountBps
-          : 0,
+        discountRateBps: store.giftCardAutoDiscountEnabled ? store.giftCardAutoDiscountBps : 0,
       };
     }
 
     let nextSerialNumber = store.nextGiftCardSerialNumber;
-    while (nextSerialNumber <= 9999 &&
-      await transaction.giftCardSale.findFirst({
+    while (
+      nextSerialNumber <= 9999 &&
+      (await transaction.giftCardSale.findFirst({
         where: {
           storeId,
           serialNumberNormalized: String(nextSerialNumber),
           isOnline: false,
         },
         select: { id: true },
-      })
+      }))
     ) {
       nextSerialNumber += 1;
     }
@@ -606,9 +613,7 @@ export class GiftCardsService {
       discountThresholdCents: store.giftCardAutoDiscountEnabled
         ? store.giftCardAutoDiscountThresholdCents
         : 0n,
-      discountRateBps: store.giftCardAutoDiscountEnabled
-        ? store.giftCardAutoDiscountBps
-        : 0,
+      discountRateBps: store.giftCardAutoDiscountEnabled ? store.giftCardAutoDiscountBps : 0,
     };
   }
 
@@ -624,9 +629,7 @@ export class GiftCardsService {
       });
     }
     const discountCents =
-      discountRateBps > 0 &&
-      discountThresholdCents > 0n &&
-      faceValueCents >= discountThresholdCents
+      discountRateBps > 0 && discountThresholdCents > 0n && faceValueCents >= discountThresholdCents
         ? multiplyByBps(faceValueCents, discountRateBps)
         : 0n;
     return { discountCents };

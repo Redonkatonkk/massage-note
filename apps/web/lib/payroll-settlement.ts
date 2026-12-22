@@ -7,11 +7,18 @@ export function payrollAmountCents(value: string): number {
   return amount;
 }
 
-export function isDailyCashSettled(status: "SETTLED" | "UNSETTLED", payout?: { dailyCashCents: number }) {
+export function isDailyCashSettled(
+  status: "SETTLED" | "UNSETTLED",
+  payout?: { dailyCashCents: number },
+) {
   return status === "SETTLED" && (payout?.dailyCashCents ?? 0) === 0;
 }
 
 /** A saved settlement covers inherited wages, but later configured amounts can still be due. */
-export function dailyCashDueCents(status: "SETTLED" | "UNSETTLED", inheritedCents: number, payout?: { dailyCashCents: number }) {
+export function dailyCashDueCents(
+  status: "SETTLED" | "UNSETTLED",
+  inheritedCents: number,
+  payout?: { dailyCashCents: number },
+) {
   return (payout?.dailyCashCents ?? 0) + (status === "SETTLED" ? 0 : inheritedCents);
 }

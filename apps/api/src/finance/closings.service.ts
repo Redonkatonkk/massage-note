@@ -10,10 +10,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { Prisma, type User } from "@massage-note/database";
-import type {
-  CancelBusinessDayClosingInput,
-  CloseBusinessDayInput,
-} from "@massage-note/contracts";
+import type { CancelBusinessDayClosingInput, CloseBusinessDayInput } from "@massage-note/contracts";
 import {
   businessDateFor as storeBusinessDateFor,
   canReadEmployeeFinance,
@@ -26,7 +23,6 @@ import { readSnapshotMonthToDate } from "./daily-snapshot-earnings.js";
 import { closingDecision, closingValues, memberClosingValues } from "./closing-values.js";
 import { payrollPayoutHistory, payrollPayoutRulesOn } from "./payroll-payout-rules.js";
 import { dailyPayouts } from "./settlement-payout-state.js";
-
 
 type FinanceClient = Prisma.TransactionClient | PrismaService;
 
@@ -50,11 +46,7 @@ export class ClosingsService {
     targetMembershipId: string,
     client: Prisma.TransactionClient = this.prisma,
   ) {
-    const actorMembership = await this.access.requireActiveMembership(
-      actor.id,
-      storeId,
-      client,
-    );
+    const actorMembership = await this.access.requireActiveMembership(actor.id, storeId, client);
     if (
       !canReadEmployeeFinance({
         role: actorMembership.role,
@@ -67,10 +59,21 @@ export class ClosingsService {
         messageZh: "员工只能查看自己的日结信息",
       });
     }
-    const preview = await this.buildMemberPreview(storeId, businessDate, targetMembershipId, client);
+    const preview = await this.buildMemberPreview(
+      storeId,
+      businessDate,
+      targetMembershipId,
+      client,
+    );
     return {
       ...preview,
-      monthToDate: await readSnapshotMonthToDate(client, storeId, targetMembershipId, businessDate, preview.employee),
+      monthToDate: await readSnapshotMonthToDate(
+        client,
+        storeId,
+        targetMembershipId,
+        businessDate,
+        preview.employee,
+      ),
     };
   }
 
@@ -105,22 +108,46 @@ export class ClosingsService {
       useDeviceTime,
     );
     const cashSettlement = await client.dailyCashSettlement.findFirst({
-      where: { storeId, businessDate: dateAtUtc(businessDate), membershipId: targetMembershipId, deletedAt: null },
-      select: { cashAllocatedServiceWageCents: true, status: true, version: true, settledAt: true, dailySettlementEnabled: true, cashAcquiredServiceWageCents: true, additionalServiceWagePaidCents: true, nonCashTipPaidCents: true },
+      where: {
+        storeId,
+        businessDate: dateAtUtc(businessDate),
+        membershipId: targetMembershipId,
+        deletedAt: null,
+      },
+      select: {
+        cashAllocatedServiceWageCents: true,
+        status: true,
+        version: true,
+        settledAt: true,
+        dailySettlementEnabled: true,
+        cashAcquiredServiceWageCents: true,
+        additionalServiceWagePaidCents: true,
+        nonCashTipPaidCents: true,
+      },
     });
     let handoffPayrollCents = 0n;
     if (cashSettlement?.status === "SETTLED") {
       const day = dateAtUtc(businessDate);
       const payments = await client.payrollSettlement.aggregate({
         where: {
-          storeId, membershipId: targetMembershipId, periodStart: day, periodEnd: day,
-          deletedAt: null, confirmation: { is: { fromCashHandoff: true } },
+          storeId,
+          membershipId: targetMembershipId,
+          periodStart: day,
+          periodEnd: day,
+          deletedAt: null,
+          confirmation: { is: { fromCashHandoff: true } },
         },
         _sum: { totalPaidCents: true },
       });
       handoffPayrollCents = payments._sum.totalPaidCents ?? 0n;
     }
-    return memberClosingValues(preview, target, cashSettlement, handoffPayrollCents, this.safeNumber);
+    return memberClosingValues(
+      preview,
+      target,
+      cashSettlement,
+      handoffPayrollCents,
+      this.safeNumber,
+    );
   }
 
   async close(
@@ -132,11 +159,7 @@ export class ClosingsService {
     requestId: string,
     automatic = false,
   ) {
-    const membership = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "DAY_CLOSE_MANAGE",
-    );
+    const membership = await this.access.requireCapability(actor.id, storeId, "DAY_CLOSE_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -162,13 +185,10 @@ export class ClosingsService {
             latestResource: active,
           });
         }
-        const preview = await this.buildPreview(
-          transaction,
-          storeId,
-          businessDate,
-        );
+        const preview = await this.buildPreview(transaction, storeId, businessDate);
         const decision = closingDecision(preview, input, automatic);
-        if ("code" in decision) throw new ConflictException({ ...decision, latestResource: preview });
+        if ("code" in decision)
+          throw new ConflictException({ ...decision, latestResource: preview });
         const { isForced, forceReason } = decision;
         const cycle = await transaction.businessDayClosing.aggregate({
           where: { storeId, businessDate: dateAtUtc(businessDate) },
@@ -199,9 +219,7 @@ export class ClosingsService {
             actorUserId: actor.id,
             actorMembershipId: membership.id,
             source: automatic ? "scheduler" : "api",
-            action: isForced
-              ? "business_day.force_closed"
-              : "business_day.closed",
+            action: isForced ? "business_day.force_closed" : "business_day.closed",
             entityType: "business_day_closing",
             entityId: closing.id,
             businessDate: closing.businessDate,
@@ -217,37 +235,84 @@ export class ClosingsService {
             requestId,
           },
         });
-        const previousInitialDelivery = closing.cycleNo > 1 && await transaction.employeeClosingDelivery.findFirst({
-          where: { storeId, businessDate: closing.businessDate, kind: "INITIAL" },
-          select: { id: true },
-        });
+        const previousInitialDelivery =
+          closing.cycleNo > 1 &&
+          (await transaction.employeeClosingDelivery.findFirst({
+            where: { storeId, businessDate: closing.businessDate, kind: "INITIAL" },
+            select: { id: true },
+          }));
         // A closing without eligible work may have left no initial deliveries for the day.
         if (!previousInitialDelivery) {
           const members = await transaction.storeMembership.findMany({
-            where: { storeId, status: "ACTIVE", deletedAt: null, closingDeliveryEnabled: true,
-              id: { in: preview.employees.filter(employee => employee.recordCount > 0 || employee.handoffEarnings?.length).map(employee => employee.membershipId) } },
-            include: { user: { select: { phoneE164: true } }, store: { select: { closingDefaultLocale: true } } },
+            where: {
+              storeId,
+              status: "ACTIVE",
+              deletedAt: null,
+              closingDeliveryEnabled: true,
+              id: {
+                in: preview.employees
+                  .filter(
+                    (employee) => employee.recordCount > 0 || employee.handoffEarnings?.length,
+                  )
+                  .map((employee) => employee.membershipId),
+              },
+            },
+            include: {
+              user: { select: { phoneE164: true } },
+              store: { select: { closingDefaultLocale: true } },
+            },
           });
           for (const member of members) {
             const phone = member.closingDeliveryPhoneE164 ?? member.user?.phoneE164;
             if (!isE164Phone(phone)) continue;
             const existing = await transaction.employeeClosingDelivery.findFirst({
-              where: { storeId, businessDate: closing.businessDate, membershipId: member.id,
-                status: { in: ["SENT", "QUEUED", "CLAIMED"] } },
+              where: {
+                storeId,
+                businessDate: closing.businessDate,
+                membershipId: member.id,
+                status: { in: ["SENT", "QUEUED", "CLAIMED"] },
+              },
             });
             if (existing) continue;
-            const snapshot = await this.previewMember(actor, storeId, businessDate, member.id, transaction);
+            const snapshot = await this.previewMember(
+              actor,
+              storeId,
+              businessDate,
+              member.id,
+              transaction,
+            );
             const delivery = await transaction.employeeClosingDelivery.create({
-              data: { storeId, businessDate: closing.businessDate, closingId: closing.id,
-                membershipId: member.id, kind: "INITIAL", requestKey: "initial",
-                recipientPhoneE164: phone, locale: member.closingImageLocale ?? member.store.closingDefaultLocale,
-                snapshotJson: snapshot as unknown as Prisma.InputJsonValue, queuedBy: actor.id },
+              data: {
+                storeId,
+                businessDate: closing.businessDate,
+                closingId: closing.id,
+                membershipId: member.id,
+                kind: "INITIAL",
+                requestKey: "initial",
+                recipientPhoneE164: phone,
+                locale: member.closingImageLocale ?? member.store.closingDefaultLocale,
+                snapshotJson: snapshot as unknown as Prisma.InputJsonValue,
+                queuedBy: actor.id,
+              },
             });
             await transaction.auditLog.create({
-              data: { storeId, actorUserId: actor.id, actorMembershipId: membership.id,
-                source: automatic ? "scheduler" : "api", action: "employee_closing.delivery_queued",
-                entityType: "employee_closing_delivery", entityId: delivery.id, businessDate: closing.businessDate,
-                afterJson: { membershipId: member.id, closingId: closing.id, kind: "INITIAL", automatic: true }, requestId },
+              data: {
+                storeId,
+                actorUserId: actor.id,
+                actorMembershipId: membership.id,
+                source: automatic ? "scheduler" : "api",
+                action: "employee_closing.delivery_queued",
+                entityType: "employee_closing_delivery",
+                entityId: delivery.id,
+                businessDate: closing.businessDate,
+                afterJson: {
+                  membershipId: member.id,
+                  closingId: closing.id,
+                  kind: "INITIAL",
+                  automatic: true,
+                },
+                requestId,
+              },
             });
           }
         }
@@ -264,11 +329,7 @@ export class ClosingsService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const membership = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "DAY_CLOSE_MANAGE",
-    );
+    const membership = await this.access.requireCapability(actor.id, storeId, "DAY_CLOSE_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -391,65 +452,93 @@ export class ClosingsService {
         messageZh: "不能对未来营业日进行日结",
       });
     }
-    const payoutRules = payrollPayoutRulesOn(payrollPayoutHistory(store.payrollPayoutRules), businessDate);
+    const payoutRules = payrollPayoutRulesOn(
+      payrollPayoutHistory(store.payrollPayoutRules),
+      businessDate,
+    );
     const day = dateAtUtc(businessDate);
-    const [records, giftCardSales, activeClosing, settlements, handoffGroups, drawerHandoffPaid] = await Promise.all([
-      client.workRecord.findMany({
-        where: {
-          storeId,
-          status: { not: "PLACEHOLDER" },
-          businessDate: dateAtUtc(businessDate),
-          deletedAt: null,
-          ...(membershipId ? { employeeMembershipId: membershipId } : {}),
-        },
-        orderBy: [{ startAt: "asc" }, { id: "asc" }], // id breaks ties identically on the Worker
-        include: {
-          employee: { select: { id: true, displayName: true, role: true, dailySettlementEnabled: true } },
-          serviceSnapshot: {
-            select: { name: true, shortName: true },
+    const [records, giftCardSales, activeClosing, settlements, handoffGroups, drawerHandoffPaid] =
+      await Promise.all([
+        client.workRecord.findMany({
+          where: {
+            storeId,
+            status: { not: "PLACEHOLDER" },
+            businessDate: dateAtUtc(businessDate),
+            deletedAt: null,
+            ...(membershipId ? { employeeMembershipId: membershipId } : {}),
           },
-          addonSnapshots: {
-            orderBy: [{ position: "asc" }, { id: "asc" }],
-            select: { name: true, shortName: true },
-          },
-        },
-      }),
-      membershipId
-        ? Promise.resolve([])
-        : client.giftCardSale.findMany({
-            where: {
-              storeId,
-              businessDate: dateAtUtc(businessDate),
-              deletedAt: null,
+          orderBy: [{ startAt: "asc" }, { id: "asc" }], // id breaks ties identically on the Worker
+          include: {
+            employee: {
+              select: { id: true, displayName: true, role: true, dailySettlementEnabled: true },
             },
-            select: { cashCents: true, cardCents: true, amountCents: true },
-          }),
-      client.businessDayClosing.findFirst({
-        where: {
-          storeId,
-          businessDate: dateAtUtc(businessDate),
-          status: "CLOSED",
-        },
-      }),
-      client.dailyCashSettlement.findMany({
-        where: {
-          storeId, businessDate: dateAtUtc(businessDate), status: "SETTLED", deletedAt: null,
-          ...(membershipId ? { membershipId } : {}),
-        },
-        select: { membershipId: true },
-      }),
-      readHandoffEarnings(client, storeId, { equals: day }, membershipId),
-      membershipId ? 0n : drawerHandoffPaidCents(client, storeId, { equals: day }),
-    ]);
+            serviceSnapshot: {
+              select: { name: true, shortName: true },
+            },
+            addonSnapshots: {
+              orderBy: [{ position: "asc" }, { id: "asc" }],
+              select: { name: true, shortName: true },
+            },
+          },
+        }),
+        membershipId
+          ? Promise.resolve([])
+          : client.giftCardSale.findMany({
+              where: {
+                storeId,
+                businessDate: dateAtUtc(businessDate),
+                deletedAt: null,
+              },
+              select: { cashCents: true, cardCents: true, amountCents: true },
+            }),
+        client.businessDayClosing.findFirst({
+          where: {
+            storeId,
+            businessDate: dateAtUtc(businessDate),
+            status: "CLOSED",
+          },
+        }),
+        client.dailyCashSettlement.findMany({
+          where: {
+            storeId,
+            businessDate: dateAtUtc(businessDate),
+            status: "SETTLED",
+            deletedAt: null,
+            ...(membershipId ? { membershipId } : {}),
+          },
+          select: { membershipId: true },
+        }),
+        readHandoffEarnings(client, storeId, { equals: day }, membershipId),
+        membershipId ? 0n : drawerHandoffPaidCents(client, storeId, { equals: day }),
+      ]);
 
-    const members = new Set(records.filter(record => record.employee.role !== "OWNER").map(record => record.employeeMembershipId));
+    const members = new Set(
+      records
+        .filter((record) => record.employee.role !== "OWNER")
+        .map((record) => record.employeeMembershipId),
+    );
     for (const { member } of handoffGroups.values()) {
       if (member.role !== "OWNER") members.add(member.id);
     }
-    const payouts = await dailyPayouts(client, storeId, payoutRules ? [...members] : [], businessDate);
+    const payouts = await dailyPayouts(
+      client,
+      storeId,
+      payoutRules ? [...members] : [],
+      businessDate,
+    );
     return closingValues({
-      storeId, businessDate, membershipId, records, giftCardSales, activeClosing, settlements, handoffGroups, drawerHandoffPaid,
-      payoutRules, payoutFor: id => payouts.get(id), safeNumber: this.safeNumber,
+      storeId,
+      businessDate,
+      membershipId,
+      records,
+      giftCardSales,
+      activeClosing,
+      settlements,
+      handoffGroups,
+      drawerHandoffPaid,
+      payoutRules,
+      payoutFor: (id) => payouts.get(id),
+      safeNumber: this.safeNumber,
     });
   }
 

@@ -2,7 +2,11 @@ import { jsonSafeInteger } from "../../api/src/common/json-money.ts";
 import { isD1DailyQuotaError, nextD1QuotaReset } from "./d1-quota.mts";
 import { trustedDeviceInstant } from "../../api/src/common/device-clock.ts";
 import { isTimeZone } from "../../../packages/domain/src/zoned-time.ts";
-import { nativeClientHeader, parseNativeClient, type NativeClient } from "../../api/src/auth/native-client.ts";
+import {
+  nativeClientHeader,
+  parseNativeClient,
+  type NativeClient,
+} from "../../api/src/auth/native-client.ts";
 import type { FirebaseIdentity } from "./auth-processor.ts";
 
 const bodyLimit = 100 * 1024;
@@ -13,7 +17,13 @@ export class ApiHttpError extends Error {
   readonly fieldErrors: Record<string, string[]> | undefined;
   readonly latestResource: object | undefined;
 
-  constructor(status: number, code: string, message: string, fieldErrors?: Record<string, string[]>, latestResource?: object) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    fieldErrors?: Record<string, string[]>,
+    latestResource?: object,
+  ) {
     super(message);
     this.status = status;
     this.code = code;
@@ -82,17 +92,26 @@ export function readDeviceTime(request: Request) {
 }
 
 function paramValues(params: URLSearchParams): Record<string, unknown> {
-  return Object.fromEntries(Array.from(new Set(params.keys()), key => {
-    const values = params.getAll(key);
-    return [key, values.length === 1 ? values[0] : values];
-  }));
+  return Object.fromEntries(
+    Array.from(new Set(params.keys()), (key) => {
+      const values = params.getAll(key);
+      return [key, values.length === 1 ? values[0] : values];
+    }),
+  );
 }
 
 export function readQuery(request: Request) {
   return paramValues(new URL(request.url).searchParams);
 }
 
-export function validate<T>(result: { success: true; data: T } | { success: false; error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> } }): T {
+export function validate<T>(
+  result:
+    | { success: true; data: T }
+    | {
+        success: false;
+        error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> };
+      },
+): T {
   if (result.success) return result.data;
   const fields: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
   for (const issue of result.error.issues) {
@@ -108,7 +127,8 @@ function oversized(): ApiHttpError {
 
 export async function readForm(request: Request): Promise<Record<string, unknown>> {
   const contentType = request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
-  if (contentType !== "application/json" && contentType !== "application/x-www-form-urlencoded") return {};
+  if (contentType !== "application/json" && contentType !== "application/x-www-form-urlencoded")
+    return {};
   if (Number(request.headers.get("Content-Length")) > bodyLimit) throw oversized();
   if (!request.body) return {};
 
@@ -148,7 +168,9 @@ export function apiResponse(value: object, status: number, headers?: HeadersInit
 }
 
 export function serializeApiJson(value: object) {
-  return JSON.stringify(value, (_key, field: unknown) => typeof field === "bigint" ? jsonSafeInteger(field) : field);
+  return JSON.stringify(value, (_key, field: unknown) =>
+    typeof field === "bigint" ? jsonSafeInteger(field) : field,
+  );
 }
 
 export function apiJsonResponse(body: string, status: number, headers?: HeadersInit) {
@@ -160,9 +182,16 @@ export function apiJsonResponse(body: string, status: number, headers?: HeadersI
 export function apiError(error: unknown, requestId: string) {
   if (error instanceof ApiHttpError) {
     try {
-      return apiResponse({ code: error.code, messageZh: error.message, requestId,
-        ...(error.fieldErrors && { fieldErrors: error.fieldErrors }),
-        ...(error.latestResource && { latestResource: error.latestResource }) }, error.status);
+      return apiResponse(
+        {
+          code: error.code,
+          messageZh: error.message,
+          requestId,
+          ...(error.fieldErrors && { fieldErrors: error.fieldErrors }),
+          ...(error.latestResource && { latestResource: error.latestResource }),
+        },
+        error.status,
+      );
     } catch {
       // An out-of-range resource must never leak rounded values in an error response.
     }
@@ -171,13 +200,26 @@ export function apiError(error: unknown, requestId: string) {
     const now = new Date();
     const resumesAt = nextD1QuotaReset(now);
     console.warn(`D1 daily free quota exhausted, request ${requestId}`);
-    return apiResponse({ code: "DATABASE_QUOTA_EXHAUSTED", messageZh: "云端数据库今日免费额度已用完，恢复前无法读取或保存，请稍后再试",
-      requestId, resumesAt: resumesAt.toISOString() }, 503,
-    { "Retry-After": String(Math.ceil((resumesAt.getTime() - now.getTime()) / 1000)) });
+    return apiResponse(
+      {
+        code: "DATABASE_QUOTA_EXHAUSTED",
+        messageZh: "云端数据库今日免费额度已用完，恢复前无法读取或保存，请稍后再试",
+        requestId,
+        resumesAt: resumesAt.toISOString(),
+      },
+      503,
+      { "Retry-After": String(Math.ceil((resumesAt.getTime() - now.getTime()) / 1000)) },
+    );
   } else {
     // NAS logged every unhandled exception with its request ID; without this line a 500 leaves no trace in Workers logs.
     // Log only the error itself, never the request body, which can hold financial or recipient data.
-    console.error(`Unhandled exception, request ${requestId}`, error instanceof Error ? (error.stack ?? `${error.name}: ${error.message}`) : String(error));
+    console.error(
+      `Unhandled exception, request ${requestId}`,
+      error instanceof Error ? (error.stack ?? `${error.name}: ${error.message}`) : String(error),
+    );
   }
-  return apiResponse({ code: "HTTP_500", messageZh: "系统暂时出现问题，请稍后再试", requestId }, 500);
+  return apiResponse(
+    { code: "HTTP_500", messageZh: "系统暂时出现问题，请稍后再试", requestId },
+    500,
+  );
 }

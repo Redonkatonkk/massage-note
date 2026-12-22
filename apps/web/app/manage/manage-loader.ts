@@ -4,14 +4,33 @@ import { appHref } from "../../lib/demo-mode";
 import type { RealtimeChange } from "../../lib/realtime";
 import { manageRefreshScope } from "../../lib/realtime-scope";
 import { createRefreshQueue } from "../../lib/refresh-queue";
-import { bootHintMatches, readStoreBootHint, saveStoreBootHint, type StoreBootHint } from "../../lib/store-boot-hint";
-import type { CatalogResponse, JoinRequest, MeResponse, MembershipSummary, StoreDetails, StoreMember, WorkBotSettings } from "../../lib/types";
+import {
+  bootHintMatches,
+  readStoreBootHint,
+  saveStoreBootHint,
+  type StoreBootHint,
+} from "../../lib/store-boot-hint";
+import type {
+  CatalogResponse,
+  JoinRequest,
+  MeResponse,
+  MembershipSummary,
+  StoreDetails,
+  StoreMember,
+  WorkBotSettings,
+} from "../../lib/types";
 import { showWorkBot } from "../../lib/work-bot-visibility";
 
 /** The page-level reads of the manage page. The recovery lists belong to `RecoveryPanel`. */
 export type ManagePageSection = "store" | "catalog" | "members" | "joinRequests" | "workBot";
 export type ManageReadSection = "me" | ManagePageSection;
-export const managePageSections: readonly ManagePageSection[] = ["store", "catalog", "members", "joinRequests", "workBot"];
+export const managePageSections: readonly ManagePageSection[] = [
+  "store",
+  "catalog",
+  "members",
+  "joinRequests",
+  "workBot",
+];
 
 export interface ManageLoaderSetters {
   setMe(value: MeResponse): void;
@@ -25,19 +44,29 @@ export interface ManageLoaderSetters {
 
 type Viewer = StoreBootHint;
 type RefreshQueue = ReturnType<typeof createRefreshQueue>;
-type Read = { section: ManagePageSection; ticket: number } & ({ ok: true; value: unknown } | { ok: false; reason: unknown });
+type Read = { section: ManagePageSection; ticket: number } & (
+  { ok: true; value: unknown } | { ok: false; reason: unknown }
+);
 
 const sameViewer = (left: Viewer | null, right: Viewer | null) =>
   !!left && !!right && left.storeId === right.storeId && left.role === right.role;
-const viewerOf = (membership: MembershipSummary): Viewer => ({ storeId: membership.store.id, role: membership.role });
-const accessDenied = (caught: unknown) => [401, 403].includes((caught as { status?: number } | null)?.status ?? 0);
+const viewerOf = (membership: MembershipSummary): Viewer => ({
+  storeId: membership.store.id,
+  role: membership.role,
+});
+const accessDenied = (caught: unknown) =>
+  [401, 403].includes((caught as { status?: number } | null)?.status ?? 0);
 
 /** The membership the page shows: `?store=`, then the remembered store, then the first membership. */
 export function selectManageMembership(profile: MeResponse): MembershipSummary | undefined {
   const requestedStore = new URL(window.location.href).searchParams.get("store");
-  return profile.memberships.find((item) => item.store.id === requestedStore)
-    ?? profile.memberships.find((item) => item.store.id === browserStorage.getItem("massage_note_store_id"))
-    ?? profile.memberships[0];
+  return (
+    profile.memberships.find((item) => item.store.id === requestedStore) ??
+    profile.memberships.find(
+      (item) => item.store.id === browserStorage.getItem("massage_note_store_id"),
+    ) ??
+    profile.memberships[0]
+  );
 }
 
 /**
@@ -57,11 +86,22 @@ function readSection(section: ManagePageSection, viewer: Viewer): Promise<unknow
   const base = `/stores/${viewer.storeId}`;
   const manager = viewer.role !== "EMPLOYEE";
   switch (section) {
-    case "store": return apiRequest<StoreDetails>(base);
-    case "catalog": return apiRequest<CatalogResponse>(`${base}/catalog${manager ? "?includeDeleted=true" : ""}`);
-    case "members": return manager ? apiRequest<StoreMember[]>(`${base}/members`) : Promise.resolve(undefined);
-    case "joinRequests": return manager ? apiRequest<JoinRequest[]>(`${base}/join-requests`) : Promise.resolve(undefined);
-    case "workBot": return manager ? showWorkBot ? apiRequest<WorkBotSettings>(`${base}/work-bot`) : Promise.resolve(null) : Promise.resolve(undefined);
+    case "store":
+      return apiRequest<StoreDetails>(base);
+    case "catalog":
+      return apiRequest<CatalogResponse>(`${base}/catalog${manager ? "?includeDeleted=true" : ""}`);
+    case "members":
+      return manager ? apiRequest<StoreMember[]>(`${base}/members`) : Promise.resolve(undefined);
+    case "joinRequests":
+      return manager
+        ? apiRequest<JoinRequest[]>(`${base}/join-requests`)
+        : Promise.resolve(undefined);
+    case "workBot":
+      return manager
+        ? showWorkBot
+          ? apiRequest<WorkBotSettings>(`${base}/work-bot`)
+          : Promise.resolve(null)
+        : Promise.resolve(undefined);
   }
 }
 
@@ -78,7 +118,14 @@ function readSection(section: ManagePageSection, viewer: Viewer): Promise<unknow
  */
 export function createManageLoader(setters: ManageLoaderSetters) {
   let viewer: Viewer | null = null;
-  const issued: Record<ManageReadSection, number> = { me: 0, store: 0, catalog: 0, members: 0, joinRequests: 0, workBot: 0 };
+  const issued: Record<ManageReadSection, number> = {
+    me: 0,
+    store: 0,
+    catalog: 0,
+    members: 0,
+    joinRequests: 0,
+    workBot: 0,
+  };
   const applied: Record<ManageReadSection, number> = { ...issued };
   // The viewer each page section was last applied for. Tickets are compared only between reads for the same viewer:
   // the first read for a new store or role always replaces data a read for the previous one applied, even a later read.
@@ -97,26 +144,39 @@ export function createManageLoader(setters: ManageLoaderSetters) {
   };
 
   function startReads(target: Viewer, sections: readonly ManagePageSection[]): Promise<Read[]> {
-    return Promise.all(sections.map(section => {
-      const ticket = claim(section);
-      return readSection(section, target).then(
-        (value): Read => ({ section, ticket, ok: true, value }),
-        (reason: unknown): Read => ({ section, ticket, ok: false, reason }),
-      );
-    }));
+    return Promise.all(
+      sections.map((section) => {
+        const ticket = claim(section);
+        return readSection(section, target).then(
+          (value): Read => ({ section, ticket, ok: true, value }),
+          (reason: unknown): Read => ({ section, ticket, ok: false, reason }),
+        );
+      }),
+    );
   }
 
   function apply(target: Viewer, reads: Read[]) {
     // Results for a store or role the page no longer shows are dropped.
     if (!sameViewer(viewer, target)) return;
     for (const read of reads) {
-      if (!read.ok || read.value === undefined || !freshFor(read.section, read.ticket, target)) continue;
+      if (!read.ok || read.value === undefined || !freshFor(read.section, read.ticket, target))
+        continue;
       switch (read.section) {
-        case "store": setters.setStore(read.value as StoreDetails); break;
-        case "catalog": setters.setCatalog(read.value as CatalogResponse); break;
-        case "members": setters.setMembers(read.value as StoreMember[]); break;
-        case "joinRequests": setters.setRequests(read.value as JoinRequest[]); break;
-        case "workBot": setters.setWorkBot(read.value as WorkBotSettings | null); break;
+        case "store":
+          setters.setStore(read.value as StoreDetails);
+          break;
+        case "catalog":
+          setters.setCatalog(read.value as CatalogResponse);
+          break;
+        case "members":
+          setters.setMembers(read.value as StoreMember[]);
+          break;
+        case "joinRequests":
+          setters.setRequests(read.value as JoinRequest[]);
+          break;
+        case "workBot":
+          setters.setWorkBot(read.value as WorkBotSettings | null);
+          break;
       }
     }
   }
@@ -144,12 +204,12 @@ export function createManageLoader(setters: ManageLoaderSetters) {
     const target = viewerOf(selected);
     let reads = speculative && bootHintMatches(guess, selected) ? await speculative : null;
     // A 401/403 on a guessed read is not shown: the reads run again for the membership `/me` confirmed.
-    if (reads?.some(read => !read.ok && accessDenied(read.reason))) reads = null;
+    if (reads?.some((read) => !read.ok && accessDenied(read.reason))) reads = null;
     reads ??= await startReads(target, managePageSections);
     showMembership(profile, selected, meTicket);
     // What did load is shown; the first failure is still reported (a 401 sends the page to the login).
     apply(target, reads);
-    const failure = reads.find(read => !read.ok);
+    const failure = reads.find((read) => !read.ok);
     if (failure && !failure.ok) throw failure.reason;
   }
 
@@ -169,7 +229,7 @@ export function createManageLoader(setters: ManageLoaderSetters) {
     if (!current) return queues.all.request();
     const reads = await startReads(current, [section]);
     apply(current, reads);
-    const failure = reads.find(read => !read.ok);
+    const failure = reads.find((read) => !read.ok);
     if (failure && !failure.ok) throw failure.reason;
   }
 
@@ -186,13 +246,14 @@ export function createManageLoader(setters: ManageLoaderSetters) {
   async function refresh(sections: Iterable<ManageReadSection>): Promise<void> {
     const list = [...new Set(sections)];
     const before = viewer;
-    const results = await Promise.allSettled(list.map(section => queues[section].request()));
+    const results = await Promise.allSettled(list.map((section) => queues[section].request()));
     // When the store or role changed meanwhile (a `/me` read handed off to the full load), the section reads made for
     // the previous viewer are moot: the full load read every section again, and its own outcome is what counts. Those
     // reads are often refused (a demoted manager's member list), which must not mark the refresh failed.
     const viewerChanged = !sameViewer(before, viewer);
-    const failure = results.find((result, index) =>
-      result.status === "rejected" && (list[index] === "me" || !viewerChanged));
+    const failure = results.find(
+      (result, index) => result.status === "rejected" && (list[index] === "me" || !viewerChanged),
+    );
     if (failure?.status === "rejected") throw failure.reason;
   }
 
@@ -203,8 +264,12 @@ export function createManageLoader(setters: ManageLoaderSetters) {
     refreshChange(change: RealtimeChange): Promise<void> {
       const scope = manageRefreshScope(change);
       if (scope === "all") return queues.all.request();
-      return refresh([...scope].filter((section): section is ManageReadSection =>
-        section === "me" || (managePageSections as readonly string[]).includes(section)));
+      return refresh(
+        [...scope].filter(
+          (section): section is ManageReadSection =>
+            section === "me" || (managePageSections as readonly string[]).includes(section),
+        ),
+      );
     },
   };
 }

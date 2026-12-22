@@ -20,8 +20,6 @@ describe("健康检查", () => {
       ping: vi.fn().mockRejectedValue(new Error("offline")),
     } as unknown as PrismaService);
 
-    await expect(controller.ready()).rejects.toBeInstanceOf(
-      ServiceUnavailableException,
-    );
+    await expect(controller.ready()).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 });

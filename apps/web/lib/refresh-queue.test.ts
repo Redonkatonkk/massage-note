@@ -6,7 +6,7 @@ it("collapses bursts, never overlaps reads, and rereads after a mid-flight chang
   let calls = 0;
   const queue = createRefreshQueue(() => {
     calls += 1;
-    return new Promise<void>(resolve => releases.push(resolve));
+    return new Promise<void>((resolve) => releases.push(resolve));
   });
   const first = queue.request();
   queue.request();
@@ -25,7 +25,12 @@ it("collapses bursts, never overlaps reads, and rereads after a mid-flight chang
 it("drops queued work when leaving a store", async () => {
   let release!: () => void;
   let calls = 0;
-  const queue = createRefreshQueue(() => { calls++; return new Promise<void>(resolve => { release = resolve; }); });
+  const queue = createRefreshQueue(() => {
+    calls++;
+    return new Promise<void>((resolve) => {
+      release = resolve;
+    });
+  });
   const done = queue.request();
   await Promise.resolve();
   queue.request();
@@ -38,7 +43,9 @@ it("drops queued work when leaving a store", async () => {
 
 it("allows retry after a failed read", async () => {
   let calls = 0;
-  const queue = createRefreshQueue(async () => { if (++calls === 1) throw new Error("offline"); });
+  const queue = createRefreshQueue(async () => {
+    if (++calls === 1) throw new Error("offline");
+  });
   await expect(queue.request()).rejects.toThrow("offline");
   await queue.request();
   expect(calls).toBe(2);
@@ -48,7 +55,10 @@ it("runs a pending refresh after a failed read and reports the final result", as
   let calls = 0;
   let fail!: (error: Error) => void;
   const queue = createRefreshQueue(async () => {
-    if (++calls === 1) await new Promise<void>((_, reject) => { fail = reject; });
+    if (++calls === 1)
+      await new Promise<void>((_, reject) => {
+        fail = reject;
+      });
   });
   const first = queue.request();
   await Promise.resolve();
@@ -64,13 +74,22 @@ describe("own-read requests", () => {
     let calls = 0;
     const queue = createRefreshQueue(() => {
       const outcome = outcomes[calls++];
-      return new Promise<"superseded" | void>((resolve, reject) => releases.push(() => outcome instanceof Error ? reject(outcome) : resolve(outcome)));
+      return new Promise<"superseded" | void>((resolve, reject) =>
+        releases.push(() => (outcome instanceof Error ? reject(outcome) : resolve(outcome))),
+      );
     });
     return { queue, releases, calls: () => calls };
   }
   const settled = async (promise: Promise<unknown>) => {
     let done = false;
-    void promise.then(() => { done = true; }, () => { done = true; });
+    void promise.then(
+      () => {
+        done = true;
+      },
+      () => {
+        done = true;
+      },
+    );
     for (let i = 0; i < 5; i++) await Promise.resolve();
     return done;
   };
@@ -140,16 +159,24 @@ describe("own-read requests", () => {
   });
 
   it("applies results in request order: reads never overlap", async () => {
-    let active = 0, maxActive = 0;
+    let active = 0,
+      maxActive = 0;
     const applied: number[] = [];
     let sequence = 0;
     const queue = createRefreshQueue(async () => {
       const id = ++sequence;
-      active++; maxActive = Math.max(maxActive, active);
-      await new Promise(resolve => setTimeout(resolve, 5 - id));
-      applied.push(id); active--;
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 5 - id));
+      applied.push(id);
+      active--;
     });
-    await Promise.all([queue.requestOwn(), queue.requestOwn(), queue.request(), queue.requestOwn()]);
+    await Promise.all([
+      queue.requestOwn(),
+      queue.requestOwn(),
+      queue.request(),
+      queue.requestOwn(),
+    ]);
     expect(maxActive).toBe(1);
     expect(applied).toEqual([...applied].sort());
   });
@@ -160,7 +187,9 @@ it("settled() waits for the reads in flight, including trailing ones, never reje
   let calls = 0;
   const queue = createRefreshQueue(() => {
     calls += 1;
-    return new Promise<void>((resolve, reject) => releases.push(failure => failure ? reject(failure) : resolve()));
+    return new Promise<void>((resolve, reject) =>
+      releases.push((failure) => (failure ? reject(failure) : resolve())),
+    );
   });
   await queue.settled();
   expect(calls).toBe(0);
@@ -168,13 +197,15 @@ it("settled() waits for the reads in flight, including trailing ones, never reje
   await Promise.resolve();
   queue.request().catch(() => undefined);
   let settled = false;
-  void queue.settled().then(() => { settled = true; });
+  void queue.settled().then(() => {
+    settled = true;
+  });
   releases.shift()!(new Error("offline"));
-  await new Promise(resolve => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
   expect(settled).toBe(false);
   expect(calls).toBe(2);
   releases.shift()!();
-  await new Promise(resolve => setTimeout(resolve, 0));
+  await new Promise((resolve) => setTimeout(resolve, 0));
   expect(settled).toBe(true);
   expect(calls).toBe(2);
 });

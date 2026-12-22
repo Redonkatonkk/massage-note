@@ -1,4 +1,7 @@
-import { nativeClientHeader, sessionCredential as requestSessionCredential } from "../../api/src/auth/native-client.ts";
+import {
+  nativeClientHeader,
+  sessionCredential as requestSessionCredential,
+} from "../../api/src/auth/native-client.ts";
 import { ApiHttpError, type ApiContext } from "./api-http.mts";
 import { processAuth, type FirebaseIdentity } from "./auth-processor.ts";
 
@@ -21,7 +24,8 @@ interface Registration {
 const userFields = `id, firebase_uid AS firebaseUid, phone_e164 AS phoneE164, password_hash AS passwordHash,
   first_name AS firstName, last_name AS lastName, status`;
 
-export const writeFence = "EXISTS (SELECT 1 FROM application_write_control WHERE id = 1 AND enabled = 1 AND epoch = ?)";
+export const writeFence =
+  "EXISTS (SELECT 1 FROM application_write_control WHERE id = 1 AND enabled = 1 AND epoch = ?)";
 
 export function accountDisabled(): never {
   throw new ApiHttpError(403, "ACCOUNT_DISABLED", "此账号已停用，请联系系统管理员");
@@ -56,12 +60,16 @@ export function epochFrom(result: D1Result): number {
 }
 
 export async function assertWriteEpoch(database: D1Database, expected: number): Promise<void> {
-  if (await writeEpoch(database) !== expected) updateFenced();
+  if ((await writeEpoch(database)) !== expected) updateFenced();
 }
 
 export function epochPrecondition(database: D1Database, epoch: number) {
-  return database.prepare(`INSERT INTO command_preconditions (kind, ok) VALUES ('epoch', EXISTS (
-    SELECT 1 FROM application_write_control WHERE id = 1 AND enabled = 1 AND epoch = ?))`).bind(epoch);
+  return database
+    .prepare(
+      `INSERT INTO command_preconditions (kind, ok) VALUES ('epoch', EXISTS (
+    SELECT 1 FROM application_write_control WHERE id = 1 AND enabled = 1 AND epoch = ?))`,
+    )
+    .bind(epoch);
 }
 
 export function phone(value: unknown): string {
@@ -90,7 +98,11 @@ function registrationInput(value: unknown): Registration {
 
 function initialPasswordInput(value: unknown): string {
   if (!value || typeof value !== "object" || !("password" in value)) {
-    throw new ApiHttpError(400, "PASSWORD_SETUP_REQUIRED", "此老账号尚未设置密码，请先设置登录密码");
+    throw new ApiHttpError(
+      400,
+      "PASSWORD_SETUP_REQUIRED",
+      "此老账号尚未设置密码，请先设置登录密码",
+    );
   }
   return password(value.password);
 }
@@ -100,9 +112,14 @@ function initialPasswordInput(value: unknown): string {
  * from the session cookie (`Authorization` ignored). See `native-client.ts`.
  */
 export function sessionCredential(request: Request, sessionCookieName: string) {
-  return requestSessionCredential({
-    client: request.headers.get(nativeClientHeader), authorization: request.headers.get("Authorization"), cookie: request.headers.get("Cookie"),
-  }, sessionCookieName);
+  return requestSessionCredential(
+    {
+      client: request.headers.get(nativeClientHeader),
+      authorization: request.headers.get("Authorization"),
+      cookie: request.headers.get("Cookie"),
+    },
+    sessionCookieName,
+  );
 }
 
 export function sessionCookie(context: ApiContext) {
@@ -125,7 +142,11 @@ export async function verifiedIdentity(context: ApiContext): Promise<FirebaseIde
  * original `ApiHttpError` when awaited; a side branch swallows the rejection so an unused prefetch (a 429, a 503 from
  * the limiter, a validation error before authentication) is never an unhandled rejection.
  */
-export function prefetchSessionVerification(request: Request, sessionCookieName: string, authProcessor: DurableObjectNamespace | undefined) {
+export function prefetchSessionVerification(
+  request: Request,
+  sessionCookieName: string,
+  authProcessor: DurableObjectNamespace | undefined,
+) {
   if (!authProcessor) return undefined;
   const cookie = sessionCredential(request, sessionCookieName);
   if (!cookie) return undefined;
@@ -134,25 +155,41 @@ export function prefetchSessionVerification(request: Request, sessionCookieName:
   return { cookie, identity };
 }
 
-export async function currentUser(context: ApiContext, verified?: FirebaseIdentity): Promise<D1User> {
-  const identity = verified ?? await verifiedIdentity(context);
-  const user = await context.database.prepare(`SELECT ${userFields} FROM users WHERE firebase_uid = ?`).bind(identity.uid).first<D1User>();
+export async function currentUser(
+  context: ApiContext,
+  verified?: FirebaseIdentity,
+): Promise<D1User> {
+  const identity = verified ?? (await verifiedIdentity(context));
+  const user = await context.database
+    .prepare(`SELECT ${userFields} FROM users WHERE firebase_uid = ?`)
+    .bind(identity.uid)
+    .first<D1User>();
   if (!user) throw new ApiHttpError(401, "ACCOUNT_NOT_INITIALIZED", "账号资料尚未建立，请重新登录");
   if (user.status === "DISABLED") accountDisabled();
   return user;
 }
 
 export function userByPhone(database: D1Database, phoneE164: string) {
-  return database.prepare(`SELECT ${userFields} FROM users WHERE phone_e164 = ?`).bind(phoneE164).first<D1User>();
+  return database
+    .prepare(`SELECT ${userFields} FROM users WHERE phone_e164 = ?`)
+    .bind(phoneE164)
+    .first<D1User>();
 }
 
 async function matchingIdentities(database: D1Database, uid: string, phoneE164: string) {
-  const { results } = await database.prepare(`SELECT ${userFields} FROM users WHERE firebase_uid = ? OR phone_e164 = ?`).bind(uid, phoneE164).all<D1User>();
-  return { byUid: results.find(user => user.firebaseUid === uid), byPhone: results.find(user => user.phoneE164 === phoneE164) };
+  const { results } = await database
+    .prepare(`SELECT ${userFields} FROM users WHERE firebase_uid = ? OR phone_e164 = ?`)
+    .bind(uid, phoneE164)
+    .all<D1User>();
+  return {
+    byUid: results.find((user) => user.firebaseUid === uid),
+    byPhone: results.find((user) => user.phoneE164 === phoneE164),
+  };
 }
 
 export async function comparePassword(context: ApiContext, value: string, digest: string) {
-  return (await processAuth<{ valid: boolean }>(context.authProcessor, "compare", value, digest)).valid;
+  return (await processAuth<{ valid: boolean }>(context.authProcessor, "compare", value, digest))
+    .valid;
 }
 
 export async function hashPassword(context: ApiContext, value: string) {
@@ -160,37 +197,72 @@ export async function hashPassword(context: ApiContext, value: string) {
 }
 
 function accountExists(): never {
-  throw new ApiHttpError(409, "ACCOUNT_ALREADY_EXISTS", "此手机号码已经注册，请返回使用密码或验证码登录");
+  throw new ApiHttpError(
+    409,
+    "ACCOUNT_ALREADY_EXISTS",
+    "此手机号码已经注册，请返回使用密码或验证码登录",
+  );
 }
 
 async function register(context: ApiContext, uid: string, phoneE164: string, body: unknown) {
   const registration = registrationInput(body);
   const epoch = await writeEpoch(context.database);
   const digest = await hashPassword(context, registration.password);
-  const result = await context.database.prepare(`
+  const result = await context.database
+    .prepare(
+      `
     INSERT OR IGNORE INTO users (id, firebase_uid, phone_e164, password_hash, first_name, last_name, updated_at)
     SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${writeFence}
-  `).bind(crypto.randomUUID(), uid, phoneE164, digest, registration.firstName, registration.lastName, new Date().toISOString(), epoch).run();
+  `,
+    )
+    .bind(
+      crypto.randomUUID(),
+      uid,
+      phoneE164,
+      digest,
+      registration.firstName,
+      registration.lastName,
+      new Date().toISOString(),
+      epoch,
+    )
+    .run();
   if (result.meta.changes === 1) return;
   await assertWriteEpoch(context.database, epoch);
   const { byUid, byPhone } = await matchingIdentities(context.database, uid, phoneE164);
   const existing = byUid ?? byPhone;
   if (existing?.status === "DISABLED") accountDisabled();
-  if (existing?.firebaseUid === uid && existing.phoneE164 === phoneE164 && existing.firstName === registration.firstName
-    && existing.lastName === registration.lastName && existing.passwordHash && await comparePassword(context, registration.password, existing.passwordHash)) return;
+  if (
+    existing?.firebaseUid === uid &&
+    existing.phoneE164 === phoneE164 &&
+    existing.firstName === registration.firstName &&
+    existing.lastName === registration.lastName &&
+    existing.passwordHash &&
+    (await comparePassword(context, registration.password, existing.passwordHash))
+  )
+    return;
   accountExists();
 }
 
-export async function synchronizeIdentity(context: ApiContext, identity: FirebaseIdentity, body: Record<string, unknown>) {
+export async function synchronizeIdentity(
+  context: ApiContext,
+  identity: FirebaseIdentity,
+  body: Record<string, unknown>,
+) {
   const { uid, phone: phoneE164 } = identity;
   if (!phoneE164 || !/^\+[1-9]\d{7,14}$/.test(phoneE164)) {
-    throw new ApiHttpError(!phoneE164 ? 400 : 401, "PHONE_NUMBER_REQUIRED", "此登录账号没有可验证的手机号码");
+    throw new ApiHttpError(
+      !phoneE164 ? 400 : 401,
+      "PHONE_NUMBER_REQUIRED",
+      "此登录账号没有可验证的手机号码",
+    );
   }
   const first = await matchingIdentities(context.database, uid, phoneE164);
   if (!first.byPhone) return register(context, uid, phoneE164, body.registration);
   // NAS synchronized the identity, which rejects a disabled account, before asking for a first password.
   if ((first.byUid ?? first.byPhone).status === "DISABLED") accountDisabled();
-  const initialPassword = first.byPhone.passwordHash ? undefined : initialPasswordInput(body.passwordSetup);
+  const initialPassword = first.byPhone.passwordHash
+    ? undefined
+    : initialPasswordInput(body.passwordSetup);
   let pair = first;
   let newHash: string | undefined;
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -199,22 +271,52 @@ export async function synchronizeIdentity(context: ApiContext, identity: Firebas
     if (!user) accountExists();
     if (user.status === "DISABLED") accountDisabled();
     if (byUid && byPhone && byUid.id !== byPhone.id) {
-      throw new ApiHttpError(409, "PHONE_ACCOUNT_CONFLICT", "此手机号码已关联其他账号，请联系系统管理员");
+      throw new ApiHttpError(
+        409,
+        "PHONE_ACCOUNT_CONFLICT",
+        "此手机号码已关联其他账号，请联系系统管理员",
+      );
     }
-    if (initialPassword && user.passwordHash && !(await comparePassword(context, initialPassword, user.passwordHash))) {
+    if (
+      initialPassword &&
+      user.passwordHash &&
+      !(await comparePassword(context, initialPassword, user.passwordHash))
+    ) {
       throw new ApiHttpError(409, "PASSWORD_ALREADY_SET", "此账号已经设置密码，请直接使用密码登录");
     }
     if (user.firebaseUid === uid && user.phoneE164 === phoneE164 && user.passwordHash) return;
     const epoch = await writeEpoch(context.database);
-    if (!user.passwordHash) newHash ??= await hashPassword(context, initialPassword ?? initialPasswordInput(body.passwordSetup));
-    const result = await context.database.prepare(`
+    if (!user.passwordHash)
+      newHash ??= await hashPassword(
+        context,
+        initialPassword ?? initialPasswordInput(body.passwordSetup),
+      );
+    const result = await context.database
+      .prepare(
+        `
       UPDATE OR IGNORE users SET firebase_uid = ?, phone_e164 = ?, password_hash = ?, updated_at = ?
       WHERE id = ? AND status = 'ACTIVE' AND firebase_uid = ? AND phone_e164 = ? AND password_hash IS ? AND ${writeFence}
-    `).bind(uid, phoneE164, user.passwordHash ?? newHash ?? null, new Date().toISOString(), user.id,
-      user.firebaseUid, user.phoneE164, user.passwordHash, epoch).run();
+    `,
+      )
+      .bind(
+        uid,
+        phoneE164,
+        user.passwordHash ?? newHash ?? null,
+        new Date().toISOString(),
+        user.id,
+        user.firebaseUid,
+        user.phoneE164,
+        user.passwordHash,
+        epoch,
+      )
+      .run();
     if (result.meta.changes === 1) return;
     await assertWriteEpoch(context.database, epoch);
     pair = await matchingIdentities(context.database, uid, phoneE164);
   }
-  throw new ApiHttpError(409, "ACCOUNT_ALREADY_EXISTS", "此手机号码已经注册，请返回使用密码或验证码登录");
+  throw new ApiHttpError(
+    409,
+    "ACCOUNT_ALREADY_EXISTS",
+    "此手机号码已经注册，请返回使用密码或验证码登录",
+  );
 }

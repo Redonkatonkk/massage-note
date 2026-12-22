@@ -1,4 +1,7 @@
-import { apiRateLimitRule, type ApiRateLimitRule } from "../../../packages/contracts/src/rate-limit.ts";
+import {
+  apiRateLimitRule,
+  type ApiRateLimitRule,
+} from "../../../packages/contracts/src/rate-limit.ts";
 
 /**
  * Only the high-volume rules count in the object's memory: `mutation` (every write, including the SMS agent's claim
@@ -21,7 +24,9 @@ export const memoryCountedRuleNames: ReadonlySet<string> = new Set(["mutation", 
 export const memoryRateLimitWindowSeconds = 60;
 
 export function countsInMemory(rule: ApiRateLimitRule) {
-  return memoryCountedRuleNames.has(rule.name) && rule.windowSeconds <= memoryRateLimitWindowSeconds;
+  return (
+    memoryCountedRuleNames.has(rule.name) && rule.windowSeconds <= memoryRateLimitWindowSeconds
+  );
 }
 
 type RateWindow = { boundary: number; count: number };
@@ -51,7 +56,7 @@ export class ApiRateLimit {
   }
 
   private countDurably(boundary: number, maximum: number) {
-    return this.state.storage.transaction(async storage => {
+    return this.state.storage.transaction(async (storage) => {
       const current = await storage.get<RateWindow>("window");
       if (current?.boundary === boundary && current.count > maximum) return current.count;
       const next = current?.boundary === boundary ? current.count + 1 : 1;
@@ -63,23 +68,31 @@ export class ApiRateLimit {
 
   /** Also clears a window an earlier version stored for a mutation or events rule before it counted in memory. */
   async alarm(): Promise<void> {
-    await this.state.storage.transaction(async storage => {
+    await this.state.storage.transaction(async (storage) => {
       const current = await storage.get<{ boundary: number }>("window");
       if (current && current.boundary <= Date.now()) await storage.delete("window");
     });
   }
 }
 
-export async function isRateLimited(request: Request, pathname: string, namespace: DurableObjectNamespace) {
+export async function isRateLimited(
+  request: Request,
+  pathname: string,
+  namespace: DurableObjectNamespace,
+) {
   const rule = apiRateLimitRule(request.method, pathname);
   if (!rule) return false;
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip));
-  const key = Array.from(new Uint8Array(digest).subarray(0, 12), byte => byte.toString(16).padStart(2, "0")).join("");
-  const response = await namespace.getByName(`${rule.name}:${key}`).fetch("https://rate-limit.internal/", {
-    method: "POST",
-    body: JSON.stringify(rule),
-  });
+  const key = Array.from(new Uint8Array(digest).subarray(0, 12), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  const response = await namespace
+    .getByName(`${rule.name}:${key}`)
+    .fetch("https://rate-limit.internal/", {
+      method: "POST",
+      body: JSON.stringify(rule),
+    });
   if (response.status === 204) return false;
   if (response.status === 429) return true;
   throw new Error("Rate limiter unavailable");

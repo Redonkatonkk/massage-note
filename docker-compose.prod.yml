@@ -26,7 +26,7 @@ services:
     volumes:
       - redis-prod-data:/data
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD}\" ping | grep PONG"]
+      test: ["CMD-SHELL", 'redis-cli -a "$${REDIS_PASSWORD}" ping | grep PONG']
       interval: 5s
       timeout: 5s
       retries: 20
@@ -52,7 +52,13 @@ services:
 
   harden:
     image: postgres:17-alpine
-    command: ["psql", "--set=ON_ERROR_STOP=1", "--file=/opt/massage-note/harden.sql", "${ADMIN_DATABASE_URL}"]
+    command:
+      [
+        "psql",
+        "--set=ON_ERROR_STOP=1",
+        "--file=/opt/massage-note/harden.sql",
+        "${ADMIN_DATABASE_URL}",
+      ]
     volumes:
       - ./docker/postgres/harden.sql:/opt/massage-note/harden.sql:ro
     depends_on:

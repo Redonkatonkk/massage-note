@@ -16,17 +16,13 @@ import type {
   EmployeeSettlementAmountType,
   EmployeeSettlementPaymentScope,
 } from "@massage-note/contracts";
-import {
-  calculatePayrollPaymentTotal,
-  hasStoreCapability,
-} from "@massage-note/domain";
+import { calculatePayrollPaymentTotal, hasStoreCapability } from "@massage-note/domain";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 import { hasConfiguredPayrollPeriod } from "./payroll-settlement-values.js";
 import { configuredPayoutDue } from "./settlement-payout-state.js";
-
 
 const payrollInclude = {
   confirmation: true,
@@ -44,16 +40,9 @@ export class PayrollSettlementsService {
   ) {}
 
   async list(actor: User, storeId: string, query: PayrollListQuery) {
-    const actorMembership = await this.access.requireActiveMembership(
-      actor.id,
-      storeId,
-    );
+    const actorMembership = await this.access.requireActiveMembership(actor.id, storeId);
     const mayManage = hasStoreCapability(actorMembership.role, "PAYROLL_MANAGE");
-    if (
-      query.membershipId &&
-      query.membershipId !== actorMembership.id &&
-      !mayManage
-    ) {
+    if (query.membershipId && query.membershipId !== actorMembership.id && !mayManage) {
       this.throwPayrollReadForbidden();
     }
     const [settlements, actors] = await Promise.all([
@@ -65,15 +54,17 @@ export class PayrollSettlementsService {
               ? { membershipId: query.membershipId }
               : {}
             : { membershipId: actorMembership.id }),
-          ...(mayManage && query.includeDeleted
-            ? {}
-            : { deletedAt: null }),
+          ...(mayManage && query.includeDeleted ? {} : { deletedAt: null }),
         },
         include: payrollInclude,
         orderBy: [{ settlementDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
         take: 1_000,
       }),
-      this.prisma.storeMembership.findMany({ where: { storeId }, select: { userId: true, displayName: true }, orderBy: [{ joinedAt: "desc" }, { id: "desc" }] }),
+      this.prisma.storeMembership.findMany({
+        where: { storeId },
+        select: { userId: true, displayName: true },
+        orderBy: [{ joinedAt: "desc" }, { id: "desc" }],
+      }),
     ]);
     const names = new Map<string, string>();
     for (const item of actors) {
@@ -81,31 +72,39 @@ export class PayrollSettlementsService {
         names.set(item.userId, item.displayName);
       }
     }
-    const coveredRecords = settlements.length === 0 ? [] : await this.prisma.workRecord.findMany({
-      where: {
-        storeId,
-        employeeMembershipId: { in: [...new Set(settlements.map((item) => item.membershipId))] },
-        status: { not: "PLACEHOLDER" },
-        businessDate: {
-          gte: new Date(Math.min(...settlements.map((item) => item.periodStart.getTime()))),
-          lte: new Date(Math.max(...settlements.map((item) => item.periodEnd.getTime()))),
-        },
-      },
-      select: { employeeMembershipId: true, businessDate: true, updatedAt: true },
-    });
+    const coveredRecords =
+      settlements.length === 0
+        ? []
+        : await this.prisma.workRecord.findMany({
+            where: {
+              storeId,
+              employeeMembershipId: {
+                in: [...new Set(settlements.map((item) => item.membershipId))],
+              },
+              status: { not: "PLACEHOLDER" },
+              businessDate: {
+                gte: new Date(Math.min(...settlements.map((item) => item.periodStart.getTime()))),
+                lte: new Date(Math.max(...settlements.map((item) => item.periodEnd.getTime()))),
+              },
+            },
+            select: { employeeMembershipId: true, businessDate: true, updatedAt: true },
+          });
     return settlements.map((item) => ({
       ...item,
       createdByDisplayName: names.get(item.createdBy) ?? "原店铺成员",
       updatedByDisplayName: names.get(item.updatedBy) ?? "原店铺成员",
-      historyChangedAfterSettlement: coveredRecords.some((record) => record.employeeMembershipId === item.membershipId && record.businessDate >= item.periodStart && record.businessDate <= item.periodEnd && record.updatedAt > item.updatedAt),
+      historyChangedAfterSettlement: coveredRecords.some(
+        (record) =>
+          record.employeeMembershipId === item.membershipId &&
+          record.businessDate >= item.periodStart &&
+          record.businessDate <= item.periodEnd &&
+          record.updatedAt > item.updatedAt,
+      ),
     }));
   }
 
   async get(actor: User, storeId: string, settlementId: string) {
-    const actorMembership = await this.access.requireActiveMembership(
-      actor.id,
-      storeId,
-    );
+    const actorMembership = await this.access.requireActiveMembership(actor.id, storeId);
     const settlement = await this.prisma.payrollSettlement.findFirst({
       where: { id: settlementId, storeId },
       include: payrollInclude,
@@ -117,13 +116,19 @@ export class PayrollSettlementsService {
     ) {
       this.throwPayrollReadForbidden();
     }
-    const actors = await this.prisma.storeMembership.findMany({ where: { storeId, userId: { in: [settlement.createdBy, settlement.updatedBy] } }, select: { userId: true, displayName: true }, orderBy: [{ joinedAt: "desc" }, { id: "desc" }] });
+    const actors = await this.prisma.storeMembership.findMany({
+      where: { storeId, userId: { in: [settlement.createdBy, settlement.updatedBy] } },
+      select: { userId: true, displayName: true },
+      orderBy: [{ joinedAt: "desc" }, { id: "desc" }],
+    });
     const names = new Map(
-      actors.flatMap((item) =>
-        item.userId ? [[item.userId, item.displayName] as const] : [],
-      ),
+      actors.flatMap((item) => (item.userId ? [[item.userId, item.displayName] as const] : [])),
     );
-    return { ...settlement, createdByDisplayName: names.get(settlement.createdBy) ?? "原店铺成员", updatedByDisplayName: names.get(settlement.updatedBy) ?? "原店铺成员" };
+    return {
+      ...settlement,
+      createdByDisplayName: names.get(settlement.createdBy) ?? "原店铺成员",
+      updatedByDisplayName: names.get(settlement.updatedBy) ?? "原店铺成员",
+    };
   }
 
   async create(
@@ -133,11 +138,7 @@ export class PayrollSettlementsService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "PAYROLL_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "PAYROLL_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -148,18 +149,29 @@ export class PayrollSettlementsService {
         responseCode: 201,
       },
       async (transaction) => {
-        const store = await this.assertPayableMembership(
-          transaction,
-          storeId,
-          input.membershipId,
-        );
+        const store = await this.assertPayableMembership(transaction, storeId, input.membershipId);
         const compact = "totalPaidCents" in input;
-        this.assertLegacyPayrollPeriod(store.payrollPayoutRules, input.periodStart, input.periodEnd,
-          compact ? input.paymentScope : "ALL", compact ? input.amountType : "ALL");
+        this.assertLegacyPayrollPeriod(
+          store.payrollPayoutRules,
+          input.periodStart,
+          input.periodEnd,
+          compact ? input.paymentScope : "ALL",
+          compact ? input.amountType : "ALL",
+        );
         // The compact entry records a payment total without inventing a breakdown.
         const amounts = compact
-          ? { serviceWageCents: 0n, cashTipCents: 0n, cardTipCents: 0n, adjustmentCents: BigInt(input.totalPaidCents) }
-          : { serviceWageCents: BigInt(input.serviceWageCents), cashTipCents: BigInt(input.cashTipCents), cardTipCents: BigInt(input.cardTipCents), adjustmentCents: BigInt(input.adjustmentCents) };
+          ? {
+              serviceWageCents: 0n,
+              cashTipCents: 0n,
+              cardTipCents: 0n,
+              adjustmentCents: BigInt(input.totalPaidCents),
+            }
+          : {
+              serviceWageCents: BigInt(input.serviceWageCents),
+              cashTipCents: BigInt(input.cashTipCents),
+              cardTipCents: BigInt(input.cardTipCents),
+              adjustmentCents: BigInt(input.adjustmentCents),
+            };
         const totalPaidCents = calculatePayrollPaymentTotal(amounts);
         const negativeTotalReason = compact ? undefined : input.negativeTotalReason;
         this.assertSafeTotal(totalPaidCents);
@@ -170,14 +182,18 @@ export class PayrollSettlementsService {
           data: {
             storeId,
             membershipId: input.membershipId,
-            settlementDate: dateAtUtc(compact ? businessDateFor({ startAt: deviceNow(), timezone: store.timezone }) : input.settlementDate),
+            settlementDate: dateAtUtc(
+              compact
+                ? businessDateFor({ startAt: deviceNow(), timezone: store.timezone })
+                : input.settlementDate,
+            ),
             periodStart: dateAtUtc(input.periodStart),
             periodEnd: dateAtUtc(input.periodEnd),
             ...amounts,
             totalPaidCents,
             paymentMethod: compact ? "OTHER" : input.paymentMethod,
             paymentScope: compact ? input.paymentScope : null,
-            amountType: compact ? input.amountType ?? "ALL" : "ALL",
+            amountType: compact ? (input.amountType ?? "ALL") : "ALL",
             note: compact ? "" : input.note,
             createdBy: actor.id,
             updatedBy: actor.id,
@@ -211,11 +227,7 @@ export class PayrollSettlementsService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "PAYROLL_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "PAYROLL_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -249,9 +261,10 @@ export class PayrollSettlementsService {
         const serviceWageCents = BigInt(input.serviceWageCents ?? current.serviceWageCents);
         const cashTipCents = BigInt(input.cashTipCents ?? current.cashTipCents);
         const cardTipCents = BigInt(input.cardTipCents ?? current.cardTipCents);
-        const adjustmentCents = input.totalPaidCents === undefined
-          ? BigInt(input.adjustmentCents ?? current.adjustmentCents)
-          : BigInt(input.totalPaidCents) - serviceWageCents - cashTipCents - cardTipCents;
+        const adjustmentCents =
+          input.totalPaidCents === undefined
+            ? BigInt(input.adjustmentCents ?? current.adjustmentCents)
+            : BigInt(input.totalPaidCents) - serviceWageCents - cashTipCents - cardTipCents;
         const totalPaidCents = calculatePayrollPaymentTotal({
           serviceWageCents,
           cashTipCents,
@@ -260,25 +273,60 @@ export class PayrollSettlementsService {
         });
         this.assertSafeTotal(totalPaidCents);
         if (totalPaidCents < 0n && current.confirmation?.amountBased) {
-          throw new BadRequestException({ code: "SETTLEMENT_PAYMENT_NEGATIVE", messageZh: "分次付款的实付金额不能为负数" });
+          throw new BadRequestException({
+            code: "SETTLEMENT_PAYMENT_NEGATIVE",
+            messageZh: "分次付款的实付金额不能为负数",
+          });
         }
         if (totalPaidCents < 0n && !input.negativeTotalReason) {
           this.throwNegativeConfirmationRequired();
         }
-        const paymentScope = input.paymentScope ?? (current.paymentScope as EmployeeSettlementPaymentScope | null) ?? "ALL";
+        const paymentScope =
+          input.paymentScope ??
+          (current.paymentScope as EmployeeSettlementPaymentScope | null) ??
+          "ALL";
         const amountType = input.amountType ?? (current.amountType as EmployeeSettlementAmountType);
         const membershipId = input.membershipId ?? current.membershipId;
         if (current.confirmation?.payoutChannel) {
           const { payoutChannel, dailyCashOnly, deductionCents } = current.confirmation;
-          if ((input.paymentMethod && input.paymentMethod !== payoutChannel) || (dailyCashOnly && periodStart !== periodEnd)) {
-            throw new BadRequestException({ code: "PAYROLL_PAYOUT_METHOD_FIXED", messageZh: "发放方式须与付款记录一致，日结现金仅可登记一天" });
+          if (
+            (input.paymentMethod && input.paymentMethod !== payoutChannel) ||
+            (dailyCashOnly && periodStart !== periodEnd)
+          ) {
+            throw new BadRequestException({
+              code: "PAYROLL_PAYOUT_METHOD_FIXED",
+              messageZh: "发放方式须与付款记录一致，日结现金仅可登记一天",
+            });
           }
-          await this.assertPayoutBalance(transaction, storeId, { membershipId, periodStart, periodEnd, paymentScope, amountType,
-            payoutChannel, dailyCashOnly, appliedCents: totalPaidCents + deductionCents }, current.id);
-        } else if (periodStart !== dateOnly(current.periodStart) || periodEnd !== dateOnly(current.periodEnd) ||
-            membershipId !== current.membershipId || (input.paymentScope && input.paymentScope !== current.paymentScope) ||
-            amountType !== current.amountType) {
-          this.assertLegacyPayrollPeriod(store.payrollPayoutRules, periodStart, periodEnd, paymentScope, amountType);
+          await this.assertPayoutBalance(
+            transaction,
+            storeId,
+            {
+              membershipId,
+              periodStart,
+              periodEnd,
+              paymentScope,
+              amountType,
+              payoutChannel,
+              dailyCashOnly,
+              appliedCents: totalPaidCents + deductionCents,
+            },
+            current.id,
+          );
+        } else if (
+          periodStart !== dateOnly(current.periodStart) ||
+          periodEnd !== dateOnly(current.periodEnd) ||
+          membershipId !== current.membershipId ||
+          (input.paymentScope && input.paymentScope !== current.paymentScope) ||
+          amountType !== current.amountType
+        ) {
+          this.assertLegacyPayrollPeriod(
+            store.payrollPayoutRules,
+            periodStart,
+            periodEnd,
+            paymentScope,
+            amountType,
+          );
         }
         const changed = await transaction.payrollSettlement.updateMany({
           where: {
@@ -291,9 +339,7 @@ export class PayrollSettlementsService {
             membershipId: input.membershipId ?? current.membershipId,
             ...(input.paymentScope ? { paymentScope: input.paymentScope } : {}),
             ...(input.amountType ? { amountType: input.amountType } : {}),
-            ...(input.settlementDate
-              ? { settlementDate: dateAtUtc(input.settlementDate) }
-              : {}),
+            ...(input.settlementDate ? { settlementDate: dateAtUtc(input.settlementDate) } : {}),
             periodStart: dateAtUtc(periodStart),
             periodEnd: dateAtUtc(periodEnd),
             serviceWageCents,
@@ -301,9 +347,7 @@ export class PayrollSettlementsService {
             cardTipCents,
             adjustmentCents,
             totalPaidCents,
-            ...(input.paymentMethod
-              ? { paymentMethod: input.paymentMethod }
-              : {}),
+            ...(input.paymentMethod ? { paymentMethod: input.paymentMethod } : {}),
             ...(input.note === undefined ? {} : { note: input.note }),
             updatedBy: actor.id,
             version: { increment: 1 },
@@ -344,11 +388,7 @@ export class PayrollSettlementsService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "PAYROLL_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "PAYROLL_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -421,11 +461,7 @@ export class PayrollSettlementsService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "PAYROLL_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "PAYROLL_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -443,17 +479,18 @@ export class PayrollSettlementsService {
         });
         if (!current) this.throwPayrollNotFound();
         this.assertIndependentPayment(current.confirmation);
-        await this.assertPayableMembership(
-          transaction,
-          storeId,
-          current.membershipId,
-        );
+        await this.assertPayableMembership(transaction, storeId, current.membershipId);
         if (current.confirmation?.payoutChannel) {
           const { payoutChannel, dailyCashOnly, deductionCents } = current.confirmation;
           await this.assertPayoutBalance(transaction, storeId, {
-            membershipId: current.membershipId, periodStart: dateOnly(current.periodStart), periodEnd: dateOnly(current.periodEnd),
-            paymentScope: current.paymentScope as EmployeeSettlementPaymentScope, amountType: current.amountType as EmployeeSettlementAmountType,
-            payoutChannel, dailyCashOnly, appliedCents: current.totalPaidCents + deductionCents,
+            membershipId: current.membershipId,
+            periodStart: dateOnly(current.periodStart),
+            periodEnd: dateOnly(current.periodEnd),
+            paymentScope: current.paymentScope as EmployeeSettlementPaymentScope,
+            amountType: current.amountType as EmployeeSettlementAmountType,
+            payoutChannel,
+            dailyCashOnly,
+            appliedCents: current.totalPaidCents + deductionCents,
           });
         }
         const changed = await transaction.payrollSettlement.updateMany({
@@ -501,25 +538,62 @@ export class PayrollSettlementsService {
     );
   }
 
-  private assertLegacyPayrollPeriod(data: Prisma.JsonValue | null, periodStart: string, periodEnd: string,
-    scope: EmployeeSettlementPaymentScope, type: EmployeeSettlementAmountType = "ALL") {
-    if (hasConfiguredPayrollPeriod(data, periodStart, periodEnd, scope, type)) throw new ConflictException({ code: "PAYROLL_PAYOUT_PREVIEW_REQUIRED", messageZh: "所选项目有工资发放规则，请从上方区间结算单选择发放方式并登记" });
+  private assertLegacyPayrollPeriod(
+    data: Prisma.JsonValue | null,
+    periodStart: string,
+    periodEnd: string,
+    scope: EmployeeSettlementPaymentScope,
+    type: EmployeeSettlementAmountType = "ALL",
+  ) {
+    if (hasConfiguredPayrollPeriod(data, periodStart, periodEnd, scope, type))
+      throw new ConflictException({
+        code: "PAYROLL_PAYOUT_PREVIEW_REQUIRED",
+        messageZh: "所选项目有工资发放规则，请从上方区间结算单选择发放方式并登记",
+      });
   }
 
-  private async assertPayoutBalance(tx: Prisma.TransactionClient, storeId: string, entry: {
-    membershipId: string; periodStart: string; periodEnd: string; paymentScope: EmployeeSettlementPaymentScope;
-    amountType: EmployeeSettlementAmountType; payoutChannel: string; dailyCashOnly: boolean; appliedCents: bigint;
-  }, excludePaymentId?: string) {
-    const due = await configuredPayoutDue(tx, storeId, { membershipId: entry.membershipId, dateFrom: entry.periodStart, dateTo: entry.periodEnd,
-      paymentScope: entry.paymentScope, amountType: entry.amountType }, entry.payoutChannel, entry.dailyCashOnly, excludePaymentId);
-    if (due === undefined || entry.appliedCents > BigInt(due)) throw new ConflictException({
-      code: "SETTLEMENT_DATA_CHANGED", messageZh: "这笔发放会超过当前未结金额，请核对该区间的付款记录",
-    });
+  private async assertPayoutBalance(
+    tx: Prisma.TransactionClient,
+    storeId: string,
+    entry: {
+      membershipId: string;
+      periodStart: string;
+      periodEnd: string;
+      paymentScope: EmployeeSettlementPaymentScope;
+      amountType: EmployeeSettlementAmountType;
+      payoutChannel: string;
+      dailyCashOnly: boolean;
+      appliedCents: bigint;
+    },
+    excludePaymentId?: string,
+  ) {
+    const due = await configuredPayoutDue(
+      tx,
+      storeId,
+      {
+        membershipId: entry.membershipId,
+        dateFrom: entry.periodStart,
+        dateTo: entry.periodEnd,
+        paymentScope: entry.paymentScope,
+        amountType: entry.amountType,
+      },
+      entry.payoutChannel,
+      entry.dailyCashOnly,
+      excludePaymentId,
+    );
+    if (due === undefined || entry.appliedCents > BigInt(due))
+      throw new ConflictException({
+        code: "SETTLEMENT_DATA_CHANGED",
+        messageZh: "这笔发放会超过当前未结金额，请核对该区间的付款记录",
+      });
   }
 
   private assertIndependentPayment(confirmation: { fromCashHandoff: boolean } | null) {
     if (confirmation?.fromCashHandoff) {
-      throw new ConflictException({ code: "PAYROLL_CASH_HANDOFF_PAYMENT", messageZh: "此工资由现金交接登记，请在对应营业日更正现金交接" });
+      throw new ConflictException({
+        code: "PAYROLL_CASH_HANDOFF_PAYMENT",
+        messageZh: "此工资由现金交接登记，请在对应营业日更正现金交接",
+      });
     }
   }
 

@@ -30,7 +30,9 @@ describe("接口频率限制", () => {
   it("App 登录接口与网页登录共用 login 限流规则", async () => {
     const { apiRateLimitRule } = await import("@massage-note/contracts");
     for (const path of ["/api/v1/auth/app-session", "/api/v1/auth/app-dev-session"]) {
-      expect(apiRateLimitRule("POST", path)).toEqual(apiRateLimitRule("POST", "/api/v1/auth/session"));
+      expect(apiRateLimitRule("POST", path)).toEqual(
+        apiRateLimitRule("POST", "/api/v1/auth/session"),
+      );
     }
     expect(apiRateLimitRule("DELETE", "/api/v1/me")).toMatchObject({ name: "mutation" });
   });
@@ -39,7 +41,9 @@ describe("接口频率限制", () => {
     delete process.env.REDIS_URL;
     const service = new RateLimitService();
     for (let index = 0; index < 150; index += 1) {
-      await expect(service.check(request("/api/v1/stores/example", "GET"))).resolves.toBeUndefined();
+      await expect(
+        service.check(request("/api/v1/stores/example", "GET")),
+      ).resolves.toBeUndefined();
     }
     await service.onModuleDestroy();
   });
@@ -48,8 +52,12 @@ describe("接口频率限制", () => {
     delete process.env.REDIS_URL;
     const service = new RateLimitService();
     for (let index = 0; index < 20; index += 1) {
-      await expect(service.check(request("/api/v1/auth/session", "DELETE"))).resolves.toBeUndefined();
-      await expect(service.check(request("/api/v1/stores/store/join-requests/request/approve"))).resolves.toBeUndefined();
+      await expect(
+        service.check(request("/api/v1/auth/session", "DELETE")),
+      ).resolves.toBeUndefined();
+      await expect(
+        service.check(request("/api/v1/stores/store/join-requests/request/approve")),
+      ).resolves.toBeUndefined();
     }
     await service.onModuleDestroy();
   });

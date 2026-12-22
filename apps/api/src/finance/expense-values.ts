@@ -47,21 +47,43 @@ export function ruleValue(rule: ExpenseRuleFields): ExpenseRule {
 
 export function expenseDto(item: ExpenseItemFields): ExpenseItemResponse {
   return {
-    id: item.id, version: item.version, name: item.name, note: item.note, kind: item.kind as ExpenseItemResponse["kind"],
-    occurredOn: day(item.occurredOn), amountCents: item.amountCents?.toString() ?? null,
+    id: item.id,
+    version: item.version,
+    name: item.name,
+    note: item.note,
+    kind: item.kind as ExpenseItemResponse["kind"],
+    occurredOn: day(item.occurredOn),
+    amountCents: item.amountCents?.toString() ?? null,
     deletedAt: item.deletedAt instanceof Date ? item.deletedAt.toISOString() : item.deletedAt,
-    rules: item.rules.map(rule => ({ ...ruleValue(rule), amountCents: rule.amountCents.toString() })),
+    rules: item.rules.map((rule) => ({
+      ...ruleValue(rule),
+      amountCents: rule.amountCents.toString(),
+    })),
   };
 }
 
-export function expenseMonthResponse(month: string, items: ExpenseItemFields[]): ExpenseMonthResponse {
-  const summary = calculateExpenseMonth(month, items.map(item => ({
-    id: item.id, name: item.name, kind: item.kind as ExpenseItemResponse["kind"],
-    deleted: item.deletedAt !== null, occurredOn: day(item.occurredOn), amountCents: item.amountCents === null ? null : BigInt(item.amountCents),
-    rules: item.rules.map(ruleValue),
-    overrides: item.rules.flatMap(rule => rule.periods.map(period => ({
-      ruleId: rule.id, periodStart: day(period.periodStart), amountCents: BigInt(period.amountCents),
-    }))),
-  })));
+export function expenseMonthResponse(
+  month: string,
+  items: ExpenseItemFields[],
+): ExpenseMonthResponse {
+  const summary = calculateExpenseMonth(
+    month,
+    items.map((item) => ({
+      id: item.id,
+      name: item.name,
+      kind: item.kind as ExpenseItemResponse["kind"],
+      deleted: item.deletedAt !== null,
+      occurredOn: day(item.occurredOn),
+      amountCents: item.amountCents === null ? null : BigInt(item.amountCents),
+      rules: item.rules.map(ruleValue),
+      overrides: item.rules.flatMap((rule) =>
+        rule.periods.map((period) => ({
+          ruleId: rule.id,
+          periodStart: day(period.periodStart),
+          amountCents: BigInt(period.amountCents),
+        })),
+      ),
+    })),
+  );
   return { ...summary, items: items.map(expenseDto) };
 }

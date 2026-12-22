@@ -9,5 +9,7 @@
 export const deviceClockPolicy = { maxSkewMs: 10 * 60_000 };
 
 export function trustedDeviceInstant(device: Date, serverNow: number = Date.now()): Date {
-  return Math.abs(device.getTime() - serverNow) <= deviceClockPolicy.maxSkewMs ? device : new Date(serverNow);
+  return Math.abs(device.getTime() - serverNow) <= deviceClockPolicy.maxSkewMs
+    ? device
+    : new Date(serverNow);
 }

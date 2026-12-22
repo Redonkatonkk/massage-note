@@ -15,16 +15,32 @@ vi.mock("../app-nav", () => ({
 }));
 vi.mock("../../lib/demo-mode", () => ({
   // JSDOM can follow a fragment without leaving the mounted document.
-  appHref: (path: string) => path.startsWith("/?store=new-") ? path.replace("/?", "#") : path,
+  appHref: (path: string) => (path.startsWith("/?store=new-") ? path.replace("/?", "#") : path),
 }));
 
 const current: MembershipSummary = {
-  id: "existing-member", displayName: "Lina", role: "EMPLOYEE", isServiceProvider: true,
-  store: { id: "existing-store", name: "Harbor Massage", storeCode: "123456", status: "ACTIVE", timezone: "America/New_York", businessCutoffLocal: "00:00" },
+  id: "existing-member",
+  displayName: "Lina",
+  role: "EMPLOYEE",
+  isServiceProvider: true,
+  store: {
+    id: "existing-store",
+    name: "Harbor Massage",
+    storeCode: "123456",
+    status: "ACTIVE",
+    timezone: "America/New_York",
+    businessCutoffLocal: "00:00",
+  },
 };
 const profile: MeResponse = {
-  id: "person", phoneE164: "+16465550124", firstName: "Lina", lastName: "Chen",
-  status: "ACTIVE", needsProfile: false, hasPassword: true, memberships: [current],
+  id: "person",
+  phoneE164: "+16465550124",
+  firstName: "Lina",
+  lastName: "Chen",
+  status: "ACTIVE",
+  needsProfile: false,
+  hasPassword: true,
+  memberships: [current],
 };
 const target = { id: "new-store", name: "West Side Massage", storeCode: "065321" };
 
@@ -37,8 +53,18 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/profile");
   window.localStorage.setItem("massage_note_store_id", current.store.id);
   Object.defineProperties(HTMLDialogElement.prototype, {
-    showModal: { configurable: true, value: function (this: HTMLDialogElement) { this.open = true; } },
-    close: { configurable: true, value: function (this: HTMLDialogElement) { this.open = false; } },
+    showModal: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = true;
+      },
+    },
+    close: {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = false;
+      },
+    },
   });
   host = document.createElement("div");
   document.body.append(host);
@@ -55,7 +81,9 @@ afterEach(async () => {
 });
 
 async function openForm(entry: string) {
-  const button = [...host.querySelectorAll<HTMLButtonElement>("button[aria-haspopup='dialog']")].find(item => item.textContent?.includes(entry));
+  const button = [
+    ...host.querySelectorAll<HTMLButtonElement>("button[aria-haspopup='dialog']"),
+  ].find((item) => item.textContent?.includes(entry));
   expect(button).toBeDefined();
   await act(async () => button!.click());
   const form = host.querySelector<HTMLFormElement>("dialog[open] form");
@@ -82,11 +110,18 @@ describe("store access from an account with an existing membership", () => {
     });
     await act(async () => form.requestSubmit());
 
-    expect(apiRequest).toHaveBeenLastCalledWith("/stores", expect.objectContaining({
-      method: "POST",
-      idempotent: true,
-      body: expect.objectContaining({ storeCode: target.storeCode, name: target.name, globalCommissionBps: 5000 }),
-    }));
+    expect(apiRequest).toHaveBeenLastCalledWith(
+      "/stores",
+      expect.objectContaining({
+        method: "POST",
+        idempotent: true,
+        body: expect.objectContaining({
+          storeCode: target.storeCode,
+          name: target.name,
+          globalCommissionBps: 5000,
+        }),
+      }),
+    );
     expect(window.location.hash).toBe("#store=new-store");
   });
 
@@ -106,15 +141,24 @@ describe("store access from an account with an existing membership", () => {
     expect(form.querySelector("input")?.value).toBe("Lina");
     await act(async () => form.requestSubmit());
 
-    expect(apiRequest).toHaveBeenLastCalledWith("/stores/new-store/join-requests", { method: "POST", body: { displayName: "Lina" } });
+    expect(apiRequest).toHaveBeenLastCalledWith("/stores/new-store/join-requests", {
+      method: "POST",
+      body: { displayName: "Lina" },
+    });
     expect(host.querySelector("dialog[open]")).toBeNull();
     expect(host.querySelector(".profile-store-requests")?.textContent).toContain(target.name);
     expect(window.location.hash).toBe("");
 
-    await act(async () => host.querySelector<HTMLButtonElement>(".profile-store-requests button")!.click());
+    await act(async () =>
+      host.querySelector<HTMLButtonElement>(".profile-store-requests button")!.click(),
+    );
     expect(host.querySelector(".profile-store-requests")).toBeNull();
-    expect(host.querySelector(".profile-other-store")?.getAttribute("href")).toBe("#store=new-store");
-    expect(host.querySelector(".profile-current-store a")?.getAttribute("href")).toBe("/?store=existing-store");
+    expect(host.querySelector(".profile-other-store")?.getAttribute("href")).toBe(
+      "#store=new-store",
+    );
+    expect(host.querySelector(".profile-current-store a")?.getAttribute("href")).toBe(
+      "/?store=existing-store",
+    );
   });
 
   it("keeps a failed lookup editable and enters the store after an automatic match", async () => {

@@ -33,10 +33,7 @@ export class WorkBotIntegrationController {
   constructor(private readonly workBot: WorkBotService) {}
 
   @Post("work-context")
-  context(
-    @Headers("authorization") authorization: string | undefined,
-    @Body() body: unknown,
-  ) {
+  context(@Headers("authorization") authorization: string | undefined, @Body() body: unknown) {
     return this.workBot.getIntegrationContext(
       authorization,
       parseRequest(workBotContextRequestSchema, body),
@@ -69,8 +66,18 @@ export class WorkBotAdminController {
   }
 
   @Patch("instructions")
-  updateInstructions(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Body() body: unknown, @Res({ passthrough: true }) response: Response) {
-    return this.workBot.updateInstructions(user, parseRequest(uuidSchema, storeId), parseRequest(updateWorkBotInstructionsSchema, body), response.locals.requestId as string);
+  updateInstructions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("storeId") storeId: string,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.workBot.updateInstructions(
+      user,
+      parseRequest(uuidSchema, storeId),
+      parseRequest(updateWorkBotInstructionsSchema, body),
+      response.locals.requestId as string,
+    );
   }
 
   @Post("aliases")
@@ -140,9 +147,22 @@ export class WorkBotAdminController {
   }
 
   @Patch("members/:bindingId/verification")
-  verifyMember(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string, @Param("bindingId") bindingId: string, @Body() body: unknown, @Res({ passthrough: true }) response: Response) {
+  verifyMember(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("storeId") storeId: string,
+    @Param("bindingId") bindingId: string,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
     const input = parseRequest(verifyWorkBotBindingSchema, body);
-    return this.workBot.verifyMemberBinding(user, parseRequest(uuidSchema, storeId), parseRequest(uuidSchema, bindingId), input.version, input.verified, response.locals.requestId as string);
+    return this.workBot.verifyMemberBinding(
+      user,
+      parseRequest(uuidSchema, storeId),
+      parseRequest(uuidSchema, bindingId),
+      input.version,
+      input.verified,
+      response.locals.requestId as string,
+    );
   }
 
   @Delete("members/:bindingId")

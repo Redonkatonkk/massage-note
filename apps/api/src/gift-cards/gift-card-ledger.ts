@@ -21,7 +21,9 @@ interface GiftCardUsage {
 }
 
 export function giftCardLedger<Sale extends { serialNumber: string; isOnline: boolean }>(
-  nextSerialNumber: number, sales: Sale[], records: GiftCardUsage[],
+  nextSerialNumber: number,
+  sales: Sale[],
+  records: GiftCardUsage[],
 ) {
   const serializeUsageRecord = (record: (typeof records)[number]) => ({
     id: record.id,
@@ -31,15 +33,17 @@ export function giftCardLedger<Sale extends { serialNumber: string; isOnline: bo
     employee: record.employee,
     serviceCents: record.giftCardServiceCents ?? 0n,
     tipCents: record.giftCardTipCents ?? 0n,
-    amountCents:
-      (record.giftCardServiceCents ?? 0n) + (record.giftCardTipCents ?? 0n),
+    amountCents: (record.giftCardServiceCents ?? 0n) + (record.giftCardTipCents ?? 0n),
   });
   const usageBySerial = new Map<string, typeof records>();
-  const onlineAccounts = new Map<string, {
-    username: string;
-    sales: typeof sales;
-    usageRecords: ReturnType<typeof serializeUsageRecord>[];
-  }>();
+  const onlineAccounts = new Map<
+    string,
+    {
+      username: string;
+      sales: typeof sales;
+      usageRecords: ReturnType<typeof serializeUsageRecord>[];
+    }
+  >();
   const onlineAccount = (username: string) => {
     const key = username.trim();
     let account = onlineAccounts.get(key);
@@ -65,7 +69,11 @@ export function giftCardLedger<Sale extends { serialNumber: string; isOnline: bo
   for (const sale of sales) {
     if (sale.isOnline) onlineAccount(sale.serialNumber).sales.push(sale);
   }
-  const registeredSerials = new Set(sales.filter((sale) => !sale.isOnline).map((sale) => normalizeGiftCardSerial(sale.serialNumber)));
+  const registeredSerials = new Set(
+    sales
+      .filter((sale) => !sale.isOnline)
+      .map((sale) => normalizeGiftCardSerial(sale.serialNumber)),
+  );
   const legacyUsages = [...usageBySerial.entries()]
     .filter(([serial]) => !registeredSerials.has(serial))
     .map(([, matchingRecords]) => ({
@@ -76,10 +84,16 @@ export function giftCardLedger<Sale extends { serialNumber: string; isOnline: bo
   return {
     nextSerialNumber: nextSerialNumber <= 9999 ? String(nextSerialNumber) : "",
     legacyUsages,
-    onlineAccounts: [...onlineAccounts.values()].sort((left, right) => compareGiftCardSerials(left.username, right.username)),
+    onlineAccounts: [...onlineAccounts.values()].sort((left, right) =>
+      compareGiftCardSerials(left.username, right.username),
+    ),
     sales: sales.map((sale) => ({
       ...sale,
-      usageRecords: sale.isOnline ? [] : (usageBySerial.get(normalizeGiftCardSerial(sale.serialNumber)) ?? []).map(serializeUsageRecord),
+      usageRecords: sale.isOnline
+        ? []
+        : (usageBySerial.get(normalizeGiftCardSerial(sale.serialNumber)) ?? []).map(
+            serializeUsageRecord,
+          ),
     })),
   };
 }

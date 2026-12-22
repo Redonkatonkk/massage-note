@@ -1,7 +1,6 @@
 import { dateAtUtc } from "./utc-date.js";
 import { Prisma } from "@massage-note/database";
 
-
 // Call only while holding the store/business-day advisory lock.
 export async function ensureBoardRow(
   transaction: Prisma.TransactionClient,
@@ -30,9 +29,7 @@ export async function ensureBoardRow(
     where: { boardId: board.id },
     _max: { position: true },
   });
-  const position = maximum._max.position
-    ? maximum._max.position.plus(1)
-    : new Prisma.Decimal(1);
+  const position = maximum._max.position ? maximum._max.position.plus(1) : new Prisma.Decimal(1);
   const row = await transaction.dailyEmployeeRow.create({
     data: {
       boardId: board.id,

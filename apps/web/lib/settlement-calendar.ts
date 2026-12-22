@@ -1,7 +1,15 @@
-export interface SettlementDateRange { dateFrom: string; dateTo: string; selectingEnd: boolean }
+export interface SettlementDateRange {
+  dateFrom: string;
+  dateTo: string;
+  selectingEnd: boolean;
+}
 
-export function selectSettlementDate(range: SettlementDateRange, date: string): SettlementDateRange {
-  if (!range.selectingEnd || date < range.dateFrom) return { dateFrom: date, dateTo: "", selectingEnd: true };
+export function selectSettlementDate(
+  range: SettlementDateRange,
+  date: string,
+): SettlementDateRange {
+  if (!range.selectingEnd || date < range.dateFrom)
+    return { dateFrom: date, dateTo: "", selectingEnd: true };
   return { dateFrom: range.dateFrom, dateTo: date, selectingEnd: false };
 }
 

@@ -32,7 +32,11 @@ export class AuthIdentityService {
 
   async authenticatePassword(phoneE164: string, password: string): Promise<User> {
     const user = await this.prisma.user.findUnique({ where: { phoneE164 } });
-    if (!user || !user.passwordHash || !(await this.passwords.verify(password, user.passwordHash))) {
+    if (
+      !user ||
+      !user.passwordHash ||
+      !(await this.passwords.verify(password, user.passwordHash))
+    ) {
       throw new UnauthorizedException({
         code: "INVALID_PHONE_OR_PASSWORD",
         messageZh: "手机号码或密码不正确",
@@ -60,8 +64,9 @@ export class AuthIdentityService {
             existing.firstName === input.firstName &&
             existing.lastName === input.lastName &&
             existing.passwordHash &&
-            await this.passwords.verify(input.password, existing.passwordHash)
-          ) return existing;
+            (await this.passwords.verify(input.password, existing.passwordHash))
+          )
+            return existing;
           throw new ConflictException({
             code: "ACCOUNT_ALREADY_EXISTS",
             messageZh: "此手机号码已经注册，请返回使用密码或验证码登录",
@@ -103,7 +108,10 @@ export class AuthIdentityService {
       data: { passwordHash },
     });
     const latest = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
-    if (updated.count === 1 || (latest.passwordHash && await this.passwords.verify(password, latest.passwordHash))) {
+    if (
+      updated.count === 1 ||
+      (latest.passwordHash && (await this.passwords.verify(password, latest.passwordHash)))
+    ) {
       return latest;
     }
     throw new ConflictException({
@@ -188,10 +196,7 @@ export class AuthIdentityService {
   }
 
   private isUniqueConflict(error: unknown): boolean {
-    return (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    );
+    return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
   }
 
   private phoneFromToken(token: DecodedIdToken): string {

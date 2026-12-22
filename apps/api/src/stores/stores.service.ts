@@ -62,59 +62,60 @@ export class StoresService {
 
     try {
       return await this.prisma.$transaction(async (transaction) => {
-          const effectiveFrom = businessDateFor({
-            startAt: new Date(), timezone: input.timezone,
-          });
-          const store = await transaction.store.create({
-            data: {
-              storeCode: input.storeCode,
-              name: input.name,
-              timezone: input.timezone,
-              businessCutoffLocal: input.businessCutoffLocal,
-              globalCommissionBps: input.globalCommissionBps,
+        const effectiveFrom = businessDateFor({
+          startAt: new Date(),
+          timezone: input.timezone,
+        });
+        const store = await transaction.store.create({
+          data: {
+            storeCode: input.storeCode,
+            name: input.name,
+            timezone: input.timezone,
+            businessCutoffLocal: input.businessCutoffLocal,
+            globalCommissionBps: input.globalCommissionBps,
+            dispatchRuleId,
+            automaticDispatchEnabled,
+            payrollPayoutRules: [{ effectiveFrom, rules: defaultPayrollPayoutRules }],
+            status: "ACTIVE",
+          },
+        });
+        const membership = await transaction.storeMembership.create({
+          data: {
+            storeId: store.id,
+            userId: user.id,
+            role: "OWNER",
+            displayName,
+            displayNameNormalized: normalizeDisplayName(displayName),
+            isServiceProvider: true,
+            employmentType,
+          },
+        });
+        const activeStore = await transaction.store.update({
+          where: { id: store.id },
+          data: { ownerMembershipId: membership.id },
+        });
+        await transaction.auditLog.create({
+          data: {
+            storeId: store.id,
+            actorUserId: user.id,
+            actorMembershipId: membership.id,
+            source: "api",
+            action: "store.created",
+            entityType: "store",
+            entityId: store.id,
+            afterJson: {
+              name: activeStore.name,
+              storeCode: activeStore.storeCode,
+              timezone: activeStore.timezone,
+              businessCutoffLocal: activeStore.businessCutoffLocal,
+              globalCommissionBps: activeStore.globalCommissionBps,
               dispatchRuleId,
               automaticDispatchEnabled,
-              payrollPayoutRules: [{ effectiveFrom, rules: defaultPayrollPayoutRules }],
-              status: "ACTIVE",
             },
-          });
-          const membership = await transaction.storeMembership.create({
-            data: {
-              storeId: store.id,
-              userId: user.id,
-              role: "OWNER",
-              displayName,
-              displayNameNormalized: normalizeDisplayName(displayName),
-              isServiceProvider: true,
-              employmentType,
-            },
-          });
-          const activeStore = await transaction.store.update({
-            where: { id: store.id },
-            data: { ownerMembershipId: membership.id },
-          });
-          await transaction.auditLog.create({
-            data: {
-              storeId: store.id,
-              actorUserId: user.id,
-              actorMembershipId: membership.id,
-              source: "api",
-              action: "store.created",
-              entityType: "store",
-              entityId: store.id,
-              afterJson: {
-                name: activeStore.name,
-                storeCode: activeStore.storeCode,
-                timezone: activeStore.timezone,
-                businessCutoffLocal: activeStore.businessCutoffLocal,
-                globalCommissionBps: activeStore.globalCommissionBps,
-                dispatchRuleId,
-                automaticDispatchEnabled,
-              },
-              requestId,
-            },
-          });
-          return { store: activeStore, membership };
+            requestId,
+          },
+        });
+        return { store: activeStore, membership };
       });
     } catch (error) {
       if (
@@ -155,7 +156,11 @@ export class StoresService {
               deletedAt: null,
             },
           });
-          if (existingMembership && (input.ownerEmploymentType === undefined || existingMembership.employmentType === employmentType)) {
+          if (
+            existingMembership &&
+            (input.ownerEmploymentType === undefined ||
+              existingMembership.employmentType === employmentType)
+          ) {
             return { store: existingStore, membership: existingMembership };
           }
         }
@@ -203,10 +208,7 @@ export class StoresService {
       where: { storeId, userId: user.id },
       select: { id: true, status: true, deletedAt: true },
     });
-    if (
-      existingMembership?.status === "ACTIVE" &&
-      existingMembership.deletedAt === null
-    ) {
+    if (existingMembership?.status === "ACTIVE" && existingMembership.deletedAt === null) {
       throw new ConflictException({
         code: "ALREADY_STORE_MEMBER",
         messageZh: "你已经是这家店的成员",
@@ -214,11 +216,7 @@ export class StoresService {
     }
 
     if (!existingMembership) {
-      const claimedMembership = await this.claimEmployeeAccount(
-        user,
-        storeId,
-        requestId,
-      );
+      const claimedMembership = await this.claimEmployeeAccount(user, storeId, requestId);
       if (claimedMembership) {
         return { autoMatched: true as const, membership: claimedMembership };
       }
@@ -267,10 +265,7 @@ export class StoresService {
         return { ...joinRequest, autoMatched: false as const };
       });
     } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      ) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         const existing = await this.prisma.storeJoinRequest.findFirst({
           where: { storeId, userId: user.id, status: "PENDING" },
         });
@@ -280,11 +275,7 @@ export class StoresService {
     }
   }
 
-  private async claimEmployeeAccount(
-    user: User,
-    storeId: string,
-    requestId: string,
-  ) {
+  private async claimEmployeeAccount(user: User, storeId: string, requestId: string) {
     if (!user.firstName?.trim()) return null;
     const normalizedRegisteredName = normalizeDisplayName(user.firstName);
 

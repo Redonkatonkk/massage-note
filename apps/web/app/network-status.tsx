@@ -2,7 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { useAutoDismissState } from "./use-auto-dismiss-state";
-import { currentServicePause, reportServiceAvailable, SERVICE_PAUSE_EVENT, servicePauseMessage, type ServicePause } from "../lib/service-pause";
+import {
+  currentServicePause,
+  reportServiceAvailable,
+  SERVICE_PAUSE_EVENT,
+  servicePauseMessage,
+  type ServicePause,
+} from "../lib/service-pause";
 
 export function NetworkStatus() {
   const [online, setOnline] = useState(true);
@@ -19,7 +25,10 @@ export function NetworkStatus() {
   useEffect(() => {
     if (!pause) return;
     // The quota resets at that instant; the next request confirms it, so stop claiming the pause afterwards.
-    const timer = window.setTimeout(reportServiceAvailable, Math.max(0, pause.resumesAt.getTime() - Date.now()));
+    const timer = window.setTimeout(
+      reportServiceAvailable,
+      Math.max(0, pause.resumesAt.getTime() - Date.now()),
+    );
     return () => window.clearTimeout(timer);
   }, [pause]);
 
@@ -31,7 +40,11 @@ export function NetworkStatus() {
       wasOffline = false;
       setOnline(true);
     };
-    const offlineHandler = () => { wasOffline = true; setRecovered(false); setOnline(false); };
+    const offlineHandler = () => {
+      wasOffline = true;
+      setRecovered(false);
+      setOnline(false);
+    };
     window.addEventListener("online", onlineHandler);
     window.addEventListener("offline", offlineHandler);
 
@@ -49,9 +62,13 @@ export function NetworkStatus() {
       );
     }
     if ("caches" in window) {
-      void caches.keys().then((keys) =>
-        Promise.all(keys.filter((key) => key.startsWith("massage-note-v")).map((key) => caches.delete(key))),
-      );
+      void caches
+        .keys()
+        .then((keys) =>
+          Promise.all(
+            keys.filter((key) => key.startsWith("massage-note-v")).map((key) => caches.delete(key)),
+          ),
+        );
     }
 
     return () => {
@@ -61,11 +78,20 @@ export function NetworkStatus() {
   }, [setRecovered]);
 
   if (online && pause) {
-    return <div className="offline-banner network-notice" role="status">{servicePauseMessage(pause.resumesAt)}</div>;
+    return (
+      <div className="offline-banner network-notice" role="status">
+        {servicePauseMessage(pause.resumesAt)}
+      </div>
+    );
   }
   return online && !recovered ? null : (
-    <div className={`offline-banner network-notice${online ? " network-notice--online" : ""}`} role="status">
-      {online ? "网络已恢复，可以继续操作。" : "网络已断开。当前不能新增、修改或结算；请保留本页，联网后再提交。"}
+    <div
+      className={`offline-banner network-notice${online ? " network-notice--online" : ""}`}
+      role="status"
+    >
+      {online
+        ? "网络已恢复，可以继续操作。"
+        : "网络已断开。当前不能新增、修改或结算；请保留本页，联网后再提交。"}
     </div>
   );
 }

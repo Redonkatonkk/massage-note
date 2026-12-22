@@ -2,7 +2,10 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { renderEmployeeSummaryImage, type EmployeeSummarySnapshot } from "../src/employee-summary-render.js";
+import {
+  renderEmployeeSummaryImage,
+  type EmployeeSummarySnapshot,
+} from "../src/employee-summary-render.js";
 
 const snapshot: EmployeeSummarySnapshot = {
   documentType: "EMPLOYEE_SUMMARY",
@@ -13,20 +16,22 @@ const snapshot: EmployeeSummarySnapshot = {
   paymentMethod: "ALL",
   amountType: "ALL",
   highlightFilter: "ALL",
-  employees: [{
-    membershipId: "10000000-0000-4000-8000-000000000001",
-    displayName: "Amy",
-    role: "EMPLOYEE",
-    defaultCommissionBps: 6_000,
-    hasDifferentItemCommission: true,
-    recordCount: 2,
-    mainServiceAmountCents: 10_050,
-    addonTotalCents: 1_025,
-    grossFeeBaseCents: 11_075,
-    totalTipCents: 2_055,
-    totalLargeFeeWageCents: 6_701,
-    employeeIncomeCents: 8_756,
-  }],
+  employees: [
+    {
+      membershipId: "10000000-0000-4000-8000-000000000001",
+      displayName: "Amy",
+      role: "EMPLOYEE",
+      defaultCommissionBps: 6_000,
+      hasDifferentItemCommission: true,
+      recordCount: 2,
+      mainServiceAmountCents: 10_050,
+      addonTotalCents: 1_025,
+      grossFeeBaseCents: 11_075,
+      totalTipCents: 2_055,
+      totalLargeFeeWageCents: 6_701,
+      employeeIncomeCents: 8_756,
+    },
+  ],
   generatedAt: "2026-09-02T16:00:00.000Z",
 };
 
@@ -77,12 +82,25 @@ describe.skipIf(process.platform !== "darwin")("employee summary image", () => {
     try {
       const employee = snapshot.employees[0]!;
       const displayName = "Alexandria Catherine Montgomery-Wellington";
-      await renderEmployeeSummaryImage({
-        ...snapshot,
-        employees: [{ ...employee, displayName }, employee, { ...employee, displayName: "歐陽長姓名".repeat(12) }],
-      }, "en_US", directory, join(directory, "summary.jpg"));
+      await renderEmployeeSummaryImage(
+        {
+          ...snapshot,
+          employees: [
+            { ...employee, displayName },
+            employee,
+            { ...employee, displayName: "歐陽長姓名".repeat(12) },
+          ],
+        },
+        "en_US",
+        directory,
+        join(directory, "summary.jpg"),
+      );
       const svg = await readFile(join(directory, "employee-summary.svg"), "utf8");
-      const cards = [...svg.matchAll(/<g transform="translate\([\d.]+ (\d+)\)"><rect[^>]+height="(\d+)"[^>]*\/>(.*?)<\/g>/gs)];
+      const cards = [
+        ...svg.matchAll(
+          /<g transform="translate\([\d.]+ (\d+)\)"><rect[^>]+height="(\d+)"[^>]*\/>(.*?)<\/g>/gs,
+        ),
+      ];
       expect(cards).toHaveLength(3);
       const [first, second, third] = cards;
       expect(first![1]).toBe(second![1]);
@@ -90,10 +108,12 @@ describe.skipIf(process.platform !== "darwin")("employee summary image", () => {
       expect(Number(third![1])).toBeGreaterThan(Number(first![1]) + Number(first![2]));
       const name = first![3]!.match(/<text[^>]+y="(\d+)" class="name"[^>]*>(.*?)<\/text>/s)!;
       expect(first![3]).toContain(`aria-label="${displayName}"`);
-      const offsets = [...name[2]!.matchAll(/dy="(\d+)"/g)].map(match => Number(match[1]));
+      const offsets = [...name[2]!.matchAll(/dy="(\d+)"/g)].map((match) => Number(match[1]));
       expect(offsets.length).toBeGreaterThan(1);
       const role = first![3]!.match(/y="(\d+)"[^>]*class="meta">Employee · 2 records/)!;
-      expect(Number(role[1]) - Number(name[1]) - offsets.reduce((sum, offset) => sum + offset, 0)).toBeGreaterThanOrEqual(20);
+      expect(
+        Number(role[1]) - Number(name[1]) - offsets.reduce((sum, offset) => sum + offset, 0),
+      ).toBeGreaterThanOrEqual(20);
       expect(svg).toContain('fill="#f3f6f8"');
       expect(svg).not.toMatch(/linearGradient|feDropShadow/);
     } finally {

@@ -39,15 +39,47 @@ describe.skipIf(!enabled).sequential("审计查询与店铺隔离", () => {
     });
     await prisma.storeMembership.createMany({
       data: [
-        { id: ownerMembershipId, storeId, userId: ownerId, role: "OWNER", displayName: "审计店主", displayNameNormalized: "审计店主" },
-        { id: employeeMembershipId, storeId, userId: employeeId, role: "EMPLOYEE", displayName: "审计员工", displayNameNormalized: "审计员工" },
+        {
+          id: ownerMembershipId,
+          storeId,
+          userId: ownerId,
+          role: "OWNER",
+          displayName: "审计店主",
+          displayNameNormalized: "审计店主",
+        },
+        {
+          id: employeeMembershipId,
+          storeId,
+          userId: employeeId,
+          role: "EMPLOYEE",
+          displayName: "审计员工",
+          displayNameNormalized: "审计员工",
+        },
       ],
     });
     await prisma.store.update({ where: { id: storeId }, data: { ownerMembershipId } });
     await prisma.auditLog.createMany({
       data: [
-        { storeId, actorUserId: ownerId, actorMembershipId: ownerMembershipId, source: "api", action: "store.settings_updated", entityType: "store", entityId: storeId, requestId: "audit-test-one" },
-        { storeId, actorUserId: ownerId, actorMembershipId: ownerMembershipId, source: "api", action: "membership.updated", entityType: "store_membership", entityId: employeeMembershipId, requestId: "audit-test-two" },
+        {
+          storeId,
+          actorUserId: ownerId,
+          actorMembershipId: ownerMembershipId,
+          source: "api",
+          action: "store.settings_updated",
+          entityType: "store",
+          entityId: storeId,
+          requestId: "audit-test-one",
+        },
+        {
+          storeId,
+          actorUserId: ownerId,
+          actorMembershipId: ownerMembershipId,
+          source: "api",
+          action: "membership.updated",
+          entityType: "store_membership",
+          entityId: employeeMembershipId,
+          requestId: "audit-test-two",
+        },
       ],
     });
   });
@@ -74,14 +106,22 @@ describe.skipIf(!enabled).sequential("审计查询与店铺隔离", () => {
     expect(first.items).toHaveLength(1);
     expect(first.items[0]?.actor?.displayName).toBe("审计店主");
     expect(first.nextCursor).toBeTruthy();
-    const second = await audit.list(actor(ownerId), storeId, { limit: 1, cursor: first.nextCursor! });
+    const second = await audit.list(actor(ownerId), storeId, {
+      limit: 1,
+      cursor: first.nextCursor!,
+    });
     expect(second.items).toHaveLength(1);
     expect(second.items[0]?.id).not.toBe(first.items[0]?.id);
-    const filtered = await audit.list(actor(ownerId), storeId, { limit: 30, action: "membership.updated" });
+    const filtered = await audit.list(actor(ownerId), storeId, {
+      limit: 30,
+      action: "membership.updated",
+    });
     expect(filtered.items.map((item) => item.action)).toEqual(["membership.updated"]);
   });
 
   it("员工不能查看全店审计", async () => {
-    await expect(audit.list(actor(employeeId), storeId, { limit: 30 })).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(audit.list(actor(employeeId), storeId, { limit: 30 })).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
   });
 });

@@ -1,8 +1,13 @@
 import { createHash } from "node:crypto";
 import { snapshotEarningsCents } from "../../api/src/finance/daily-snapshot-earnings.ts";
 import {
-  dailySnapshotCalendarQuery, dailySnapshotDateQuery, dailySnapshotMonthToDateSchema, dailySnapshotTokenSchema, publicDailySnapshotSchema,
-  type DailySnapshotCalendar, type DailySnapshotResponse,
+  dailySnapshotCalendarQuery,
+  dailySnapshotDateQuery,
+  dailySnapshotMonthToDateSchema,
+  dailySnapshotTokenSchema,
+  publicDailySnapshotSchema,
+  type DailySnapshotCalendar,
+  type DailySnapshotResponse,
 } from "../../../packages/contracts/src/daily-snapshot.ts";
 import { businessDateFor } from "../../../packages/domain/src/business-day.ts";
 import { ApiHttpError, apiResponse, readQuery, validate, type ApiContext } from "./api-http.mts";
@@ -42,7 +47,11 @@ interface SnapshotGrant {
 }
 
 function unavailable(): never {
-  throw new ApiHttpError(404, "DAILY_SNAPSHOT_UNAVAILABLE", "快照链接已过期或不可用，请联系店铺重新发送");
+  throw new ApiHttpError(
+    404,
+    "DAILY_SNAPSHOT_UNAVAILABLE",
+    "快照链接已过期或不可用，请联系店铺重新发送",
+  );
 }
 
 function publicSnapshot(value: unknown) {
@@ -53,19 +62,39 @@ function publicSnapshot(value: unknown) {
 
 async function readGrant(context: ApiContext) {
   const { request, database } = context;
-  const token = dailySnapshotTokenSchema.safeParse(request.headers.get("Authorization")?.match(/^Bearer ([^ ]+)$/i)?.[1]);
+  const token = dailySnapshotTokenSchema.safeParse(
+    request.headers.get("Authorization")?.match(/^Bearer ([^ ]+)$/i)?.[1],
+  );
   if (!token.success) unavailable();
   const hash = createHash("sha256").update(token.data).digest("hex");
   const now = new Date();
-  const grant = await database.prepare(grantQuery).bind(hash, now.toISOString()).first<SnapshotGrant>();
+  const grant = await database
+    .prepare(grantQuery)
+    .bind(hash, now.toISOString())
+    .first<SnapshotGrant>();
   if (!grant) unavailable();
   const maxDate = businessDateFor({ startAt: now, timezone: grant.timezone });
   if (grant.anchorDate > maxDate) unavailable();
-  const verifyShare = database.prepare(`WITH grant AS (${grantQuery}) SELECT 1 FROM grant
+  const verifyShare = database
+    .prepare(
+      `WITH grant AS (${grantQuery}) SELECT 1 FROM grant
     WHERE deliveryId = ? AND expiresAt = ? AND storeId = ? AND membershipId = ? AND anchorDate = ? AND minDate = ?
-      AND timezone = ? AND locale = ? AND snapshot = ? AND monthToDate = ?`)
-    .bind(hash, now.toISOString(), grant.deliveryId, grant.expiresAt, grant.storeId, grant.membershipId, grant.anchorDate, grant.minDate,
-      grant.timezone, grant.locale, grant.snapshot, grant.monthToDate);
+      AND timezone = ? AND locale = ? AND snapshot = ? AND monthToDate = ?`,
+    )
+    .bind(
+      hash,
+      now.toISOString(),
+      grant.deliveryId,
+      grant.expiresAt,
+      grant.storeId,
+      grant.membershipId,
+      grant.anchorDate,
+      grant.minDate,
+      grant.timezone,
+      grant.locale,
+      grant.snapshot,
+      grant.monthToDate,
+    );
   return { grant, maxDate, now, verifyShare };
 }
 
@@ -74,18 +103,38 @@ export async function readDailySnapshot(context: ApiContext) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const { grant, maxDate, now, verifyShare } = await readGrant(context);
     const date = query.date ?? grant.anchorDate;
-    const envelope = { minDate: grant.minDate, maxDate, expiresAt: grant.expiresAt, locale: grant.locale };
+    const envelope = {
+      minDate: grant.minDate,
+      maxDate,
+      expiresAt: grant.expiresAt,
+      locale: grant.locale,
+    };
     if (date < grant.minDate || date > maxDate) unavailable();
     if (date === grant.anchorDate) {
-      return apiResponse({
-        ...envelope, snapshot: publicSnapshot(JSON.parse(grant.snapshot)), monthToDate: dailySnapshotMonthToDateSchema.parse(JSON.parse(grant.monthToDate)),
-      } satisfies DailySnapshotResponse, 200);
+      return apiResponse(
+        {
+          ...envelope,
+          snapshot: publicSnapshot(JSON.parse(grant.snapshot)),
+          monthToDate: dailySnapshotMonthToDateSchema.parse(JSON.parse(grant.monthToDate)),
+        } satisfies DailySnapshotResponse,
+        200,
+      );
     }
     const scopedContext = { ...context, deviceTime: { now, timezone: grant.timezone } };
-    const result = await readClosingSnapshot(scopedContext, { storeId: grant.storeId, membershipId: grant.membershipId, verifyShare }, date);
-    if (result?.personal && result.monthToDate) return apiResponse({
-      ...envelope, snapshot: publicSnapshot(result.personal), monthToDate: result.monthToDate,
-    } satisfies DailySnapshotResponse, 200);
+    const result = await readClosingSnapshot(
+      scopedContext,
+      { storeId: grant.storeId, membershipId: grant.membershipId, verifyShare },
+      date,
+    );
+    if (result?.personal && result.monthToDate)
+      return apiResponse(
+        {
+          ...envelope,
+          snapshot: publicSnapshot(result.personal),
+          monthToDate: result.monthToDate,
+        } satisfies DailySnapshotResponse,
+        200,
+      );
   }
   return unavailable();
 }
@@ -101,21 +150,33 @@ export async function readDailySnapshotCalendar(context: ApiContext) {
     const window = [grant.storeId, from, maxDate, firstDay];
     const [eligible, work, handoffs, closings] = await database.batch<Record<string, unknown>>([
       verifyShare,
-      database.prepare(`
+      database
+        .prepare(
+          `
         SELECT w.business_date AS date, w.status, ${snapshotEarningsProjection("w")}
         FROM work_records w WHERE w.store_id = ? AND w.business_date BETWEEN ? AND ? AND w.business_date < date(?, '+1 month')
           AND w.employee_membership_id = ? AND w.status <> 'PLACEHOLDER' AND w.deleted_at IS NULL
-        GROUP BY w.business_date, w.status`).bind(...window, grant.membershipId),
-      database.prepare(`
+        GROUP BY w.business_date, w.status`,
+        )
+        .bind(...window, grant.membershipId),
+      database
+        .prepare(
+          `
         WITH splits AS (
           SELECT business_date AS date, CASE WHEN handoff_recipient_membership_id = ? THEN handoff_amount_cents ELSE -handoff_amount_cents END AS delta
           FROM work_records WHERE store_id = ? AND business_date BETWEEN ? AND ? AND business_date < date(?, '+1 month')
             AND status = 'CONFIRMED' AND deleted_at IS NULL AND handoff_amount_cents IS NOT NULL AND handoff_paid_business_date IS NOT NULL
             AND ? IN (employee_membership_id, handoff_recipient_membership_id)
         )
-        SELECT date, ${centTotal("delta", "split")} FROM splits GROUP BY date`).bind(grant.membershipId, ...window, grant.membershipId),
-      database.prepare(`SELECT business_date AS date FROM business_day_closings
-        WHERE store_id = ? AND business_date BETWEEN ? AND ? AND business_date < date(?, '+1 month') AND status = 'CLOSED'`).bind(...window),
+        SELECT date, ${centTotal("delta", "split")} FROM splits GROUP BY date`,
+        )
+        .bind(grant.membershipId, ...window, grant.membershipId),
+      database
+        .prepare(
+          `SELECT business_date AS date FROM business_day_closings
+        WHERE store_id = ? AND business_date BETWEEN ? AND ? AND business_date < date(?, '+1 month') AND status = 'CLOSED'`,
+        )
+        .bind(...window),
     ]);
     if (!eligible?.results.length) continue;
     const amounts = new Map<string, bigint>();
@@ -130,7 +191,7 @@ export async function readDailySnapshotCalendar(context: ApiContext) {
       const date = row.date as string;
       amounts.set(date, (amounts.get(date) ?? 0n) + readCentTotal(row, "split"));
     }
-    const closed = new Set(closings!.results.map(row => row.date));
+    const closed = new Set(closings!.results.map((row) => row.date));
     if (grant.anchorDate.startsWith(month)) {
       const anchor = publicSnapshot(JSON.parse(grant.snapshot));
       if (anchor.records.length || anchor.handoffEarnings?.length || anchor.isClosed) {
@@ -140,8 +201,11 @@ export async function readDailySnapshotCalendar(context: ApiContext) {
       else closed.delete(grant.anchorDate);
     }
     const calendar: DailySnapshotCalendar = { dates: [], closedDates: [] };
-    for (const [date, amount] of [...amounts.entries()].sort(([left], [right]) => compareText(left, right))) {
-      if (closed.has(date)) calendar.closedDates.push({ date, revenueCents: snapshotEarningsCents(amount) });
+    for (const [date, amount] of [...amounts.entries()].sort(([left], [right]) =>
+      compareText(left, right),
+    )) {
+      if (closed.has(date))
+        calendar.closedDates.push({ date, revenueCents: snapshotEarningsCents(amount) });
       else calendar.dates.push(date);
     }
     return apiResponse(calendar, 200);

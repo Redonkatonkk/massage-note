@@ -36,7 +36,10 @@ import { ensureBoardRow } from "../common/ensure-board-row.js";
 import { lockBusinessDay } from "../common/business-day-lock.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
-import { reopenChangedCashSettlements, type CashSettlementChange } from "../finance/cash-settlement-changes.js";
+import {
+  reopenChangedCashSettlements,
+  type CashSettlementChange,
+} from "../finance/cash-settlement-changes.js";
 
 import {
   type DesiredServiceSnapshot,
@@ -53,10 +56,7 @@ type CompatibleConfirmedPayment = Omit<
   "giftCardSerialNumber" | "giftCardServiceCents" | "giftCardTipCents"
 > &
   Partial<
-    Pick<
-      ConfirmedPayment,
-      "giftCardSerialNumber" | "giftCardServiceCents" | "giftCardTipCents"
-    >
+    Pick<ConfirmedPayment, "giftCardSerialNumber" | "giftCardServiceCents" | "giftCardTipCents">
   >;
 const emptyHandoff = {
   handoffRecipientMembershipId: null,
@@ -88,7 +88,10 @@ export class WorkRecordsService {
   private auditSource: "api" | "langbot" = "api";
 
   /** Only used on a fresh, event-scoped service with the server's WeChat access adapter. */
-  withWorkBotAudit(): this { this.auditSource = "langbot"; return this; }
+  withWorkBotAudit(): this {
+    this.auditSource = "langbot";
+    return this;
+  }
 
   constructor(
     private readonly prisma: PrismaService,
@@ -119,26 +122,183 @@ export class WorkRecordsService {
         responseCode: 201,
       },
       async (transaction) => {
-      const store = await this.requireActiveStore(transaction, storeId);
-      const employee = await this.requireActiveServiceProvider(transaction, storeId, input.employeeMembershipId);
+        const store = await this.requireActiveStore(transaction, storeId);
+        const employee = await this.requireActiveServiceProvider(
+          transaction,
+          storeId,
+          input.employeeMembershipId,
+        );
 
-      const startAt = new Date(input.startAt);
-      const businessDate = businessDateFor({
-        startAt,
-        timezone: store.timezone,
-      });
-      await this.assertCanWrite(
-        transaction,
-        actorMembership,
-        store,
-        businessDate,
-      );
+        const startAt = new Date(input.startAt);
+        const businessDate = businessDateFor({
+          startAt,
+          timezone: store.timezone,
+        });
+        await this.assertCanWrite(transaction, actorMembership, store, businessDate);
 
-      const isHighlighted = input.isHighlighted ?? false;
-      const isDispatchExcluded = input.isDispatchExcluded ?? (isHighlighted && store.excludeHighlightedFromDispatch);
-      if (input.isPlaceholder || input.durationMinutes !== undefined) {
-        const isPlaceholder = input.isPlaceholder === true;
-        const endAt = isPlaceholder || input.durationMinutes == null ? null : new Date(startAt.getTime() + input.durationMinutes * 60_000);
+        const isHighlighted = input.isHighlighted ?? false;
+        const isDispatchExcluded =
+          input.isDispatchExcluded ?? (isHighlighted && store.excludeHighlightedFromDispatch);
+        if (input.isPlaceholder || input.durationMinutes !== undefined) {
+          const isPlaceholder = input.isPlaceholder === true;
+          const endAt =
+            isPlaceholder || input.durationMinutes == null
+              ? null
+              : new Date(startAt.getTime() + input.durationMinutes * 60_000);
+          const record = await transaction.workRecord.create({
+            data: {
+              storeId,
+              employeeMembershipId: employee.id,
+              businessDate: dateAtUtc(businessDate),
+              storeTimezoneSnapshot: deviceTimezone(store.timezone),
+              businessCutoffSnapshot: store.businessCutoffLocal,
+              startAt,
+              endAt,
+              actualDurationMinutes: isPlaceholder ? null : (input.durationMinutes ?? null),
+              status: isPlaceholder ? "PLACEHOLDER" : "PENDING_PAYMENT",
+              isHighlighted: !isPlaceholder && isHighlighted,
+              customerType: isPlaceholder ? null : (input.customerType ?? null),
+              isDispatchExcluded: !isPlaceholder && isDispatchExcluded,
+              mainServiceAmountCents: 0n,
+              grossFeeBaseCents: 0n,
+              discountedFeePerformanceCents: 0n,
+              mainServiceWageCents: 0n,
+              totalLargeFeeWageCents: 0n,
+              createdBy: actor.id,
+              updatedBy: actor.id,
+            },
+            include: recordInclude,
+          });
+          await ensureBoardRow(transaction, storeId, businessDate, employee.id, actor.id);
+          await transaction.auditLog.create({
+            data: {
+              storeId,
+              actorUserId: this.auditSource === "langbot" ? null : actor.id,
+              actorMembershipId: actorMembership.id,
+              source: this.auditSource,
+              action: isPlaceholder ? "work_record.placeholder_created" : "work_record.created",
+              entityType: "work_record",
+              entityId: record.id,
+              businessDate: record.businessDate,
+              afterJson: {
+                employeeMembershipId: employee.id,
+                businessDate,
+                startAt: startAt.toISOString(),
+                status: record.status,
+                customerType: record.customerType,
+                version: record.version,
+                ...(!isPlaceholder
+                  ? {
+                      endAt: endAt?.toISOString() ?? null,
+                      durationMinutes: input.durationMinutes,
+                      isHighlighted: record.isHighlighted,
+                      isDispatchExcluded: record.isDispatchExcluded,
+                      customerType: record.customerType,
+                    }
+                  : {}),
+              },
+              requestId,
+            },
+          });
+          return record;
+        }
+
+        const employeeDefaultBps = await resolveEmployeeDefaultCommission(
+          transaction,
+          storeId,
+          employee,
+          startAt,
+        );
+
+        let sourceServiceItemId: string | null;
+        let serviceName: string;
+        let shortName: string;
+        let amountCents: bigint;
+        let durationMinutes: number;
+        let commissionBps: number;
+        let commissionSource: string;
+        let isCustom: boolean;
+        let serviceDiscount: ServiceAutomaticDiscount = {};
+        let priceSnapshot: Pick<
+          DesiredServiceSnapshot,
+          "sourceServicePriceOptionId" | "priceOptionLabel" | "catalogPriceCents"
+        > = {
+          sourceServicePriceOptionId: null,
+          priceOptionLabel: null,
+          catalogPriceCents: null,
+        };
+
+        if (input.serviceItemId) {
+          const { item, option } = await resolveServiceSelection(
+            transaction,
+            storeId,
+            input.serviceItemId,
+            input.serviceDurationMinutes,
+            input.servicePriceOptionId,
+          );
+          const employeeItemBps = await resolveEmployeeItemCommission(
+            transaction,
+            storeId,
+            employee.id,
+            "SERVICE",
+            item.id,
+            startAt,
+          );
+          const commission = resolveCommission({
+            employeeItemBps,
+            itemDefaultBps: item.defaultCommissionBps,
+            employeeDefaultBps,
+            storeDefaultBps: store.globalCommissionBps,
+          });
+          sourceServiceItemId = item.id;
+          priceSnapshot = servicePriceSnapshot(option);
+          serviceName = item.fullName;
+          shortName = item.shortName;
+          amountCents = option.priceCents;
+          serviceDiscount = {
+            automaticDiscountAmountCents: option.automaticDiscountAmountCents,
+            automaticDiscountRateBps: option.automaticDiscountRateBps,
+          };
+          durationMinutes = option.durationMinutes;
+          commissionBps = commission.bps;
+          commissionSource = commission.source;
+          isCustom = false;
+        } else {
+          const custom = input.customService;
+          if (!custom) {
+            throw new BadRequestException({
+              code: "SERVICE_SELECTION_REQUIRED",
+              messageZh: "请选择预设项目或填写自定义项目",
+            });
+          }
+          const commission = resolveCustomItemCommission({
+            employeeDefaultBps,
+            storeDefaultBps: store.globalCommissionBps,
+          });
+          sourceServiceItemId = null;
+          serviceName = custom.name;
+          shortName = custom.shortName;
+          amountCents = BigInt(custom.amountCents);
+          durationMinutes = custom.durationMinutes;
+          commissionBps = commission.bps;
+          commissionSource = commission.source;
+          isCustom = true;
+        }
+
+        const wageCents = multiplyByBps(amountCents, commissionBps);
+        const discounts = automaticDiscounts(
+          store,
+          businessDate,
+          { amountCents, ...serviceDiscount },
+          amountCents,
+          [],
+          isHighlighted,
+        );
+        const discountTotalCents = discounts.reduce(
+          (total, discount) => total + discount.amountCents,
+          0n,
+        );
+        const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
         const record = await transaction.workRecord.create({
           data: {
             storeId,
@@ -148,18 +308,43 @@ export class WorkRecordsService {
             businessCutoffSnapshot: store.businessCutoffLocal,
             startAt,
             endAt,
-            actualDurationMinutes: isPlaceholder ? null : input.durationMinutes ?? null,
-            status: isPlaceholder ? "PLACEHOLDER" : "PENDING_PAYMENT",
-            isHighlighted: !isPlaceholder && isHighlighted,
-            customerType: isPlaceholder ? null : input.customerType ?? null,
-            isDispatchExcluded: !isPlaceholder && isDispatchExcluded,
-            mainServiceAmountCents: 0n,
-            grossFeeBaseCents: 0n,
-            discountedFeePerformanceCents: 0n,
-            mainServiceWageCents: 0n,
-            totalLargeFeeWageCents: 0n,
+            actualDurationMinutes: durationMinutes,
+            status: "PENDING_PAYMENT",
+            isHighlighted,
+            customerType: input.customerType ?? null,
+            isDispatchExcluded,
+            mainServiceAmountCents: amountCents,
+            addonTotalCents: 0n,
+            grossFeeBaseCents: amountCents,
+            discountTotalCents,
+            discountedFeePerformanceCents: amountCents - discountTotalCents,
+            mainServiceWageCents: wageCents,
+            addonWageCents: 0n,
+            totalLargeFeeWageCents: wageCents,
             createdBy: actor.id,
             updatedBy: actor.id,
+            serviceSnapshot: {
+              create: {
+                sourceServiceItemId,
+                ...priceSnapshot,
+                isCustom,
+                name: serviceName,
+                shortName,
+                amountCents,
+                durationMinutes,
+                ...serviceDiscount,
+                commissionBps,
+                commissionSource,
+                wageCents,
+              },
+            },
+            ...(discounts.length === 0
+              ? {}
+              : {
+                  discountSnapshots: {
+                    create: discounts,
+                  },
+                }),
           },
           include: recordInclude,
         });
@@ -170,7 +355,7 @@ export class WorkRecordsService {
             actorUserId: this.auditSource === "langbot" ? null : actor.id,
             actorMembershipId: actorMembership.id,
             source: this.auditSource,
-            action: isPlaceholder ? "work_record.placeholder_created" : "work_record.created",
+            action: isCustom ? "work_record.created_with_custom_service" : "work_record.created",
             entityType: "work_record",
             entityId: record.id,
             businessDate: record.businessDate,
@@ -178,205 +363,32 @@ export class WorkRecordsService {
               employeeMembershipId: employee.id,
               businessDate,
               startAt: startAt.toISOString(),
+              endAt: endAt.toISOString(),
+              serviceName,
+              amountCents: amountCents.toString(),
+              commissionBps,
+              commissionSource,
+              isHighlighted: record.isHighlighted,
+              isDispatchExcluded: record.isDispatchExcluded,
               status: record.status,
-              customerType: record.customerType,
               version: record.version,
-              ...(!isPlaceholder ? {
-                endAt: endAt?.toISOString() ?? null,
-                durationMinutes: input.durationMinutes,
-                isHighlighted: record.isHighlighted,
-                isDispatchExcluded: record.isDispatchExcluded,
-                customerType: record.customerType,
-              } : {}),
             },
             requestId,
           },
         });
-        return record;
-      }
-
-      const employeeDefaultBps = await resolveEmployeeDefaultCommission(
-        transaction,
-        storeId,
-        employee,
-        startAt,
-      );
-
-      let sourceServiceItemId: string | null;
-      let serviceName: string;
-      let shortName: string;
-      let amountCents: bigint;
-      let durationMinutes: number;
-      let commissionBps: number;
-      let commissionSource: string;
-      let isCustom: boolean;
-      let serviceDiscount: ServiceAutomaticDiscount = {};
-      let priceSnapshot: Pick<DesiredServiceSnapshot, "sourceServicePriceOptionId" | "priceOptionLabel" | "catalogPriceCents"> = {
-        sourceServicePriceOptionId: null, priceOptionLabel: null, catalogPriceCents: null,
-      };
-
-      if (input.serviceItemId) {
-        const { item, option } = await resolveServiceSelection(
-          transaction,
-          storeId,
-          input.serviceItemId,
-          input.serviceDurationMinutes,
-          input.servicePriceOptionId,
-        );
-        const employeeItemBps = await resolveEmployeeItemCommission(
-          transaction,
-          storeId,
-          employee.id,
-          "SERVICE",
-          item.id,
-          startAt,
-        );
-        const commission = resolveCommission({
-          employeeItemBps,
-          itemDefaultBps: item.defaultCommissionBps,
-          employeeDefaultBps,
-          storeDefaultBps: store.globalCommissionBps,
-        });
-        sourceServiceItemId = item.id;
-        priceSnapshot = servicePriceSnapshot(option);
-        serviceName = item.fullName;
-        shortName = item.shortName;
-        amountCents = option.priceCents;
-        serviceDiscount = {
-          automaticDiscountAmountCents: option.automaticDiscountAmountCents,
-          automaticDiscountRateBps: option.automaticDiscountRateBps,
-        };
-        durationMinutes = option.durationMinutes;
-        commissionBps = commission.bps;
-        commissionSource = commission.source;
-        isCustom = false;
-      } else {
-        const custom = input.customService;
-        if (!custom) {
-          throw new BadRequestException({
-            code: "SERVICE_SELECTION_REQUIRED",
-            messageZh: "请选择预设项目或填写自定义项目",
-          });
-        }
-        const commission = resolveCustomItemCommission({
-          employeeDefaultBps,
-          storeDefaultBps: store.globalCommissionBps,
-        });
-        sourceServiceItemId = null;
-        serviceName = custom.name;
-        shortName = custom.shortName;
-        amountCents = BigInt(custom.amountCents);
-        durationMinutes = custom.durationMinutes;
-        commissionBps = commission.bps;
-        commissionSource = commission.source;
-        isCustom = true;
-      }
-
-      const wageCents = multiplyByBps(amountCents, commissionBps);
-      const discounts = automaticDiscounts(
-        store,
-        businessDate,
-        { amountCents, ...serviceDiscount },
-        amountCents,
-        [],
-        isHighlighted,
-      );
-      const discountTotalCents = discounts.reduce(
-        (total, discount) => total + discount.amountCents,
-        0n,
-      );
-      const endAt = new Date(startAt.getTime() + durationMinutes * 60_000);
-      const record = await transaction.workRecord.create({
-        data: {
-          storeId,
-          employeeMembershipId: employee.id,
-          businessDate: dateAtUtc(businessDate),
-          storeTimezoneSnapshot: deviceTimezone(store.timezone),
-          businessCutoffSnapshot: store.businessCutoffLocal,
-          startAt,
-          endAt,
-          actualDurationMinutes: durationMinutes,
-          status: "PENDING_PAYMENT",
-          isHighlighted,
-          customerType: input.customerType ?? null,
-          isDispatchExcluded,
-          mainServiceAmountCents: amountCents,
-          addonTotalCents: 0n,
-          grossFeeBaseCents: amountCents,
-          discountTotalCents,
-          discountedFeePerformanceCents: amountCents - discountTotalCents,
-          mainServiceWageCents: wageCents,
-          addonWageCents: 0n,
-          totalLargeFeeWageCents: wageCents,
-          createdBy: actor.id,
-          updatedBy: actor.id,
-          serviceSnapshot: {
-            create: {
-              sourceServiceItemId,
-              ...priceSnapshot,
-              isCustom,
-              name: serviceName,
-              shortName,
-              amountCents,
-              durationMinutes,
-              ...serviceDiscount,
-              commissionBps,
-              commissionSource,
-              wageCents,
-            },
-          },
-          ...(discounts.length === 0
-            ? {}
-            : {
-                discountSnapshots: {
-                  create: discounts,
-                },
-              }),
-        },
-        include: recordInclude,
-      });
-      await ensureBoardRow(transaction, storeId, businessDate, employee.id, actor.id);
-      await transaction.auditLog.create({
-        data: {
-          storeId,
-          actorUserId: this.auditSource === "langbot" ? null : actor.id,
-          actorMembershipId: actorMembership.id,
-          source: this.auditSource,
-          action: isCustom
-            ? "work_record.created_with_custom_service"
-            : "work_record.created",
-          entityType: "work_record",
-          entityId: record.id,
-          businessDate: record.businessDate,
-          afterJson: {
-            employeeMembershipId: employee.id,
-            businessDate,
-            startAt: startAt.toISOString(),
-            endAt: endAt.toISOString(),
-            serviceName,
-            amountCents: amountCents.toString(),
-            commissionBps,
-            commissionSource,
-            isHighlighted: record.isHighlighted,
-            isDispatchExcluded: record.isDispatchExcluded,
-            status: record.status,
-            version: record.version,
-          },
-          requestId,
-        },
-      });
         return record;
       },
       parentTransaction,
     );
   }
 
-  async get(actor: User, storeId: string, recordId: string, client: Prisma.TransactionClient = this.prisma) {
-    const actorMembership = await this.access.requireActiveMembership(
-      actor.id,
-      storeId,
-      client,
-    );
+  async get(
+    actor: User,
+    storeId: string,
+    recordId: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    const actorMembership = await this.access.requireActiveMembership(actor.id, storeId, client);
     const record = await client.workRecord.findFirst({
       where: { id: recordId, storeId, deletedAt: null },
       include: recordInclude,
@@ -410,10 +422,7 @@ export class WorkRecordsService {
   }
 
   async listDeleted(actor: User, storeId: string) {
-    const membership = await this.access.requireActiveMembership(
-      actor.id,
-      storeId,
-    );
+    const membership = await this.access.requireActiveMembership(actor.id, storeId);
     if (!hasStoreCapability(membership.role, "WORK_RECORD_WRITE_HISTORY")) {
       throw new ForbiddenException({
         code: "WORK_RECORD_RESTORE_FORBIDDEN",
@@ -444,10 +453,7 @@ export class WorkRecordsService {
       storeId,
       parentTransaction,
     );
-    const mayOverrideCommission = hasStoreCapability(
-      actorMembership.role,
-      "CATALOG_MANAGE",
-    );
+    const mayOverrideCommission = hasStoreCapability(actorMembership.role, "CATALOG_MANAGE");
     try {
       return await this.idempotency.execute(
         {
@@ -473,19 +479,24 @@ export class WorkRecordsService {
           }
           const store = await this.requireActiveStore(transaction, storeId);
           const isHighlighted = input.isHighlighted ?? record.isHighlighted;
-          const isDispatchExcluded = input.isDispatchExcluded ?? (record.isDispatchExcluded ||
-            (isHighlighted && !record.isHighlighted && store.excludeHighlightedFromDispatch));
+          const isDispatchExcluded =
+            input.isDispatchExcluded ??
+            (record.isDispatchExcluded ||
+              (isHighlighted && !record.isHighlighted && store.excludeHighlightedFromDispatch));
           const employee = await this.requireActiveServiceProvider(
-            transaction, storeId, input.employeeMembershipId ?? record.employeeMembershipId,
+            transaction,
+            storeId,
+            input.employeeMembershipId ?? record.employeeMembershipId,
           );
 
           const startAt = input.startAt ? new Date(input.startAt) : record.startAt;
-          const businessDate = !input.startAt || startAt.getTime() === record.startAt.getTime()
-            ? dateOnly(record.businessDate)
-            : businessDateFor({
-              startAt,
-              timezone: record.storeTimezoneSnapshot,
-            });
+          const businessDate =
+            !input.startAt || startAt.getTime() === record.startAt.getTime()
+              ? dateOnly(record.businessDate)
+              : businessDateFor({
+                  startAt,
+                  timezone: record.storeTimezoneSnapshot,
+                });
           if (input.businessDate && input.businessDate !== businessDate) {
             throw new BadRequestException({
               code: "BUSINESS_DATE_MISMATCH",
@@ -493,14 +504,31 @@ export class WorkRecordsService {
             });
           }
           const originalBusinessDate = dateOnly(record.businessDate);
-          const reassigningHandoff = record.handoffAmountCents != null && employee.id !== record.employeeMembershipId;
+          const reassigningHandoff =
+            record.handoffAmountCents != null && employee.id !== record.employeeMembershipId;
           if (reassigningHandoff && handoffEdit?.input === undefined) {
-            throw new ConflictException({ code: "HANDOFF_PAYER_CHANGED", messageZh: "修改所属人员时，请同时更正或清除接手分成" });
+            throw new ConflictException({
+              code: "HANDOFF_PAYER_CHANGED",
+              messageZh: "修改所属人员时，请同时更正或清除接手分成",
+            });
           }
-          const paidDate = record.handoffPaidBusinessDate && dateOnly(record.handoffPaidBusinessDate);
-          await this.lockWorkDates(transaction, storeId, originalBusinessDate, businessDate, paidDate, handoffEdit?.postingDate);
+          const paidDate =
+            record.handoffPaidBusinessDate && dateOnly(record.handoffPaidBusinessDate);
+          await this.lockWorkDates(
+            transaction,
+            storeId,
+            originalBusinessDate,
+            businessDate,
+            paidDate,
+            handoffEdit?.postingDate,
+          );
           const recordStore = { id: store.id, timezone: record.storeTimezoneSnapshot };
-          await this.assertCanWrite(transaction, actorMembership, recordStore, originalBusinessDate);
+          await this.assertCanWrite(
+            transaction,
+            actorMembership,
+            recordStore,
+            originalBusinessDate,
+          );
           if (businessDate !== originalBusinessDate) {
             await this.assertCanWrite(transaction, actorMembership, recordStore, businessDate);
           }
@@ -526,7 +554,8 @@ export class WorkRecordsService {
             employeeOrTimeChanged,
             mayOverrideCommission,
           );
-          const originalServiceDuration = record.serviceSnapshot?.durationMinutes ?? record.actualDurationMinutes ?? 0;
+          const originalServiceDuration =
+            record.serviceSnapshot?.durationMinutes ?? record.actualDurationMinutes ?? 0;
           const serviceDuration = service?.durationMinutes ?? originalServiceDuration;
           const serviceDurationChanged = serviceDuration !== originalServiceDuration;
           const addons = await buildDesiredAddons(
@@ -550,25 +579,29 @@ export class WorkRecordsService {
             0,
           );
           const configuredDurationDeltaMinutes =
-            serviceDuration - originalServiceDuration +
-            nextAddonDurationMinutes - previousAddonDurationMinutes;
+            serviceDuration -
+            originalServiceDuration +
+            nextAddonDurationMinutes -
+            previousAddonDurationMinutes;
           const endAt =
             input.endAt === undefined
-              ? service === null && record.actualDurationMinutes === null ? null : record.endAt
-                ? new Date(
-                    startAt.getTime() +
-                      Math.max(
-                        0,
-                        record.endAt.getTime() - record.startAt.getTime() +
-                          configuredDurationDeltaMinutes * 60_000,
-                      ),
-                  )
-                : serviceDurationChanged || configuredDurationDeltaMinutes !== 0
+              ? service === null && record.actualDurationMinutes === null
+                ? null
+                : record.endAt
                   ? new Date(
                       startAt.getTime() +
-                        (serviceDuration + nextAddonDurationMinutes) * 60_000,
+                        Math.max(
+                          0,
+                          record.endAt.getTime() -
+                            record.startAt.getTime() +
+                            configuredDurationDeltaMinutes * 60_000,
+                        ),
                     )
-                  : null
+                  : serviceDurationChanged || configuredDurationDeltaMinutes !== 0
+                    ? new Date(
+                        startAt.getTime() + (serviceDuration + nextAddonDurationMinutes) * 60_000,
+                      )
+                    : null
               : input.endAt === null
                 ? null
                 : new Date(input.endAt);
@@ -592,30 +625,41 @@ export class WorkRecordsService {
             grossFeeBaseCents,
           );
           const automaticDiscountSuppressed =
-            input.automaticDiscountSuppressed ??
-            record.automaticDiscountSuppressed;
+            input.automaticDiscountSuppressed ?? record.automaticDiscountSuppressed;
           const discounts = [
             ...manualDiscounts,
-            ...(automaticDiscountSuppressed || service === null ? [] : automaticDiscounts(
-                store,
-                businessDate,
-                service,
-                grossFeeBaseCents,
-                manualDiscounts,
-                isHighlighted,
-            )),
+            ...(automaticDiscountSuppressed || service === null
+              ? []
+              : automaticDiscounts(
+                  store,
+                  businessDate,
+                  service,
+                  grossFeeBaseCents,
+                  manualDiscounts,
+                  isHighlighted,
+                )),
           ];
           let manualPriceFlag = record.manualPriceFlag;
           if (service?.isCustom) {
             manualPriceFlag = false;
-          } else if (service && (input.serviceItemId || input.mainServiceAmountCents !== undefined)) {
-            const templates = service.catalogPriceCents === null && service.sourceServiceItemId
-              ? await transaction.serviceItemPriceOption.findMany({
-                  where: { serviceItemId: service.sourceServiceItemId, durationMinutes: service.durationMinutes, serviceItem: { storeId } },
-                  select: { priceCents: true },
-                })
-              : [];
-            const basePrice = service.catalogPriceCents ?? (templates.length === 1 ? templates[0]!.priceCents : null);
+          } else if (
+            service &&
+            (input.serviceItemId || input.mainServiceAmountCents !== undefined)
+          ) {
+            const templates =
+              service.catalogPriceCents === null && service.sourceServiceItemId
+                ? await transaction.serviceItemPriceOption.findMany({
+                    where: {
+                      serviceItemId: service.sourceServiceItemId,
+                      durationMinutes: service.durationMinutes,
+                      serviceItem: { storeId },
+                    },
+                    select: { priceCents: true },
+                  })
+                : [];
+            const basePrice =
+              service.catalogPriceCents ??
+              (templates.length === 1 ? templates[0]!.priceCents : null);
             manualPriceFlag = basePrice === null || basePrice !== service.amountCents;
           }
 
@@ -641,9 +685,7 @@ export class WorkRecordsService {
               amountCents: addon.amountCents,
               commissionBps: addon.commissionBps,
             })),
-            discountAmountsCents: discounts.map(
-              (discount) => discount.amountCents,
-            ),
+            discountAmountsCents: discounts.map((discount) => discount.amountCents),
             cashServiceCents: record.cashServiceCents ?? 0n,
             cardServiceCents: record.cardServiceCents ?? 0n,
             giftCardServiceCents: record.giftCardServiceCents ?? 0n,
@@ -670,23 +712,19 @@ export class WorkRecordsService {
               addonTotalCents: finance.addonTotalCents,
               grossFeeBaseCents: finance.grossFeeBaseCents,
               discountTotalCents: finance.discountTotalCents,
-              discountedFeePerformanceCents:
-                finance.discountedFeePerformanceCents,
+              discountedFeePerformanceCents: finance.discountedFeePerformanceCents,
               mainServiceWageCents: finance.mainServiceWageCents,
               addonWageCents: finance.addonWageCents,
               totalLargeFeeWageCents: finance.totalLargeFeeWageCents,
               ...(record.status === "CONFIRMED"
                 ? {
                     totalTipCents: finance.totalTipCents,
-                    actualServiceCollectedCents:
-                      finance.actualServiceCollectedCents,
+                    actualServiceCollectedCents: finance.actualServiceCollectedCents,
                     customerTotalPaidCents: finance.customerTotalPaidCents,
                     paymentDifferenceCents: finance.paymentDifferenceCents,
                     employeeTotalIncomeCents: finance.employeeTotalIncomeCents,
-                    cashAllocatedServiceWageCents:
-                      finance.cashAllocatedServiceWageCents,
-                    cashAcquiredServiceWageCents:
-                      finance.cashAcquiredServiceWageCents,
+                    cashAllocatedServiceWageCents: finance.cashAllocatedServiceWageCents,
+                    cashAcquiredServiceWageCents: finance.cashAcquiredServiceWageCents,
                     cashWageShortfallCents: finance.cashWageShortfallCents,
                   }
                 : {}),
@@ -700,8 +738,7 @@ export class WorkRecordsService {
               ...(input.largeFeeSettledManualFlag === undefined
                 ? {}
                 : {
-                    largeFeeSettledManualFlag:
-                      input.largeFeeSettledManualFlag,
+                    largeFeeSettledManualFlag: input.largeFeeSettledManualFlag,
                   }),
               automaticDiscountSuppressed,
               manualPriceFlag,
@@ -714,11 +751,12 @@ export class WorkRecordsService {
             await this.throwRecordConflict(transaction, recordId, storeId);
           }
 
-          if (service) await transaction.workRecordServiceSnapshot.upsert({
-            where: { workRecordId: recordId },
-            create: { workRecordId: recordId, ...service },
-            update: service,
-          });
+          if (service)
+            await transaction.workRecordServiceSnapshot.upsert({
+              where: { workRecordId: recordId },
+              create: { workRecordId: recordId, ...service },
+              update: service,
+            });
           await transaction.workRecordAddonSnapshot.deleteMany({
             where: { workRecordId: recordId },
           });
@@ -738,10 +776,11 @@ export class WorkRecordsService {
               })),
             });
           }
-          if (employee.id !== record.employeeMembershipId) await transaction.workBotMemberBinding.updateMany({
-            where: { activeWorkRecordId: recordId },
-            data: { activeWorkRecordId: null, version: { increment: 1 } },
-          });
+          if (employee.id !== record.employeeMembershipId)
+            await transaction.workBotMemberBinding.updateMany({
+              where: { activeWorkRecordId: recordId },
+              data: { activeWorkRecordId: null, version: { increment: 1 } },
+            });
           await ensureBoardRow(transaction, storeId, businessDate, employee.id, actor.id);
           const updated = await transaction.workRecord.findUniqueOrThrow({
             where: { id: recordId },
@@ -750,12 +789,27 @@ export class WorkRecordsService {
           if (!handoffEdit) {
             this.assertHandoffCashIncome(updated, updated);
             if (businessDate !== originalBusinessDate) {
-              await this.auditHandoff(transaction, actor, actorMembership.id, requestId, record, updated);
+              await this.auditHandoff(
+                transaction,
+                actor,
+                actorMembership.id,
+                requestId,
+                record,
+                updated,
+              );
             }
           }
           const settlementChange = { before: record, after: updated };
           if (deferredSettlementChanges) deferredSettlementChanges.push(settlementChange);
-          else await this.reopenChangedCash(transaction, storeId, actor, actorMembership.id, requestId, [settlementChange]);
+          else
+            await this.reopenChangedCash(
+              transaction,
+              storeId,
+              actor,
+              actorMembership.id,
+              requestId,
+              [settlementChange],
+            );
           await transaction.auditLog.create({
             data: {
               storeId,
@@ -772,8 +826,7 @@ export class WorkRecordsService {
                 startAt: record.startAt.toISOString(),
                 grossFeeBaseCents: record.grossFeeBaseCents.toString(),
                 discountTotalCents: record.discountTotalCents.toString(),
-                automaticDiscountSuppressed:
-                  record.automaticDiscountSuppressed,
+                automaticDiscountSuppressed: record.automaticDiscountSuppressed,
                 isHighlighted: record.isHighlighted,
                 isDispatchExcluded: record.isDispatchExcluded,
                 customerType: record.customerType,
@@ -785,8 +838,7 @@ export class WorkRecordsService {
                 startAt: updated.startAt.toISOString(),
                 grossFeeBaseCents: updated.grossFeeBaseCents.toString(),
                 discountTotalCents: updated.discountTotalCents.toString(),
-                automaticDiscountSuppressed:
-                  updated.automaticDiscountSuppressed,
+                automaticDiscountSuppressed: updated.automaticDiscountSuppressed,
                 isHighlighted: updated.isHighlighted,
                 isDispatchExcluded: updated.isDispatchExcluded,
                 customerType: updated.customerType,
@@ -869,7 +921,9 @@ export class WorkRecordsService {
           where: { id: recordId },
           include: recordInclude,
         });
-        await this.reopenChangedCash(transaction, storeId, actor, actorMembership.id, requestId, [{ before: record, after: deleted }]);
+        await this.reopenChangedCash(transaction, storeId, actor, actorMembership.id, requestId, [
+          { before: record, after: deleted },
+        ]);
         await this.auditHandoff(transaction, actor, actorMembership.id, requestId, record, null);
         await transaction.auditLog.create({
           data: {
@@ -941,7 +995,12 @@ export class WorkRecordsService {
           include: recordInclude,
         });
         // Allow request delivery time beyond the five-second client countdown.
-        if (input.undoDelete && (record?.deletedBy !== actor.id || !record.deletedAt || requestedAt - record.deletedAt.getTime() > 15_000)) {
+        if (
+          input.undoDelete &&
+          (record?.deletedBy !== actor.id ||
+            !record.deletedAt ||
+            requestedAt - record.deletedAt.getTime() > 15_000)
+        ) {
           throw new ForbiddenException({
             code: "WORK_RECORD_DELETE_UNDO_UNAVAILABLE",
             messageZh: "只能撤销自己刚刚提交的删除操作",
@@ -972,12 +1031,20 @@ export class WorkRecordsService {
         if (changed.count !== 1) {
           await this.throwRecordConflict(transaction, recordId, storeId);
         }
-        await ensureBoardRow(transaction, storeId, dateOnly(record.businessDate), record.employeeMembershipId, actor.id);
+        await ensureBoardRow(
+          transaction,
+          storeId,
+          dateOnly(record.businessDate),
+          record.employeeMembershipId,
+          actor.id,
+        );
         const restored = await transaction.workRecord.findUniqueOrThrow({
           where: { id: recordId },
           include: recordInclude,
         });
-        await this.reopenChangedCash(transaction, storeId, actor, actorMembership.id, requestId, [{ before: record, after: restored }]);
+        await this.reopenChangedCash(transaction, storeId, actor, actorMembership.id, requestId, [
+          { before: record, after: restored },
+        ]);
         this.assertHandoffCashIncome(restored, restored);
         await this.auditHandoff(transaction, actor, actorMembership.id, requestId, null, restored);
         await transaction.auditLog.create({
@@ -1011,77 +1078,213 @@ export class WorkRecordsService {
     );
   }
 
-  async createDetailed(actor: User, storeId: string, input: CreateDetailedWorkRecordInput, key: string, requestId: string) {
+  async createDetailed(
+    actor: User,
+    storeId: string,
+    input: CreateDetailedWorkRecordInput,
+    key: string,
+    requestId: string,
+  ) {
     await this.access.requireActiveMembership(actor.id, storeId);
-    return this.idempotency.execute({ storeId, userId: actor.id, key, route: "/api/v1/stores/:storeId/work-records/detailed", payload: input, responseCode: 201 }, async (transaction) => {
-      if (input.handoffSplit) {
-        const store = await this.requireActiveStore(transaction, storeId);
-        const dateFor = (value: Date) => businessDateFor({ startAt: value, timezone: store.timezone });
-        await this.lockWorkDates(transaction, storeId, dateFor(new Date(input.create.startAt)),
-          input.details.startAt ? dateFor(new Date(input.details.startAt)) : undefined, dateFor(deviceNow()));
-      }
-      const created = await this.create(actor, storeId, input.create, `detailed-${key}`, requestId, transaction);
-      const details = { ...input.details, version: created.version };
-      if (input.payment) {
-        return this.save(actor, storeId, created.id, { details, payment: { ...input.payment, version: created.version }, handoffSplit: input.handoffSplit }, `detailed-${key}`, requestId, transaction);
-      }
-      if (input.handoffSplit) this.throwHandoffPaymentRequired();
-      return this.update(actor, storeId, created.id, details, `detailed-${key}`, requestId, transaction);
-    });
+    return this.idempotency.execute(
+      {
+        storeId,
+        userId: actor.id,
+        key,
+        route: "/api/v1/stores/:storeId/work-records/detailed",
+        payload: input,
+        responseCode: 201,
+      },
+      async (transaction) => {
+        if (input.handoffSplit) {
+          const store = await this.requireActiveStore(transaction, storeId);
+          const dateFor = (value: Date) =>
+            businessDateFor({ startAt: value, timezone: store.timezone });
+          await this.lockWorkDates(
+            transaction,
+            storeId,
+            dateFor(new Date(input.create.startAt)),
+            input.details.startAt ? dateFor(new Date(input.details.startAt)) : undefined,
+            dateFor(deviceNow()),
+          );
+        }
+        const created = await this.create(
+          actor,
+          storeId,
+          input.create,
+          `detailed-${key}`,
+          requestId,
+          transaction,
+        );
+        const details = { ...input.details, version: created.version };
+        if (input.payment) {
+          return this.save(
+            actor,
+            storeId,
+            created.id,
+            {
+              details,
+              payment: { ...input.payment, version: created.version },
+              handoffSplit: input.handoffSplit,
+            },
+            `detailed-${key}`,
+            requestId,
+            transaction,
+          );
+        }
+        if (input.handoffSplit) this.throwHandoffPaymentRequired();
+        return this.update(
+          actor,
+          storeId,
+          created.id,
+          details,
+          `detailed-${key}`,
+          requestId,
+          transaction,
+        );
+      },
+    );
   }
 
-  async save(actor: User, storeId: string, recordId: string, input: SaveWorkRecordInput, key: string, requestId: string, parentTransaction?: Prisma.TransactionClient) {
-    const membership = await this.access.requireActiveMembership(actor.id, storeId, parentTransaction);
-    return this.idempotency.execute({ storeId, userId: actor.id, key, route: "/api/v1/stores/:storeId/work-records/:recordId/save", payload: { recordId, input }, responseCode: 200 }, async (transaction) => {
-      const original = await transaction.workRecord.findFirst({ where: { id: recordId, storeId, deletedAt: null } });
-      if (!original) this.throwRecordNotFound();
-      const handoffEdit: HandoffEdit = {
-        input: input.handoffSplit,
-        original,
-        postingDate: input.handoffSplit && !original.handoffPaidBusinessDate
-          ? businessDateFor({ startAt: deviceNow(), timezone: original.storeTimezoneSnapshot })
-          : undefined,
-      };
-      const settlementChanges: CashSettlementChange[] = [];
-      const updated = await this.update(actor, storeId, recordId, input.details, `save-${key}`, requestId, transaction, settlementChanges, handoffEdit);
-      const allZero = [input.payment.cashServiceCents, input.payment.cardServiceCents, input.payment.cashTipCents,
-        input.payment.cardTipCents, input.payment.giftCardServiceCents, input.payment.giftCardTipCents].every(value => value === 0);
-      if (!allZero) return this.confirmPayment(actor, storeId, recordId, { ...input.payment, version: updated.version }, `save-${key}`, requestId, transaction, settlementChanges, handoffEdit);
+  async save(
+    actor: User,
+    storeId: string,
+    recordId: string,
+    input: SaveWorkRecordInput,
+    key: string,
+    requestId: string,
+    parentTransaction?: Prisma.TransactionClient,
+  ) {
+    const membership = await this.access.requireActiveMembership(
+      actor.id,
+      storeId,
+      parentTransaction,
+    );
+    return this.idempotency.execute(
+      {
+        storeId,
+        userId: actor.id,
+        key,
+        route: "/api/v1/stores/:storeId/work-records/:recordId/save",
+        payload: { recordId, input },
+        responseCode: 200,
+      },
+      async (transaction) => {
+        const original = await transaction.workRecord.findFirst({
+          where: { id: recordId, storeId, deletedAt: null },
+        });
+        if (!original) this.throwRecordNotFound();
+        const handoffEdit: HandoffEdit = {
+          input: input.handoffSplit,
+          original,
+          postingDate:
+            input.handoffSplit && !original.handoffPaidBusinessDate
+              ? businessDateFor({ startAt: deviceNow(), timezone: original.storeTimezoneSnapshot })
+              : undefined,
+        };
+        const settlementChanges: CashSettlementChange[] = [];
+        const updated = await this.update(
+          actor,
+          storeId,
+          recordId,
+          input.details,
+          `save-${key}`,
+          requestId,
+          transaction,
+          settlementChanges,
+          handoffEdit,
+        );
+        const allZero = [
+          input.payment.cashServiceCents,
+          input.payment.cardServiceCents,
+          input.payment.cashTipCents,
+          input.payment.cardTipCents,
+          input.payment.giftCardServiceCents,
+          input.payment.giftCardTipCents,
+        ].every((value) => value === 0);
+        if (!allZero)
+          return this.confirmPayment(
+            actor,
+            storeId,
+            recordId,
+            { ...input.payment, version: updated.version },
+            `save-${key}`,
+            requestId,
+            transaction,
+            settlementChanges,
+            handoffEdit,
+          );
 
-      if (input.handoffSplit) this.throwHandoffPaymentRequired();
-      if (original.handoffPaidBusinessDate) {
-        await this.assertHandoffDayOpen(transaction, storeId, dateOnly(original.handoffPaidBusinessDate));
-      }
-      const changed = await transaction.workRecord.updateMany({
-        where: { id: recordId, storeId, deletedAt: null, version: updated.version },
-        data: {
-          status: "PENDING_PAYMENT",
-          ...emptyHandoff,
-          cashServiceCents: null, cardServiceCents: null, giftCardServiceCents: null,
-          cashTipCents: null, cardTipCents: null, giftCardTipCents: null,
-          giftCardSerialNumber: null, giftCardIsOnline: false,
-          totalTipCents: null, actualServiceCollectedCents: null, customerTotalPaidCents: null,
-          paymentDifferenceCents: null, employeeTotalIncomeCents: null,
-          cashAllocatedServiceWageCents: null, cashAcquiredServiceWageCents: null, cashWageShortfallCents: null,
-          tipSettledManualFlag: false, largeFeeSettledManualFlag: false,
-          updatedBy: actor.id, version: { increment: 1 },
-        },
-      });
-      if (changed.count !== 1) await this.throwRecordConflict(transaction, recordId, storeId);
-      await transaction.paymentBreakdown.deleteMany({ where: { workRecordId: recordId } });
-      const pending = await transaction.workRecord.findUniqueOrThrow({ where: { id: recordId }, include: recordInclude });
-      settlementChanges.push({ before: updated, after: pending });
-      await this.reopenChangedCash(transaction, storeId, actor, membership.id, requestId, settlementChanges);
-      await this.auditHandoff(transaction, actor, membership.id, requestId, original, pending);
-      await transaction.auditLog.create({ data: {
-        storeId, actorUserId: this.auditSource === "langbot" ? null : actor.id, actorMembershipId: membership.id,
-        source: this.auditSource, action: "work_record.payment_pending", entityType: "work_record", entityId: recordId,
-        businessDate: pending.businessDate, requestId,
-        beforeJson: { status: updated.status, version: updated.version },
-        afterJson: { status: pending.status, version: pending.version },
-      } });
-      return pending;
-    }, parentTransaction);
+        if (input.handoffSplit) this.throwHandoffPaymentRequired();
+        if (original.handoffPaidBusinessDate) {
+          await this.assertHandoffDayOpen(
+            transaction,
+            storeId,
+            dateOnly(original.handoffPaidBusinessDate),
+          );
+        }
+        const changed = await transaction.workRecord.updateMany({
+          where: { id: recordId, storeId, deletedAt: null, version: updated.version },
+          data: {
+            status: "PENDING_PAYMENT",
+            ...emptyHandoff,
+            cashServiceCents: null,
+            cardServiceCents: null,
+            giftCardServiceCents: null,
+            cashTipCents: null,
+            cardTipCents: null,
+            giftCardTipCents: null,
+            giftCardSerialNumber: null,
+            giftCardIsOnline: false,
+            totalTipCents: null,
+            actualServiceCollectedCents: null,
+            customerTotalPaidCents: null,
+            paymentDifferenceCents: null,
+            employeeTotalIncomeCents: null,
+            cashAllocatedServiceWageCents: null,
+            cashAcquiredServiceWageCents: null,
+            cashWageShortfallCents: null,
+            tipSettledManualFlag: false,
+            largeFeeSettledManualFlag: false,
+            updatedBy: actor.id,
+            version: { increment: 1 },
+          },
+        });
+        if (changed.count !== 1) await this.throwRecordConflict(transaction, recordId, storeId);
+        await transaction.paymentBreakdown.deleteMany({ where: { workRecordId: recordId } });
+        const pending = await transaction.workRecord.findUniqueOrThrow({
+          where: { id: recordId },
+          include: recordInclude,
+        });
+        settlementChanges.push({ before: updated, after: pending });
+        await this.reopenChangedCash(
+          transaction,
+          storeId,
+          actor,
+          membership.id,
+          requestId,
+          settlementChanges,
+        );
+        await this.auditHandoff(transaction, actor, membership.id, requestId, original, pending);
+        await transaction.auditLog.create({
+          data: {
+            storeId,
+            actorUserId: this.auditSource === "langbot" ? null : actor.id,
+            actorMembershipId: membership.id,
+            source: this.auditSource,
+            action: "work_record.payment_pending",
+            entityType: "work_record",
+            entityId: recordId,
+            businessDate: pending.businessDate,
+            requestId,
+            beforeJson: { status: updated.status, version: updated.version },
+            afterJson: { status: pending.status, version: pending.version },
+          },
+        });
+        return pending;
+      },
+      parentTransaction,
+    );
   }
 
   async updateAndConfirmPayment(
@@ -1095,8 +1298,26 @@ export class WorkRecordsService {
     transaction: Prisma.TransactionClient,
   ) {
     const settlementChanges: CashSettlementChange[] = [];
-    const updated = await this.update(actor, storeId, recordId, details, keys.update, requestId, transaction, settlementChanges);
-    return this.confirmPayment(actor, storeId, recordId, { ...payment, version: updated.version }, keys.payment, requestId, transaction, settlementChanges);
+    const updated = await this.update(
+      actor,
+      storeId,
+      recordId,
+      details,
+      keys.update,
+      requestId,
+      transaction,
+      settlementChanges,
+    );
+    return this.confirmPayment(
+      actor,
+      storeId,
+      recordId,
+      { ...payment, version: updated.version },
+      keys.payment,
+      requestId,
+      transaction,
+      settlementChanges,
+    );
   }
 
   async confirmPayment(
@@ -1110,7 +1331,11 @@ export class WorkRecordsService {
     previousSettlementChanges: readonly CashSettlementChange[] = [],
     handoffEdit?: HandoffEdit,
   ) {
-    input = { ...input, giftCardSerialNumber: input.giftCardSerialNumber?.trim() || null, giftCardIsOnline: isGiftCardUsername(input.giftCardSerialNumber) };
+    input = {
+      ...input,
+      giftCardSerialNumber: input.giftCardSerialNumber?.trim() || null,
+      giftCardIsOnline: isGiftCardUsername(input.giftCardSerialNumber),
+    };
     const actorMembership = await this.access.requireActiveMembership(
       actor.id,
       storeId,
@@ -1122,177 +1347,177 @@ export class WorkRecordsService {
           storeId,
           userId: actor.id,
           key: idempotencyKey,
-          route:
-            "/api/v1/stores/:storeId/work-records/:recordId/confirm-payment",
+          route: "/api/v1/stores/:storeId/work-records/:recordId/confirm-payment",
           payload: { recordId, input },
           responseCode: 200,
         },
         async (transaction) => {
-        const record = await transaction.workRecord.findFirst({
-          where: { id: recordId, storeId, deletedAt: null },
-          include: recordInclude,
-        });
-        if (!record) this.throwRecordNotFound();
-        this.assertNotPlaceholder(record);
-
-        await this.assertCanWrite(
-          transaction,
-          actorMembership,
-          { id: storeId, timezone: record.storeTimezoneSnapshot },
-          dateOnly(record.businessDate),
-        );
-        if (!record.serviceSnapshot) {
-          throw new ConflictException({
-            code: "SERVICE_SELECTION_REQUIRED",
-            messageZh: "请先选择项目再确认付款",
+          const record = await transaction.workRecord.findFirst({
+            where: { id: recordId, storeId, deletedAt: null },
+            include: recordInclude,
           });
-        }
+          if (!record) this.throwRecordNotFound();
+          this.assertNotPlaceholder(record);
 
-        const finance = calculateWorkRecordFinance({
-          mainServiceAmountCents: record.serviceSnapshot.amountCents,
-          mainServiceCommissionBps: record.serviceSnapshot.commissionBps,
-          addons: record.addonSnapshots.map((addon) => ({
-            amountCents: addon.amountCents,
-            commissionBps: addon.commissionBps,
-          })),
-          discountAmountsCents: record.discountSnapshots.map(
-            (discount) => discount.amountCents,
-          ),
-          cashServiceCents: BigInt(input.cashServiceCents),
-          cardServiceCents: BigInt(input.cardServiceCents),
-          giftCardServiceCents: BigInt(input.giftCardServiceCents ?? 0),
-          cashTipCents: BigInt(input.cashTipCents),
-          cardTipCents: BigInt(input.cardTipCents),
-          giftCardTipCents: BigInt(input.giftCardTipCents ?? 0),
-        });
-        this.assertJsonSafeMoney(finance);
+          await this.assertCanWrite(
+            transaction,
+            actorMembership,
+            { id: storeId, timezone: record.storeTimezoneSnapshot },
+            dateOnly(record.businessDate),
+          );
+          if (!record.serviceSnapshot) {
+            throw new ConflictException({
+              code: "SERVICE_SELECTION_REQUIRED",
+              messageZh: "请先选择项目再确认付款",
+            });
+          }
 
-        const handoff = await this.resolveHandoff(transaction, record, handoffEdit);
-        this.assertHandoffCashIncome(handoff ?? record, finance);
-        const changed = await transaction.workRecord.updateMany({
-          where: {
-            id: recordId,
-            storeId,
-            deletedAt: null,
-            version: input.version,
-          },
-          data: {
-            status: "CONFIRMED",
-            ...handoff,
-            mainServiceAmountCents: finance.mainServiceAmountCents,
-            addonTotalCents: finance.addonTotalCents,
-            grossFeeBaseCents: finance.grossFeeBaseCents,
-            discountTotalCents: finance.discountTotalCents,
-            discountedFeePerformanceCents:
-              finance.discountedFeePerformanceCents,
-            cashServiceCents: finance.cashServiceCents,
-            cardServiceCents: finance.cardServiceCents,
-            giftCardSerialNumber: input.giftCardSerialNumber ?? null,
-            giftCardIsOnline: input.giftCardIsOnline ?? false,
-            giftCardServiceCents: finance.giftCardServiceCents,
-            cashTipCents: finance.cashTipCents,
-            cardTipCents: finance.cardTipCents,
-            giftCardTipCents: finance.giftCardTipCents,
-            totalTipCents: finance.totalTipCents,
-            actualServiceCollectedCents: finance.actualServiceCollectedCents,
-            customerTotalPaidCents: finance.customerTotalPaidCents,
-            paymentDifferenceCents: finance.paymentDifferenceCents,
-            mainServiceWageCents: finance.mainServiceWageCents,
-            addonWageCents: finance.addonWageCents,
-            totalLargeFeeWageCents: finance.totalLargeFeeWageCents,
-            employeeTotalIncomeCents: finance.employeeTotalIncomeCents,
-            cashAllocatedServiceWageCents:
-              finance.cashAllocatedServiceWageCents,
-            cashAcquiredServiceWageCents:
-              finance.cashAcquiredServiceWageCents,
-            cashWageShortfallCents: finance.cashWageShortfallCents,
-            updatedBy: actor.id,
-            version: { increment: 1 },
-          },
-        });
-        if (changed.count !== 1) {
-          await this.throwRecordConflict(transaction, recordId, storeId);
-        }
+          const finance = calculateWorkRecordFinance({
+            mainServiceAmountCents: record.serviceSnapshot.amountCents,
+            mainServiceCommissionBps: record.serviceSnapshot.commissionBps,
+            addons: record.addonSnapshots.map((addon) => ({
+              amountCents: addon.amountCents,
+              commissionBps: addon.commissionBps,
+            })),
+            discountAmountsCents: record.discountSnapshots.map((discount) => discount.amountCents),
+            cashServiceCents: BigInt(input.cashServiceCents),
+            cardServiceCents: BigInt(input.cardServiceCents),
+            giftCardServiceCents: BigInt(input.giftCardServiceCents ?? 0),
+            cashTipCents: BigInt(input.cashTipCents),
+            cardTipCents: BigInt(input.cardTipCents),
+            giftCardTipCents: BigInt(input.giftCardTipCents ?? 0),
+          });
+          this.assertJsonSafeMoney(finance);
 
-        await transaction.paymentBreakdown.upsert({
-          where: { workRecordId: recordId },
-          create: {
-            workRecordId: recordId,
-            cashServiceCents: finance.cashServiceCents,
-            cardServiceCents: finance.cardServiceCents,
-            giftCardSerialNumber: input.giftCardSerialNumber ?? null,
-            giftCardIsOnline: input.giftCardIsOnline ?? false,
-            giftCardServiceCents: finance.giftCardServiceCents,
-            cashTipCents: finance.cashTipCents,
-            cardTipCents: finance.cardTipCents,
-            giftCardTipCents: finance.giftCardTipCents,
-            confirmedAt: new Date(),
-            confirmedBy: actor.id,
-          },
-          update: {
-            cashServiceCents: finance.cashServiceCents,
-            cardServiceCents: finance.cardServiceCents,
-            giftCardSerialNumber: input.giftCardSerialNumber ?? null,
-            giftCardIsOnline: input.giftCardIsOnline ?? false,
-            giftCardServiceCents: finance.giftCardServiceCents,
-            cashTipCents: finance.cashTipCents,
-            cardTipCents: finance.cardTipCents,
-            giftCardTipCents: finance.giftCardTipCents,
-            confirmedAt: new Date(),
-            confirmedBy: actor.id,
-            version: { increment: 1 },
-          },
-        });
-
-        await transaction.workBotMemberBinding.updateMany({
-          where: { activeWorkRecordId: recordId },
-          data: { activeWorkRecordId: null, version: { increment: 1 } },
-        });
-        const updated = await transaction.workRecord.findUniqueOrThrow({
-          where: { id: recordId },
-          include: recordInclude,
-        });
-        await this.reopenChangedCash(transaction, storeId, actor, actorMembership.id, requestId, [
-          ...previousSettlementChanges, { before: record, after: updated },
-        ]);
-        if (handoffEdit) await this.auditHandoff(transaction, actor, actorMembership.id, requestId, handoffEdit.original, updated);
-        await transaction.auditLog.create({
-          data: {
-            storeId,
-            actorUserId: this.auditSource === "langbot" ? null : actor.id,
-            actorMembershipId: actorMembership.id,
-            source: this.auditSource,
-            action: "work_record.payment_confirmed",
-            entityType: "work_record",
-            entityId: recordId,
-            businessDate: record.businessDate,
-            beforeJson: {
-              status: record.status,
-              customerType: record.customerType,
-              version: record.version,
+          const handoff = await this.resolveHandoff(transaction, record, handoffEdit);
+          this.assertHandoffCashIncome(handoff ?? record, finance);
+          const changed = await transaction.workRecord.updateMany({
+            where: {
+              id: recordId,
+              storeId,
+              deletedAt: null,
+              version: input.version,
             },
-            afterJson: {
-              status: updated.status,
-              version: updated.version,
-              cashServiceCents: finance.cashServiceCents.toString(),
-              cardServiceCents: finance.cardServiceCents.toString(),
+            data: {
+              status: "CONFIRMED",
+              ...handoff,
+              mainServiceAmountCents: finance.mainServiceAmountCents,
+              addonTotalCents: finance.addonTotalCents,
+              grossFeeBaseCents: finance.grossFeeBaseCents,
+              discountTotalCents: finance.discountTotalCents,
+              discountedFeePerformanceCents: finance.discountedFeePerformanceCents,
+              cashServiceCents: finance.cashServiceCents,
+              cardServiceCents: finance.cardServiceCents,
               giftCardSerialNumber: input.giftCardSerialNumber ?? null,
               giftCardIsOnline: input.giftCardIsOnline ?? false,
-              giftCardServiceCents: finance.giftCardServiceCents.toString(),
-              cashTipCents: finance.cashTipCents.toString(),
-              cardTipCents: finance.cardTipCents.toString(),
-              giftCardTipCents: finance.giftCardTipCents.toString(),
-              actualServiceCollectedCents:
-                finance.actualServiceCollectedCents.toString(),
-              totalTipCents: finance.totalTipCents.toString(),
-              employeeTotalIncomeCents:
-                finance.employeeTotalIncomeCents.toString(),
-              paymentDifferenceCents:
-                finance.paymentDifferenceCents.toString(),
+              giftCardServiceCents: finance.giftCardServiceCents,
+              cashTipCents: finance.cashTipCents,
+              cardTipCents: finance.cardTipCents,
+              giftCardTipCents: finance.giftCardTipCents,
+              totalTipCents: finance.totalTipCents,
+              actualServiceCollectedCents: finance.actualServiceCollectedCents,
+              customerTotalPaidCents: finance.customerTotalPaidCents,
+              paymentDifferenceCents: finance.paymentDifferenceCents,
+              mainServiceWageCents: finance.mainServiceWageCents,
+              addonWageCents: finance.addonWageCents,
+              totalLargeFeeWageCents: finance.totalLargeFeeWageCents,
+              employeeTotalIncomeCents: finance.employeeTotalIncomeCents,
+              cashAllocatedServiceWageCents: finance.cashAllocatedServiceWageCents,
+              cashAcquiredServiceWageCents: finance.cashAcquiredServiceWageCents,
+              cashWageShortfallCents: finance.cashWageShortfallCents,
+              updatedBy: actor.id,
+              version: { increment: 1 },
             },
-            requestId,
-          },
-        });
+          });
+          if (changed.count !== 1) {
+            await this.throwRecordConflict(transaction, recordId, storeId);
+          }
+
+          await transaction.paymentBreakdown.upsert({
+            where: { workRecordId: recordId },
+            create: {
+              workRecordId: recordId,
+              cashServiceCents: finance.cashServiceCents,
+              cardServiceCents: finance.cardServiceCents,
+              giftCardSerialNumber: input.giftCardSerialNumber ?? null,
+              giftCardIsOnline: input.giftCardIsOnline ?? false,
+              giftCardServiceCents: finance.giftCardServiceCents,
+              cashTipCents: finance.cashTipCents,
+              cardTipCents: finance.cardTipCents,
+              giftCardTipCents: finance.giftCardTipCents,
+              confirmedAt: new Date(),
+              confirmedBy: actor.id,
+            },
+            update: {
+              cashServiceCents: finance.cashServiceCents,
+              cardServiceCents: finance.cardServiceCents,
+              giftCardSerialNumber: input.giftCardSerialNumber ?? null,
+              giftCardIsOnline: input.giftCardIsOnline ?? false,
+              giftCardServiceCents: finance.giftCardServiceCents,
+              cashTipCents: finance.cashTipCents,
+              cardTipCents: finance.cardTipCents,
+              giftCardTipCents: finance.giftCardTipCents,
+              confirmedAt: new Date(),
+              confirmedBy: actor.id,
+              version: { increment: 1 },
+            },
+          });
+
+          await transaction.workBotMemberBinding.updateMany({
+            where: { activeWorkRecordId: recordId },
+            data: { activeWorkRecordId: null, version: { increment: 1 } },
+          });
+          const updated = await transaction.workRecord.findUniqueOrThrow({
+            where: { id: recordId },
+            include: recordInclude,
+          });
+          await this.reopenChangedCash(transaction, storeId, actor, actorMembership.id, requestId, [
+            ...previousSettlementChanges,
+            { before: record, after: updated },
+          ]);
+          if (handoffEdit)
+            await this.auditHandoff(
+              transaction,
+              actor,
+              actorMembership.id,
+              requestId,
+              handoffEdit.original,
+              updated,
+            );
+          await transaction.auditLog.create({
+            data: {
+              storeId,
+              actorUserId: this.auditSource === "langbot" ? null : actor.id,
+              actorMembershipId: actorMembership.id,
+              source: this.auditSource,
+              action: "work_record.payment_confirmed",
+              entityType: "work_record",
+              entityId: recordId,
+              businessDate: record.businessDate,
+              beforeJson: {
+                status: record.status,
+                customerType: record.customerType,
+                version: record.version,
+              },
+              afterJson: {
+                status: updated.status,
+                version: updated.version,
+                cashServiceCents: finance.cashServiceCents.toString(),
+                cardServiceCents: finance.cardServiceCents.toString(),
+                giftCardSerialNumber: input.giftCardSerialNumber ?? null,
+                giftCardIsOnline: input.giftCardIsOnline ?? false,
+                giftCardServiceCents: finance.giftCardServiceCents.toString(),
+                cashTipCents: finance.cashTipCents.toString(),
+                cardTipCents: finance.cardTipCents.toString(),
+                giftCardTipCents: finance.giftCardTipCents.toString(),
+                actualServiceCollectedCents: finance.actualServiceCollectedCents.toString(),
+                totalTipCents: finance.totalTipCents.toString(),
+                employeeTotalIncomeCents: finance.employeeTotalIncomeCents.toString(),
+                paymentDifferenceCents: finance.paymentDifferenceCents.toString(),
+              },
+              requestId,
+            },
+          });
           return updated;
         },
         parentTransaction,
@@ -1308,24 +1533,40 @@ export class WorkRecordsService {
     }
   }
 
-  private async lockWorkDates(transaction: Prisma.TransactionClient, storeId: string, ...dates: Array<string | null | undefined>) {
-    for (const date of [...new Set(dates.filter((value): value is string => Boolean(value)))].sort()) {
+  private async lockWorkDates(
+    transaction: Prisma.TransactionClient,
+    storeId: string,
+    ...dates: Array<string | null | undefined>
+  ) {
+    for (const date of [
+      ...new Set(dates.filter((value): value is string => Boolean(value))),
+    ].sort()) {
       await lockBusinessDay(transaction, storeId, date);
     }
   }
 
-  private async assertHandoffDayOpen(transaction: Prisma.TransactionClient, storeId: string, businessDate: string) {
+  private async assertHandoffDayOpen(
+    transaction: Prisma.TransactionClient,
+    storeId: string,
+    businessDate: string,
+  ) {
     const closing = await transaction.businessDayClosing.findFirst({
-      where: { storeId, businessDate: dateAtUtc(businessDate), status: "CLOSED" }, select: { id: true },
+      where: { storeId, businessDate: dateAtUtc(businessDate), status: "CLOSED" },
+      select: { id: true },
     });
-    if (closing) throw new ConflictException({
-      code: "BUSINESS_DAY_CLOSED", messageZh: "分成实付日已经日结，请先取消该日的日结",
-      latestResource: { businessDate },
-    });
+    if (closing)
+      throw new ConflictException({
+        code: "BUSINESS_DAY_CLOSED",
+        messageZh: "分成实付日已经日结，请先取消该日的日结",
+        latestResource: { businessDate },
+      });
   }
 
   private throwHandoffPaymentRequired(): never {
-    throw new BadRequestException({ code: "HANDOFF_PAYMENT_REQUIRED", messageZh: "确认客人付款后才可登记接手分成" });
+    throw new BadRequestException({
+      code: "HANDOFF_PAYMENT_REQUIRED",
+      messageZh: "确认客人付款后才可登记接手分成",
+    });
   }
 
   private async resolveHandoff(
@@ -1335,63 +1576,106 @@ export class WorkRecordsService {
   ): Promise<HandoffFields | undefined> {
     if (!edit || edit.input === undefined) return undefined;
     const { input, original } = edit;
-    const date = original.handoffPaidBusinessDate ?? (edit.postingDate ? dateAtUtc(edit.postingDate) : null);
+    const date =
+      original.handoffPaidBusinessDate ?? (edit.postingDate ? dateAtUtc(edit.postingDate) : null);
     if (input === null) {
       if (date) await this.assertHandoffDayOpen(transaction, record.storeId, dateOnly(date));
       return emptyHandoff;
     }
     if (input.recipientMembershipId === record.employeeMembershipId) {
-      throw new BadRequestException({ code: "HANDOFF_RECIPIENT_IS_PAYER", messageZh: "分成收款人不能是分出人" });
+      throw new BadRequestException({
+        code: "HANDOFF_RECIPIENT_IS_PAYER",
+        messageZh: "分成收款人不能是分出人",
+      });
     }
     const amount = BigInt(input.amountCents);
-    if (original.employeeMembershipId === record.employeeMembershipId &&
-        original.handoffRecipientMembershipId === input.recipientMembershipId && original.handoffAmountCents === amount) return undefined;
+    if (
+      original.employeeMembershipId === record.employeeMembershipId &&
+      original.handoffRecipientMembershipId === input.recipientMembershipId &&
+      original.handoffAmountCents === amount
+    )
+      return undefined;
     if (!date) throw new Error("Handoff payment requires a posting date");
     await this.assertHandoffDayOpen(transaction, record.storeId, dateOnly(date));
-    await this.requireActiveServiceProvider(transaction, record.storeId, input.recipientMembershipId);
+    await this.requireActiveServiceProvider(
+      transaction,
+      record.storeId,
+      input.recipientMembershipId,
+    );
     return {
       handoffRecipientMembershipId: input.recipientMembershipId,
       handoffAmountCents: amount,
       handoffPaidBusinessDate: date,
-      handoffFromDrawer: original.employeeMembershipId === record.employeeMembershipId
-        ? (original.handoffFromDrawer ?? (record.employee.role !== "EMPLOYEE"))
-        : record.employee.role !== "EMPLOYEE",
+      handoffFromDrawer:
+        original.employeeMembershipId === record.employeeMembershipId
+          ? (original.handoffFromDrawer ?? record.employee.role !== "EMPLOYEE")
+          : record.employee.role !== "EMPLOYEE",
     };
   }
 
-  private assertHandoffCashIncome(handoff: Partial<HandoffFields>, record: Pick<WorkRecord, "cashAllocatedServiceWageCents" | "cashTipCents">) {
-    if (handoff.handoffFromDrawer === false &&
-        (handoff.handoffAmountCents ?? 0n) > (record.cashAllocatedServiceWageCents ?? 0n) + (record.cashTipCents ?? 0n)) {
-      throw new BadRequestException({ code: "HANDOFF_EXCEEDS_CASH_INCOME", messageZh: "分成金额不能超过分出人本单的现金收入" });
+  private assertHandoffCashIncome(
+    handoff: Partial<HandoffFields>,
+    record: Pick<WorkRecord, "cashAllocatedServiceWageCents" | "cashTipCents">,
+  ) {
+    if (
+      handoff.handoffFromDrawer === false &&
+      (handoff.handoffAmountCents ?? 0n) >
+        (record.cashAllocatedServiceWageCents ?? 0n) + (record.cashTipCents ?? 0n)
+    ) {
+      throw new BadRequestException({
+        code: "HANDOFF_EXCEEDS_CASH_INCOME",
+        messageZh: "分成金额不能超过分出人本单的现金收入",
+      });
     }
   }
 
   private async auditHandoff(
-    transaction: Prisma.TransactionClient, actor: User, actorMembershipId: string, requestId: string,
-    before: WorkRecord | null, after: WorkRecord | null,
+    transaction: Prisma.TransactionClient,
+    actor: User,
+    actorMembershipId: string,
+    requestId: string,
+    before: WorkRecord | null,
+    after: WorkRecord | null,
   ) {
-    const snapshot = (record: WorkRecord | null) => record?.handoffAmountCents != null && record.handoffPaidBusinessDate ? {
-      employeeMembershipId: record.employeeMembershipId,
-      recipientMembershipId: record.handoffRecipientMembershipId,
-      amountCents: record.handoffAmountCents.toString(),
-      paidBusinessDate: dateOnly(record.handoffPaidBusinessDate),
-      fromDrawer: record.handoffFromDrawer,
-      businessDate: dateOnly(record.businessDate),
-    } : null;
+    const snapshot = (record: WorkRecord | null) =>
+      record?.handoffAmountCents != null && record.handoffPaidBusinessDate
+        ? {
+            employeeMembershipId: record.employeeMembershipId,
+            recipientMembershipId: record.handoffRecipientMembershipId,
+            amountCents: record.handoffAmountCents.toString(),
+            paidBusinessDate: dateOnly(record.handoffPaidBusinessDate),
+            fromDrawer: record.handoffFromDrawer,
+            businessDate: dateOnly(record.businessDate),
+          }
+        : null;
     const original = snapshot(before);
     const next = snapshot(after);
     if (JSON.stringify(original) === JSON.stringify(next)) return;
     const record = (after ?? before)!;
     // Notify both payroll on the work day and drawer readers on the posting day.
-    const dates = new Set([original?.businessDate, next?.businessDate, original?.paidBusinessDate, next?.paidBusinessDate]);
+    const dates = new Set([
+      original?.businessDate,
+      next?.businessDate,
+      original?.paidBusinessDate,
+      next?.paidBusinessDate,
+    ]);
     for (const date of dates) {
       if (!date) continue;
-      await transaction.auditLog.create({ data: {
-        storeId: record.storeId, actorUserId: this.auditSource === "langbot" ? null : actor.id,
-        actorMembershipId, source: this.auditSource, requestId, action: "work_record.handoff_split_changed",
-        entityType: "work_record", entityId: record.id, businessDate: dateAtUtc(date),
-        beforeJson: original ?? Prisma.JsonNull, afterJson: next ?? Prisma.JsonNull,
-      } });
+      await transaction.auditLog.create({
+        data: {
+          storeId: record.storeId,
+          actorUserId: this.auditSource === "langbot" ? null : actor.id,
+          actorMembershipId,
+          source: this.auditSource,
+          requestId,
+          action: "work_record.handoff_split_changed",
+          entityType: "work_record",
+          entityId: record.id,
+          businessDate: dateAtUtc(date),
+          beforeJson: original ?? Prisma.JsonNull,
+          afterJson: next ?? Prisma.JsonNull,
+        },
+      });
     }
   }
 
@@ -1403,9 +1687,16 @@ export class WorkRecordsService {
     requestId: string,
     changes: readonly CashSettlementChange[],
   ) {
-    return reopenChangedCashSettlements(transaction, {
-      storeId, actorUserId: this.auditSource === "langbot" ? null : actor.id, actorMembershipId, requestId,
-    }, changes);
+    return reopenChangedCashSettlements(
+      transaction,
+      {
+        storeId,
+        actorUserId: this.auditSource === "langbot" ? null : actor.id,
+        actorMembershipId,
+        requestId,
+      },
+      changes,
+    );
   }
 
   private assertNotPlaceholder(record: { status: string }): void {
@@ -1446,7 +1737,13 @@ export class WorkRecordsService {
     membershipId: string,
   ) {
     const employee = await transaction.storeMembership.findFirst({
-      where: { id: membershipId, storeId, status: "ACTIVE", deletedAt: null, isServiceProvider: true },
+      where: {
+        id: membershipId,
+        storeId,
+        status: "ACTIVE",
+        deletedAt: null,
+        isServiceProvider: true,
+      },
     });
     if (!employee) {
       throw new NotFoundException({
@@ -1519,8 +1816,7 @@ export class WorkRecordsService {
     const minimum = BigInt(Number.MIN_SAFE_INTEGER);
     if (
       Object.values(value).some(
-        (entry) =>
-          typeof entry === "bigint" && (entry > maximum || entry < minimum),
+        (entry) => typeof entry === "bigint" && (entry > maximum || entry < minimum),
       )
     ) {
       throw new BadRequestException({

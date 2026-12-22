@@ -2,18 +2,13 @@ import { dateAtUtc } from "../common/utc-date.js";
 import { activeDispatchRule } from "../stores/dispatch-rules.js";
 import { fullTimePartTimeDispatchRule } from "@massage-note/contracts";
 import { businessDateFor, deviceNow } from "../common/device-time.js";
-import {
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from "@nestjs/common";
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, type User } from "@massage-note/database";
 import type { RankBoardInput } from "@massage-note/contracts";
 import { dispatchRankingContext } from "./dispatch-ranking-context.js";
 import { lockBusinessDay } from "../common/business-day-lock.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
-
 
 @Injectable()
 export class DailyRankingService {
@@ -30,11 +25,7 @@ export class DailyRankingService {
     idempotencyKey: string,
     requestId: string,
   ) {
-    const manager = await this.access.requireCapability(
-      actor.id,
-      storeId,
-      "MEMBERSHIP_MANAGE",
-    );
+    const manager = await this.access.requireCapability(actor.id, storeId, "MEMBERSHIP_MANAGE");
     return this.idempotency.execute(
       {
         storeId,
@@ -133,9 +124,7 @@ export class DailyRankingService {
             messageZh: "请先添加今天上班的员工",
           });
         }
-        const missingTypes = activeRows.filter(
-          (row) => !row.membership.employmentType,
-        );
+        const missingTypes = activeRows.filter((row) => !row.membership.employmentType);
         if (rule === fullTimePartTimeDispatchRule && missingTypes.length > 0) {
           throw new ConflictException({
             code: "DAILY_RANKING_EMPLOYMENT_TYPE_REQUIRED",
@@ -146,13 +135,20 @@ export class DailyRankingService {
         }
 
         const { explanation, missingDate } = await dispatchRankingContext(
-          transaction, storeId, businessDate, rule, activeRows,
+          transaction,
+          storeId,
+          businessDate,
+          rule,
+          activeRows,
         );
-        if (!explanation) throw new ConflictException({ code: "DAILY_RANKING_SETUP_REQUIRED", messageZh: "请在每周排工中确认所选日期的全职内部顺序，保存后再次生成", missingDate });
+        if (!explanation)
+          throw new ConflictException({
+            code: "DAILY_RANKING_SETUP_REQUIRED",
+            messageZh: "请在每周排工中确认所选日期的全职内部顺序，保存后再次生成",
+            missingDate,
+          });
         const visibleOrder = explanation.entries.map((entry) => entry.membershipId);
-        const hiddenOrder = board.rows
-          .filter((row) => row.isHidden)
-          .map((row) => row.membershipId);
+        const hiddenOrder = board.rows.filter((row) => row.isHidden).map((row) => row.membershipId);
         const completeOrder = [...visibleOrder, ...hiddenOrder];
         const beforeOrder = board.rows.map((row) => row.membershipId);
         const rankedAt = new Date();
@@ -161,7 +157,9 @@ export class DailyRankingService {
           where: { id: board.id, version: input.version },
           data: {
             rankedAt,
-            ...(explanation.schemaVersion === 3 ? { fullTimeOrder: explanation.fullTimeOrder } : {}),
+            ...(explanation.schemaVersion === 3
+              ? { fullTimeOrder: explanation.fullTimeOrder }
+              : {}),
             rankingPending: false,
             rankingExplanation: {
               ...explanation,
@@ -177,9 +175,7 @@ export class DailyRankingService {
           });
         }
         for (const [index, membershipId] of completeOrder.entries()) {
-          const row = board.rows.find(
-            (candidate) => candidate.membershipId === membershipId,
-          )!;
+          const row = board.rows.find((candidate) => candidate.membershipId === membershipId)!;
           await transaction.dailyEmployeeRow.update({
             where: { id: row.id },
             data: {
@@ -212,7 +208,15 @@ export class DailyRankingService {
           },
         });
 
-        await transaction.domainOutbox.create({ data: { storeId, topic: "board.rows_ranked", aggregateType: "daily_board", aggregateId: board.id, payloadJson: { businessDate, version: board.version + 1 } } });
+        await transaction.domainOutbox.create({
+          data: {
+            storeId,
+            topic: "board.rows_ranked",
+            aggregateType: "daily_board",
+            aggregateId: board.id,
+            payloadJson: { businessDate, version: board.version + 1 },
+          },
+        });
 
         return transaction.dailyBoard.findUniqueOrThrow({
           where: { id: board.id },

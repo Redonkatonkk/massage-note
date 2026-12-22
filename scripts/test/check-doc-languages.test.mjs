@@ -15,10 +15,11 @@ async function fixture(t, documents) {
   return checkDocumentLanguages(root, Object.keys(documents));
 }
 
-const en = "# Guide\n\n[简体中文](guide.zh-CN.md)\n\nEnglish instructions.\n\n## Setup\n\n```sh\npnpm dev\n```\n";
+const en =
+  "# Guide\n\n[简体中文](guide.zh-CN.md)\n\nEnglish instructions.\n\n## Setup\n\n```sh\npnpm dev\n```\n";
 const zh = "# 指南\n\n[English](guide.md)\n\n中文说明。\n\n## 启动\n\n```sh\npnpm dev\n```\n";
 
-test("accepts paired documents and preserves Chinese command examples", async t => {
+test("accepts paired documents and preserves Chinese command examples", async (t) => {
   const result = await fixture(t, {
     "guide.md": en + "\nUse `使用此号码直接进入`.\n\n```text\n绑定 Lily\n```\n",
     "guide.zh-CN.md": zh,
@@ -26,20 +27,23 @@ test("accepts paired documents and preserves Chinese command examples", async t 
   assert.deepEqual(result, { errors: [], pairCount: 1 });
 });
 
-test("rejects missing companions and orphaned translations", async t => {
+test("rejects missing companions and orphaned translations", async (t) => {
   const result = await fixture(t, { "guide.md": en, "other.zh-CN.md": zh });
   assert.equal(result.errors.length, 2);
   assert.match(result.errors.join("\n"), /missing Chinese document/);
   assert.match(result.errors.join("\n"), /missing English document/);
 });
 
-test("requires reciprocal language links at the top, not just a footer link", async t => {
-  const result = await fixture(t, { "guide.md": en, "guide.zh-CN.md": zh.replace("[English](guide.md)", "") + "\n[English](guide.md)\n" });
+test("requires reciprocal language links at the top, not just a footer link", async (t) => {
+  const result = await fixture(t, {
+    "guide.md": en,
+    "guide.zh-CN.md": zh.replace("[English](guide.md)", "") + "\n[English](guide.md)\n",
+  });
   assert.equal(result.errors.length, 1);
   assert.match(result.errors[0], /missing top-of-document language link/);
 });
 
-test("detects untranslated prose, missing sections, and divergent executable examples", async t => {
+test("detects untranslated prose, missing sections, and divergent executable examples", async (t) => {
   const result = await fixture(t, {
     "guide.md": en + "\n尚未翻译的规则。\n",
     "guide.zh-CN.md": zh.replace("pnpm dev", "pnpm build") + "\n## 额外说明\n",
@@ -50,9 +54,14 @@ test("detects untranslated prose, missing sections, and divergent executable exa
   assert.match(result.errors.join("\n"), /executable examples differ/);
 });
 
-test("supports the plugin package's established Chinese README path", async t => {
-  assert.deepEqual(await fixture(t, {
-    "integrations/langbot-plugin/README.md": "# Plugin\n\n[简体中文](readme/README_zh_Hans.md)\n\nPlugin setup.\n",
-    "integrations/langbot-plugin/readme/README_zh_Hans.md": "# 插件\n\n[English](../README.md)\n\n插件安装。\n",
-  }), { errors: [], pairCount: 1 });
+test("supports the plugin package's established Chinese README path", async (t) => {
+  assert.deepEqual(
+    await fixture(t, {
+      "integrations/langbot-plugin/README.md":
+        "# Plugin\n\n[简体中文](readme/README_zh_Hans.md)\n\nPlugin setup.\n",
+      "integrations/langbot-plugin/readme/README_zh_Hans.md":
+        "# 插件\n\n[English](../README.md)\n\n插件安装。\n",
+    }),
+    { errors: [], pairCount: 1 },
+  );
 });

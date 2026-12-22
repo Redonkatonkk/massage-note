@@ -1,13 +1,24 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmod, link, lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  link,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readlink,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { isolateAgentRuntime } from "../isolate-agent-runtime.mjs";
 
-test("workspace rebuilds cannot change the installed dependency graph", async t => {
+test("workspace rebuilds cannot change the installed dependency graph", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "messages-agent-isolation-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const workspace = join(root, "workspace");
@@ -26,12 +37,19 @@ test("workspace rebuilds cannot change the installed dependency graph", async t 
   await writeFile(join(workspace, "index.mjs"), 'export { value } from "./cash-balance.mjs";');
   await writeFile(join(workspace, "cash-balance.mjs"), 'export const value = "rebuilt";');
   const entry = pathToFileURL(join(installed, "node_modules/domain/index.mjs")).href;
-  assert.equal(execFileSync(process.execPath, ["--input-type=module", "-e", `console.log((await import(${JSON.stringify(entry)})).value)`], { encoding: "utf8" }).trim(), "installed");
+  assert.equal(
+    execFileSync(
+      process.execPath,
+      ["--input-type=module", "-e", `console.log((await import(${JSON.stringify(entry)})).value)`],
+      { encoding: "utf8" },
+    ).trim(),
+    "installed",
+  );
   assert.equal(await readlink(join(installed, "node_modules/domain")), ".pnpm/domain");
   assert.equal(await isolateAgentRuntime(installed), 0);
 });
 
-test("preserves executable permissions and never follows external symlinks", async t => {
+test("preserves executable permissions and never follows external symlinks", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "messages-agent-links-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const installed = join(root, "app");

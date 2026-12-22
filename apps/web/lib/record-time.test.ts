@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { automaticRecordEnd, recordTimeAfterDuration, recordTimeError, sameDayRecordTimeAfterDuration } from "./record-time";
+import {
+  automaticRecordEnd,
+  recordTimeAfterDuration,
+  recordTimeError,
+  sameDayRecordTimeAfterDuration,
+} from "./record-time";
 
 describe("record service date", () => {
   it("retains optional end time and checks restored cross-date drafts", () => {
@@ -15,10 +20,14 @@ describe("automatic record end", () => {
     expect(end).toBe("2026-09-12T12:45");
   });
   it("allows combined service and addon duration beyond a single item limit", () => {
-    expect(automaticRecordEnd("2026-09-12T01:00", "", 750, "America/New_York")).toBe("2026-09-12T13:30");
+    expect(automaticRecordEnd("2026-09-12T01:00", "", 750, "America/New_York")).toBe(
+      "2026-09-12T13:30",
+    );
   });
   it("preserves existing actual end times", () => {
-    expect(automaticRecordEnd("2026-09-12T11:30", "2026-09-12T13:00", 60, "America/New_York")).toBe("2026-09-12T13:00");
+    expect(automaticRecordEnd("2026-09-12T11:30", "2026-09-12T13:00", 60, "America/New_York")).toBe(
+      "2026-09-12T13:00",
+    );
   });
   it("keeps a computed overnight end visible to same-day validation", () => {
     const start = "2026-09-12T23:30";
@@ -44,19 +53,28 @@ describe("clock edits keep the selected service date", () => {
     const start = sameDayRecordTimeAfterDuration("2026-09-13T00:45", -60, "America/New_York");
     expect(start).toBe("2026-09-13T23:45");
     expect(recordTimeError(start, "2026-09-13T00:45")).not.toBeNull();
-    expect(sameDayRecordTimeAfterDuration("2026-09-13T12:45", -60, "America/New_York")).toBe("2026-09-13T11:45");
+    expect(sameDayRecordTimeAfterDuration("2026-09-13T12:45", -60, "America/New_York")).toBe(
+      "2026-09-13T11:45",
+    );
   });
   it("does not move to tomorrow when changing a start time from AM to PM", () => {
-    expect(sameDayRecordTimeAfterDuration("2026-09-13T23:45", 60, "America/New_York")).toBe("2026-09-13T00:45");
-    expect(sameDayRecordTimeAfterDuration("2026-09-13T11:45", 60, "America/New_York")).toBe("2026-09-13T12:45");
+    expect(sameDayRecordTimeAfterDuration("2026-09-13T23:45", 60, "America/New_York")).toBe(
+      "2026-09-13T00:45",
+    );
+    expect(sameDayRecordTimeAfterDuration("2026-09-13T11:45", 60, "America/New_York")).toBe(
+      "2026-09-13T12:45",
+    );
   });
   it("keeps the explicitly chosen date when service or addon duration crosses midnight", () => {
-    expect(sameDayRecordTimeAfterDuration("2026-09-14T23:00", 90, "America/New_York")).toBe("2026-09-14T00:30");
+    expect(sameDayRecordTimeAfterDuration("2026-09-14T23:00", 90, "America/New_York")).toBe(
+      "2026-09-14T00:30",
+    );
   });
 });
 
-
 it("未指定时长时不虚构结束时间，明确结束时间仍保留", () => {
   expect(automaticRecordEnd("2026-10-26T10:00", "", 0, "America/New_York")).toBe("");
-  expect(automaticRecordEnd("2026-10-26T10:00", "2026-10-26T11:00", 0, "America/New_York")).toBe("2026-10-26T11:00");
+  expect(automaticRecordEnd("2026-10-26T10:00", "2026-10-26T11:00", 0, "America/New_York")).toBe(
+    "2026-10-26T11:00",
+  );
 });

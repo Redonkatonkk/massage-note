@@ -1,5 +1,9 @@
 /** Wrap by Unicode code point so Chinese and long names cannot overflow. */
-export function wrapImageText(text: string, maxWidth: number, measure: (value: string) => number): string[] {
+export function wrapImageText(
+  text: string,
+  maxWidth: number,
+  measure: (value: string) => number,
+): string[] {
   const lines: string[] = [];
   for (const paragraph of text.split(/\r?\n/)) {
     let line = "";
@@ -42,7 +46,12 @@ export async function saveRankingImage(title: string, content: string, date: str
     ctx.fillStyle = "#262626";
     ctx.font = font;
     pageLines.forEach((line, index) => ctx.fillText(line, 40, 104 + index * 32));
-    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => value ? resolve(value) : reject(new Error("Image export failed")), "image/png"));
+    const blob = await new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob(
+        (value) => (value ? resolve(value) : reject(new Error("Image export failed"))),
+        "image/png",
+      ),
+    );
     files.push({ blob, name: `ranking-${date}${pages > 1 ? `-${page + 1}` : ""}.png` });
   }
   for (const file of files) {

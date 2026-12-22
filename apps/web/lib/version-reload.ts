@@ -22,10 +22,19 @@ let reloadPage = () => window.location.reload();
 
 const session = {
   getItem(name: string): string | null {
-    try { return window.sessionStorage.getItem(name); } catch { return null; }
+    try {
+      return window.sessionStorage.getItem(name);
+    } catch {
+      return null;
+    }
   },
   setItem(name: string, value: string): boolean {
-    try { window.sessionStorage.setItem(name, value); return true; } catch { return false; }
+    try {
+      window.sessionStorage.setItem(name, value);
+      return true;
+    } catch {
+      return false;
+    }
   },
 };
 
@@ -35,14 +44,21 @@ const session = {
  */
 export function registerVersionReloadBlocker(blocker: () => boolean): () => void {
   blockers.add(blocker);
-  return () => { blockers.delete(blocker); };
+  return () => {
+    blockers.delete(blocker);
+  };
 }
 
 // Buttons and hidden inputs hold no input; every other control does, toggles and file pickers included.
 const nonEditableInputTypes = new Set(["button", "submit", "reset", "image", "hidden"]);
 function isEditable(target: EventTarget | null): target is HTMLElement {
   if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  if (
+    target.isContentEditable ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement
+  )
+    return true;
   return target instanceof HTMLInputElement && !nonEditableInputTypes.has(target.type);
 }
 function editingField(): boolean {
@@ -62,7 +78,9 @@ function trackEdits() {
     const target = event.target;
     if (isEditable(target)) edited.add(target.closest("form") ?? target);
   };
-  const settle = (event: Event) => { if (event.target instanceof Element) edited.delete(event.target); };
+  const settle = (event: Event) => {
+    if (event.target instanceof Element) edited.delete(event.target);
+  };
   document.addEventListener("input", edit, true);
   document.addEventListener("change", edit, true);
   document.addEventListener("submit", settle, true);
@@ -90,18 +108,29 @@ const pendingWrites = new Set<object>();
 export function trackPendingWrite(): () => void {
   const write = {};
   pendingWrites.add(write);
-  return () => { pendingWrites.delete(write); };
+  return () => {
+    pendingWrites.delete(write);
+  };
 }
 
 function blocked(): boolean {
   if (document.visibilityState !== "visible") return true;
   if (pendingWrites.size > 0) return true;
   for (const blocker of blockers) {
-    try { if (blocker()) return true; } catch { return true; }
+    try {
+      if (blocker()) return true;
+    } catch {
+      return true;
+    }
   }
   // Any open dialog, sheet, editor or assistant panel, any focused form field and any unsubmitted edit may hold input.
   // A closed <dialog> stays in the document, so only an open one counts.
-  if (document.querySelector("dialog[open], :not(dialog)[role='dialog'], :not(dialog)[role='alertdialog'], :not(dialog)[aria-modal='true']")) return true;
+  if (
+    document.querySelector(
+      "dialog[open], :not(dialog)[role='dialog'], :not(dialog)[role='alertdialog'], :not(dialog)[aria-modal='true']",
+    )
+  )
+    return true;
   return editingField() || unsavedEdits();
 }
 
@@ -116,8 +145,11 @@ function reloadedVersions(): string[] {
   if (!stored) return [];
   try {
     const parsed: unknown = JSON.parse(stored);
-    if (Array.isArray(parsed)) return parsed.filter((item): item is string => typeof item === "string");
-  } catch { /* An unreadable value counts as the one version it holds. */ }
+    if (Array.isArray(parsed))
+      return parsed.filter((item): item is string => typeof item === "string");
+  } catch {
+    /* An unreadable value counts as the one version it holds. */
+  }
   return [stored];
 }
 
@@ -125,8 +157,13 @@ function attempt() {
   const version = pending;
   if (!version || blocked()) return;
   // Without a stored guard a reload could repeat on every response, so a tab that cannot store one never reloads.
-  const remembered = [...reloadedVersions().filter(item => item !== version), version].slice(-maxRememberedVersions);
-  if (!session.setItem(reloadedKey, JSON.stringify(remembered))) { pending = undefined; return; }
+  const remembered = [...reloadedVersions().filter((item) => item !== version), version].slice(
+    -maxRememberedVersions,
+  );
+  if (!session.setItem(reloadedKey, JSON.stringify(remembered))) {
+    pending = undefined;
+    return;
+  }
   pending = undefined;
   reloadPage();
 }
@@ -135,9 +172,14 @@ function install() {
   if (installed) return;
   lastInput = Date.now();
   hiddenSinceCheck = document.visibilityState === "hidden";
-  const input = () => { lastInput = Date.now(); };
+  const input = () => {
+    lastInput = Date.now();
+  };
   const visibility = () => {
-    if (document.visibilityState === "hidden") { hiddenSinceCheck = true; return; }
+    if (document.visibilityState === "hidden") {
+      hiddenSinceCheck = true;
+      return;
+    }
     if (!hiddenSinceCheck) return;
     hiddenSinceCheck = false;
     attempt();
@@ -145,14 +187,17 @@ function install() {
     lastInput = Date.now();
   };
   const idle = () => {
-    if (document.visibilityState === "visible" && Date.now() - lastInput >= versionReloadIdleMs) attempt();
+    if (document.visibilityState === "visible" && Date.now() - lastInput >= versionReloadIdleMs)
+      attempt();
   };
   const inputEvents = ["pointerdown", "keydown", "wheel", "touchstart", "input"] as const;
-  inputEvents.forEach(type => window.addEventListener(type, input, { capture: true, passive: true }));
+  inputEvents.forEach((type) =>
+    window.addEventListener(type, input, { capture: true, passive: true }),
+  );
   document.addEventListener("visibilitychange", visibility);
   const timer = window.setInterval(idle, checkIntervalMs);
   installed = () => {
-    inputEvents.forEach(type => window.removeEventListener(type, input, { capture: true }));
+    inputEvents.forEach((type) => window.removeEventListener(type, input, { capture: true }));
     document.removeEventListener("visibilitychange", visibility);
     window.clearInterval(timer);
   };
@@ -161,10 +206,20 @@ function install() {
 /** Called by `apiRequest` with the `X-Massage-Note-Version` value of every response (null when absent). */
 export function noteServerVersion(value: string | null) {
   const build = process.env.NEXT_PUBLIC_APP_VERSION;
-  if (isPortfolioDemo || !build || !value || typeof window === "undefined" || typeof document === "undefined") return;
+  if (
+    isPortfolioDemo ||
+    !build ||
+    !value ||
+    typeof window === "undefined" ||
+    typeof document === "undefined"
+  )
+    return;
   const version = value.trim();
   if (!versionPattern.test(version)) return;
-  if (version === build) { pending = undefined; return; }
+  if (version === build) {
+    pending = undefined;
+    return;
+  }
   // Once per server version and tab: a reload that still meets that version (a rollout in progress) waits for the next one.
   if (reloadedVersions().includes(version)) return;
   pending = version;

@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  canReadEmployeeFinance,
-  canWriteWorkRecord,
-  hasStoreCapability,
-} from "../src/index.js";
+import { canReadEmployeeFinance, canWriteWorkRecord, hasStoreCapability } from "../src/index.js";
 
 describe("店铺角色权限", () => {
   it("员工能修改当天全员记工，但不能修改历史或已日结记录", () => {
@@ -60,4 +56,3 @@ describe("店铺角色权限", () => {
     ).toBe(true);
   });
 });
-

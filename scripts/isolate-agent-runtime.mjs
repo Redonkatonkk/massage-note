@@ -28,7 +28,8 @@ export async function isolateAgentRuntime(directory) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  if (!process.argv[2]) throw new Error("Usage: node scripts/isolate-agent-runtime.mjs <installation-directory>");
+  if (!process.argv[2])
+    throw new Error("Usage: node scripts/isolate-agent-runtime.mjs <installation-directory>");
   const detached = await isolateAgentRuntime(resolve(process.argv[2]));
   console.log(`Isolated agent runtime: ${detached} hardlinked files copied`);
 }

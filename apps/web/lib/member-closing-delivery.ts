@@ -22,8 +22,11 @@ export function validateClosingDeliveryPhone(
 export function displayUsPhone(value: string | null | undefined): string {
   const phone = value?.trim() ?? "";
   const digits = phone.replace(/[\s().-]/g, "");
-  return /^\+1\d{10}$/.test(digits) ? digits.slice(2)
-    : /^1\d{10}$/.test(digits) ? digits.slice(1) : digits;
+  return /^\+1\d{10}$/.test(digits)
+    ? digits.slice(2)
+    : /^1\d{10}$/.test(digits)
+      ? digits.slice(1)
+      : digits;
 }
 
 export function usPhoneToE164(value: string): string {

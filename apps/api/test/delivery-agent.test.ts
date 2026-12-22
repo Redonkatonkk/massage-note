@@ -27,13 +27,15 @@ for (const Service of [ClosingDeliveriesService, EmployeeSettlementsService]) {
       };
       return {
         service: new Service(prisma as never, {} as never, {} as never),
-        findUnique, findFirst, updateMany,
+        findUnique,
+        findFirst,
+        updateMany,
       };
     }
 
     it.each([undefined, "", "Basic test", "Bearer invalid", "Bearer mna_invalid_test"])(
       "rejects malformed credentials %s before reading deliveries",
-      async authorization => {
+      async (authorization) => {
         const { service, findUnique, findFirst, updateMany } = setup();
         await expect(service.fail(authorization, "job", failure)).rejects.toMatchObject({
           response: { code: "DELIVERY_AGENT_TOKEN_REQUIRED" },
@@ -62,14 +64,18 @@ for (const Service of [ClosingDeliveriesService, EmployeeSettlementsService]) {
 
     it("accepts a valid agent and restricts the delivery to its store", async () => {
       const { service, findUnique, findFirst } = setup();
-      await expect(service.fail(`bearer ${token}`, "job", failure)).resolves.toEqual({ retryScheduled: false });
+      await expect(service.fail(`bearer ${token}`, "job", failure)).resolves.toEqual({
+        retryScheduled: false,
+      });
       expect(findUnique).toHaveBeenCalledWith({
         where: { tokenPrefix: "deadbeef01" },
         include: { store: { select: { status: true, deletedAt: true } } },
       });
-      expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({
-        where: expect.objectContaining({ id: "job", storeId: "store", leaseToken: "lease" }),
-      }));
+      expect(findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ id: "job", storeId: "store", leaseToken: "lease" }),
+        }),
+      );
     });
   });
 }

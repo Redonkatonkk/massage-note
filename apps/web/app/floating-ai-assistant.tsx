@@ -39,7 +39,9 @@ export function FloatingAiAssistant({
     };
     const scheduleViewportRecovery = () => {
       viewportTimersRef.current.forEach(clearTimeout);
-      viewportTimersRef.current = [0, 120, 320, 700].map((delay) => setTimeout(syncViewport, delay));
+      viewportTimersRef.current = [0, 120, 320, 700].map((delay) =>
+        setTimeout(syncViewport, delay),
+      );
     };
     syncViewport();
     viewport?.addEventListener("resize", syncViewport);
@@ -67,21 +69,62 @@ export function FloatingAiAssistant({
 
   return (
     <>
-      {open && createPortal(<div ref={rootRef} className="ai-dialog-root">
-        <section ref={panelRef} id={`floating-ai-${type}`} className="floating-ai-dialog shared-ai-dialog" role="dialog" aria-label={title} onKeyDown={event => {
-          if (event.key === "Escape") { event.stopPropagation(); close(); }
-        }}>
-          <header className="floating-ai-heading">
-            <div><UiIcon name="sparkles" /><strong>{title}</strong></div>
-            <button type="button" aria-label={english ? "Close AI assistant" : "关闭 AI 助手"} onClick={close}>×</button>
-          </header>
-          <StoreAiChat key={storeId} storeId={storeId} timezone={timezone} floating entry={type} onChanged={onWorkChanged} />
-        </section>
-      </div>, document.body)}
-      <button ref={launcherRef} className={`bottom-nav__item app-nav-ai${open ? " bottom-nav__item--active" : ""}`} type="button"
-        aria-controls={`floating-ai-${type}`} aria-expanded={open} aria-label={title} title={title}
-        onClick={() => { if (open) close(); else setOpen(true); }}>
-        <UiIcon name="sparkles" /><span className="app-nav-label">{english ? "AI Assistant" : "AI 助手"}</span>
+      {open &&
+        createPortal(
+          <div ref={rootRef} className="ai-dialog-root">
+            <section
+              ref={panelRef}
+              id={`floating-ai-${type}`}
+              className="floating-ai-dialog shared-ai-dialog"
+              role="dialog"
+              aria-label={title}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.stopPropagation();
+                  close();
+                }
+              }}
+            >
+              <header className="floating-ai-heading">
+                <div>
+                  <UiIcon name="sparkles" />
+                  <strong>{title}</strong>
+                </div>
+                <button
+                  type="button"
+                  aria-label={english ? "Close AI assistant" : "关闭 AI 助手"}
+                  onClick={close}
+                >
+                  ×
+                </button>
+              </header>
+              <StoreAiChat
+                key={storeId}
+                storeId={storeId}
+                timezone={timezone}
+                floating
+                entry={type}
+                onChanged={onWorkChanged}
+              />
+            </section>
+          </div>,
+          document.body,
+        )}
+      <button
+        ref={launcherRef}
+        className={`bottom-nav__item app-nav-ai${open ? " bottom-nav__item--active" : ""}`}
+        type="button"
+        aria-controls={`floating-ai-${type}`}
+        aria-expanded={open}
+        aria-label={title}
+        title={title}
+        onClick={() => {
+          if (open) close();
+          else setOpen(true);
+        }}
+      >
+        <UiIcon name="sparkles" />
+        <span className="app-nav-label">{english ? "AI Assistant" : "AI 助手"}</span>
       </button>
     </>
   );

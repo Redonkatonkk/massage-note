@@ -125,7 +125,7 @@ The HTTP API of this system is shared by current Chinese and English web applica
 | GET | `/employee-settlement-delivery-agent/jobs/receipts` | List jobs awaiting receipt checks. |
 | POST | `/employee-settlement-delivery-agent/jobs/:deliveryId/receipt` | Report the delivery receipt for this job. |
 | GET | `/stores/:storeId/finance/summary` | Financial summary, daily/employee subtotal and cumulative balance; total contains total turnover and store total settlement, daily row contains `dailyTurnoverCents`; `highlightFilter` supports `ALL`, `ONLY_HIGHLIGHTED`, `EXCLUDE_HIGHLIGHTED` |
-| GET | `/stores/:storeId/finance/details` | Composition details consistent with summary filtering, including highlight status |
+| GET | `/stores/:storeId/finance/details` | Composition details consistent with summary filtering, including highlight status; `view=compact` keeps only the fields the details dialog shows |
 | GET | `/stores/:storeId/finance/my-balance` | The current member’s accumulated due, acquired, paid and outstanding/overpaid |
 | GET | `/stores/:storeId/finance/export.csv` | UTF-8 CSV export consistent with rollup filtering and protected against formula injection, including highlight marker columns |
 | GET | `/stores/:storeId/audit-logs` | Query audit by time, object, action and operator |
@@ -288,6 +288,8 @@ The placeholder uses the original DELETE and restore interfaces, retains permiss
 - `paymentMethod`: `CASH`, `NON_CASH` or `ALL`, when omitted, the default is `ALL`; `NON_CASH` means card swiping and gift card.
 - `amountType`: `SERVICE`, `TIP` or `ALL`.
 - `highlightFilter`: `ALL`, `ONLY_HIGHLIGHTED` or `EXCLUDE_HIGHLIGHTED`.
+
+`finance/details` also takes `view`: `full` (default) or `compact`. `compact` returns the same records and gift card sales in the same order with only the fields the details dialog shows: for records `compactFinanceRecordFields` in [`finance.ts`](../../packages/contracts/src/finance.ts), `employee`, and `serviceSnapshot` reduced to `{ shortName }` or null; for sales `compactFinanceGiftCardSaleFields` and `operator`. Both Web callers (the month or employee details and the daily report) request it. A month of full records from the 2026-12-18 production copy is 1.17 MB, the compact view 0.30 MB. Reason: decoding and sending the full month costs the Worker 6–10 ms of CPU on every request, over the Workers Free limit once production's 1.5–3.5× is applied; AI tools and other readers keep the default full view. A server older than 2.0.31 ignores `view` and returns the full view, which the page also displays.
 
 When the store owner or manager does not qualify employees and selects the full amount, the summary, details and CSV include store-level gift card sales: `itemCount = recordCount + giftCardSaleCount`, `customerTotalPaidCents = actualServiceCollectedCents + totalTipCents + giftCardSalesAmountCents`. Employee subtotal, clear employee filter, service fee only, tips only or highlight work record only without apportionment of sales card records. `giftCardRedemptionCents = giftCardServiceCents + giftCardTipCents`, `storeIncomeCents = calculateDailyTurnover({ discountedFeePerformanceCents, giftCardSalesAmountCents, giftCardRedemptionCents }) + totalTipCents - employeeIncomeCents` (equivalent to new revenue plus cash/card tips and then minus employee income, gift card services and tips Each will be deducted only once). Reason: The same filter should correspond to consistent summary, detail, and payment facts, and historical unknown values cannot be guessed.
 

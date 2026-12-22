@@ -16,7 +16,14 @@ For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page sav
 - iOS account: role changes made while the app was in the background are followed, a store that is gone gives way to the previous one, a failed account page can sign out, and the privacy policy opens from the sign-in and join-store pages.
 - iOS texts and layout: the server refusals the app can meet are explained in English instead of shown as a code, counts of one use the singular, the language row shows in Settings on phones with one language, the income table fits every phone, long English service names are no longer cut to one word, and the largest text sizes leave room above the bottom bar.
 - iOS tooling: build scripts print the reason when xcodebuild fails before compiling, snapshots wait until a page is at rest and cover the main pages in English and at the largest text size, and `.dockerignore` leaves out `apps/ios`. Deploy the Worker and the web before the app is released: the server changes above, and the `/privacy` page added in 2.0.19, which the app links to from the sign-in and join-store pages and the assistant's consent.
-- Tests: `vitest.cloudflare.config.ts` skips the release worktrees under `.local-ai/`, whose older copies of the same test files were run with the current ones and failed the run. Web and Worker tests use at most three workers, because one per core overloaded the development Mac and tests timed out.
+- Tests: `vitest.cloudflare.config.ts` skips the release worktrees under `.local-ai/`, whose older copies of the same test files were run with the current ones and failed the run. Web and Worker tests use at most three workers, because one per core overloaded the development Mac, and the default timeouts are 15 and 30 seconds so that other work on the machine does not fail them. Speed and query-count checks are unchanged.
+
+## 2.0.31 — 2026-12-21
+
+- Keep the finance page's details within the Workers Free plan's 10 ms CPU limit. A month of details is about 400 full work records (1.17 MB on the 2026-12-18 production copy), and decoding D1's rows, garbage collection and building the response cost the Worker 6–10 ms on every request, warm or not. `GET /finance/details` now takes `view=compact`, which returns the same records and gift card sales in the same order with only the fields the details dialog shows (0.30 MB): the first request in a fresh local isolate takes 4.3 ms instead of 7.9, later ones 2.4–2.5 ms instead of 6–9. The month or employee details and the daily report request it. The default `view=full` is unchanged and still serves AI tools and other readers; a NAS older than 2.0.31 ignores `view` and returns the full view, which the page also shows.
+- The compact field lists live in the shared contracts (`compactFinanceRecordFields`, `compactFinanceGiftCardSaleFields`); the Worker builds the compact JSON from the full view's SQL for each kept field, and NAS projects its full result. Tests show nothing changes on the page: on D1 the compact view equals the full view reduced to those fields under every payment, amount and highlight filter, for an employee and for an empty range; NAS and D1 return equal compact views; the details dialog renders identical markup from a full response and from its compact form; and an integer beyond 2^53 − 1 fails only the view that returns it, as NAS's serializer does. The Worker builds the details SQL that does not depend on the request when the module loads, not on the first request.
+- `cpu-budget.test.ts` requests the details as the page does.
+- The portfolio demo answers `view=compact` from its stored full details, so its details dialog still opens.
 
 ## 2.0.30 — 2026-12-21
 
@@ -1601,7 +1608,6 @@ For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page sav
 ## 1.14.16 — 2026-09-30
 
 - The work record and financial AI assistant are moved from the bubble in the lower right corner to the navigation bar as a fixed entrance; when the desktop sidebar is contracted, only the icons are displayed, and when expanded, the "AI Assistant" is displayed, and the small screen is displayed at the bottom navigation. The dialogue panel is displayed through the body portal to avoid navigation clipping, and the focus returns to the portal after closing. No database migration is required; it will take effect after the NAS updates the web.
-
 
 ## 1.14.15 — 2026-09-30
 

@@ -129,6 +129,7 @@ it("queries the selected highlights across the complete monthly report, details 
     await act(async () => container.querySelector<HTMLButtonElement>(".monthly-finance__metrics button")!.click());
     const detailsPath = request.mock.calls.find(([path]) => String(path).includes("/finance/details?"))![0];
     expect(new URL(String(detailsPath), "http://local").searchParams.get("highlightFilter")).toBe(filter);
+    expect(new URL(String(detailsPath), "http://local").searchParams.get("view")).toBe("compact");
     request.mockClear();
     await click("查询");
     expect(request.mock.calls.filter(([path]) => /\/finance\/(summary|analytics)\?/.test(String(path)))).toHaveLength(4);
@@ -142,6 +143,7 @@ it("queries the selected highlights across the complete monthly report, details 
   await act(async () => container.querySelector<HTMLButtonElement>(".employee-subtotal-card header button")!.click());
   const employeeDetailsPath = request.mock.calls.find(([path]) => String(path).includes("/finance/details?"))![0];
   expect(new URL(String(employeeDetailsPath), "http://local").searchParams.get("membershipIds")).toMatch(/^[^,]+$/);
+  expect(new URL(String(employeeDetailsPath), "http://local").searchParams.get("view")).toBe("compact");
 });
 
 it("retries a failed monthly query using its applied highlight condition", async () => {

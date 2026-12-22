@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { FinanceAnalyticsResponse } from "@massage-note/contracts";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { apiRequest } from "../../lib/api";
-import type { FinanceDetailsResponse, FinanceSummaryResponse } from "../../lib/types";
+import type { FinanceCompactDetailsResponse, FinanceSummaryResponse } from "../../lib/types";
 import { AnalyticsDailyReport } from "./analytics-daily-report";
 
 vi.mock("../../lib/api", () => ({ apiRequest: vi.fn(), errorMessage: (error: Error) => error.message }));
@@ -21,7 +21,7 @@ function summary(cents = 12000): Pick<FinanceSummaryResponse, "days"> {
     giftCardSalesAmountCents: 0, giftCardRedemptionCents: 0, employeeIncomeCents: 6000, storeIncomeCents: 6000, totalIncomeCents: 6000,
   } as FinanceSummaryResponse["days"][number]] };
 }
-const details = { filters: { dateFrom: "2026-10-05", dateTo: "2026-10-05", paymentMethod: "ALL" }, records: [], giftCardSales: [] } as unknown as FinanceDetailsResponse;
+const details = { filters: { dateFrom: "2026-10-05", dateTo: "2026-10-05", paymentMethod: "ALL" }, records: [], giftCardSales: [] } as unknown as FinanceCompactDetailsResponse;
 async function render(highlightFilter: "ALL" | "ONLY_HIGHLIGHTED" | "EXCLUDE_HIGHLIGHTED" = "ALL", storeId = "store") {
   await act(async () => root.render(<AnalyticsDailyReport storeId={storeId} data={data} highlightFilter={highlightFilter} />));
 }
@@ -69,6 +69,7 @@ it("三种高光筛选作用于小计与日历点击明细，不继承财务的�
     expect(query("details").get("highlightFilter")).toBe(filter);
     expect(query("details").get("dateFrom")).toBe("2026-10-05");
     expect(query("details").get("dateTo")).toBe("2026-10-05");
+    expect(query("details").get("view")).toBe("compact");
     expect(container.querySelector("[role=dialog]")!.textContent).toContain("营业额");
     await click(button("关闭"));
   }
@@ -95,7 +96,7 @@ it("跨月切换只浏览当前范围，不请求未筛选的今日页日历接�
 
 it("切换条件或店铺后不展示旧小计或旧日期明细，延迟响应不能回写", async () => {
   let resolveSummary!: (value: ReturnType<typeof summary>) => void;
-  let resolveDetails!: (value: FinanceDetailsResponse) => void;
+  let resolveDetails!: (value: FinanceCompactDetailsResponse) => void;
   request.mockImplementationOnce(() => new Promise(resolve => { resolveSummary = resolve; }));
   await render("ONLY_HIGHLIGHTED");
   request.mockImplementationOnce(() => new Promise(resolve => { resolveDetails = resolve; }));

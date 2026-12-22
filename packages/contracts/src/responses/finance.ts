@@ -1,5 +1,6 @@
 import type { StoreRole, StoreMember } from "./stores.js";
-import type { WorkRecord } from "./records.js";
+import type { ServiceSnapshot, WorkRecord } from "./records.js";
+import type { compactFinanceGiftCardSaleFields, compactFinanceRecordFields } from "../finance.js";
 import type { EmployeeSettlementAmountType, EmployeeSettlementPaymentScope } from "../employee-settlement.js";
 
 export interface FinanceTotals {
@@ -118,6 +119,15 @@ export interface FinanceDetailsResponse {
     amountCents: number;
     operator: { id: string; displayName: string; role: StoreRole };
   }>;
+}
+
+/** `view=compact`: the same records and sales in the same order, with only the fields the details dialog shows. */
+export interface FinanceCompactDetailsResponse {
+  filters: FinanceDetailsResponse["filters"];
+  records: Array<Pick<FinanceDetailsResponse["records"][number], (typeof compactFinanceRecordFields)[number] | "employee"> & {
+    serviceSnapshot: Pick<ServiceSnapshot, "shortName"> | null;
+  }>;
+  giftCardSales: Array<Pick<FinanceDetailsResponse["giftCardSales"][number], (typeof compactFinanceGiftCardSaleFields)[number] | "operator">>;
 }
 
 export interface PayrollSettlement {

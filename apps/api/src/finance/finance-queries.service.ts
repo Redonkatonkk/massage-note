@@ -8,7 +8,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import type { Prisma, User } from "@massage-note/database";
-import type { FinanceQuery } from "@massage-note/contracts";
+import { compactFinanceGiftCardSaleFields, compactFinanceRecordFields, type FinanceQuery } from "@massage-note/contracts";
 import {
   calculateDailyTurnover,
   calculateAverageRevenue,
@@ -26,6 +26,9 @@ import { payrollPayoutHistory, readCashTipHandling } from "./payroll-payout-rule
 import { netHandoffEarnings, readHandoffEarnings } from "./handoff-splits.js";
 import { isPersonalIncomeQuery, personalIncome } from "./personal-income.js";
 
+function pick<T, K extends keyof T>(value: T, keys: readonly K[]): Pick<T, K> {
+  return Object.fromEntries(keys.map((key) => [key, value[key]])) as Pick<T, K>;
+}
 
 interface FinanceTotals {
   itemCount: number;
@@ -386,6 +389,20 @@ export class FinanceQueriesService {
         hasCashAndNonCashPayment: this.hasCashAndNonCashPayment(record),
       })),
       giftCardSales,
+    };
+  }
+
+  /** `view=compact`: the details records and sales, in the same order, with only the fields the details dialog shows. */
+  async compactDetails(actor: User, storeId: string, query: FinanceQuery) {
+    const { filters, records, giftCardSales } = await this.details(actor, storeId, query);
+    return {
+      filters,
+      records: records.map((record) => ({
+        ...pick(record, compactFinanceRecordFields),
+        employee: record.employee,
+        serviceSnapshot: record.serviceSnapshot && { shortName: record.serviceSnapshot.shortName },
+      })),
+      giftCardSales: giftCardSales.map((sale) => ({ ...pick(sale, compactFinanceGiftCardSaleFields), operator: sale.operator })),
     };
   }
 

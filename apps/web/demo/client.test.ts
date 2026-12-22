@@ -35,6 +35,9 @@ describe("public portfolio snapshot", () => {
         const data = demoRequest(`${store}/finance/analytics?highlightFilter=${filter}${range}`) as { dateFrom: string; dateTo: string; days: unknown[] };
         expect(data.days.length).toBeGreaterThan(0);
         expect(demoRequest(`${store}/finance/summary?highlightFilter=${filter}&dateFrom=${data.dateFrom}&dateTo=${data.dateTo}&paymentMethod=ALL&amountType=ALL`)).toBeDefined();
+        // The details dialog asks for the compact view; the snapshot keeps the full one, which it also displays.
+        const details = `${store}/finance/details?highlightFilter=${filter}&dateFrom=${data.dateFrom}&dateTo=${data.dateTo}&paymentMethod=ALL&amountType=ALL`;
+        expect(demoRequest(`${details}&view=compact`)).toEqual(demoRequest(details));
       }
     }
   });

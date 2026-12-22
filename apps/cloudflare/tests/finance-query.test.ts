@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getPlatformProxy } from "wrangler";
+import { compactFinanceGiftCardSaleFields, compactFinanceRecordFields } from "../../../packages/contracts/src/finance.ts";
 import { calculateFinanceAnalytics, calculateWeekdayRevenueComparison, shiftAnalyticsDate } from "../../../packages/domain/src/finance-analytics.ts";
 import { calculateFinanceTrends } from "../../../packages/domain/src/finance-trends.ts";
 import {
@@ -190,6 +191,7 @@ describe("finance query SQL size", () => {
           includeStoreLevelGiftCardSales: members === null, query: { membershipIds: members ?? [], paymentMethod, amountType, highlightFilter } } as unknown as FinanceContext;
         financeSummaryStatements(database, finance, new Date().toISOString());
         financeDetailsStatements(database, finance);
+        financeDetailsStatements(database, finance, "compact");
         financeCsvStatements(database, finance);
       }
     }
@@ -375,6 +377,44 @@ describe("finance query routes on D1", () => {
     expect(cash).not.toHaveProperty("personalIncome");
   });
 
+  it("returns the compact view as the full view reduced to the details dialog's fields, in the same order", async () => {
+    const pick = (row: Row, keys: readonly string[]) => Object.fromEntries(keys.map(key => [key, row[key]]));
+    const reduce = (body: { filters: Row; records: Row[]; giftCardSales: Row[] }) => ({
+      filters: body.filters,
+      records: body.records.map(record => ({ ...pick(record, compactFinanceRecordFields), employee: record.employee,
+        serviceSnapshot: record.serviceSnapshot && pick(record.serviceSnapshot as Row, ["shortName"]) })),
+      giftCardSales: body.giftCardSales.map(sale => ({ ...pick(sale, compactFinanceGiftCardSaleFields), operator: sale.operator })),
+    });
+    type Body = Parameters<typeof reduce>[0];
+    const cases: (readonly [string, string])[] = [[`dateFrom=${day}&dateTo=${day}`, "staff"],
+      [`dateFrom=2026-12-01&dateTo=2026-12-31&membershipIds=${staffMember}`, "owner"], ["dateFrom=2020-01-01&dateTo=2020-01-01", "owner"]];
+    for (const paymentMethod of ["ALL", "CASH", "NON_CASH"]) for (const amountType of ["ALL", "SERVICE", "TIP"]) {
+      for (const highlightFilter of ["ALL", "ONLY_HIGHLIGHTED", "EXCLUDE_HIGHLIGHTED"]) {
+        cases.push([`dateFrom=${day}&dateTo=${day}&paymentMethod=${paymentMethod}&amountType=${amountType}&highlightFilter=${highlightFilter}`, "owner"]);
+      }
+    }
+    let compared = 0;
+    for (const [query, uid] of cases) {
+      const path = `details?${query}`;
+      const full = await request(path, uid), explicit = await request(`${path}&view=full`, uid), compact = await request(`${path}&view=compact`, uid);
+      expect([full.status, explicit.status, compact.status], path).toEqual([200, 200, 200]);
+      const fullBody = await full.text();
+      expect(await explicit.text(), path).toBe(fullBody);
+      const reduced = await compact.json<Body>();
+      expect(reduced, path).toEqual(reduce(JSON.parse(fullBody) as Body));
+      compared += reduced.records.length + reduced.giftCardSales.length;
+    }
+    expect(compared).toBeGreaterThan(40);
+    const sample = await (await request(`details?dateFrom=${day}&dateTo=${day}&view=compact`)).json<Body>();
+    expect(sample.records.map(record => Object.keys(record).sort())).toEqual(sample.records.map(() =>
+      [...compactFinanceRecordFields, "employee", "serviceSnapshot"].sort()));
+    expect(sample.records.map(record => record.serviceSnapshot)).toEqual([null, null, { shortName: "M" }]);
+    expect(sample.giftCardSales.map(sale => Object.keys(sale).sort())).toEqual([[...compactFinanceGiftCardSaleFields, "operator"].sort()]);
+    const invalid = await request(`details?dateFrom=${day}&view=everything`, "stranger");
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ code: "VALIDATION_FAILED", fieldErrors: { view: [expect.any(String)] } });
+  }, 60_000);
+
   it("reads analytics hours, revenue and the weekday comparison from one row per date", async () => {
     const deviceTime = { "X-Device-Time": now, "X-Device-Timezone": "America/New_York" };
     type Analytics = { hasData: boolean; hours: { hour: number; count: number }[];
@@ -425,10 +465,16 @@ describe("finance query routes on D1", () => {
       const details = await request(`details?dateFrom=${day}&dateTo=${day}`);
       expect(details.status).toBe(500);
       expect(await details.json()).toMatchObject({ code: "HTTP_500" });
+      // NAS serializes only the fields a view returns, and the compact view leaves this one out.
+      expect((await request(`details?dateFrom=${day}&dateTo=${day}&view=compact`)).status).toBe(200);
+      await db.prepare("UPDATE work_records SET customer_total_paid_cents = 9007199254740993 WHERE id = ?").bind(pendingId).run();
+      const compact = await request(`details?dateFrom=${day}&dateTo=${day}&view=compact`);
+      expect(compact.status).toBe(500);
+      expect(await compact.json()).toMatchObject({ code: "HTTP_500" });
       expect((await request(`export.csv?dateFrom=${day}&dateTo=${day}`)).status).toBe(200);
       expect((await request(`summary?dateFrom=${day}&dateTo=${day}`)).status).toBe(200);
     } finally {
-      await db.prepare("UPDATE work_records SET payment_difference_cents = NULL WHERE id = ?").bind(pendingId).run();
+      await db.prepare("UPDATE work_records SET payment_difference_cents = NULL, customer_total_paid_cents = NULL WHERE id = ?").bind(pendingId).run();
     }
   });
 
@@ -478,6 +524,7 @@ describe("finance query routes on D1", () => {
       await measure(`summary?dateFrom=2026-11-01&dateTo=2026-11-30&membershipIds=${largeOwner}`),
       await measure("details?dateFrom=2026-11-01&dateTo=2026-11-30"),
       await measure("export.csv?dateFrom=2026-11-01&dateTo=2026-11-30"),
+      await measure("details?dateFrom=2026-11-01&dateTo=2026-11-30&view=compact"),
     ];
     process.stderr.write(`finance query load: ${JSON.stringify(results)}\n`);
     for (const result of results) {
@@ -486,5 +533,9 @@ describe("finance query routes on D1", () => {
     }
     // Whole-history analytics reads one row per calendar date (759 here) plus the trend groups, not one per date and hour.
     expect(results[1]!.rows).toBeLessThan(900);
+    // The finance page's month of details: the bytes D1 encodes and the Worker decodes and sends set its CPU.
+    const bytes = (path: string) => results.find(result => result.path === path)!.bytes;
+    const details = "details?dateFrom=2026-11-01&dateTo=2026-11-30";
+    expect(bytes(`${details}&view=compact`)).toBeLessThan(bytes(details) / 2);
   }, 60_000);
 });

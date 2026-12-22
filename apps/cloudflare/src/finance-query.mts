@@ -1,4 +1,4 @@
-import { financeQuerySchema } from "../../../packages/contracts/src/finance.ts";
+import { financeDetailsViewSchema, financeQuerySchema } from "../../../packages/contracts/src/finance.ts";
 import { apiJsonResponse, apiResponse, validate, type ApiContext } from "./api-http.mts";
 import { financeAnalyticsResult } from "./finance-query-analytics.mts";
 import { assertFinancePermission, financeContext, financeReadScope } from "./finance-query-context.mts";
@@ -20,10 +20,21 @@ export async function financeSummary(context: ApiContext): Promise<Response> {
   return apiResponse(financeSummaryResponse(finance, results), 200);
 }
 
-/** GET /stores/:storeId/finance/details */
+/** `financeDetailsViewSchema`, with its valid values answered without running zod on the page's every request. */
+function detailsView(value: unknown) {
+  if (value === undefined) return "full";
+  if (value === "compact" || value === "full") return value;
+  return validate(financeDetailsViewSchema.safeParse({ view: value })).view;
+}
+
+/** GET /stores/:storeId/finance/details; `view=compact` keeps only the fields the details dialog shows. */
 export async function financeDetails(context: ApiContext): Promise<Response> {
-  const finance = await resolveFinance(context);
-  const results = await context.database.batch<Row>(financeDetailsStatements(context.database, finance));
+  // NAS validates the view right after the finance query, before any store or permission check.
+  const { scope, query: { query, view } } = await financeReadScope(context, input => ({
+    query: validate(financeQuerySchema.safeParse(input)), view: detailsView(input.view),
+  }));
+  const finance = financeContext(context, scope, query);
+  const results = await context.database.batch<Row>(financeDetailsStatements(context.database, finance, view));
   assertFinancePermission(results[0]);
   return apiJsonResponse(financeDetailsBody(finance, results), 200);
 }

@@ -364,6 +364,15 @@ describe("finance query routes on D1", () => {
     expect(summary.totals).toMatchObject({ recordCount: 3, itemCount: 4, incompleteRecordCount: 1, giftCardSaleCount: 1, cashServiceCents: 8000,
       giftCardSalesAmountCents: 5000, averageRevenueDayCount: 1 });
     expect(summary.days).toMatchObject([{ businessDate: day, recentClosedRevenue: { dayCount: 1 } }]);
+    expect(summary).not.toHaveProperty("personalIncome");
+
+    // The employee's own month leaves out the wage of the record that still awaits payment.
+    const month = await (await request(`summary?dateFrom=${day}&dateTo=${day}`, "staff")).json<{ totals: Row; personalIncome: Row }>();
+    expect(month.totals).toMatchObject({ employeeIncomeCents: 9500, incompleteRecordCount: 1 });
+    expect(month.personalIncome).toEqual({ largeFeeWageCents: 6000, tipCents: 500, handoffNetCents: 0, totalIncomeCents: 6500,
+      days: [{ businessDate: day, totalIncomeCents: 6500 }] });
+    const cash = await (await request(`summary?dateFrom=${day}&dateTo=${day}&paymentMethod=CASH`, "staff")).json();
+    expect(cash).not.toHaveProperty("personalIncome");
   });
 
   it("reads analytics hours, revenue and the weekday comparison from one row per date", async () => {
@@ -466,6 +475,7 @@ describe("finance query routes on D1", () => {
       await measure("analytics"),
       await measure("analytics?dateFrom=2026-10-01&dateTo=2026-11-30&highlightFilter=EXCLUDE_HIGHLIGHTED"),
       await measure("summary?dateFrom=2025-12-01&dateTo=2026-11-30"),
+      await measure(`summary?dateFrom=2026-11-01&dateTo=2026-11-30&membershipIds=${largeOwner}`),
       await measure("details?dateFrom=2026-11-01&dateTo=2026-11-30"),
       await measure("export.csv?dateFrom=2026-11-01&dateTo=2026-11-30"),
     ];

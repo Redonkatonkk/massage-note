@@ -64,11 +64,7 @@ export class FirebaseAdminService {
       });
       return { cookie, decodedToken, expiresInMs: SESSION_DURATION_MS };
     } catch (error) {
-      if (error instanceof ServiceUnavailableException) throw error;
-      throw new UnauthorizedException({
-        code: "INVALID_FIREBASE_TOKEN",
-        messageZh: "验证码登录已失效，请重新登录",
-      });
+      throw this.sessionFailure(error, "INVALID_FIREBASE_TOKEN", "验证码登录已失效，请重新登录");
     }
   }
 
@@ -125,15 +121,19 @@ export class FirebaseAdminService {
     try {
       return await getAuth(this.app()).verifySessionCookie(cookie, true);
     } catch (error) {
-      if (error instanceof ServiceUnavailableException) throw error;
-      if (!isFirebaseCredentialRejection(error)) {
-        throw new ServiceUnavailableException({ code: "AUTH_UNAVAILABLE", messageZh: "登录服务暂时不可用，请稍后重试" });
-      }
-      throw new UnauthorizedException({
-        code: "INVALID_SESSION",
-        messageZh: "登录已过期，请重新登录",
-      });
+      throw this.sessionFailure(error, "INVALID_SESSION", "登录已过期，请重新登录");
     }
+  }
+
+  /**
+   * 401 only when Firebase refused the credential itself. A client signs out on that answer, and the iOS App renews its
+   * session silently, so an outage must never look like one: it is a 503 and the session stays.
+   */
+  private sessionFailure(error: unknown, code: string, messageZh: string) {
+    if (error instanceof ServiceUnavailableException) return error;
+    return isFirebaseCredentialRejection(error)
+      ? new UnauthorizedException({ code, messageZh })
+      : new ServiceUnavailableException({ code: "AUTH_UNAVAILABLE", messageZh: "登录服务暂时不可用，请稍后重试" });
   }
 
   async revokeAllSessions(uid: string): Promise<void> {

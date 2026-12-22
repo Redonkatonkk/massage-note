@@ -1,0 +1,136 @@
+# XcodeGen spec. MassageNote.xcodeproj is generated from this file by scripts/generate.sh
+# and is not committed: change project settings here, never in Xcode.
+name: MassageNote
+options:
+  deploymentTarget:
+    iOS: "18.0"
+  developmentLanguage: zh-Hans
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+configs:
+  Debug: debug
+  Release: release
+configFiles:
+  Debug: Config/Debug.xcconfig
+  Release: Config/Release.xcconfig
+packages:
+  MassageNoteKit:
+    path: Packages/MassageNoteKit
+  # Linked only by SnapshotTests (same versions as Packages/MassageNoteKit/Package.swift).
+  SnapshotTesting:
+    url: https://github.com/pointfreeco/swift-snapshot-testing
+    from: 1.19.7
+  Dependencies:
+    url: https://github.com/pointfreeco/swift-dependencies
+    from: 1.17.2
+targets:
+  MassageNote:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+          - GoogleService-Info.plist.example
+    dependencies:
+      - package: MassageNoteKit
+        product: AppFeature
+    entitlements:
+      path: App/MassageNote.entitlements
+      properties:
+        aps-environment: development
+    settings:
+      base:
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "6.0"
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+  # Snapshot tests (tech spec 12.2; apps/ios/docs/MODULES.md, "Snapshot tests"). The package's SnapshotTests target
+  # compiles the same files, but a package test has no UIApplication, so system bars, sheets and Liquid Glass cannot
+  # render there; this bundle runs inside SnapshotHost, a blank app, instead. Run it with scripts/snapshots.sh.
+  SnapshotHost:
+    type: application
+    platform: iOS
+    sources:
+      - path: SnapshotHost
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        INFOPLIST_FILE: SnapshotHost/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        PRODUCT_BUNDLE_IDENTIFIER: com.waltonjin.massagenote.snapshothost
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "6.0"
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+  SnapshotTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Packages/MassageNoteKit/Tests/SnapshotTests
+        excludes:
+          - "**/__Snapshots__"
+    dependencies:
+      - target: SnapshotHost
+      - package: MassageNoteKit
+        products:
+          - AppFeature
+          - FeatureAuth
+          - FeatureStoreAccess
+          - FeatureBoard
+          - FeatureRecordEditor
+          - FeatureSales
+          - FeatureEarnings
+          - FeatureClosing
+          - FeatureInsights
+          - FeatureAssistant
+          - FeatureProfile
+          - MNCore
+          - MNModels
+          - MNStrings
+          - MNDesignSystem
+          - MNNetworking
+          - MNAPI
+          - MNRealtime
+          - MNSession
+          - MNSharedUI
+          - MNTestSupport
+      - package: SnapshotTesting
+      - package: Dependencies
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.waltonjin.massagenote.snapshottests
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "6.0"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+schemes:
+  MassageNote:
+    build:
+      targets:
+        MassageNote: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+    archive:
+      config: Release
+  SnapshotTests:
+    build:
+      targets:
+        SnapshotHost: all
+        SnapshotTests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - SnapshotTests

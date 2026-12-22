@@ -1,0 +1,20 @@
+{
+  "sourceLanguage" : "zh-Hans",
+  "strings" : {
+    "CFBundleDisplayName" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Massage Note" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "Massage Note" } }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Used for voice input. The recording is turned into text by OpenAI or MiniMax and is not saved by Massage Note." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用于语音输入。录音发给 OpenAI 或 MiniMax 转成文字，Massage Note 不会保存。" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

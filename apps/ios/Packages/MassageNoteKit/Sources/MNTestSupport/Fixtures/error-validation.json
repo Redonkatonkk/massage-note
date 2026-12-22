@@ -1,0 +1,13 @@
+{
+  "code": "VALIDATION_FAILED",
+  "messageZh": "请检查填写内容",
+  "requestId": "req-test-400",
+  "fieldErrors": {
+    "payment.cashServiceCents": [
+      "现金、刷卡和礼物卡大费至少填写一项；免费服务请明确填写 0"
+    ],
+    "details.endAt": [
+      "结束时间不能早于开始时间"
+    ]
+  }
+}

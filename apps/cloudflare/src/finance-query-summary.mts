@@ -12,6 +12,7 @@ import {
   financeRecordFilter, financeStatement, selectedAmountSql, type FinanceContext,
 } from "./finance-query-context.mts";
 import { compareText } from "../../../packages/domain/src/text-order.ts";
+import { isPersonalIncomeQuery, personalIncome } from "../../api/src/finance/personal-income.ts";
 
 type Row = Record<string, unknown>;
 
@@ -157,6 +158,26 @@ function directCashTipSql(range: string) {
 
 const none = "SELECT NULL AS none WHERE 0";
 
+/** One member's confirmed wages, tips and net handoff splits per business day; ?2 holds that one member. */
+const personalIncomeSql = (() => {
+  const confirmed = "w.store_id = ?1 AND w.business_date BETWEEN ?3 AND ?4 AND w.status = 'CONFIRMED' AND w.deleted_at IS NULL";
+  const member = "json_extract(?2, '$[0]')";
+  return `WITH parts AS (
+      SELECT w.business_date, w.total_large_fee_wage_cents AS wage,
+        COALESCE(w.cash_tip_cents, 0) + COALESCE(w.card_tip_cents, 0) + COALESCE(w.gift_card_tip_cents, 0) AS tip, 0 AS handoff
+      FROM work_records w WHERE ${confirmed} AND w.employee_membership_id = ${member}
+      UNION ALL
+      SELECT w.business_date, 0, 0, w.handoff_amount_cents
+      FROM work_records w WHERE ${confirmed} AND w.handoff_recipient_membership_id = ${member}
+      UNION ALL
+      -- The drawer pays some splits; those cost the member nothing.
+      SELECT w.business_date, 0, 0, -w.handoff_amount_cents
+      FROM work_records w WHERE ${confirmed} AND w.employee_membership_id = ${member} AND w.handoff_from_drawer = 0
+    )
+    SELECT business_date AS businessDate, ${centTotal("wage", "wage")}, ${centTotal("tip", "tip")}, ${centTotal("handoff", "handoff")}
+    FROM parts GROUP BY business_date`;
+})();
+
 export function financeSummaryStatements(database: D1Database, finance: FinanceContext, now: string) {
   const { query } = finance;
   const filter = financeRecordFilter(query);
@@ -218,6 +239,7 @@ export function financeSummaryStatements(database: D1Database, finance: FinanceC
       FROM daily_cash_settlements c WHERE c.store_id = ?1 AND c.membership_id IN (SELECT id FROM members)
         AND c.business_date BETWEEN ?3 AND ?4 AND c.status = 'SETTLED' AND c.deleted_at IS NULL`),
     statement(directCashTipSql("AND w.business_date BETWEEN ?3 AND ?4")),
+    isPersonalIncomeQuery(finance.members, query) ? statement(personalIncomeSql) : plain(none),
     // Balances are cumulative and ignore the date range.
     statement(`WITH ${financeMembersCte} SELECT m.id, m.display_name AS displayName, m.role,
         m.id IS (SELECT owner_membership_id FROM stores WHERE id = ?1) AS excludedOwner
@@ -288,7 +310,7 @@ function recentDailyRevenue(dates: readonly string[], closings: D1Result<Row>, r
 export function financeSummaryResponse(finance: FinanceContext, results: D1Result<Row>[]) {
   const { query } = finance;
   const [, membership, employeeRows, dayRows, extraRows, saleRows, closedRows, recentClosings, recentRecords, recentSales,
-    payrollRows, cashRows, directRows, ...balanceRows] = results as [D1Result<Row>, ...D1Result<Row>[]];
+    payrollRows, cashRows, directRows, personalRows, ...balanceRows] = results as [D1Result<Row>, ...D1Result<Row>[]];
   const membershipIds = financeMembershipIds(finance, membership);
   const total = emptyTotals();
   const employees = employeeRows!.results.map(row => {
@@ -369,5 +391,9 @@ export function financeSummaryResponse(finance: FinanceContext, results: D1Resul
         workers: [{ role: "OWNER", incomeCents: leaderIncome.get(entry.businessDate) ?? 0n }] }),
     })).sort((left, right) => compareText(right.businessDate, left.businessDate)),
     balances: memberBalances,
+    ...(isPersonalIncomeQuery(finance.members, query) && { personalIncome: personalIncome(personalRows!.results.map(row => ({
+      businessDate: row.businessDate as string, largeFeeWageCents: readCentTotal(row, "wage"), tipCents: readCentTotal(row, "tip"),
+      handoffNetCents: readCentTotal(row, "handoff"),
+    }))) }),
   };
 }

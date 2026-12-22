@@ -6,7 +6,8 @@ import { demoRequest } from "../../demo/client";
 import { apiRequest } from "../../lib/api";
 import { FinancePageClient } from "./finance-page-client";
 
-vi.mock("../../lib/api", () => ({
+vi.mock("../../lib/api", async original => ({
+  ...await original<typeof import("../../lib/api")>(),
   apiBase: "/api/v1", apiRequest: vi.fn(), ApiError: class extends Error {},
   errorMessage: (error: Error) => error.message,
 }));

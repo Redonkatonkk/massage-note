@@ -1,0 +1,26 @@
+{
+  "autoMatched": true,
+  "membership": {
+    "id": "7b000000-0000-4000-8000-000000000004",
+    "storeId": "7a000000-0000-4000-8000-000000000001",
+    "userId": "7c000000-0000-4000-8000-000000000004",
+    "role": "EMPLOYEE",
+    "displayName": "Grace Wu",
+    "isServiceProvider": true,
+    "employmentType": "PART_TIME",
+    "defaultCommissionBps": 6000,
+    "dailySettlementEnabled": false,
+    "closingDeliveryEnabled": true,
+    "closingDeliveryPhoneE164": "+12025550144",
+    "closingImageLocale": "zh_CN",
+    "status": "ACTIVE",
+    "version": 2,
+    "deletedAt": null,
+    "user": {
+      "id": "7c000000-0000-4000-8000-000000000004",
+      "firstName": "Grace",
+      "lastName": "Wu",
+      "phoneE164": "+12025550144"
+    }
+  }
+}

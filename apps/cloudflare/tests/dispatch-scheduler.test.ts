@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { getPlatformProxy, unstable_dev, type Unstable_DevWorker } from "wrangler";
-import { nextDispatchDate } from "../../api/src/common/dispatch-sms-time.ts";
+import { nextDispatchDate, upcomingDispatchDates } from "../../api/src/common/dispatch-sms-time.ts";
 import { hashDeliveryAgentToken } from "../../api/src/finance/delivery-agent-token.ts";
 import { firstToLastDispatchRule } from "../../../packages/contracts/src/store.ts";
-import { DispatchScheduler, dispatchJobsForWindow, type DispatchSchedule } from "../src/dispatch-scheduler.mts";
+import { DispatchScheduler, dispatchJobsForWindow, prepareUpcomingDispatch, type DispatchSchedule } from "../src/dispatch-scheduler.mts";
 import type { commitCommand } from "../src/command-transaction.ts";
 import { applyD1Migrations } from "./fixtures/d1-migrations.ts";
 
@@ -264,5 +264,107 @@ describe("dispatch jobs skipped while writes are fenced or the store is ineligib
     await scheduler().alarm();
     expect(await deliveries()).toHaveLength(1);
     expect([...jobs.values()]).toMatchObject([{ retryAt: null }]);
+  });
+});
+
+describe("upcoming dispatch days", () => {
+  let db: Database;
+  let dispose: (() => Promise<void>) | undefined;
+  const storeId = randomUUID(), ownerId = randomUUID(), todayBoard = randomUUID();
+  const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
+  const names = new Map([[a, "A"], [b, "B"], [c, "C"]]);
+  const dates = upcomingDispatchDates(now, "UTC");
+  const stored = new Map<string, unknown>();
+  const requests: string[] = [];
+  const storage = {
+    async list({ prefix }: { prefix: string }) { return new Map([...stored].filter(([key]) => key.startsWith(prefix))); },
+    async put(key: string, value: unknown) { stored.set(key, value); },
+  };
+  class FixedClock extends DispatchScheduler {
+    protected override now() { return now.getTime(); }
+  }
+  const namespace = { getByName: () => ({ fetch: (url: string, init: RequestInit) => {
+    requests.push(new URL(url).pathname);
+    return new FixedClock({ storage } as unknown as DurableObjectState, { DB: db as unknown as D1Database }).fetch(new Request(url, init));
+  } }) } as unknown as DurableObjectNamespace;
+  const prepare = async () => {
+    requests.length = 0;
+    await prepareUpcomingDispatch(namespace);
+    return requests.length;
+  };
+  const orders = async () => {
+    const { results } = await db.prepare(`SELECT b.business_date AS date, r.membership_id AS member FROM daily_boards b
+      JOIN daily_employee_rows r ON r.board_id = b.id WHERE b.store_id = ? AND b.business_date > ? ORDER BY b.business_date, r.position`)
+      .bind(storeId, today).all<{ date: string; member: string }>();
+    return dates.map(date => results.filter(row => row.date === date).map(row => names.get(row.member)).join(""));
+  };
+  const setToday = (order: string[]) => db.batch([
+    ...order.map((member, index) => db.prepare("UPDATE daily_employee_rows SET position = ? WHERE board_id = ? AND membership_id = ?")
+      .bind(`1000000000${index}0000000000`, todayBoard, member)),
+    db.prepare("UPDATE daily_boards SET version = version + 1 WHERE id = ?").bind(todayBoard),
+  ]);
+
+  beforeAll(async () => {
+    const platform = await getPlatformProxy<{ DB: Database }>({
+      configPath: fileURLToPath(new URL("../wrangler.jsonc", import.meta.url)), persist: false, envFiles: [], remoteBindings: false,
+    });
+    db = platform.env.DB;
+    dispose = platform.dispose;
+    await applyD1Migrations(db);
+    const weekly = Object.fromEntries(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].map(day => [day, [a, b, c]]));
+    await db.batch([
+      db.prepare("UPDATE application_write_control SET enabled = 1 WHERE id = 1"),
+      db.prepare("INSERT INTO users (id, firebase_uid, phone_e164, updated_at) VALUES (?, 'dispatch-upcoming', '+12025550178', ?)").bind(ownerId, dateOfSettlement),
+      db.prepare(`INSERT INTO stores (id, store_code, name, timezone, business_cutoff_local, global_commission_bps, status,
+        automatic_dispatch_enabled, dispatch_rule_id, weekly_dispatch_json, weekly_dispatch_effective_from, updated_at)
+        VALUES (?, '431201', 'Upcoming dispatch fixture', 'UTC', '22:00', 6000, 'ACTIVE', 1, ?, ?, ?, ?)`)
+        .bind(storeId, firstToLastDispatchRule, JSON.stringify(weekly), today, dateOfSettlement),
+      ...[a, b, c].map(id => db.prepare(`INSERT INTO store_memberships (id, store_id, user_id, role, display_name, display_name_normalized, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(id, storeId, id === a ? ownerId : null, id === a ? "OWNER" : "EMPLOYEE", names.get(id)!, names.get(id)!.toLowerCase(), dateOfSettlement)),
+      db.prepare("UPDATE stores SET owner_membership_id = ? WHERE id = ?").bind(a, storeId),
+      db.prepare("INSERT INTO daily_boards (id, store_id, business_date, weekly_dispatch_applied_at, updated_at) VALUES (?, ?, ?, ?, ?)")
+        .bind(todayBoard, storeId, today, dateOfSettlement, dateOfSettlement),
+      ...[a, b, c].map((id, index) => db.prepare(`INSERT INTO daily_employee_rows (id, board_id, store_id, membership_id, position, added_by, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(randomUUID(), todayBoard, storeId, id, `1000000000${index}0000000000`, ownerId, dateOfSettlement)),
+    ]);
+  });
+  afterAll(async () => { await dispose?.(); });
+
+  it("keeps three ranked days ahead without the SMS, follows today's changes and stops once nothing changed", async () => {
+    await prepare();
+    expect(await orders()).toEqual(["BCA", "CAB", "ABC"]);
+    // Our own writes moved the ranking revision: one confirming pass, then only the listing request.
+    expect(await prepare()).toBe(5);
+    expect(await prepare()).toBe(1);
+
+    await setToday([b, a, c]);
+    await prepare();
+    expect(await orders()).toEqual(["ACB", "CBA", "BAC"]);
+  });
+
+  it("keeps a manual future order and ranks the later day from it", async () => {
+    const board = await db.prepare("SELECT id, version FROM daily_boards WHERE store_id = ? AND business_date = ?").bind(storeId, dates[1]!)
+      .first<{ id: string; version: number }>();
+    await db.batch([
+      ...[b, c, a].map((member, index) => db.prepare("UPDATE daily_employee_rows SET position = ? WHERE board_id = ? AND membership_id = ?")
+        .bind(`1000000000${index}0000000000`, board!.id, member)),
+      db.prepare("UPDATE daily_boards SET version = version + 1 WHERE id = ?").bind(board!.id),
+      db.prepare(`INSERT INTO audit_logs (id, store_id, source, action, entity_type, entity_id, business_date, after_json, request_id)
+        VALUES (?, ?, 'api', 'board.rows_reordered', 'daily_board', ?, ?, ?, 'fixture')`)
+        .bind(randomUUID(), storeId, board!.id, dates[1]!, JSON.stringify({ version: board!.version + 1 })),
+    ]);
+    await prepare();
+    expect(await orders()).toEqual(["ACB", "BCA", "CAB"]);
+  });
+
+  it("retries after writes were fenced and skips a store that turned ranking off", async () => {
+    await db.prepare("UPDATE application_write_control SET enabled = 0 WHERE id = 1").run();
+    expect(await prepare()).toBe(1);
+    await db.prepare("UPDATE application_write_control SET enabled = 1 WHERE id = 1").run();
+    await setToday([c, a, b]);
+    await prepare();
+    expect((await orders())[0]).toBe("ABC");
+    await db.prepare("UPDATE stores SET automatic_dispatch_enabled = 0, version = version + 1 WHERE id = ?").bind(storeId).run();
+    expect(await prepare()).toBe(1);
   });
 });

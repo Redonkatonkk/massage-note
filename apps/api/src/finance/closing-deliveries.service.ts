@@ -142,7 +142,7 @@ export class ClosingDeliveriesService {
           }
           continue;
         }
-        const snapshot = await this.closings.buildDeliverySnapshot(actor, storeId, businessDate, item.member.id, transaction);
+        const snapshot = await this.closings.previewMember(actor, storeId, businessDate, item.member.id, transaction);
         const delivery = await transaction.employeeClosingDelivery.upsert({
           where: { storeId_closingId_membershipId_kind_requestKey: { storeId, closingId: closing.id, membershipId: item.member.id, kind: "INITIAL", requestKey: "initial" } },
           update: {},
@@ -193,7 +193,7 @@ export class ClosingDeliveriesService {
         }
         return existing;
       }
-      const snapshot = await this.closings.buildDeliverySnapshot(actor, storeId, businessDate, membershipId, transaction);
+      const snapshot = await this.closings.previewMember(actor, storeId, businessDate, membershipId, transaction);
       const delivery = await transaction.employeeClosingDelivery.create({
         data: {
           storeId, businessDate: dateAtUtc(businessDate), closingId: snapshot.activeClosing?.id ?? null, membershipId, kind: "RESEND",

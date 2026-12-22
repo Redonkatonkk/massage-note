@@ -1,0 +1,14 @@
+{
+  "code": "ACCOUNT_OWNS_STORE",
+  "messageZh": "你还是店主，请先转移店主或删除店铺",
+  "requestId": "req-test-owner",
+  "latestResource": {
+    "stores": [
+      {
+        "id": "7a000000-0000-4000-8000-000000000001",
+        "name": "Willow Massage",
+        "version": 4
+      }
+    ]
+  }
+}

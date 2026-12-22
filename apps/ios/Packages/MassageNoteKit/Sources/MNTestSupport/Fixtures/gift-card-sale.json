@@ -1,0 +1,30 @@
+{
+  "id": "79000000-0000-4000-8000-000000000001",
+  "storeId": "7a000000-0000-4000-8000-000000000001",
+  "businessDate": "2026-12-18T00:00:00.000Z",
+  "serialNumber": "1042",
+  "isOnline": false,
+  "serialNumberNormalized": "1042",
+  "faceValueCents": 10000,
+  "discountThresholdCents": 0,
+  "discountRateBps": 0,
+  "discountCents": 0,
+  "cashCents": 0,
+  "cardCents": 10000,
+  "amountCents": 10000,
+  "operatorMembershipId": "7b000000-0000-4000-8000-000000000001",
+  "version": 1,
+  "deletedAt": null,
+  "deletedBy": null,
+  "deleteReason": null,
+  "createdBy": "7c000000-0000-4000-8000-000000000001",
+  "updatedBy": "7c000000-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-18T19:40:00.000Z",
+  "updatedAt": "2026-12-18T19:40:00.000Z",
+  "operator": {
+    "id": "7b000000-0000-4000-8000-000000000001",
+    "displayName": "Helen",
+    "role": "OWNER",
+    "status": "ACTIVE"
+  }
+}

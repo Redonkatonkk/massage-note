@@ -31,6 +31,7 @@ export interface SubscribeOptions {
 }
 /** Reads start at most once per window per channel; the first change after a quiet window is read at once. */
 const coalescingWindowMs = 250;
+const maxReconnectDelayMs = 30_000;
 /** The longest the first connection waits for the opening subscriber's baseline. */
 export const baselineTimeoutMs = 10_000;
 
@@ -53,6 +54,8 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
   let lastMessage = 0;
   let lastPing = 0;
   let lastFallback = 0;
+  let reconnectAt = 0;
+  let reconnectDelay = 0;
   let healthy = false;
   let degraded = false;
   let generation = 0;
@@ -129,7 +132,7 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
   }
 
   function connect() {
-    if (source || baselineWait || !enabled()) return;
+    if (source || baselineWait || !enabled() || Date.now() < reconnectAt) return;
     lastMessage = Date.now();
     const target = new URL(url, window.location.href);
     if (revision !== undefined) target.searchParams.set("revision", String(revision));
@@ -149,6 +152,7 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       lastMessage = Date.now();
       healthy = true;
       degraded = false;
+      reconnectAt = reconnectDelay = 0;
       connected = true;
       return true;
     };
@@ -187,10 +191,10 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
       publish();
     };
     connection.onerror = () => {
-      if (source !== connection) return;
+      if (source !== connection || !sse) return;
       // EventSource would reconnect by itself with the URL's original revision and get a needless resync after the
-      // server's five-minute close; the next tick reconnects with the latest revision instead.
-      if (sse) close();
+      // server's five-minute close. WebSocket handles loss in its close event.
+      close();
       connectionLost();
     };
     if (ws) {
@@ -198,8 +202,7 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
         if (source !== ws) return;
         source = undefined;
         socket = undefined;
-        if (!connected) tryWebSocket = false;
-        connectionLost();
+        connectionLost(!connected);
       };
       ws.onmessage = event => {
         if (event.data === "pong") { heartbeat(); return; }
@@ -225,8 +228,13 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
     });
   }
 
-  function connectionLost() {
+  function connectionLost(failedUpgrade = false) {
     healthy = false;
+    if (failedUpgrade) tryWebSocket = false;
+    // Keep the first reconnect and the switch to SSE fast, including after the routine session check.
+    // Only a server frame resets the delay during an outage.
+    reconnectAt = failedUpgrade ? 0 : Date.now() + reconnectDelay;
+    reconnectDelay = Math.min(maxReconnectDelayMs, Math.max(1_000, reconnectDelay * 2));
     if (!degraded) {
       degraded = true;
       lastFallback = Date.now();
@@ -249,6 +257,7 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
     if (!source) {
       // A page that fell back to SSE after one failed WebSocket tries the socket again when it returns to the foreground.
       tryWebSocket = preferWebSocket;
+      reconnectAt = reconnectDelay = 0;
       connect();
       lastFallback = Date.now();
       if (revision !== undefined) kick();
@@ -276,12 +285,12 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
     if (event.persisted) { close(); resume(); }
   }
   function tick() {
-    if (!enabled()) return;
+    if (!enabled() || baselineWait) return;
     if (!source) connect();
     if (source && Date.now() - lastMessage >= 10_000) {
-      if (socket && !healthy) tryWebSocket = false;
+      const failedUpgrade = socket !== undefined && !healthy;
       close();
-      connectionLost();
+      connectionLost(failedUpgrade);
       connect();
     }
     if (socket && socket.readyState === WebSocket.OPEN && Date.now() - lastPing >= 4_000) {
@@ -307,6 +316,7 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
         window.addEventListener("online", resumeListener);
         window.addEventListener("offline", resumeListener);
         window.addEventListener("pageshow", pageShow);
+        window.addEventListener("focus", tick);
         document.addEventListener("visibilitychange", resumeListener);
         timer = setInterval(tick, 1_000);
         if (baseline && revision === undefined) waitForBaseline(baseline);
@@ -325,6 +335,7 @@ export function createStoreChannel(url: string, preferWebSocket = false) {
           window.removeEventListener("online", resumeListener);
           window.removeEventListener("offline", resumeListener);
           window.removeEventListener("pageshow", pageShow);
+          window.removeEventListener("focus", tick);
           document.removeEventListener("visibilitychange", resumeListener);
         }
       };

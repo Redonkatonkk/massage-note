@@ -5,7 +5,9 @@ import { getPlatformProxy } from "wrangler";
 import { apiErrorFromException } from "../../api/src/common/api-exception.filter.js";
 import { toJsonSafe } from "../../api/src/common/json-safe.interceptor.js";
 import { parseRequest } from "../../api/src/common/zod-request.js";
+import { IdempotencyService } from "../../api/src/common/idempotency.service.js";
 import { PrismaService } from "../../api/src/database/prisma.service.js";
+import { ClosingsService } from "../../api/src/finance/closings.service.js";
 import { FinanceAnalyticsService } from "../../api/src/finance/finance-analytics.service.js";
 import { FinanceQueriesService } from "../../api/src/finance/finance-queries.service.js";
 import { StoreAccessService } from "../../api/src/stores/store-access.service.js";
@@ -35,7 +37,7 @@ const notes = ["", "=SUM(A1)", " -5 cash", "@mention", "\ttabbed", "said \"hello
 type Plain = Record<string, unknown>;
 
 function workRecord(index: number, businessDate: string, employeeMembershipId: string, options: { status?: "CONFIRMED" | "PENDING_PAYMENT" | "PLACEHOLDER";
-  deleted?: boolean; timezone?: string; startAt?: string; handoff?: boolean } = {}) {
+  deleted?: boolean; timezone?: string; startAt?: string; handoff?: { to: string; cents: bigint; fromDrawer: boolean } | undefined } = {}) {
   const status = options.status ?? (index % 7 === 3 ? "PENDING_PAYMENT" : "CONFIRMED");
   const placeholder = status === "PLACEHOLDER";
   const hour = 14 + (index % 10), minute = (index * 7) % 60;
@@ -72,7 +74,8 @@ function workRecord(index: number, businessDate: string, employeeMembershipId: s
     employeeTotalIncomeCents: large + tips, cashAllocatedServiceWageCents: allocated, cashAcquiredServiceWageCents: allocated - shortfall,
     cashWageShortfallCents: shortfall, giftCardSerialNumber: gift ? (index % 10 === 4 ? `member${index}` : `G-${1000 + index}`) : null,
     giftCardIsOnline: gift > 0n && index % 10 === 4, tipSettledManualFlag: index % 11 === 0,
-    ...(options.handoff && { handoffRecipientMembershipId: members.owner, handoffAmountCents: 123n, handoffPaidBusinessDate: new Date(businessDate), handoffFromDrawer: true }),
+    ...(options.handoff && { handoffRecipientMembershipId: options.handoff.to, handoffAmountCents: options.handoff.cents,
+      handoffPaidBusinessDate: new Date(businessDate), handoffFromDrawer: options.handoff.fromDrawer }),
   };
 }
 
@@ -120,11 +123,16 @@ describe.skipIf(!enabled)("PostgreSQL and D1 finance query parity", () => {
     await prisma.store.update({ where: { id: storeId }, data: { ownerMembershipId: members.owner } });
     const employees = [members.owner, members.manager, members.first, members.second];
     const records: ReturnType<typeof workRecord>[] = [];
+    // Splits out of the drawer cost the payer nothing; the others move income between two employees.
+    const handoffs = new Map([
+      [9, { to: members.owner, cents: 123n, fromDrawer: true }], [18, { to: members.second, cents: 210n, fromDrawer: true }],
+      [22, { to: members.second, cents: 345n, fromDrawer: false }], [26, { to: members.first, cents: 77n, fromDrawer: false }],
+    ]);
     let index = 0;
     for (const date of [...history, ...recent]) {
       for (let slot = 0; slot < 4; slot++) {
         index++;
-        records.push(workRecord(index, date, employees[(index + Math.floor(index / 5)) % employees.length]!, { handoff: index === 9 }));
+        records.push(workRecord(index, date, employees[(index + Math.floor(index / 5)) % employees.length]!, { handoff: handoffs.get(index) }));
       }
     }
     records.push(workRecord(++index, history[4]!, members.first, { status: "PLACEHOLDER" }));
@@ -133,6 +141,8 @@ describe.skipIf(!enabled)("PostgreSQL and D1 finance query parity", () => {
     // Late-night service recorded on the previous business date.
     records.push(workRecord(++index, history[3]!, members.second, { startAt: `${history[4]}T02:30:00.000Z` }));
     records.push(workRecord(++index, history[4]!, members.manager, { startAt: `${history[4]}T05:45:00.000Z` }));
+    // The only record of its day: the recipient earns on a day without a record of their own.
+    records.push(workRecord(50, "2026-11-04", members.first, { handoff: { to: members.second, cents: 501n, fromDrawer: false } }));
     await prisma.workRecord.createMany({ data: records });
     const snapshots = { service: [] as Plain[], addon: [] as Plain[], discount: [] as Plain[], payment: [] as Plain[] };
     for (const [position, record] of records.entries()) {
@@ -250,7 +260,7 @@ describe.skipIf(!enabled)("PostgreSQL and D1 finance query parity", () => {
       const env = { DB: db, RATE_LIMIT: { getByName: () => ({ fetch: async () => new Response(null, { status: 204 }) }) },
         AUTH_PROCESSOR: { getByName: () => ({ fetch: async (_url: string, init: { body: string }) => Response.json({ uid: JSON.parse(init.body).value }) }) },
       } as unknown as Environment;
-      const get = (path: string, uid = uids.owner) => worker.fetch(new Request(`https://fixture.test/api/v1/stores/${storeId}/finance/${path}`,
+      const get = (path: string, uid = uids.owner, area = "finance") => worker.fetch(new Request(`https://fixture.test/api/v1/stores/${storeId}/${area}/${path}`,
         { headers: { Cookie: `massage_note_session=${uid}` } }), env);
       const access = new StoreAccessService(prisma);
       const finance = new FinanceQueriesService(prisma, access);
@@ -321,6 +331,34 @@ describe.skipIf(!enabled)("PostgreSQL and D1 finance query parity", () => {
       await compare("summary", { membershipIds: [members.first, randomUUID()] });
       await compare("summary", { membershipIds: "not-a-uuid" });
       await compare("summary", { paymentMethod: "BITCOIN" });
+
+      // A member's days, month to date and month are one income: confirmed records plus the net of handoff splits.
+      const closings = new ClosingsService(prisma, access, new IdempotencyService(prisma));
+      type Personal = { personalIncome?: { handoffNetCents: bigint; totalIncomeCents: bigint; days: { businessDate: string; totalIncomeCents: bigint }[] } };
+      const november = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05"];
+      const net = { owner: 0n, manager: 0n, first: -345n + 77n - 501n, second: 210n + 345n - 77n + 501n };
+      for (const key of ["owner", "manager", "first", "second"] as const) {
+        let earned = 0;
+        const days: { businessDate: string; totalIncomeCents: number }[] = [];
+        for (const date of november) {
+          const expected = toJsonSafe(await closings.previewMember(actors.owner, storeId, date, members[key])) as {
+            records: unknown[]; handoffEarnings?: unknown[]; employee: { confirmedIncomeCents: number }; monthToDate: { totalIncomeCents: number } };
+          const response = await get(`${date}/members/${members[key]}/preview`, uids.owner, "closings");
+          expect(await response.json(), `${key} ${date}`).toEqual(expected);
+          earned += expected.employee.confirmedIncomeCents;
+          expect(expected.monthToDate, `${key} ${date}`).toMatchObject({ dateFrom: "2026-11-01", dateTo: date, totalIncomeCents: earned });
+          if (expected.employee.confirmedIncomeCents) days.unshift({ businessDate: date, totalIncomeCents: expected.employee.confirmedIncomeCents });
+        }
+        const month = await compare("summary", { dateFrom: november[0]!, dateTo: november[4]!, membershipIds: members[key] }) as Personal;
+        expect(month.personalIncome, key).toMatchObject({ handoffNetCents: net[key], totalIncomeCents: BigInt(earned) });
+        expect(toJsonSafe(month.personalIncome!.days), key).toEqual(days);
+      }
+      const own = await compare("summary", { dateFrom: november[0]!, dateTo: november[4]! }, "second") as Personal;
+      expect(own.personalIncome?.days.map(day => day.businessDate)).toContain("2026-11-04");
+      for (const query of [{}, { membershipIds: [members.first, members.second] }, { membershipIds: members.first, paymentMethod: "CASH" },
+        { membershipIds: members.first, amountType: "TIP" }, { membershipIds: members.first, highlightFilter: "ONLY_HIGHLIGHTED" }]) {
+        expect((await compare("summary", { ...range, ...query }) as Personal).personalIncome).toBeUndefined();
+      }
 
       for (const highlightFilter of [undefined, "ALL", "ONLY_HIGHLIGHTED", "EXCLUDE_HIGHLIGHTED"]) {
         const filter = highlightFilter ? { highlightFilter } : {};

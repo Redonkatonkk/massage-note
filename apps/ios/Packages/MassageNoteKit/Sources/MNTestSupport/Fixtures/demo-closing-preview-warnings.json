@@ -1,0 +1,143 @@
+{
+  "storeId": "10000000-0000-4000-8000-000000000001",
+  "businessDate": "2026-10-22",
+  "isClosed": false,
+  "activeClosing": null,
+  "hasWarnings": true,
+  "warningCount": 2,
+  "warnings": [
+    {
+      "code": "PENDING_PAYMENT",
+      "labelZh": "待结账记录",
+      "blocking": true,
+      "count": 1,
+      "recordIds": [
+        "b9951931-8304-4549-a97b-3a173a44e397"
+      ]
+    },
+    {
+      "code": "TIP_MISSING",
+      "labelZh": "小费尚未确认",
+      "blocking": true,
+      "count": 1,
+      "recordIds": [
+        "b9951931-8304-4549-a97b-3a173a44e397"
+      ]
+    }
+  ],
+  "employees": [
+    {
+      "membershipId": "20000000-0000-4000-8000-000000000003",
+      "displayName": "Anna",
+      "role": "EMPLOYEE",
+      "recordCount": 6,
+      "grossFeeBaseCents": 55000,
+      "discountTotalCents": 0,
+      "discountedFeePerformanceCents": 55000,
+      "totalTipCents": 9000,
+      "customerTotalPaidCents": 54000,
+      "totalLargeFeeWageCents": 30250,
+      "employeeIncomeCents": 39250,
+      "incompleteRecordCount": 1,
+      "cashToSubmitToStoreCents": 11200,
+      "cashLargeFeeDividendCents": 12375,
+      "cashTipDividendCents": 3000,
+      "cardLargeFeeDividendCents": 12375,
+      "cardTipDividendCents": 6000
+    },
+    {
+      "membershipId": "20000000-0000-4000-8000-000000000001",
+      "displayName": "Alex",
+      "role": "OWNER",
+      "recordCount": 3,
+      "grossFeeBaseCents": 25000,
+      "discountTotalCents": 0,
+      "discountedFeePerformanceCents": 25000,
+      "totalTipCents": 5500,
+      "customerTotalPaidCents": 30500,
+      "totalLargeFeeWageCents": 15000,
+      "employeeIncomeCents": 20500,
+      "incompleteRecordCount": 0,
+      "cashToSubmitToStoreCents": 6800,
+      "cashLargeFeeDividendCents": 8100,
+      "cashTipDividendCents": 1500,
+      "cardLargeFeeDividendCents": 6900,
+      "cardTipDividendCents": 4000
+    },
+    {
+      "membershipId": "20000000-0000-4000-8000-000000000002",
+      "displayName": "Mia",
+      "role": "EMPLOYEE",
+      "recordCount": 4,
+      "grossFeeBaseCents": 35000,
+      "discountTotalCents": 0,
+      "discountedFeePerformanceCents": 35000,
+      "totalTipCents": 7000,
+      "customerTotalPaidCents": 42000,
+      "totalLargeFeeWageCents": 21000,
+      "employeeIncomeCents": 28000,
+      "incompleteRecordCount": 0,
+      "cashToSubmitToStoreCents": 11200,
+      "cashLargeFeeDividendCents": 14100,
+      "cashTipDividendCents": 3000,
+      "cardLargeFeeDividendCents": 6900,
+      "cardTipDividendCents": 4000
+    },
+    {
+      "membershipId": "20000000-0000-4000-8000-000000000005",
+      "displayName": "David",
+      "role": "EMPLOYEE",
+      "recordCount": 4,
+      "grossFeeBaseCents": 36000,
+      "discountTotalCents": 0,
+      "discountedFeePerformanceCents": 36000,
+      "totalTipCents": 7000,
+      "customerTotalPaidCents": 43000,
+      "totalLargeFeeWageCents": 21600,
+      "employeeIncomeCents": 28600,
+      "incompleteRecordCount": 0,
+      "cashToSubmitToStoreCents": 10400,
+      "cashLargeFeeDividendCents": 13200,
+      "cashTipDividendCents": 3000,
+      "cardLargeFeeDividendCents": 8400,
+      "cardTipDividendCents": 4000
+    },
+    {
+      "membershipId": "20000000-0000-4000-8000-000000000004",
+      "displayName": "Lily",
+      "role": "EMPLOYEE",
+      "recordCount": 6,
+      "grossFeeBaseCents": 54000,
+      "discountTotalCents": 0,
+      "discountedFeePerformanceCents": 54000,
+      "totalTipCents": 11000,
+      "customerTotalPaidCents": 65000,
+      "totalLargeFeeWageCents": 32400,
+      "employeeIncomeCents": 43400,
+      "incompleteRecordCount": 0,
+      "cashToSubmitToStoreCents": 14400,
+      "cashLargeFeeDividendCents": 15900,
+      "cashTipDividendCents": 3000,
+      "cardLargeFeeDividendCents": 16500,
+      "cardTipDividendCents": 8000
+    }
+  ],
+  "storeTotals": {
+    "recordCount": 23,
+    "grossFeeBaseCents": 205000,
+    "discountTotalCents": 0,
+    "discountedFeePerformanceCents": 205000,
+    "totalTipCents": 39500,
+    "customerTotalPaidCents": 234500,
+    "totalLargeFeeWageCents": 120250,
+    "employeeIncomeCents": 159750,
+    "incompleteRecordCount": 1,
+    "giftCardSaleCount": 0,
+    "giftCardSaleCashCents": 0,
+    "giftCardSaleCardCents": 0,
+    "giftCardSalesAmountCents": 0,
+    "itemCount": 23,
+    "giftCardRedemptionCents": 0,
+    "storeIncomeCents": 84750
+  }
+}

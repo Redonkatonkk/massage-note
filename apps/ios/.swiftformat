@@ -1,0 +1,15 @@
+# SwiftFormat rules for apps/ios (scripts/format.sh rewrites, scripts/lint.sh checks).
+--swiftversion 6.2
+--exclude Packages/MassageNoteKit/.build,build,BuildTools
+--indent 4
+--maxwidth 140
+--wraparguments before-first
+--wrapparameters before-first
+--wrapcollections before-first
+--closingparen balanced
+--commas always
+--self remove
+--importgrouping alpha
+--stripunusedargs closure-only
+--header ignore
+--disable wrapMultilineStatementBraces,redundantSendable,preferForLoop,blankLinesAtStartOfScope,blankLinesAtEndOfScope

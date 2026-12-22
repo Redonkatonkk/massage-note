@@ -134,7 +134,11 @@ console.log(`Generated configuration: ${configPath}`);
 if (flag("--build")) {
   const webEnvFile = option("--web-env");
   const webEnv = webEnvFile ? Object.fromEntries(Object.entries(parseDotenv(readFileSync(webEnvFile, "utf8")))
-    .filter(([name]) => name.startsWith("NEXT_PUBLIC_FIREBASE_"))) : {};
+    .filter(([name, value]) => name.startsWith("NEXT_PUBLIC_FIREBASE_") && value.trim() !== "")) : {};
+  // An empty value builds a login page that cannot reach Firebase (2.0.18 shipped one from the local .env).
+  if (webEnvFile && Object.keys(webEnv).length !== 4) {
+    throw new Error(`${webEnvFile} must set all four NEXT_PUBLIC_FIREBASE_* values; empty ones break sign-in`);
+  }
   if (Object.keys(webEnv).length !== 4 && !process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID) {
     throw new Error("--build needs the four NEXT_PUBLIC_FIREBASE_* values (use --web-env FILE)");
   }

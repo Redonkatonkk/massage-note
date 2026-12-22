@@ -1,6 +1,7 @@
 import type { StoreRole } from "./stores.js";
 import type { EmployeeSettlementAmountType, EmployeeSettlementPaymentScope } from "../employee-settlement.js";
 import type { HandoffEarning } from "../work-record.js";
+import type { DailySnapshotMonthToDate } from "../daily-snapshot.js";
 
 export type ClosingDeliveryStatus = "QUEUED" | "CLAIMED" | "SENT" | "FAILED" | "CANCELLED";
 
@@ -210,6 +211,8 @@ export interface ClosingPreview {
 }
 
 export interface EmployeeClosingPreview {
+  /** Confirmed income from the first of the month through `businessDate`, counted like `employee.confirmedIncomeCents`. */
+  monthToDate?: DailySnapshotMonthToDate;
   handoffEarnings?: HandoffEarning[];
   payout?: DailyPayrollPayout & { legacyDailyCashCents: number; cashHandoffCents: number };
   dailySettlementEnabled?: boolean;

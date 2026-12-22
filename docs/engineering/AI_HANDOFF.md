@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](AI_HANDOFF.zh-CN.md)**
 
-> Last verified: 2026-12-18 (America/New_York) · Current version: `2.0.18`
+> Last verified: 2026-12-21 (America/New_York) · Current version: `2.0.32`
 
 <a id="接手"></a>
 
@@ -24,6 +24,7 @@
 | Production Worker, D1 and migrations | [Cloudflare production](../operations/CLOUDFLARE.md), [release checklist](../operations/RELEASE_CHECKLIST.md) | Local source and development servers do not prove a deployment; D1 migrations are forward-only and must fit the free daily write quota. Every route has a NestJS reference and a Worker implementation, and both must change together. |
 | NAS fallback | [NAS deployment](../operations/NAS_DEPLOYMENT.md) | The NAS keeps the previous production system for rollback; returning to it requires the D1 data transfer described in the Cloudflare manual. |
 | LangBot plugin | [Plugin development](../../integrations/langbot-plugin/DEVELOPMENT.md), [bot manual](../operations/LANGBOT_WORK_BOT.md) | Manifest/YAML dynamically register entry points; plugin versions are independent of the app, and installed copies are not source. |
+| iOS app | [iOS README](../../apps/ios/README.md), then the [module guide](../../apps/ios/docs/MODULES.md), then the [tech spec](IOS_APP_TECH_SPEC.md) section for the task; [design](IOS_APP_DESIGN.md) for scope | The first release of the native SwiftUI client in `apps/ios` is integrated and awaiting manual and release checks. Each change updates the module guide and the module's page in `apps/ios/docs/modules/`, and a deliberate departure from the spec adds a row to the guide's deviations table. The app has its own version (`MARKETING_VERSION`); device builds and uploads need the owner's App Store Connect key and approval, and a repository release does not update installed apps. |
 | Mac Messages agent | [Agent manual](../operations/MESSAGES_AGENT.md) | The installed agent and permission-bearing app run independently; NAS releases do not update attachment templates. |
 | Security, backup, and recovery | [Security](../operations/SECURITY.md), [operations](../operations/OPERATIONS.md), [D1 backups](../operations/CLOUDFLARE.md#backups) | Credentials, databases, and sending state require separate verification and recovery boundaries. |
 | Oracle free-instance monitor | [NAS monitor manual](../operations/ORACLE_MONITOR.md) | Only 2 OCPU / 12GB is authorized, without downsizing. Check the independent runner, OCI signing identity, persistent retry tokens, and notifications separately; an app release does not enable monitoring. |

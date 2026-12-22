@@ -13,7 +13,7 @@
 | `AuthProcessor` | 与 NAS 兼容的 scrypt 密码摘要、Firebase ID 令牌校验、会话 Cookie 和吊销。同一会话 Cookie 总是落到八个实例中的同一个，校验结果最多复用 60 秒，退出登录时清除。Firebase 相关操作在 [`firebase-auth.mts`](../../apps/cloudflare/src/firebase-auth.mts) 中用 WebCrypto 完成，检查项和输出与 firebase-admin 13.10 相同（带吊销检查的 `verifySessionCookie`/`verifyIdToken`、`createSessionCookie`、`createCustomToken`、`revokeRefreshTokens`）；Worker 不再打包 Firebase Admin SDK。 |
 | `ApiRateLimit` | 与 NAS 共用 `packages/contracts` 中规则的固定窗口限流。`mutation` 和 `events` 规则在内存中计数（每个请求不再写存储，仅 Mac 代理每天就少约 24,000 次 Durable Object 写入）；其他规则仍存于持久存储。 |
 | `StoreRealtime` | `/api/v1/stores/:storeId/events` 上的休眠 WebSocket，并桥接 SSE。每帧都带店铺在 D1 中的修订号；重连时带上 `?revision=` 且店铺没有变化，会收到 `store.synced` 而不是 resync；30 秒看门狗读取修订号，发现漏掉的唤醒。 |
-| `ClosingScheduler`、`DispatchScheduler` | 每五分钟的 Cron Trigger 把每家店 23:30 的日结和派单短信计划持久化为 alarm。 |
+| `ClosingScheduler`、`DispatchScheduler` | 每五分钟的 Cron Trigger 把每家店 23:30 的日结和派单短信计划持久化为 alarm。同时让 `DispatchScheduler` 准备未来三天的开门顺序，每个请求只处理一天。 |
 
 AI 店铺操作和微信记工机器人通过 [`invokeApiRoute`](../../apps/cloudflare/src/internal-invoke.mts) 调用其他路由，与该路由共用校验、权限、幂等和事务，不直接写 D1。机器人以服务器已认证的绑定成员 Firebase UID 身份执行。
 
@@ -135,7 +135,7 @@ node scripts/deploy-cloudflare.mjs --build --web-env WEB.env --secrets WORKER.en
 2. 提交并推送 `main`，等待该完整 SHA 的 CI。`verify-cloudflare` 负责 Worker 类型检查、路由一致性、Worker 测试和打包预演；`verify` 负责共享测试。不要在本地重复。
 3. 用 [`cloudflare_backup.py`](../../scripts/cloudflare_backup.py) 做一份最新的 D1 备份（每晚的定时任务运行同一条命令）。
 4. 有新的 D1 迁移时，按“行数 × 索引数”估算写入行数，与每天 100,000 行的额度及当天正常写入一起核算，并在最新备份的本地导入副本上演练。
-5. `node scripts/deploy-cloudflare.mjs --build --web-env WEB.env` 会应用待执行的 D1 迁移，并部署 Worker 和静态资源。生产路由在多次部署之间保持不变。只有密钥变化时才加 `--secrets`。
+5. `node scripts/deploy-cloudflare.mjs --build --web-env .local-ai/cloudflare/WEB.env`（Git 忽略的生产 Firebase Web 配置文件；不要用本地 `.env`，它的 Firebase 配置为空，脚本会拒绝空值） 会应用待执行的 D1 迁移，并部署 Worker 和静态资源。生产路由在多次部署之间保持不变。只有密钥变化时才加 `--secrets`。
 6. 验收：`/api/v1/health/ready` 返回 200，`/login` 中英文都能显示，打开页面时 `wrangler tail massage-note --config apps/cloudflare/wrangler.production.jsonc` 没有异常。报告完整 SHA、版本、Worker 版本 ID、CI 结果、迁移情况和实际耗时。
 
 CI 仍会为回退环境构建 NAS 镜像。只有用户要求时才按 [NAS 部署指南](NAS_DEPLOYMENT.zh-CN.md) 更新 NAS。

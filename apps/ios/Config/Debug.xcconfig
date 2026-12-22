@@ -1,0 +1,4 @@
+#include "Shared.xcconfig"
+// `//` starts a comment in xcconfig files, hence `$()` inside the URL.
+MN_API_BASE_URL = http:/$()/localhost:4000/api/v1
+MN_DEV_AUTH_ENABLED = YES

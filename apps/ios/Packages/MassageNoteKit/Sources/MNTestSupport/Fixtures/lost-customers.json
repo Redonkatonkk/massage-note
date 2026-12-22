@@ -1,0 +1,22 @@
+[
+  {
+    "id": "78000000-0000-4000-8000-000000000001",
+    "storeId": "7a000000-0000-4000-8000-000000000001",
+    "businessDate": "2026-12-18",
+    "occurredTime": "15:15",
+    "note": "",
+    "customerCount": 2,
+    "isWalkIn": true,
+    "version": 1
+  },
+  {
+    "id": "78000000-0000-4000-8000-000000000002",
+    "storeId": "7a000000-0000-4000-8000-000000000001",
+    "businessDate": "2026-12-18",
+    "occurredTime": "18:40",
+    "note": "等不及",
+    "customerCount": 1,
+    "isWalkIn": false,
+    "version": 3
+  }
+]

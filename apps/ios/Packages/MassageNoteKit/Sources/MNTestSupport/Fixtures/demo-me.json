@@ -1,0 +1,25 @@
+{
+  "id": "01000000-0000-4000-8000-000000000001",
+  "phoneE164": "+12025550100",
+  "firstName": "Alex",
+  "lastName": "Morgan",
+  "status": "ACTIVE",
+  "memberships": [
+    {
+      "id": "20000000-0000-4000-8000-000000000001",
+      "role": "OWNER",
+      "displayName": "Alex",
+      "isServiceProvider": true,
+      "store": {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "storeCode": "575045",
+        "name": "Willow Wellness · Demo",
+        "timezone": "America/New_York",
+        "businessCutoffLocal": "22:00",
+        "status": "ACTIVE"
+      }
+    }
+  ],
+  "hasPassword": false,
+  "needsProfile": false
+}

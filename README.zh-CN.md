@@ -6,7 +6,7 @@
 
 **[最新正式版](https://github.com/Redonkatonkk/massage-note/releases/latest)** · **[更新记录](CHANGELOG.zh-CN.md)**
 
-当前版本：`2.0.18`
+当前版本：`2.0.32`
 
 面向美国按摩店的全栈 TypeScript 管理应用，提供适配手机、平板和电脑的中英文界面，把记工、混合付款、员工提成、日结、工资支付登记和经营分析串成可追溯的业务流程。
 
@@ -79,6 +79,7 @@ apps/
   api/              认证、授权、REST、SSE 与事务编排
   cloudflare/       生产 Worker：同一套 API 运行在 D1 和 Durable Objects 上
   messages-agent/   员工资料渲染与 macOS“信息”发送
+  ios/              原生 iPhone App（SwiftUI），施工中
 packages/
   domain/           金额、提成、日期与权限纯函数
   contracts/        共享 Zod 契约和 TypeScript 类型
@@ -169,6 +170,7 @@ pnpm build
 - [产品规则](docs/product/PRODUCT.zh-CN.md) — 角色、业务流程和金额定义。
 - [架构](docs/engineering/ARCHITECTURE.zh-CN.md) · [API](docs/engineering/API.zh-CN.md) · [开发指南](docs/engineering/DEVELOPMENT.zh-CN.md)。
 - [UI 设计与审美准则](docs/engineering/UI_DESIGN.zh-CN.md) — 视觉约定与手机阅读顺序。
+- [iOS App](apps/ios/README.zh-CN.md) — 原生 iPhone 客户端，施工中：[设计文档](docs/engineering/IOS_APP_DESIGN.zh-CN.md) · [技术文档](docs/engineering/IOS_APP_TECH_SPEC.zh-CN.md) · [模块指南](apps/ios/docs/MODULES.zh-CN.md)。
 - [Cloudflare 生产环境](docs/operations/CLOUDFLARE.zh-CN.md) · [Docker 部署](docs/operations/DEPLOYMENT.zh-CN.md) · [NAS 部署](docs/operations/NAS_DEPLOYMENT.zh-CN.md)。
 - [运维](docs/operations/OPERATIONS.zh-CN.md) · [安全](docs/operations/SECURITY.zh-CN.md) · [发布检查](docs/operations/RELEASE_CHECKLIST.zh-CN.md)。
 - [Mac“信息”代理](docs/operations/MESSAGES_AGENT.zh-CN.md) · [LangBot 集成](docs/operations/LANGBOT_WORK_BOT.zh-CN.md)。

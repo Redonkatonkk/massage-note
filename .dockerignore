@@ -21,3 +21,4 @@ artifacts
 **/*.py[cod]
 **/.pytest_cache
 **/*.lbpkg
+apps/ios

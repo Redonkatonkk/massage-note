@@ -36,6 +36,16 @@ interface VerifiedSession {
   until: number;
 }
 
+/**
+ * 401 only when Firebase refused the credential itself. A client signs out on that answer, and the iOS App renews its
+ * session silently, so an outage must never look like one: it is a 503 and the session stays.
+ */
+function firebaseFailure(error: unknown, code: string, messageZh: string) {
+  return isFirebaseCredentialRejection(error)
+    ? new ApiHttpError(401, code, messageZh)
+    : new ApiHttpError(503, "AUTH_UNAVAILABLE", "登录服务暂时不可用，请稍后重试");
+}
+
 export class AuthProcessor {
   private readonly env: AuthProcessorEnv;
   private readonly sessions = new Map<string, VerifiedSession>();
@@ -91,8 +101,8 @@ export class AuthProcessor {
           const claims = await verifyIdToken(value, account);
           const cookie = await createSessionCookie(value, SESSION_AGE_SECONDS * 1000, account);
           return apiResponse({ cookie, identity: { uid: claims.uid, phone: claims.phone_number } }, 200);
-        } catch {
-          throw new ApiHttpError(401, "INVALID_FIREBASE_TOKEN", "验证码登录已失效，请重新登录");
+        } catch (error) {
+          throw firebaseFailure(error, "INVALID_FIREBASE_TOKEN", "验证码登录已失效，请重新登录");
         }
       }
       if (pathname === "/custom-token") {
@@ -109,8 +119,7 @@ export class AuthProcessor {
       }
       const verify = async (): Promise<FirebaseIdentity> => {
         const claims = await verifySessionCookie(value, account).catch((error: unknown) => {
-          if (isFirebaseCredentialRejection(error)) throw new ApiHttpError(401, "INVALID_SESSION", "登录已过期，请重新登录");
-          throw new ApiHttpError(503, "AUTH_UNAVAILABLE", "登录服务暂时不可用，请稍后重试");
+          throw firebaseFailure(error, "INVALID_SESSION", "登录已过期，请重新登录");
         });
         return { uid: claims.uid, phone: claims.phone_number, authTime: claims.auth_time, expiresAt: claims.exp };
       };

@@ -46,7 +46,7 @@ describe("顶栏语言切换", () => {
     document.documentElement.removeAttribute("lang");
   });
 
-  it.each(["/login", "/login/"])("%s 在工具栏直接切换并保存语言", async pathname => {
+  it.each(["/login", "/login/", "/privacy", "/privacy/"])("%s 在工具栏直接切换并保存语言", async pathname => {
     vi.mocked(usePathname).mockReturnValue(pathname);
     await mount(<LanguageProvider initialLocale="zh-CN"><StandaloneToolbar /></LanguageProvider>);
 

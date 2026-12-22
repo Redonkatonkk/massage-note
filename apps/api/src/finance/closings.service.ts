@@ -67,7 +67,11 @@ export class ClosingsService {
         messageZh: "员工只能查看自己的日结信息",
       });
     }
-    return this.buildMemberPreview(storeId, businessDate, targetMembershipId, client);
+    const preview = await this.buildMemberPreview(storeId, businessDate, targetMembershipId, client);
+    return {
+      ...preview,
+      monthToDate: await readSnapshotMonthToDate(client, storeId, targetMembershipId, businessDate, preview.employee),
+    };
   }
 
   /** Internal projection for callers that have already verified the employee's read scope. */
@@ -117,12 +121,6 @@ export class ClosingsService {
       handoffPayrollCents = payments._sum.totalPaidCents ?? 0n;
     }
     return memberClosingValues(preview, target, cashSettlement, handoffPayrollCents, this.safeNumber);
-  }
-
-  async buildDeliverySnapshot(actor: User, storeId: string, businessDate: string, membershipId: string, client: Prisma.TransactionClient) {
-    const snapshot = await this.previewMember(actor, storeId, businessDate, membershipId, client);
-    const monthToDate = await readSnapshotMonthToDate(client, storeId, membershipId, businessDate, snapshot.employee);
-    return { ...snapshot, monthToDate };
   }
 
   async close(
@@ -238,7 +236,7 @@ export class ClosingsService {
                 status: { in: ["SENT", "QUEUED", "CLAIMED"] } },
             });
             if (existing) continue;
-            const snapshot = await this.buildDeliverySnapshot(actor, storeId, businessDate, member.id, transaction);
+            const snapshot = await this.previewMember(actor, storeId, businessDate, member.id, transaction);
             const delivery = await transaction.employeeClosingDelivery.create({
               data: { storeId, businessDate: closing.businessDate, closingId: closing.id,
                 membershipId: member.id, kind: "INITIAL", requestKey: "initial",

@@ -1,0 +1,197 @@
+{
+  "serviceItems": [
+    {
+      "id": "30000000-0000-4000-8000-000000000001",
+      "storeId": "10000000-0000-4000-8000-000000000001",
+      "fullName": "Deep tissue massage",
+      "shortName": "Deep tissue",
+      "durationMinutes": 60,
+      "priceCents": 10000,
+      "defaultCommissionBps": 6000,
+      "position": 1,
+      "isEnabled": true,
+      "version": 1,
+      "deletedAt": null,
+      "deletedBy": null,
+      "deleteReason": null,
+      "createdAt": "2026-10-22T20:39:43.661Z",
+      "updatedAt": "2026-10-22T20:39:43.661Z",
+      "priceOptions": [
+        {
+          "id": "31000000-0000-4000-8000-000000000001",
+          "serviceItemId": "30000000-0000-4000-8000-000000000001",
+          "durationMinutes": 60,
+          "priceCents": 10000,
+          "position": 0,
+          "createdAt": "2026-10-22T20:39:43.661Z",
+          "updatedAt": "2026-10-22T20:39:43.661Z"
+        }
+      ]
+    },
+    {
+      "id": "30000000-0000-4000-8000-000000000002",
+      "storeId": "10000000-0000-4000-8000-000000000001",
+      "fullName": "60 分钟瑞典按摩",
+      "shortName": "瑞典",
+      "durationMinutes": 60,
+      "priceCents": 8000,
+      "defaultCommissionBps": 6000,
+      "position": 2,
+      "isEnabled": true,
+      "version": 1,
+      "deletedAt": null,
+      "deletedBy": null,
+      "deleteReason": null,
+      "createdAt": "2026-10-22T20:39:43.661Z",
+      "updatedAt": "2026-10-22T20:39:43.661Z",
+      "priceOptions": [
+        {
+          "id": "31000000-0000-4000-8000-000000000002",
+          "serviceItemId": "30000000-0000-4000-8000-000000000002",
+          "durationMinutes": 60,
+          "priceCents": 8000,
+          "position": 0,
+          "createdAt": "2026-10-22T20:39:43.661Z",
+          "updatedAt": "2026-10-22T20:39:43.661Z"
+        }
+      ]
+    },
+    {
+      "id": "30000000-0000-4000-8000-000000000003",
+      "storeId": "10000000-0000-4000-8000-000000000001",
+      "fullName": "Foot massage",
+      "shortName": "足疗",
+      "durationMinutes": 60,
+      "priceCents": 7000,
+      "defaultCommissionBps": 6000,
+      "position": 3,
+      "isEnabled": true,
+      "version": 1,
+      "deletedAt": null,
+      "deletedBy": null,
+      "deleteReason": null,
+      "createdAt": "2026-10-22T20:39:43.661Z",
+      "updatedAt": "2026-10-22T20:39:43.661Z",
+      "priceOptions": [
+        {
+          "id": "31000000-0000-4000-8000-000000000003",
+          "serviceItemId": "30000000-0000-4000-8000-000000000003",
+          "durationMinutes": 60,
+          "priceCents": 7000,
+          "position": 0,
+          "createdAt": "2026-10-22T20:39:43.661Z",
+          "updatedAt": "2026-10-22T20:39:43.661Z"
+        }
+      ]
+    },
+    {
+      "id": "30000000-0000-4000-8000-000000000004",
+      "storeId": "10000000-0000-4000-8000-000000000001",
+      "fullName": "60 分钟舒缓按摩",
+      "shortName": "舒缓",
+      "durationMinutes": 60,
+      "priceCents": 9000,
+      "defaultCommissionBps": 6000,
+      "position": 4,
+      "isEnabled": true,
+      "version": 1,
+      "deletedAt": null,
+      "deletedBy": null,
+      "deleteReason": null,
+      "createdAt": "2026-10-22T20:39:43.661Z",
+      "updatedAt": "2026-10-22T20:39:43.661Z",
+      "priceOptions": [
+        {
+          "id": "31000000-0000-4000-8000-000000000004",
+          "serviceItemId": "30000000-0000-4000-8000-000000000004",
+          "durationMinutes": 60,
+          "priceCents": 9000,
+          "position": 0,
+          "createdAt": "2026-10-22T20:39:43.661Z",
+          "updatedAt": "2026-10-22T20:39:43.661Z"
+        }
+      ]
+    },
+    {
+      "id": "30000000-0000-4000-8000-000000000005",
+      "storeId": "10000000-0000-4000-8000-000000000001",
+      "fullName": "60 分钟运动按摩",
+      "shortName": "运动",
+      "durationMinutes": 60,
+      "priceCents": 11000,
+      "defaultCommissionBps": 6000,
+      "position": 5,
+      "isEnabled": true,
+      "version": 1,
+      "deletedAt": null,
+      "deletedBy": null,
+      "deleteReason": null,
+      "createdAt": "2026-10-22T20:39:43.661Z",
+      "updatedAt": "2026-10-22T20:39:43.661Z",
+      "priceOptions": [
+        {
+          "id": "31000000-0000-4000-8000-000000000005",
+          "serviceItemId": "30000000-0000-4000-8000-000000000005",
+          "durationMinutes": 60,
+          "priceCents": 11000,
+          "position": 0,
+          "createdAt": "2026-10-22T20:39:43.661Z",
+          "updatedAt": "2026-10-22T20:39:43.661Z"
+        }
+      ]
+    }
+  ],
+  "addonItems": [
+    {
+      "id": "32000000-0000-4000-8000-000000000001",
+      "storeId": "10000000-0000-4000-8000-000000000001",
+      "name": "Hot stones加项",
+      "shortName": "Hot stones",
+      "amountCents": 2000,
+      "durationMinutes": 15,
+      "defaultCommissionBps": 6000,
+      "position": 1,
+      "isEnabled": true,
+      "version": 1,
+      "deletedAt": null,
+      "deletedBy": null,
+      "deleteReason": null,
+      "createdAt": "2026-10-22T20:39:43.661Z",
+      "updatedAt": "2026-10-22T20:39:43.661Z"
+    }
+  ],
+  "discountItems": [
+    {
+      "id": "33000000-0000-4000-8000-000000000001",
+      "storeId": "10000000-0000-4000-8000-000000000001",
+      "name": "演示优惠",
+      "shortName": "优惠 10",
+      "amountCents": 1000,
+      "rateBps": null,
+      "position": 1,
+      "isEnabled": true,
+      "version": 1,
+      "deletedAt": null,
+      "deletedBy": null,
+      "deleteReason": null,
+      "createdAt": "2026-10-22T20:39:43.661Z",
+      "updatedAt": "2026-10-22T20:39:43.661Z"
+    },
+    {
+      "id": "33000000-0000-4000-8000-000000000002",
+      "storeId": "10000000-0000-4000-8000-000000000001",
+      "name": "小额优惠",
+      "shortName": "优惠 5",
+      "amountCents": 500,
+      "rateBps": null,
+      "position": 2,
+      "isEnabled": true,
+      "version": 1,
+      "deletedAt": null,
+      "deletedBy": null,
+      "deleteReason": null,
+      "createdAt": "2026-10-22T20:39:43.661Z",
+      "updatedAt": "2026-10-22T20:39:43.661Z"
+    }
+  ]
+}

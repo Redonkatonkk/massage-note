@@ -3,7 +3,7 @@ import { activeDispatchRule } from "../stores/dispatch-rules.js";
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from "@nestjs/common";
 import { dispatchSmsText } from "./dispatch-sms-text.js";
 import { lockBusinessDay } from "../common/business-day-lock.js";
-import { dispatchSmsClock } from "../common/dispatch-sms-time.js";
+import { dispatchSmsClock, upcomingDispatchDates } from "../common/dispatch-sms-time.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { BoardsService } from "./boards.service.js";
 
@@ -11,7 +11,9 @@ import { BoardsService } from "./boards.service.js";
 export class DispatchSmsScheduler implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DispatchSmsScheduler.name);
   private timer?: ReturnType<typeof setInterval>;
+  private upcomingTimer?: ReturnType<typeof setInterval>;
   private running = false;
+  private preparing = false;
 
   constructor(private readonly prisma: PrismaService, private readonly boards: BoardsService) {}
 
@@ -19,9 +21,56 @@ export class DispatchSmsScheduler implements OnModuleInit, OnModuleDestroy {
     this.timer = setInterval(() => void this.tick(), 15_000);
     this.timer.unref();
     void this.tick();
+    this.upcomingTimer = setInterval(() => void this.prepareUpcoming(), 5 * 60_000);
+    this.upcomingTimer.unref();
+    void this.prepareUpcoming();
   }
 
-  onModuleDestroy() { clearInterval(this.timer); }
+  onModuleDestroy() {
+    clearInterval(this.timer);
+    clearInterval(this.upcomingTimer);
+  }
+
+  /** Keeps the next three days' boards generated for every store with daily opening order, whether or not it sends the SMS. */
+  async prepareUpcoming(time?: Date) {
+    if (this.preparing) return;
+    this.preparing = true;
+    try {
+      const stores = await this.prisma.store.findMany({
+        where: {
+          status: "ACTIVE", deletedAt: null, automaticDispatchEnabled: true, weeklyDispatchEffectiveFrom: { not: null },
+          ownerMembership: { status: "ACTIVE", deletedAt: null, user: { status: "ACTIVE" } },
+        },
+        select: { id: true, timezone: true, automaticDispatchEnabled: true, dispatchRuleId: true },
+      });
+      for (const { id: storeId, ...settings } of stores) {
+        if (!activeDispatchRule({ id: storeId, ...settings })) continue;
+        try {
+          // In date order: each day's ranking reads the board before it.
+          for (const date of upcomingDispatchDates(time ?? new Date(), settings.timezone)) {
+            await this.prisma.$transaction(async tx => {
+              await lockBusinessDay(tx, storeId, date);
+              await tx.$queryRaw`SELECT id FROM stores WHERE id = ${storeId}::uuid FOR SHARE`;
+              const store = await tx.store.findUnique({
+                where: { id: storeId, status: "ACTIVE", deletedAt: null, automaticDispatchEnabled: true },
+                include: { ownerMembership: { select: { userId: true } } },
+              });
+              const ownerId = store?.ownerMembership?.userId;
+              if (!store || !ownerId || !activeDispatchRule(store)) return;
+              const today = dispatchSmsClock(time ?? new Date(), store.timezone).date;
+              if (date <= today) return;
+              await this.boards.prepareWeeklyDispatch(tx, store, date, today, { userId: ownerId, membershipId: null },
+                `dispatch-upcoming:${storeId}:${date}`);
+            });
+          }
+        } catch {
+          this.logger.error(`Upcoming dispatch preparation failed for store ${storeId}`);
+        }
+      }
+    } catch {
+      this.logger.error("Unable to scan stores for upcoming dispatch days");
+    } finally { this.preparing = false; }
+  }
 
   async tick(time?: Date) {
     if (this.running) return;

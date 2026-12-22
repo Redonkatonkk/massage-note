@@ -115,7 +115,7 @@ export async function readClosingSnapshot(
         COALESCE((SELECT MAX(cycle_no) FROM business_day_closings WHERE store_id = ? AND business_date = ?), 0) AS cycle_no`)
         .bind(storeId, storeId, date) : noRows(),
       ...payroll,
-      ...(shared ? priorSnapshotQueries(database, storeId, date, [scope.membershipId]) : []),
+      ...(membershipId ? priorSnapshotQueries(database, storeId, date, [membershipId]) : []),
     ]);
   rememberPayoutRules(storeId, stores!.results[0]);
   if (!permission?.results.length) {
@@ -164,7 +164,7 @@ export async function readClosingSnapshot(
     const [priorWork, priorSplits] = finance.slice(payroll.length);
     return {
       preview, personal,
-      ...(shared && { monthToDate: priorSnapshotTotals(date, priorWork!.results, priorSplits!.results)(scope.membershipId, personal.employee) }),
+      monthToDate: priorSnapshotTotals(date, priorWork!.results, priorSplits!.results)(personal.employee.membershipId, personal.employee),
     };
   }
   const state = closingState!.results[0];
@@ -192,7 +192,7 @@ async function previewClosing(context: ApiContext, scope: StoreScope, membership
   const selection = membershipId ? { membershipId } : {};
   const snapshot = await readClosingSnapshot(context, scope, date, selection) ?? await readClosingSnapshot(context, scope, date, selection);
   if (!snapshot) throw new ApiHttpError(409, "SETTLEMENT_DATA_CHANGED", "结算数据已发生变化，请刷新后重试");
-  return apiResponse(snapshot.personal ?? snapshot.preview, 200);
+  return apiResponse(snapshot.personal ? { ...snapshot.personal, monthToDate: snapshot.monthToDate } : snapshot.preview, 200);
 }
 
 export async function previewStoreClosing(context: ApiContext) {

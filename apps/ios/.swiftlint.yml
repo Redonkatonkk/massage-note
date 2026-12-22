@@ -1,0 +1,89 @@
+# SwiftLint rules for apps/ios. scripts/lint.sh runs it with --strict (warnings fail).
+included:
+  - App
+  - Packages/MassageNoteKit/Sources
+  - Packages/MassageNoteKit/Tests
+excluded:
+  - Packages/MassageNoteKit/.build
+  - build
+  - BuildTools
+disabled_rules:
+  - trailing_comma          # SwiftFormat adds trailing commas
+  - opening_brace           # SwiftFormat owns brace placement
+  - todo
+  - nesting
+  - type_name               # long SwiftUI view names are fine
+  - multiple_closures_with_trailing_closure
+opt_in_rules:
+  - empty_count
+  - first_where
+  - contains_over_first_not_nil
+  - discouraged_optional_boolean
+  - fatal_error_message
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - redundant_nil_coalescing
+  - sorted_imports
+# Analyzer rules run only with `swiftlint analyze` (needs a compiler log), not with lint.sh.
+analyzer_rules:
+  - unused_import
+identifier_name:
+  min_length: 1
+  max_length: 60
+line_length:
+  warning: 140
+  error: 180
+  ignores_comments: true
+  ignores_urls: true
+  ignores_interpolated_strings: true
+file_length:
+  warning: 700
+  error: 1000
+type_body_length:
+  warning: 450
+  error: 700
+function_body_length:
+  warning: 90
+  error: 140
+cyclomatic_complexity:
+  warning: 18
+  error: 30
+large_tuple:
+  warning: 4
+force_unwrapping:
+  severity: warning
+custom_rules:
+  no_raw_color_in_features:
+    name: "Design tokens only"
+    message: "Use MNColor from MNDesignSystem; feature modules must not hard-code colors (tech spec 10)."
+    included: "Packages/MassageNoteKit/Sources/(Feature[A-Za-z]+|AppFeature|MNSharedUI)/"
+    regex: 'Color\((red|hex|white|hue)\s*:|UIColor\((red|white)\s*:'
+    severity: error
+  no_fixed_font_size:
+    name: "Text styles only"
+    message: "Use MNFont; fixed point sizes do not follow Dynamic Type (tech spec 10.2)."
+    included: "Packages/MassageNoteKit/Sources/"
+    regex: '\.system\(size:'
+    severity: error
+  firebase_only_in_auth_client:
+    name: "Firebase stays in MNAuth/FirebaseAuthClient.swift"
+    message: "Only MNAuth/FirebaseAuthClient.swift may import Firebase (tech spec 7.4)."
+    included: "(App|Packages/MassageNoteKit/Sources)/"
+    excluded: "Packages/MassageNoteKit/Sources/MNAuth/FirebaseAuthClient.swift"
+    regex: '^import Firebase'
+    severity: error
+  no_task_detached:
+    name: "No Task.detached"
+    message: "Tie tasks to .task or a model (tech spec 4.5)."
+    regex: 'Task\.detached'
+    severity: error
+  no_combine:
+    name: "No Combine"
+    message: "Use async/await and AsyncStream (tech spec 4.5)."
+    regex: '^import Combine'
+    severity: error
+  no_floating_money:
+    name: "Money is integer cents"
+    message: "Store and compute money as Int cents (tech spec 1)."
+    regex: '(Cents|cents|Amount|amount)\s*:\s*(Double|Float|Decimal|CGFloat)\b'
+    severity: error

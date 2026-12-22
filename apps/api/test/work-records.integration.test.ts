@@ -1799,6 +1799,25 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
       expect((await closings.previewMember(actor(employeeId), storeId, "2025-01-08", employeeMembershipId)).handoffEarnings)
         .toMatchObject([{ recordId: saved.id, amountCents: -1_500 }]);
       expect((await closings.previewMember(owner, storeId, "2025-01-08", ownerMembershipId)).employee.confirmedIncomeCents).toBe(1_500);
+
+      // 每天的「今日已确认收入」相加等于本月至今，也等于当月收入；待结账的记工哪里都不算。
+      const waiting = await workRecords.create(owner, storeId, {
+        employeeMembershipId, startAt: "2025-01-08T19:00:00Z",
+        customService: { name: "Waiting", shortName: "W", amountCents: 10_000, durationMinutes: 60 },
+      }, randomUUID(), "month-pending");
+      const finance = new FinanceQueriesService(prisma, access);
+      const query = { dateFrom: "2025-01-01", dateTo: "2025-01-08", paymentMethod: "ALL", amountType: "ALL", highlightFilter: "ALL" } as const;
+      for (const membershipId of [employeeMembershipId, ownerMembershipId]) {
+        let earned = 0;
+        for (let day = 1; day <= 8; day += 1) {
+          const { employee, monthToDate } = await closings.previewMember(owner, storeId, `2025-01-0${day}`, membershipId);
+          earned += employee.confirmedIncomeCents;
+          expect(monthToDate).toMatchObject({ dateFrom: "2025-01-01", dateTo: `2025-01-0${day}`, totalIncomeCents: earned });
+        }
+        const month = await finance.summary(owner, storeId, { ...query, membershipIds: [membershipId] });
+        expect(month.personalIncome?.totalIncomeCents).toBe(BigInt(earned));
+      }
+      await workRecords.remove(owner, storeId, waiting.id, { version: waiting.version }, randomUUID(), "month-pending-remove");
     });
   });
 

@@ -1,0 +1,112 @@
+{
+  "closedDates": [
+    {
+      "date": "2026-10-01",
+      "discountedFeePerformanceCents": 27000,
+      "revenueCents": 27000
+    },
+    {
+      "date": "2026-10-02",
+      "discountedFeePerformanceCents": 16000,
+      "revenueCents": 16000
+    },
+    {
+      "date": "2026-10-03",
+      "discountedFeePerformanceCents": 60000,
+      "revenueCents": 60000
+    },
+    {
+      "date": "2026-10-04",
+      "discountedFeePerformanceCents": 44000,
+      "revenueCents": 44000
+    },
+    {
+      "date": "2026-10-05",
+      "discountedFeePerformanceCents": 30000,
+      "revenueCents": 30000
+    },
+    {
+      "date": "2026-10-06",
+      "discountedFeePerformanceCents": 18000,
+      "revenueCents": 18000
+    },
+    {
+      "date": "2026-10-07",
+      "discountedFeePerformanceCents": 40000,
+      "revenueCents": 40000
+    },
+    {
+      "date": "2026-10-08",
+      "discountedFeePerformanceCents": 48000,
+      "revenueCents": 48000
+    },
+    {
+      "date": "2026-10-09",
+      "discountedFeePerformanceCents": 33000,
+      "revenueCents": 33000
+    },
+    {
+      "date": "2026-10-10",
+      "discountedFeePerformanceCents": 20000,
+      "revenueCents": 20000
+    },
+    {
+      "date": "2026-10-11",
+      "discountedFeePerformanceCents": 45000,
+      "revenueCents": 45000
+    },
+    {
+      "date": "2026-10-12",
+      "discountedFeePerformanceCents": 32000,
+      "revenueCents": 32000
+    },
+    {
+      "date": "2026-10-13",
+      "discountedFeePerformanceCents": 36000,
+      "revenueCents": 36000
+    },
+    {
+      "date": "2026-10-14",
+      "discountedFeePerformanceCents": 22000,
+      "revenueCents": 22000
+    },
+    {
+      "date": "2026-10-15",
+      "discountedFeePerformanceCents": 50000,
+      "revenueCents": 69000
+    },
+    {
+      "date": "2026-10-16",
+      "discountedFeePerformanceCents": 19000,
+      "revenueCents": 19000
+    },
+    {
+      "date": "2026-10-17",
+      "discountedFeePerformanceCents": 18000,
+      "revenueCents": 8000
+    },
+    {
+      "date": "2026-10-18",
+      "discountedFeePerformanceCents": 21000,
+      "revenueCents": 21000
+    },
+    {
+      "date": "2026-10-19",
+      "discountedFeePerformanceCents": 20000,
+      "revenueCents": 20000
+    },
+    {
+      "date": "2026-10-20",
+      "discountedFeePerformanceCents": 19500,
+      "revenueCents": 11500
+    },
+    {
+      "date": "2026-10-21",
+      "discountedFeePerformanceCents": 20000,
+      "revenueCents": 20000
+    }
+  ],
+  "dates": [
+    "2026-10-22"
+  ]
+}

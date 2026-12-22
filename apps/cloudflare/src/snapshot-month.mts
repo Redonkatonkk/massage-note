@@ -21,24 +21,25 @@ export function snapshotEarningsFromRow(row: Record<string, unknown>) {
   return snapshotEarningsBySource(amounts);
 }
 
+/**
+ * Each member's confirmed records and handoff splits from the first of the month up to `date`. CROSS JOIN keeps the
+ * members outside, so every member costs one index range (member and date, or recipient and date). Joined the other way,
+ * SQLite reads the store's whole history or month, and every personal closing asks for this.
+ */
 export function priorSnapshotQueries(database: D1Database, storeId: string, date: string, membershipIds: readonly string[]) {
   const window = [storeId, `${date.slice(0, 7)}-01`, date, JSON.stringify(membershipIds)];
-  const priorWork = `WITH prior AS (
-    SELECT * FROM work_records WHERE store_id = ? AND business_date >= ? AND business_date < ?
-      AND status = 'CONFIRMED' AND deleted_at IS NULL
-  ), members AS (SELECT value AS id FROM json_each(?))`;
+  const members = "WITH members AS (SELECT value AS id FROM json_each(?4))";
+  const prior = "w.store_id = ?1 AND w.business_date >= ?2 AND w.business_date < ?3 AND w.status = 'CONFIRMED' AND w.deleted_at IS NULL";
   return [
-    database.prepare(`${priorWork}
-      SELECT w.employee_membership_id AS id, ${snapshotEarningsProjection("w")}
-      FROM prior w JOIN members m ON m.id = w.employee_membership_id GROUP BY w.employee_membership_id`).bind(...window),
-    database.prepare(`${priorWork}, handoffs AS (
-      SELECT w.handoff_recipient_membership_id AS id, w.handoff_amount_cents AS amount FROM prior w
-        JOIN members m ON m.id = w.handoff_recipient_membership_id
-        WHERE w.handoff_amount_cents IS NOT NULL AND w.handoff_paid_business_date IS NOT NULL
+    database.prepare(`${members}
+      SELECT m.id, ${snapshotEarningsProjection("w")}
+      FROM members m CROSS JOIN work_records w WHERE ${prior} AND w.employee_membership_id = m.id GROUP BY m.id`).bind(...window),
+    database.prepare(`${members}, handoffs AS (
+      SELECT m.id, w.handoff_amount_cents AS amount
+      FROM members m CROSS JOIN work_records w WHERE ${prior} AND w.handoff_recipient_membership_id = m.id
       UNION ALL
-      SELECT w.employee_membership_id AS id, -w.handoff_amount_cents AS amount FROM prior w
-        JOIN members m ON m.id = w.employee_membership_id
-        WHERE w.handoff_from_drawer = 0 AND w.handoff_amount_cents IS NOT NULL AND w.handoff_paid_business_date IS NOT NULL
+      SELECT m.id, -w.handoff_amount_cents AS amount
+      FROM members m CROSS JOIN work_records w WHERE ${prior} AND w.employee_membership_id = m.id AND w.handoff_from_drawer = 0
     )
     SELECT id, ${centTotal("amount", "handoff")} FROM handoffs GROUP BY id`).bind(...window),
   ];

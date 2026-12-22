@@ -1,0 +1,57 @@
+{
+  "id": "7c000000-0000-4000-8000-000000000001",
+  "phoneE164": "+12025550142",
+  "firstName": "Helen",
+  "lastName": "Park",
+  "status": "ACTIVE",
+  "memberships": [
+    {
+      "id": "7b000000-0000-4000-8000-000000000001",
+      "role": "OWNER",
+      "displayName": "Helen",
+      "isServiceProvider": false,
+      "store": {
+        "id": "7a000000-0000-4000-8000-000000000001",
+        "storeCode": "418203",
+        "name": "Willow Massage",
+        "timezone": "America/New_York",
+        "businessCutoffLocal": "22:00",
+        "status": "ACTIVE",
+        "globalCommissionBps": 6000,
+        "version": 4,
+        "automaticDispatchEnabled": true
+      }
+    },
+    {
+      "id": "7b000000-0000-4000-8000-000000000011",
+      "role": "MANAGER",
+      "displayName": "Helen P",
+      "isServiceProvider": true,
+      "store": {
+        "id": "7a000000-0000-4000-8000-000000000002",
+        "storeCode": "552910",
+        "name": "Willow Massage Midtown",
+        "timezone": "America/Chicago",
+        "businessCutoffLocal": "23:30",
+        "status": "ACTIVE"
+      }
+    },
+    {
+      "id": "7b000000-0000-4000-8000-000000000012",
+      "role": "SUPERVISOR",
+      "displayName": "Helen",
+      "isServiceProvider": false,
+      "store": {
+        "id": "7a000000-0000-4000-8000-000000000003",
+        "storeCode": "100200",
+        "name": "Future role",
+        "timezone": "America/New_York",
+        "businessCutoffLocal": "22:00",
+        "status": "ACTIVE"
+      }
+    }
+  ],
+  "hasPassword": true,
+  "needsProfile": false,
+  "createdAt": "2026-12-18T15:00:00.000Z"
+}

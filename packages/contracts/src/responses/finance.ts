@@ -84,6 +84,17 @@ export interface FinanceSummaryResponse {
   >;
   days: Array<FinanceTotals & { businessDate: string; dailyTurnoverCents: number; recentClosedRevenue: { averageCents: number; dayCount: number } | null; totalIncomeCents: number }>;
   balances: EmployeeBalance[];
+  /**
+   * Confirmed records only, plus the net of handoff splits, as the personal closing counts them. Present when the query
+   * names one member (or an employee asks) and leaves payment method, amount type and highlight filter at `ALL`.
+   */
+  personalIncome?: {
+    largeFeeWageCents: number;
+    tipCents: number;
+    handoffNetCents: number;
+    totalIncomeCents: number;
+    days: Array<{ businessDate: string; totalIncomeCents: number }>;
+  };
 }
 
 export interface FinanceDetailsResponse {

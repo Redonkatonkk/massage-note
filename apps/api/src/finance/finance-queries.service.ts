@@ -23,6 +23,8 @@ import {
 import { PrismaService } from "../database/prisma.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
 import { payrollPayoutHistory, readCashTipHandling } from "./payroll-payout-rules.js";
+import { netHandoffEarnings, readHandoffEarnings } from "./handoff-splits.js";
+import { isPersonalIncomeQuery, personalIncome } from "./personal-income.js";
 
 
 interface FinanceTotals {
@@ -293,7 +295,33 @@ export class FinanceQueriesService {
           right.businessDate.localeCompare(left.businessDate),
         ),
       balances,
+      // A whole-store query names no member, even when the store has only one.
+      ...(isPersonalIncomeQuery(context.includeStoreLevelGiftCardSales ? null : context.membershipIds, context.query) && {
+        personalIncome: await this.personalIncome(storeId, context, records, client),
+      }),
     };
+  }
+
+  private async personalIncome(
+    storeId: string,
+    context: { dateFrom: string; dateTo: string; membershipIds: string[] },
+    records: Awaited<ReturnType<FinanceQueriesService["findRecords"]>>,
+    client: Prisma.TransactionClient,
+  ) {
+    const membershipId = context.membershipIds[0]!;
+    const range = { gte: dateAtUtc(context.dateFrom), lte: dateAtUtc(context.dateTo) };
+    const splits = (await readHandoffEarnings(client, storeId, range, membershipId)).get(membershipId)?.entries ?? [];
+    return personalIncome([
+      ...records.filter((record) => record.status === "CONFIRMED").map((record) => ({
+        businessDate: dateOnly(record.businessDate),
+        largeFeeWageCents: record.totalLargeFeeWageCents,
+        tipCents: (record.cashTipCents ?? 0n) + (record.cardTipCents ?? 0n) + (record.giftCardTipCents ?? 0n),
+        handoffNetCents: 0n,
+      })),
+      ...splits.filter((entry) => !entry.fromDrawer).map((entry) => ({
+        businessDate: entry.businessDate, largeFeeWageCents: 0n, tipCents: 0n, handoffNetCents: netHandoffEarnings([entry]),
+      })),
+    ]);
   }
 
   /** Same whole-store, closed-day baseline as the daily work board. */

@@ -31,6 +31,7 @@ docs/
 | Learn aesthetics, maintain UI and navigation | [UI design and aesthetic guidelines](engineering/UI_DESIGN.md) | [`DEVELOPMENT.md`](engineering/DEVELOPMENT.md) |
 | Check mobile reading and operations | [UI design guide](engineering/UI_DESIGN.md) | [Real component regression](../apps/web/app/ui/mobile-reading.test.tsx) |
 | Call or modify the HTTP interface | [`API.md`](engineering/API.md) | Shared contracts, Controllers and integration tests |
+| Build, run or modify the iOS app | [iOS README](../apps/ios/README.md), [`IOS_APP_TECH_SPEC.md`](engineering/IOS_APP_TECH_SPEC.md) | [`IOS_APP_DESIGN.md`](engineering/IOS_APP_DESIGN.md), [module guide](../apps/ios/docs/MODULES.md), screenshots and mockups in [`ios/`](engineering/ios/) |
 | Normal Linux production deployment | [`DEPLOYMENT.md`](operations/DEPLOYMENT.md) | [`SECURITY.md`](operations/SECURITY.md) |
 | Synology releases or upgrades | [Default update deployment process](operations/NAS_DEPLOYMENT.md#default-update-deployment-process) | [`RELEASE_CHECKLIST.md`](operations/RELEASE_CHECKLIST.md) |
 | Monitoring, database backup or recovery | [`OPERATIONS.md`](operations/OPERATIONS.md) | [`SECURITY.md`](operations/SECURITY.md) |

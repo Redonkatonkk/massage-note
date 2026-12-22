@@ -14,7 +14,7 @@ import { browserStorage } from "../lib/browser-storage";
 import { createBusinessDateCalendarCache } from "../lib/business-date-calendar-cache";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { apiRequest, errorMessage } from "../lib/api";
+import { apiRequest, errorMessage, refreshReadTimeoutMs } from "../lib/api";
 import { deduplicateMembershipRows } from "../lib/board";
 import { businessDateFor } from "@massage-note/domain";
 import type {
@@ -252,10 +252,11 @@ function MassageNotePage() {
   const [membership, setMembership] = useState<MembershipSummary | null>(null);
   const currentDayRef = useRef("");
   const [currentDay, setCurrentDay] = useState<CurrentBusinessDay | null>(null);
-  const [viewDate, setViewDate] = useState("");
   const viewDateRef = useRef("");
   const [initialRecordId, setInitialRecordId] = useState("");
   const [board, setBoard] = useState<BoardResponse | null>(null);
+  // The header, calendar and date-scoped actions follow the board that has actually loaded.
+  const viewDate = board?.businessDate ?? "";
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
   const [storeDetails, setStoreDetails] = useState<StoreDetails | null>(null);
   const [members, setMembers] = useState<StoreMember[]>([]);
@@ -271,7 +272,7 @@ function MassageNotePage() {
 
   const loadMe = useCallback(async (storeId?: string) => {
     try {
-      const profile = await apiRequest<MeResponse>("/me");
+      const profile = await apiRequest<MeResponse>("/me", { timeoutMs: refreshReadTimeoutMs });
       setMe(profile);
       if (profile.memberships.length > 0) {
         const params = new URL(window.location.href).searchParams;
@@ -396,7 +397,6 @@ function MassageNotePage() {
         const nextBoard = await boardRequest;
         if (generation !== storeLoadGeneration.current) return superseded();
         viewDateRef.current = targetDate;
-        setViewDate(targetDate);
         currentDayRef.current = day.businessDate;
         setCurrentDay(day);
         applyBoard(targetDate, nextBoard);
@@ -412,7 +412,6 @@ function MassageNotePage() {
       // A date change must not drop a pending catalog/membership refresh.
       if (generation !== storeLoadGeneration.current) return superseded();
       viewDateRef.current = targetDate;
-      setViewDate(targetDate);
       currentDayRef.current = day.businessDate;
       setCurrentDay(day); showBoard(deduplicateBoardRows(nextBoard.value)); noteBoardRead(targetDate, nextBoard); setStatisticsSyncing(false);
       setCatalog(nextCatalog.value); setStoreDetails({ ...nextStoreDetails.value, timezone: day.timezone }); setMembers(nextMembers);
@@ -516,7 +515,7 @@ function MassageNotePage() {
       const selected = me.memberships.find(item => item.store.id === task.storeId);
       if (!selected) return;
       saves.leaveView(); storeLoadGeneration.current += 1;
-      viewDateRef.current = task.businessDate; setViewDate(""); setMembership(selected);
+      viewDateRef.current = task.businessDate; setMembership(selected);
       setCurrentDay(null); showBoard(null); setStoreDetails(null);
       browserStorage.setItem("massage_note_store_id", selected.store.id);
       saveStoreBootHint(selected);
@@ -592,7 +591,6 @@ function MassageNotePage() {
       saves.leaveView();
       storeLoadGeneration.current += 1;
       viewDateRef.current = "";
-      setViewDate("");
       setInitialRecordId("");
       setMembership(selected);
       setCurrentDay(null);

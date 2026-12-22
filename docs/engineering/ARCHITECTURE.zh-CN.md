@@ -2,7 +2,7 @@
 
 **[English](ARCHITECTURE.md)** | **简体中文**
 
-> 状态：与 `2.0.18` 代码结构核对。
+> 状态：与 `2.0.32` 代码结构核对。
 
 Massage note 是一个 pnpm workspace 管理的 TypeScript 模块化单体。Web、API 和共享包在同一仓库开发与测试，生产可以按 Web/API 双容器运行，也可以在群晖单镜像中同时运行。
 
@@ -33,6 +33,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | `apps/web` | Next.js App Router、响应式中英文 UI、API 客户端和本地草稿 | 最终权限判断、最终财务计算 | 客户端展示不能授予权限或决定最终金额。 |
 | `apps/api` | REST、认证、授权、事务、领域编排、审计、outbox、SSE 和 AI 网关 | 浏览器展示状态、任意 SQL AI 工具 | 服务端协调多个客户端的授权与事务。 |
+| `apps/ios` | 原生 SwiftUI iPhone 客户端，使用同一套 REST API：页面、页面状态、钥匙串里的 Bearer 会话、实时 WebSocket | 最终权限判断、最终财务计算、保存业务数据 | 第二个客户端必须与网页遵守同一套契约和服务端规则。 |
 | `apps/messages-agent` | 固定 Mac 轮询个人日结和员工小计。由签名 App 提交文字或受限附件并核对具体出站回执。 | 入站端口、聊天数据库写入、键盘或窗口自动化 | 安装版代理独立于 NAS 运行。 |
 | `integrations/langbot-plugin` | 拦截指定微信群记工消息、受限解析意图并调用专用记工接口 | 直接读取数据库、决定价格/员工、调用其他业务接口 | 模型仅产生受限意图，财务事实由后端决定。 |
 | `packages/domain` | 无框架依赖的营业日、权限、提成、金额与财务纯函数 | Prisma、HTTP、React、环境变量 | 纯函数可在多个入口复用并独立验证。 |
@@ -69,6 +70,7 @@ App Router 提供下列页面。店铺和营业日通常由查询参数或页面
 | `/login` | `login-form.tsx` | 手机验证码、密码和受控开发登录 |
 | `/assistant` | `assistant-page-client.tsx` | 兼容旧书签；主入口是业务页悬浮助手 |
 | `/help`、`/offline` | 页面组件 | 中英文帮助和断网说明 |
+| `/privacy` | `privacy/page.tsx` | 公开的中英文隐私政策，不登录也能打开；iOS App 链接到这里 |
 | `/share/settlement` | `shared-settlement.tsx` | 通过限时链接只读查看不可变工资结算单 |
 | `/share/daily-snapshot` | `shared-daily-snapshot.tsx` | 只读打开单名员工的已保存日结，并查看截至当前营业日的个人工资 |
 | `/preview/daily-snapshot` | `daily-snapshot-preview.tsx` | 使用模拟数据预览个人日结 |
@@ -88,6 +90,8 @@ App Router 提供下列页面。店铺和营业日通常由查询参数或页面
 - `svg-png.ts` 为 Web 个人日结导出加载 SVG、检查画布容量、转换 PNG 并回收临时 URL。共享 SVG 模板提供导出内容，API 提供财务金额。
 - `realtime.ts` / `realtime-client.ts`：同页面同店共享 SSE 连接，串行合并 REST 重载；心跳停顿 10 秒重建连接，异常期间每 30 秒补读，隐藏或离线时暂停。重连时带上最后的修订号；Worker 以 `store.synced` 确认时页面保留现有数据，第一帧是其他内容时（NAS 总是先发 resync）完整补读。店铺页面首次连接会等待（最多 10 秒）自己的第一次完整读取，带上已应用的营业台、项目、店铺、成员和营业日中最小的 `X-Massage-Store-Revision`，店铺没有变化时 Worker 回 `store.synced` 而不是 resync，页面不再把所有数据读两遍；没有该响应头（NAS、演示）时照旧连接。30 秒兜底只重读读取失败的监听者，不再重读仍在进行中的读取。`realtime-scope.ts` 按实体与营业日选择刷新范围；更早日期的员工行/表格变化也刷新所查看的后续日期，未来自动排工据此采用最新出勤，今日已初始化顺序保留。
 - `business-date-calendar-cache.ts`：主页持有按店铺/月分组的内存缓存，最多十二个月，合并同月在途请求，跨表格重挂载保留；切日期复用日历、目录与成员资料，重新读取目标表格。本机业务操作、手动刷新与跨日清空缓存；自动同步和重新联网的完整补读只刷新业务资料，不重新获取已读日历，其他设备造成的标记变化在手动刷新后更新；旧请求不能回填失效缓存。新面板订阅 SSE 只初始化自身，不触发已订阅主页完整补读。缓存不写入浏览器存储，切店重新初始化，财务日历沿用打开时读取。保留原因：实际入口、样式层叠和生命周期已有公共实现，重复实现会失去一致性。
+
+窗口重新获得焦点时，Web 实时通道立即检查连接是否失效。连续失败时逐步延长重连间隔，最长 30 秒，收到有效的服务端消息后恢复快速重连。记工看板刷新和日结短信队列读取的每个请求最多等待 15 秒，涵盖自动准备每周排工以及读取响应正文。请求超时后，下次看板刷新先重新读取最新看板。
 
 浏览器本地存储只保存语言、当前店铺偏好和最多七天的未提交详情草稿；不注册 Service Worker，也不提供浏览器安装入口。
 
@@ -186,6 +190,10 @@ Web 表单
 
 延迟来自串行往返（每次 D1 调用或 Durable Object 调用），而不是查询时间，所以公共请求路径在不改变任何检查的前提下尽量减少往返：`handleApi` 在写入限流器作答的同时开始校验会话（`ApiContext.sessionVerification`）；`currentStoreScope` 用一次查询读取账号和成员身份，`loadStoreActor`／`readInStoreScope` 把这次查询并入路由自己的批量读取，错误顺序仍是 401 → 403 账号 → 400 → 403 成员 → 权限；`executeStoreCommand` 在一个批次里读取幂等回执和写入纪元，路由可以传入 `expectedVersion`（本请求生成的 UUID 作版本范围时为 0，或在准备批次里读到的值）以省去单独的版本读取；`epochStatement` 把闸门读取放进路由的第一个批次。提交批次仍然校验成员身份、闸门和版本。没有改动任何数据的写入由路由用内部头 `X-Massage-Note-Unchanged` 标记，`handleApi` 去掉该头并跳过实时通知。保存记工、确认付款和新建记工把权限范围、幂等回执、写入闸门和记录读取合并成一个批次（保存从 5 次串行 D1 调用降到 3 次），日历和日结发送队列读取只需一次往返。写入和实时连接的限流改在 Durable Object 内存中计数，不再每个请求写一次存储；AI、导出、公开分享、登录、账号状态和加入申请的限流仍然持久化。店铺读取返回 `X-Massage-Store-Revision`，它与数据在同一个 D1 批次中读取，因此不会超过响应体反映的状态；营业台在应用每周排工不会改变任何内容时返回 `X-Massage-Weekly-Dispatch: settled`，页面据此跳过那次 POST；每个 `/api` 响应都带 `X-Massage-Note-Version`。保留原因：每次往返要几十毫秒，而 D1 执行不到一毫秒；各项保证在提交批次里，而不在读取顺序上。
 
+## iOS App
+
+`apps/ios` 是同一套 REST API 的原生 SwiftUI 客户端：iOS 18 及以上，只支持 iPhone，施工中（[README](../../apps/ios/README.zh-CN.md)）。它不增加任何服务端逻辑：合计、权限和日结检查都来自 API，设备上不保存业务数据。它用 `X-Massage-Note-Client: ios/<version>` 标明身份，把 `POST /auth/app-session` 取得的会话以 `Authorization: Bearer` 发送而不用 Cookie，因此不受保护 Cookie 写入的 `Origin` 检查约束（[安全说明](../operations/SECURITY.zh-CN.md#native-app-sessions)）。实时同步与网页使用同一条店铺 WebSocket，用同一个 Bearer 令牌建立连接；本机 NestJS API 只提供 SSE，所以 Debug 构建退回每 30 秒刷新一次。代码是一个包含 22 个模块的本地 Swift 包，导入规则由编译器强制执行（[模块指南](../../apps/ios/docs/MODULES.zh-CN.md)）。App 用到的接口有变化时，同时更新 `MNModels`、`MNAPI` 及其解码测试。保留原因：App 是同一套契约的第二个客户端；细节见[设计文档](IOS_APP_DESIGN.zh-CN.md)和[技术文档](IOS_APP_TECH_SPEC.zh-CN.md)。
+
 ## 修改位置速查
 
 | 变化类型 | 首要位置 | 必须联动 | 保留原因 |
@@ -245,6 +253,8 @@ Web 表单
 排工短信按店铺本地日期运行，在营业日锁和店铺锁内复用看板的每周排工准备流程，保存当时的短信和接收号码。每店每个目标日期只有一条记录，重试及多实例共用。Mac 代理用共用店铺凭证领取独立队列，发送检查点阻止重复提交，未回写的回执可继续核对。店铺文件导入会清除短信设置并取消尚未开始的任务。
 
 每周出勤模板保存在店铺，所选日期全职内部顺序保存在每日表；一个设置事务保存每周出勤及当日顺序变更。只保存出勤时保留原排序模式。编辑器分别读取已保存的人工顺序和计算所得的队列，也可清除人工顺序以恢复自动轮转。修改当日顺序后的待生成标记阻止刷新重排；新日期历史完整时仍自动初始化。原有单日手动移除、未来人工顺序、记工／班次保护及旧 `overwritten` 审计继续生效。保留原因：模板名单、内部轮转和实际表格顺序各有独立的保存与应用边界。
+
+**未来开门顺序。** 两套调度器都按日期顺序，把每周模板应用到未来三个本地日期，因为每天的排位依据前一天的看板。Worker 由五分钟 Cron 运行 [`dispatch-scheduler.mts`](../../apps/cloudflare/src/dispatch-scheduler.mts) 的 `prepareUpcomingDispatch`：`DispatchScheduler` 先列出本地日期、店铺版本或排位版本（`store_ranking_versions`）与上次完成时不同的店铺，再逐日准备，每个请求只处理一天。三天全部成功后才保存签名，失败的日期下次运行重试；本轮自身的写入会引起一次确认。NAS 没有排位版本，每五分钟由 `DispatchSmsScheduler.prepareUpcoming` 处理全部三天。保留原因：无人打开或不发短信时这些日期也必须存在；每个请求只排一天可限制 CPU；没有变化的店铺不应消耗 D1 读取额度。
 
 弹窗“应用”通过 `replace-weekly-dispatch` 使用当前勾选覆盖所选日期，不保存模板；目标日期已有记工（含待结账或删除历史）、已日结或属于历史时拒绝并回滚。覆盖标记让后续自动加载保留该日期的人工结果。保留原因：审计与结清快照保存人工意图和发薪事实，加载不能覆盖历史。
 

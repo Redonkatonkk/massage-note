@@ -1,0 +1,93 @@
+{
+  "turns": [
+    {
+      "id": "6b000000-0000-4000-8000-000000000001",
+      "clientMessageId": "6c000000-0000-4000-8000-000000000001",
+      "text": "今天营业额多少？",
+      "answer": "今天营业额 **$780**，已记 9 笔。",
+      "outcome": "SUCCESS",
+      "createdAt": "2026-12-18T21:00:00.000Z",
+      "preview": null
+    },
+    {
+      "id": "6b000000-0000-4000-8000-000000000002",
+      "clientMessageId": "6c000000-0000-4000-8000-000000000002",
+      "text": "把足疗改成 55 元",
+      "answer": "请确认修改项目价格。",
+      "outcome": "PREVIEW",
+      "createdAt": "2026-12-18T21:10:00.000Z",
+      "preview": {
+        "previewId": "6d000000-0000-4000-8000-000000000001",
+        "operation": "UPDATE_SERVICE_ITEM",
+        "payload": {
+          "params": {
+            "serviceName": "足疗"
+          },
+          "data": {
+            "priceCents": 5500,
+            "durationMinutes": 60,
+            "isEnabled": true,
+            "tags": [
+              "foot"
+            ]
+          },
+          "priceOptions": [
+            "60 分钟 $55"
+          ],
+          "targetName": "足疗"
+        },
+        "status": "PENDING",
+        "expiresAt": "2026-12-18T21:20:00.000Z"
+      },
+      "workflow": null,
+      "error": null,
+      "result": null
+    },
+    {
+      "id": "6b000000-0000-4000-8000-000000000003",
+      "clientMessageId": null,
+      "text": "给 Mei 记一笔大身体 60 分钟",
+      "answer": "已记好。",
+      "outcome": "CONFIRMED",
+      "createdAt": "2026-12-18T21:11:00Z",
+      "preview": {
+        "previewId": "6d000000-0000-4000-8000-000000000002",
+        "operation": "CREATE_WORK_RECORD",
+        "expiresAt": "2026-12-18T21:21:00.000Z",
+        "target": {
+          "employeeName": "Mei Lin"
+        },
+        "before": null,
+        "after": {
+          "serviceName": "大身体",
+          "serviceDurationMinutes": 60
+        },
+        "warnings": [],
+        "status": "CONSUMED"
+      },
+      "result": {
+        "operation": "CREATE_WORK_RECORD",
+        "recordId": "7f000000-0000-4000-8000-000000000012"
+      }
+    },
+    {
+      "id": "6b000000-0000-4000-8000-000000000004",
+      "clientMessageId": "6c000000-0000-4000-8000-000000000004",
+      "text": "导入备份",
+      "outcome": "SUCCESS",
+      "createdAt": "2026-12-18T21:12:00.000Z",
+      "preview": null,
+      "workflow": "store_import"
+    },
+    {
+      "id": "6b000000-0000-4000-8000-000000000005",
+      "clientMessageId": "6c000000-0000-4000-8000-000000000005",
+      "text": "本周谁做得最多？",
+      "outcome": "INTERRUPTED",
+      "createdAt": "2026-12-18T21:12:30.500Z",
+      "preview": null,
+      "error": "AI_TIMEOUT"
+    }
+  ],
+  "nextBefore": "6b000000-0000-4000-8000-000000000001"
+}

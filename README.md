@@ -6,7 +6,7 @@
 
 **[Latest release](https://github.com/Redonkatonkk/massage-note/releases/latest)** · **[Changelog](CHANGELOG.md)**
 
-Current version: `2.0.18`
+Current version: `2.0.32`
 
 A full-stack TypeScript application for massage shop operations in the United States, with an English/Chinese interface for phones, tablets, and desktops. It connects service records, split payments, employee commissions, daily closing, payroll tracking, and business analytics in one auditable workflow.
 
@@ -87,6 +87,7 @@ apps/
   api/              Authentication, authorization, REST, SSE, transactions
   cloudflare/       Production Worker: the same API on D1 and Durable Objects
   messages-agent/   Statement rendering and macOS Messages delivery
+  ios/              Native iPhone app (SwiftUI), in progress
 packages/
   domain/           Pure financial, commission, date, and permission rules
   contracts/        Shared Zod schemas and TypeScript types
@@ -185,6 +186,7 @@ This README is the English project overview. Product, engineering, operations, r
 - [Product rules](docs/product/PRODUCT.md) — roles, workflows, and financial definitions.
 - [Architecture](docs/engineering/ARCHITECTURE.md) · [API reference](docs/engineering/API.md) · [Development guide](docs/engineering/DEVELOPMENT.md).
 - [UI design](docs/engineering/UI_DESIGN.md) — visual conventions and mobile reading order.
+- [iOS app](apps/ios/README.md) — native iPhone client, in progress: [design](docs/engineering/IOS_APP_DESIGN.md) · [tech spec](docs/engineering/IOS_APP_TECH_SPEC.md) · [module guide](apps/ios/docs/MODULES.md).
 - [Cloudflare production](docs/operations/CLOUDFLARE.md) · [Docker deployment](docs/operations/DEPLOYMENT.md) · [NAS deployment](docs/operations/NAS_DEPLOYMENT.md).
 - [Operations](docs/operations/OPERATIONS.md) · [Security](docs/operations/SECURITY.md) · [Release checklist](docs/operations/RELEASE_CHECKLIST.md).
 - [Messages agent](docs/operations/MESSAGES_AGENT.md) · [LangBot integration](docs/operations/LANGBOT_WORK_BOT.md).

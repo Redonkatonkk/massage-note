@@ -1,0 +1,74 @@
+{
+  "filters": {
+    "dateFrom": "2026-12-01",
+    "dateTo": "2026-12-31",
+    "membershipIds": [
+      "7b000000-0000-4000-8000-000000000004"
+    ],
+    "paymentMethod": "CASH",
+    "amountType": "TIP",
+    "highlightFilter": "EXCLUDE_HIGHLIGHTED"
+  },
+  "serviceAverages": {
+    "dailyVisits": 0,
+    "durationMinutes": null,
+    "unitPriceCents": null,
+    "incomePerOrderCents": null
+  },
+  "totals": {
+    "itemCount": 0,
+    "recordCount": 0,
+    "incompleteRecordCount": 0,
+    "giftCardSaleCount": 0,
+    "mainServiceAmountCents": 0,
+    "addonTotalCents": 0,
+    "grossFeeBaseCents": 0,
+    "discountTotalCents": 0,
+    "discountedFeePerformanceCents": 0,
+    "actualServiceCollectedCents": 0,
+    "cashServiceCents": 0,
+    "cardServiceCents": 0,
+    "giftCardServiceCents": 0,
+    "cashTipCents": 0,
+    "cardTipCents": 0,
+    "giftCardTipCents": 0,
+    "totalTipCents": 0,
+    "customerTotalPaidCents": 0,
+    "giftCardSaleCashCents": 0,
+    "giftCardSaleCardCents": 0,
+    "giftCardSalesAmountCents": 0,
+    "giftCardRedemptionCents": 0,
+    "storeIncomeCents": 0,
+    "totalLargeFeeWageCents": 0,
+    "employeeIncomeCents": 0,
+    "cashAcquiredServiceWageCents": 0,
+    "totalTurnoverCents": 0,
+    "averageRevenueCents": null,
+    "averageRevenueDayCount": 0,
+    "ownerWorkerIncomeCents": 0,
+    "managerWorkerIncomeCents": 0,
+    "giftCardNetIncomeCents": 0,
+    "creditCardFeeCents": 0,
+    "totalIncomeCents": 0,
+    "payrollPaidWithinRangeCents": 0,
+    "settledCashAcquiredWithinRangeCents": 0,
+    "employerOwesCents": 0,
+    "overpaidCents": 1500
+  },
+  "employees": [],
+  "days": [],
+  "balances": [
+    {
+      "membershipId": "7b000000-0000-4000-8000-000000000004",
+      "displayName": "Grace Wu",
+      "role": "EMPLOYEE",
+      "excludedOwner": false,
+      "cumulativeEmployeeIncomeCents": 10000,
+      "settledCashAcquiredCents": 3800,
+      "payrollPaidCents": 7700,
+      "rawBalanceCents": -1500,
+      "employerOwesCents": 0,
+      "overpaidCents": 1500
+    }
+  ]
+}

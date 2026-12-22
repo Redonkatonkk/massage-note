@@ -1,0 +1,10 @@
+// Settings shared by Debug and Release. DEVELOPMENT_TEAM stays empty until the
+// App Store Connect API key arrives (tech spec 2.1); simulator builds do not need it.
+PRODUCT_BUNDLE_IDENTIFIER = com.waltonjin.massagenote
+DEVELOPMENT_TEAM =
+MARKETING_VERSION = 1.0.0
+CURRENT_PROJECT_VERSION = 1
+// After App Store Connect assigns an ID, use https:/$()/apps.apple.com/app/id1234567890.
+// The empty expansion prevents xcconfig from treating the two slashes as a comment.
+MN_APP_STORE_URL =
+CODE_SIGN_STYLE = Automatic

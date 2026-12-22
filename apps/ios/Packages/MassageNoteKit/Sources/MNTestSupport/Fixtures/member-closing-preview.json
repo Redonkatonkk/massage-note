@@ -1,0 +1,150 @@
+{
+  "monthToDate": {
+    "dateFrom": "2026-12-01",
+    "dateTo": "2026-12-17",
+    "cashIncomeCents": 55200,
+    "nonCashIncomeCents": 268250,
+    "totalIncomeCents": 323450
+  },
+  "handoffEarnings": [
+    {
+      "recordId": "7f000000-0000-4000-8000-000000000011",
+      "businessDate": "2026-12-17",
+      "paidBusinessDate": "2026-12-17",
+      "counterpartyName": "Grace Wu",
+      "amountCents": -2000,
+      "fromDrawer": true
+    }
+  ],
+  "payout": {
+    "cashCents": 0,
+    "checkCents": 0,
+    "dailyCashCents": 3000,
+    "legacyCents": 0,
+    "directCents": 0,
+    "revision": "payout-2026-12-01",
+    "legacyDailyCashCents": 0,
+    "cashHandoffCents": 0
+  },
+  "dailySettlementEnabled": false,
+  "dailySettlementPayoutCents": 3000,
+  "cashSettlement": {
+    "settledCashCents": 6000,
+    "dailySettlementEnabled": false,
+    "status": "SETTLED",
+    "version": 2,
+    "settledAt": "2026-12-18T03:05:00.000Z"
+  },
+  "storeId": "7a000000-0000-4000-8000-000000000001",
+  "storeName": "Willow Massage",
+  "storeTimezone": "America/New_York",
+  "businessDate": "2026-12-17",
+  "isClosed": true,
+  "activeClosing": {
+    "id": "6a100000-0000-4000-8000-000000000017",
+    "cycleNo": 1,
+    "status": "CLOSED",
+    "isForced": false,
+    "version": 1,
+    "closedAt": "2026-12-18T03:10:00Z"
+  },
+  "hasWarnings": false,
+  "warningCount": 0,
+  "warnings": [],
+  "employee": {
+    "membershipId": "7b000000-0000-4000-8000-000000000002",
+    "displayName": "Mei Lin",
+    "role": "EMPLOYEE",
+    "recordCount": 3,
+    "grossFeeBaseCents": 28000,
+    "discountTotalCents": 0,
+    "discountedFeePerformanceCents": 28000,
+    "totalTipCents": 5500,
+    "customerTotalPaidCents": 33500,
+    "totalLargeFeeWageCents": 16800,
+    "employeeIncomeCents": 22300,
+    "incompleteRecordCount": 0,
+    "cashToSubmitToStoreCents": 2000,
+    "cashLargeFeeDividendCents": 3000,
+    "cashTipDividendCents": 3000,
+    "cardLargeFeeDividendCents": 13800,
+    "cardTipDividendCents": 2500,
+    "handoffEarnings": [],
+    "confirmedLargeFeeWageCents": 16800,
+    "confirmedTipWageCents": 5500,
+    "confirmedIncomeCents": 20300
+  },
+  "records": [
+    {
+      "serviceSelected": true,
+      "isHighlighted": false,
+      "discountTotalCents": 0,
+      "id": "7f000000-0000-4000-8000-000000000021",
+      "status": "CONFIRMED",
+      "startAt": "2026-12-17T17:05:00.000Z",
+      "endAt": "2026-12-17T18:35:00.000Z",
+      "serviceName": "Combo",
+      "serviceShortName": "Combo",
+      "addons": [
+        {
+          "name": "Hot stones",
+          "shortName": "热石"
+        }
+      ],
+      "grossFeeBaseCents": 11000,
+      "cashServiceCents": 0,
+      "cardServiceCents": 11000,
+      "giftCardServiceCents": 0,
+      "cashTipCents": 0,
+      "cardTipCents": 2500,
+      "giftCardTipCents": 0,
+      "totalLargeFeeWageCents": 6600,
+      "totalTipCents": 2500,
+      "employeeIncomeCents": 9100
+    },
+    {
+      "serviceSelected": true,
+      "isHighlighted": false,
+      "discountTotalCents": 0,
+      "id": "7f000000-0000-4000-8000-000000000022",
+      "status": "CONFIRMED",
+      "startAt": "2026-12-17T18:50:00.000Z",
+      "endAt": "2026-12-17T20:20:00.000Z",
+      "serviceName": "大身体",
+      "serviceShortName": "大身体",
+      "addons": [],
+      "grossFeeBaseCents": 12000,
+      "cashServiceCents": 0,
+      "cardServiceCents": 12000,
+      "giftCardServiceCents": 0,
+      "cashTipCents": 2000,
+      "cardTipCents": 0,
+      "giftCardTipCents": 0,
+      "totalLargeFeeWageCents": 7200,
+      "totalTipCents": 2000,
+      "employeeIncomeCents": 9200
+    },
+    {
+      "serviceSelected": true,
+      "isHighlighted": false,
+      "discountTotalCents": 0,
+      "id": "7f000000-0000-4000-8000-000000000023",
+      "status": "CONFIRMED",
+      "startAt": "2026-12-17T20:40:00.000Z",
+      "endAt": "2026-12-17T21:40:00.000Z",
+      "serviceName": "足疗",
+      "serviceShortName": "足疗",
+      "addons": [],
+      "grossFeeBaseCents": 5000,
+      "cashServiceCents": 5000,
+      "cardServiceCents": 0,
+      "giftCardServiceCents": 0,
+      "cashTipCents": 1000,
+      "cardTipCents": 0,
+      "giftCardTipCents": 0,
+      "totalLargeFeeWageCents": 3000,
+      "totalTipCents": 1000,
+      "employeeIncomeCents": 4000
+    }
+  ]
+}

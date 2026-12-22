@@ -1,0 +1,6 @@
+{
+  "authenticated": true,
+  "developmentOnly": true,
+  "sessionToken": "test-dev-session-token",
+  "expiresAt": "2027-01-01T15:00:00Z"
+}

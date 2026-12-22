@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`2.0.18`
+> 适用版本：`2.0.32`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -33,7 +33,7 @@
 | POST | `/auth/password` | 校验手机号码和密码并签发 Firebase Custom Token |
 | POST | `/auth/session` | 使用 Firebase ID Token 建立会话；首次注册或老账号升级时同时保存姓名/密码 |
 | POST | `/auth/dev-session` | 仅非生产且双侧显式开启时使用的本地开发登录 |
-| POST | `/auth/app-session` | 原生 App 登录：请求体与 `/auth/session` 相同但没有 `csrfToken`；返回 `201 { authenticated, uid, sessionToken, expiresAt }`，不设置 Cookie。非原生请求返回 `400 APP_CLIENT_REQUIRED`，其余错误码与 `/auth/session` 相同；计入 `login` 限流 |
+| POST | `/auth/app-session` | 原生 App 登录：请求体与 `/auth/session` 相同但没有 `csrfToken`；返回 `201 { authenticated, uid, sessionToken, expiresAt }`，不设置 Cookie。非原生请求返回 `400 APP_CLIENT_REQUIRED`，其余错误码与 `/auth/session` 相同；计入 `login` 限流。两个接口只在 Firebase 拒绝 ID 令牌或用户时返回 `401 INVALID_FIREBASE_TOKEN`，连不上 Firebase 或 Google 时返回 `503 AUTH_UNAVAILABLE`：App 用这个接口续期会话，收到 401 就会退出登录 |
 | POST | `/auth/app-dev-session` | 原生本地开发登录，请求体 `{ phoneE164 }`，启用条件与 `/auth/dev-session` 相同（只在 NAS；Worker 永远返回 `404 DEV_AUTH_DISABLED`）；返回 `{ authenticated, developmentOnly, sessionToken, expiresAt }` |
 | DELETE | `/auth/session`、`/auth/sessions` | 退出当前设备、撤销全部设备会话 |
 | GET | `/me` | 当前账号、资料状态和有效店铺成员关系 |
@@ -85,7 +85,7 @@
 | GET | `/stores/:storeId/gift-card-sales/deleted` | 店长查看已删除卖卡记录 |
 | POST | `/stores/:storeId/gift-card-sales/:saleId/restore` | 恢复已删除卖卡记录 |
 | GET | `/stores/:storeId/closings/:businessDate/preview` | 全店日结预览 |
-| GET | `/stores/:storeId/closings/:businessDate/members/:membershipId/preview` | 结清后 `cashSettlement.settledCashCents` 包含当日现金交接及其关联付款。个人日结预览；员工仅可读取本人；返回目标员工按开始时间排序的逐笔记工、项目/加项名称、逐笔 `grossFeeBaseCents` 折前大费、`discountTotalCents` 折扣及 `isHighlighted` 高亮标记、现金/刷卡/礼物卡实收拆分、单笔工资收入，以及现金/刷卡大费分红、现金/刷卡小费分红和对应合计；仅计已确认付款；每日小结“现金大费”使用 `cashLargeFeeDividendCents` 表示店里应付员工的现金大费工资（现金大费实收为正时，按总大费工资 ×（现金大费实收＋折扣）/（全部大费实收＋折扣）舍入至美分；否则为零，不含现金小费）；`cashToSubmitToStoreCents` 仅保留旧口径兼容；不含全店或他人数据 |
+| GET | `/stores/:storeId/closings/:businessDate/members/:membershipId/preview` | 结清后 `cashSettlement.settledCashCents` 包含当日现金交接及其关联付款。个人日结预览；员工仅可读取本人；返回目标员工按开始时间排序的逐笔记工、项目/加项名称、逐笔 `grossFeeBaseCents` 折前大费、`discountTotalCents` 折扣及 `isHighlighted` 高亮标记、现金/刷卡/礼物卡实收拆分、单笔工资收入，以及现金/刷卡大费分红、现金/刷卡小费分红和对应合计；仅计已确认付款；每日小结“现金大费”使用 `cashLargeFeeDividendCents` 表示店里应付员工的现金大费工资（现金大费实收为正时，按总大费工资 ×（现金大费实收＋折扣）/（全部大费实收＋折扣）舍入至美分；否则为零，不含现金小费）；`cashToSubmitToStoreCents` 仅保留旧口径兼容；不含全店或他人数据。`monthToDate`（`dateFrom`、`dateTo`、`cashIncomeCents`、`nonCashIncomeCents`、`totalIncomeCents`）是月初到这个营业日的收入，口径与 `employee.confirmedIncomeCents` 相同：已确认的记工加接手分成净额 |
 | POST | `/stores/:storeId/closings/:businessDate`、`/stores/:storeId/closings/:businessDate/cancel` | 正常日结、强制日结和取消日结。普通员工有应结现金时，手动日结须确认。取消日结保留员工现金结清状态，需要 `version`，可选填 `reason`。新取消操作的兼容响应字段 `reopenedCashSettlementCount` 为 0 |
 | GET | `/stores/:storeId/closings/:businessDate/deliveries` | 店主或经理查看个人日结短信发送历史、错误和 Mac 代理状态 |
 | POST | `/stores/:storeId/closings/:businessDate/deliveries/batch` | 日结后把所有已开启、号码有效且当天有记工的成员幂等加入发送队列 |
@@ -293,6 +293,8 @@ Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提�
 - `totalIncomeCents = storeIncomeCents + ownerWorkerIncomeCents + managerWorkerIncomeCents - creditCardFeeCents`。
 
 这些字段采用当前日期、员工、付款方式、金额类型和高亮筛选口径。`finance/summary.employees[]` 还返回员工当前 `defaultCommissionBps` 和是否存在不同项目专属设置的 `hasDifferentItemCommission`；Web 与员工小计短信直接显示该设置，不再用筛选后的工资反推比例。Web 的每日小计位于经营分析，使用分析响应的日期边界与当前高光条件请求汇总/明细，付款和金额类型固定为全部、员工不限定；日期后显示按当前界面语言本地化的星期。财务汇总的员工范围继续使用复选框多选，空选择表示全部员工。保留原因：同一筛选应对应一致的汇总、明细和支付事实，历史未知值不能猜测。
+
+`finance/summary.personalIncome` 只在查一位成员（`membershipIds` 只有一个，或员工查自己）、且付款方式、金额类型和高亮筛选都是 `ALL` 时返回。口径与个人日结相同：只算已确认的记工，再加接手分成净额（钱匣代付的分成不扣付出人的钱）。`largeFeeWageCents`、`tipCents`、`handoffNetCents` 相加等于 `totalIncomeCents`；`days[]`（`businessDate`、`totalIncomeCents`，最近的在前）也包含只有分成的日期。保留原因：`employeeIncomeCents` 含待结账记工的工资、不含分成，一位成员的当月收入会不等于逐日相加。
 
 `finance/summary.serviceAverages` 沿用同一范围的服务记录。`dailyVisits` 以服务单数除以日历天数（含首尾）。`durationMinutes` 对有记录的时长取平均。`unitPriceCents` 按所选付款范围计算已确认实收服务费的平均值，仅小费查询时返回 null。`incomePerOrderCents` 以 `totals.totalIncomeCents` 除以服务单数。金额四舍五入到整数美分，缺少有效样本的时长或金额返回 null。
 

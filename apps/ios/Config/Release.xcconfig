@@ -1,0 +1,3 @@
+#include "Shared.xcconfig"
+MN_API_BASE_URL = https:/$()/massagenote.waltonjin.com/api/v1
+MN_DEV_AUTH_ENABLED = NO

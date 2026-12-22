@@ -49,6 +49,8 @@ interface GoogleState {
   certificateStatus: number;
   lookupStatuses: number[];
   tokenStatus: number;
+  /** Google's answer to `:createSessionCookie` when it is not a session. */
+  exchangeError: { status: number; message: string } | undefined;
   maxAge: number | undefined;
 }
 let state: GoogleState;
@@ -73,6 +75,10 @@ function fakeGoogle(url: string | URL | Request, init?: RequestInit): Promise<Re
     return Promise.resolve(Response.json(users.length ? { kind: "identitytoolkit#GetAccountInfoResponse", users } : { kind: "identitytoolkit#GetAccountInfoResponse" }));
   }
   if (href === `https://identitytoolkit.googleapis.com/v1/projects/${TEST_PROJECT_ID}:createSessionCookie`) {
+    if (state.exchangeError) {
+      const { status, message } = state.exchangeError;
+      return Promise.resolve(Response.json({ error: { code: status, message } }, { status }));
+    }
     const { idToken, validDuration } = JSON.parse(String(init?.body)) as { idToken: string; validDuration: number };
     return Promise.resolve(Response.json({ sessionCookie: `session-for-${idToken.length}-${validDuration}` }));
   }
@@ -93,7 +99,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW * 1000);
   resetFirebaseAuthCaches();
-  state = { users: [{ localId: "firebase-user-1" }], calls: [], certificateStatus: 200, lookupStatuses: [], tokenStatus: 200, maxAge: 21_600 };
+  state = { users: [{ localId: "firebase-user-1" }], calls: [], certificateStatus: 200, lookupStatuses: [], tokenStatus: 200, exchangeError: undefined, maxAge: 21_600 };
   vi.stubGlobal("fetch", vi.fn(fakeGoogle));
 });
 afterEach(() => {
@@ -362,6 +368,34 @@ describe("auth processor session routes", () => {
     expect(await custom.json()).toEqual({ customToken: await sdkTokens.createCustomToken("fixture-uid") });
     const invalid = await call(auth, "/custom-token", "");
     expect([invalid.status, (await invalid.json() as { code: string }).code]).toEqual([503, "PASSWORD_LOGIN_UNAVAILABLE"]);
+  });
+
+  // The iOS App renews its session silently and signs out on a 401, so only a refused credential may answer one.
+  it.each<[string, Partial<GoogleState>]>([
+    ["the access token", { tokenStatus: 500 }],
+    ["the public keys", { certificateStatus: 503 }],
+    ["the user lookup", { lookupStatuses: [503, 503] }],
+    ["the exchange", { exchangeError: { status: 503, message: "UNAVAILABLE" } }],
+    ["an unknown reason", { exchangeError: { status: 400, message: "QUOTA_EXCEEDED" } }],
+  ])("answers a sign-in with 503 while Google fails at %s", async (_step, failure) => {
+    Object.assign(state, failure);
+    const response = await call(processor(), "/create-session", asIdToken(valid));
+    expect([response.status, (await response.json() as { code: string }).code]).toEqual([503, "AUTH_UNAVAILABLE"]);
+  });
+
+  it.each(["INVALID_ID_TOKEN", "INVALID_ID_TOKEN : Token issued in the past.", "TOKEN_EXPIRED", "USER_DISABLED", "USER_NOT_FOUND"])(
+    "answers a sign-in with 401 when Google refuses the ID token itself: %s", async message => {
+      state.exchangeError = { status: 400, message };
+      const response = await call(processor(), "/create-session", asIdToken(valid));
+      expect([response.status, (await response.json() as { code: string }).code]).toEqual([401, "INVALID_FIREBASE_TOKEN"]);
+    });
+
+  it("answers a sign-in with 401 for a disabled, unknown or revoked user", async () => {
+    for (const users of [[{ localId: "firebase-user-1", disabled: true }], [], [{ localId: "firebase-user-1", validSince: String(NOW) }]]) {
+      state.users = users;
+      const response = await call(processor(), "/create-session", asIdToken(valid));
+      expect([response.status, (await response.json() as { code: string }).code]).toEqual([401, "INVALID_FIREBASE_TOKEN"]);
+    }
   });
 
   it("never verifies against the Auth emulator or without a service account", async () => {

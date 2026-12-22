@@ -1,0 +1,65 @@
+{
+  "nextSerialNumber": "1002",
+  "legacyUsages": [],
+  "onlineAccounts": [],
+  "sales": [
+    {
+      "id": "60000000-0000-4000-8000-000000000001",
+      "storeId": "10000000-0000-4000-8000-000000000001",
+      "businessDate": "2026-10-15T00:00:00.000Z",
+      "serialNumber": "DEMO-GC-1001",
+      "isOnline": false,
+      "serialNumberNormalized": "DEMO-GC-1001",
+      "faceValueCents": 20000,
+      "discountThresholdCents": 10000,
+      "discountRateBps": 500,
+      "discountCents": 1000,
+      "cashCents": 10000,
+      "cardCents": 9000,
+      "amountCents": 19000,
+      "operatorMembershipId": "20000000-0000-4000-8000-000000000001",
+      "version": 1,
+      "deletedAt": null,
+      "deletedBy": null,
+      "deleteReason": null,
+      "createdBy": "01000000-0000-4000-8000-000000000001",
+      "updatedBy": "01000000-0000-4000-8000-000000000001",
+      "createdAt": "2026-10-22T20:39:43.661Z",
+      "updatedAt": "2026-10-22T20:39:43.661Z",
+      "operator": {
+        "id": "20000000-0000-4000-8000-000000000001",
+        "displayName": "Alex",
+        "role": "OWNER",
+        "status": "ACTIVE"
+      },
+      "usageRecords": [
+        {
+          "id": "50000000-0000-4000-8000-000000000003",
+          "businessDate": "2026-10-17T00:00:00.000Z",
+          "startAt": "2026-10-17T14:00:00.000Z",
+          "serviceShortName": "Deep tissue",
+          "employee": {
+            "id": "20000000-0000-4000-8000-000000000001",
+            "displayName": "Alex"
+          },
+          "serviceCents": 10000,
+          "tipCents": 2000,
+          "amountCents": 12000
+        },
+        {
+          "id": "50000000-0000-4000-8000-000000000010",
+          "businessDate": "2026-10-20T00:00:00.000Z",
+          "startAt": "2026-10-20T16:00:00.000Z",
+          "serviceShortName": "Deep tissue",
+          "employee": {
+            "id": "20000000-0000-4000-8000-000000000002",
+            "displayName": "Mia"
+          },
+          "serviceCents": 8000,
+          "tipCents": 1000,
+          "amountCents": 9000
+        }
+      ]
+    }
+  ]
+}

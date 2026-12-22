@@ -39,3 +39,21 @@ SOFTWARE.
 记工保存和删除使用固定版本 `1.1.0` 的 `@vfx-js/core`，仅在浏览器打开记工或删除入口时按需加载；保存转场使用本项目自有着色器，仅下方焚烧着色器改写自 GL Transitions。VFX-JS 采用 MIT 许可，版权为 (c) 2020-present The VFX-JS developers；完整上游许可随静态资源提供于 [vfx-js.txt](../../apps/web/public/licenses/vfx-js.txt)。保留原因：部署的 Web 资源必须保留依赖的署名和许可声明。
 
 [焚烧着色器](../../apps/web/lib/work-record-burn-shader.ts) 改写自 [BurnThrough.glsl](https://github.com/gl-transitions/gl-transitions/blob/master/transitions/BurnThrough.glsl)，作者为 `liubailin2020@gmail.com`，噪声基于 Morgan McGuire 的工作。GL Transitions 版权为 (c) 2017-present gl-transitions contributors，该着色器头部明确采用 MIT 许可；改写增加自下向上的场、透明目标、焦化／余烬分区与 VFX-JS uniform 参数。完整许可及署名随静态资源提供于 [gl-transitions.txt](../../apps/web/public/licenses/gl-transitions.txt)。来源核对：2026-10-27。保留原因：改写着色器仍源于上游代码，分发资源时必须附带其许可。
+
+<a id="ios-app-libraries"></a>
+
+## iOS App 使用的库
+
+原生 [iOS App](../../apps/ios/README.zh-CN.md) 通过 Swift Package Manager 链接七个开源库，未作修改，随 App 二进制一起分发。版本锁定在 [`Package.resolved`](../../apps/ios/Packages/MassageNoteKit/Package.resolved)，这些库自身依赖的包也锁定在同一文件中，各包附带各自的许可。来源核对：2026-12-18。
+
+| 库 | 版本 | 许可 | 版权 | 用途 |
+| --- | --- | --- | --- | --- |
+| [firebase-ios-sdk](https://github.com/firebase/firebase-ios-sdk)，只用 `FirebaseAuth` | 13.3.0 | Apache-2.0 | Google LLC | 手机号验证码登录、密码登录换令牌（`MNAuth`） |
+| [Alamofire](https://github.com/Alamofire/Alamofire) | 5.12.2 | MIT | (c) 2014-2022 Alamofire Software Foundation | HTTP 请求、令牌刷新、上传（`MNNetworking`） |
+| [SimpleKeychain](https://github.com/auth0/SimpleKeychain) | 1.4.0 | MIT | (c) 2022 Auth0, Inc. | 在钥匙串保存会话（`MNAuth`） |
+| [swift-dependencies](https://github.com/pointfreeco/swift-dependencies) | 1.17.2 | MIT | (c) 2022 Point-Free, Inc. | 依赖注入与测试替身（网络、数据和功能模块） |
+| [HorizonCalendar](https://github.com/airbnb/HorizonCalendar) | 2.0.0 | Apache-2.0 | (c) 2020 Airbnb, Inc. | 月历（`MNSharedUI`） |
+| [PopupView](https://github.com/exyte/PopupView) | 5.0.11 | MIT | (c) 2019 exyte | 提示条与撤销条（`MNSharedUI`） |
+| [swift-markdown-ui](https://github.com/gonzalezreal/swift-markdown-ui) | 2.4.1 | MIT | (c) 2020 Guillermo Gonzalez | 助手回复里的 Markdown 和表格（`FeatureAssistant`） |
+
+swift-snapshot-testing 1.19.7（MIT，Point-Free）只在测试目标中运行；XcodeGen、SwiftFormat 和 SwiftLint（均为 MIT）只用于生成、格式化和检查工程；它们都不进入 App。App 尚未分发。第一次构建 TestFlight 或 App Store 版本之前，App 必须展示这些声明，例如放在一个许可页里：MIT 要求在软件副本中保留版权和许可声明，Apache-2.0 要求附上许可证副本。保留原因：App 二进制再分发了这些库，它们的声明必须随之提供。

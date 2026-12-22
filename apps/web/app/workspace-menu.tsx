@@ -9,7 +9,9 @@ import { BrandMark } from "./ui/primitives";
 
 export function StandaloneToolbar() {
   const pathname = usePathname();
-  const directLanguage = pathname === "/login" || pathname === "/login/";
+  // Login and the privacy policy show both languages directly: people reach them before choosing a language, and the
+  // iOS App and its App Store listing open the policy in a browser without the saved language cookie.
+  const directLanguage = ["/login", "/login/", "/privacy", "/privacy/"].includes(pathname);
   const [dialog, dialogRef, closeDialog] = useNativeDialog();
   const titleId = useId();
   const { locale } = useLanguage();

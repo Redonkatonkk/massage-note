@@ -537,6 +537,16 @@ html:root .assistant-examples button { overflow-wrap: anywhere; }
 html:root .help-topics { gap: 4px 16px; padding-bottom: 12px; }
 html:root .help-topics a { padding-inline: 2px; border-color: transparent; }
 html:root .help-shell .help-grid { gap: 12px; }
+/* The privacy policy reads top to bottom: one column at a reading measure, card headings like the open help cards. */
+html:root .privacy-shell { width: min(820px, calc(100% - 2 * var(--sheet-inset))); }
+html:root .privacy-shell .help-hero { margin-bottom: 20px; }
+html:root .privacy-shell .help-hero p { margin: 0; color: var(--muted); line-height: 1.75; }
+html:root .privacy-shell .help-hero .privacy-updated { font-size: .875rem; }
+html:root .privacy-shell .help-hero p + p { margin-top: 12px; }
+html:root .privacy-sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+html:root .privacy-sections .help-card h2 { margin: 0 0 20px; padding-bottom: 16px; border-bottom: 1px solid var(--line); font-size: 1.125rem; }
+html:root .privacy-sections .help-card p { margin: 0; }
+html:root .privacy-sections .help-card :is(p, dl) + p { margin-top: 12px; }
 html:root .login-page { display: grid; grid-template-columns: minmax(0, 1fr); width: min(460px, calc(100% - 2 * var(--sheet-inset))); gap: 16px; margin-top: clamp(24px, 8vh, 80px); }
 html:root .login-brand { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 html:root .login-card { background: var(--surface-soft); }

@@ -1,0 +1,6 @@
+{
+  "code": "DATABASE_QUOTA_EXHAUSTED",
+  "messageZh": "云端数据库今日免费额度已用完，恢复前无法读取或保存，请稍后再试",
+  "requestId": "req-test-503",
+  "resumesAt": "2026-12-19T00:00:00.000Z"
+}

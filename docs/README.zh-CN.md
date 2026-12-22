@@ -27,6 +27,7 @@ docs/
 | 学习审美、维护 UI 与导航 | [UI 设计与审美准则](engineering/UI_DESIGN.zh-CN.md) | [`DEVELOPMENT.md`](engineering/DEVELOPMENT.zh-CN.md) |
 | 核对手机阅读与操作 | [界面规范](engineering/UI_DESIGN.zh-CN.md) | [真实组件回归](../apps/web/app/ui/mobile-reading.test.tsx) |
 | 调用或修改 HTTP 接口 | [`API.md`](engineering/API.zh-CN.md) | 共享契约、Controller 和集成测试 |
+| 构建、运行或修改 iOS App | [iOS README](../apps/ios/README.zh-CN.md)、[`IOS_APP_TECH_SPEC.md`](engineering/IOS_APP_TECH_SPEC.zh-CN.md) | [`IOS_APP_DESIGN.md`](engineering/IOS_APP_DESIGN.zh-CN.md)、[模块指南](../apps/ios/docs/MODULES.zh-CN.md)、[`ios/`](engineering/ios/) 里的截图和界面稿 |
 | 普通 Linux 生产部署 | [`DEPLOYMENT.md`](operations/DEPLOYMENT.zh-CN.md) | [`SECURITY.md`](operations/SECURITY.zh-CN.md) |
 | 群晖发布或升级 | [默认更新部署流程](operations/NAS_DEPLOYMENT.zh-CN.md#默认更新部署流程) | [`RELEASE_CHECKLIST.md`](operations/RELEASE_CHECKLIST.zh-CN.md) |
 | 监控、数据库备份或恢复 | [`OPERATIONS.md`](operations/OPERATIONS.zh-CN.md) | [`SECURITY.md`](operations/SECURITY.zh-CN.md) |

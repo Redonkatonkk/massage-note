@@ -1,0 +1,582 @@
+{
+  "dateFrom": "2026-12-01",
+  "dateTo": "2026-12-03",
+  "hasData": true,
+  "trends": {
+    "asOf": "2026-12-01",
+    "revenue7": {
+      "current": {
+        "dateFrom": "2026-11-25",
+        "dateTo": "2026-12-01",
+        "closedDayCount": 1,
+        "value": "45000"
+      },
+      "previous": {
+        "dateFrom": "2026-11-18",
+        "dateTo": "2026-11-24",
+        "closedDayCount": 0,
+        "value": null
+      },
+      "changeTenthsPercent": null,
+      "difference": null,
+      "direction": null,
+      "status": "NO_BASELINE"
+    },
+    "revenue30": {
+      "current": {
+        "dateFrom": "2026-11-02",
+        "dateTo": "2026-12-01",
+        "closedDayCount": 1,
+        "value": "45000"
+      },
+      "previous": {
+        "dateFrom": "2026-10-03",
+        "dateTo": "2026-11-01",
+        "closedDayCount": 0,
+        "value": null
+      },
+      "changeTenthsPercent": null,
+      "difference": null,
+      "direction": null,
+      "status": "NO_BASELINE"
+    },
+    "records30": {
+      "current": {
+        "dateFrom": "2026-11-02",
+        "dateTo": "2026-12-01",
+        "closedDayCount": 1,
+        "value": "6.0"
+      },
+      "previous": {
+        "dateFrom": "2026-10-03",
+        "dateTo": "2026-11-01",
+        "closedDayCount": 0,
+        "value": null
+      },
+      "changeTenthsPercent": null,
+      "difference": null,
+      "direction": null,
+      "status": "NO_BASELINE"
+    },
+    "income30": {
+      "current": {
+        "dateFrom": "2026-11-02",
+        "dateTo": "2026-12-01",
+        "closedDayCount": 1,
+        "value": "-1200"
+      },
+      "previous": {
+        "dateFrom": "2026-10-03",
+        "dateTo": "2026-11-01",
+        "closedDayCount": 1,
+        "value": "0"
+      },
+      "changeTenthsPercent": null,
+      "difference": "-1200",
+      "direction": "DOWN",
+      "status": "ZERO_BASELINE"
+    }
+  },
+  "weekdayComparison": {
+    "hasData": true,
+    "days": [
+      {
+        "businessDate": "2026-12-01",
+        "highlightedRevenueCents": "0",
+        "nonHighlightedRevenueCents": "45000",
+        "revenueCents": "45000"
+      }
+    ],
+    "weekdays": [
+      {
+        "weekday": 0,
+        "closedDayCount": 0,
+        "highlightedAverageCents": null,
+        "nonHighlightedAverageCents": null,
+        "averageCents": null
+      },
+      {
+        "weekday": 1,
+        "closedDayCount": 1,
+        "highlightedAverageCents": "0",
+        "nonHighlightedAverageCents": "45000",
+        "averageCents": "45000"
+      },
+      {
+        "weekday": 2,
+        "closedDayCount": 0,
+        "highlightedAverageCents": null,
+        "nonHighlightedAverageCents": null,
+        "averageCents": null
+      },
+      {
+        "weekday": 3,
+        "closedDayCount": 0,
+        "highlightedAverageCents": null,
+        "nonHighlightedAverageCents": null,
+        "averageCents": null
+      },
+      {
+        "weekday": 4,
+        "closedDayCount": 0,
+        "highlightedAverageCents": null,
+        "nonHighlightedAverageCents": null,
+        "averageCents": null
+      },
+      {
+        "weekday": 5,
+        "closedDayCount": 0,
+        "highlightedAverageCents": null,
+        "nonHighlightedAverageCents": null,
+        "averageCents": null
+      },
+      {
+        "weekday": 6,
+        "closedDayCount": 0,
+        "highlightedAverageCents": null,
+        "nonHighlightedAverageCents": null,
+        "averageCents": null
+      }
+    ]
+  },
+  "hours": [
+    {
+      "hour": 0,
+      "count": 0
+    },
+    {
+      "hour": 1,
+      "count": 0
+    },
+    {
+      "hour": 2,
+      "count": 0
+    },
+    {
+      "hour": 3,
+      "count": 0
+    },
+    {
+      "hour": 4,
+      "count": 0
+    },
+    {
+      "hour": 5,
+      "count": 0
+    },
+    {
+      "hour": 6,
+      "count": 0
+    },
+    {
+      "hour": 7,
+      "count": 0
+    },
+    {
+      "hour": 8,
+      "count": 0
+    },
+    {
+      "hour": 9,
+      "count": 0
+    },
+    {
+      "hour": 10,
+      "count": 6
+    },
+    {
+      "hour": 11,
+      "count": 0
+    },
+    {
+      "hour": 12,
+      "count": 0
+    },
+    {
+      "hour": 13,
+      "count": 0
+    },
+    {
+      "hour": 14,
+      "count": 0
+    },
+    {
+      "hour": 15,
+      "count": 0
+    },
+    {
+      "hour": 16,
+      "count": 0
+    },
+    {
+      "hour": 17,
+      "count": 0
+    },
+    {
+      "hour": 18,
+      "count": 0
+    },
+    {
+      "hour": 19,
+      "count": 0
+    },
+    {
+      "hour": 20,
+      "count": 0
+    },
+    {
+      "hour": 21,
+      "count": 0
+    },
+    {
+      "hour": 22,
+      "count": 0
+    },
+    {
+      "hour": 23,
+      "count": 0
+    }
+  ],
+  "days": [
+    {
+      "businessDate": "2026-12-01",
+      "hours": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        6,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "count": 6,
+      "lostCustomerCount": 0,
+      "revenueCents": "45000",
+      "averageCents": "45000",
+      "averageDayCount": 1,
+      "average30Cents": "45000",
+      "average30DayCount": 1,
+      "cumulativeAverageCents": "45000",
+      "cumulativeAverageDayCount": 1
+    },
+    {
+      "businessDate": "2026-12-02",
+      "hours": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "count": 0,
+      "lostCustomerCount": 0,
+      "revenueCents": null,
+      "averageCents": null,
+      "averageDayCount": 0,
+      "average30Cents": null,
+      "average30DayCount": 0,
+      "cumulativeAverageCents": null,
+      "cumulativeAverageDayCount": 0
+    },
+    {
+      "businessDate": "2026-12-03",
+      "hours": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "count": 0,
+      "lostCustomerCount": 0,
+      "revenueCents": null,
+      "averageCents": null,
+      "averageDayCount": 0,
+      "average30Cents": null,
+      "average30DayCount": 0,
+      "cumulativeAverageCents": null,
+      "cumulativeAverageDayCount": 0
+    }
+  ],
+  "weekdays": [
+    {
+      "weekday": 0,
+      "closedDayCount": 0,
+      "calendarDayCount": 0,
+      "averageCents": null,
+      "hours": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "weekday": 1,
+      "closedDayCount": 1,
+      "calendarDayCount": 1,
+      "averageCents": "45000",
+      "hours": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "weekday": 2,
+      "closedDayCount": 0,
+      "calendarDayCount": 1,
+      "averageCents": null,
+      "hours": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "weekday": 3,
+      "closedDayCount": 0,
+      "calendarDayCount": 1,
+      "averageCents": null,
+      "hours": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "weekday": 4,
+      "closedDayCount": 0,
+      "calendarDayCount": 0,
+      "averageCents": null,
+      "hours": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "weekday": 5,
+      "closedDayCount": 0,
+      "calendarDayCount": 0,
+      "averageCents": null,
+      "hours": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "weekday": 6,
+      "closedDayCount": 0,
+      "calendarDayCount": 0,
+      "averageCents": null,
+      "hours": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ]
+}

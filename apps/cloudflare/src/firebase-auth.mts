@@ -103,6 +103,12 @@ async function checkNotRevokedOrDisabled(claims: FirebaseClaims, kind: FirebaseJ
   return claims;
 }
 
+/** Google's reasons for refusing the ID token itself, as the SDK names them. */
+const REFUSED_ID_TOKEN = new Map([
+  ["INVALID_ID_TOKEN", "auth/invalid-id-token"], ["TOKEN_EXPIRED", "auth/id-token-expired"],
+  ["USER_DISABLED", "auth/user-disabled"], ["USER_NOT_FOUND", "auth/user-not-found"],
+]);
+
 /** `createSessionCookie(idToken, { expiresIn })`: Firebase exchanges a verified ID token for a session cookie. */
 export async function createSessionCookie(idToken: string, expiresInMs: number, account: ServiceAccount): Promise<string> {
   const validDuration = Math.floor(expiresInMs / 1000);
@@ -111,9 +117,13 @@ export async function createSessionCookie(idToken: string, expiresInMs: number, 
     throw new FirebaseCheckError("auth/invalid-session-cookie-duration", "The session cookie duration must be from 5 minutes to 2 weeks.");
   }
   const response = await identityToolkit(":createSessionCookie", { idToken, validDuration }, account);
-  const result = await response.json<{ sessionCookie?: unknown; error?: { message?: string } }>().catch(() => ({} as { sessionCookie?: unknown }));
+  type Exchange = { sessionCookie?: unknown; error?: { message?: unknown } };
+  const result = await response.json<Exchange>().catch(() => ({} as Exchange));
   if (!response.ok || typeof result.sessionCookie !== "string" || !result.sessionCookie) {
-    throw new FirebaseCheckError("auth/internal-error", `Creating a session cookie failed with HTTP ${response.status}`);
+    // The message may carry a detail after the reason: `INVALID_ID_TOKEN : …`.
+    const reason = response.status === 400 ? String(result.error?.message ?? "").split(" ")[0]! : "";
+    throw new FirebaseCheckError(REFUSED_ID_TOKEN.get(reason) ?? "auth/internal-error",
+      `Creating a session cookie failed with HTTP ${response.status}`);
   }
   return result.sessionCookie;
 }

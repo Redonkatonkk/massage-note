@@ -631,7 +631,7 @@ html:root .store-settings-directory {
   min-height: 58px;
   padding: 10px 14px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--ink);
   text-align: start;

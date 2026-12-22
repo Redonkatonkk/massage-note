@@ -13,10 +13,12 @@ import type {
   AddBoardRowInput,
   CalendarDateRangeQuery,
   ClockOutInput,
+  CreateCashAdjustmentInput,
   RemoveBoardRowInput,
   ReorderBoardInput,
   UpdateBoardRowInput,
 } from "@massage-note/contracts";
+import { businessDateFor as storeBusinessDateFor } from "@massage-note/domain";
 import { fullTimeContext, orderIds } from "./rotation-context.js";
 import { scheduledMembershipIds, weeklyDays, weeklyDispatchFromJson } from "./weekly-dispatch.js";
 import type { UpdateWeeklyDispatchInput } from "@massage-note/contracts";
@@ -40,6 +42,82 @@ export class BoardsService {
     private readonly idempotency: IdempotencyService,
   ) {
     this.queries = new BoardQueries(prisma, access);
+  }
+
+  async createCashAdjustment(
+    actor: User,
+    storeId: string,
+    input: CreateCashAdjustmentInput,
+    idempotencyKey: string,
+    requestId: string,
+  ) {
+    await this.access.requireCapability(actor.id, storeId, "CASH_SETTLEMENT_MANAGE");
+    return this.idempotency.execute(
+      {
+        storeId,
+        userId: actor.id,
+        key: idempotencyKey,
+        route: "/api/v1/stores/:storeId/cash-adjustments",
+        payload: input,
+        responseCode: 201,
+      },
+      async (transaction) => {
+        await transaction.$queryRaw`SELECT id FROM stores WHERE id = ${storeId}::uuid FOR UPDATE`;
+        const manager = await this.access.requireCapability(
+          actor.id,
+          storeId,
+          "CASH_SETTLEMENT_MANAGE",
+          transaction,
+        );
+        const store = await transaction.store.findUniqueOrThrow({
+          where: { id: storeId },
+          select: { timezone: true, cashSettlementEnabled: true },
+        });
+        const businessDate = storeBusinessDateFor({
+          startAt: new Date(),
+          timezone: store.timezone,
+        });
+        if (input.businessDate !== businessDate)
+          throw new ConflictException({
+            code: "CASH_ADJUSTMENT_DATE_CHANGED",
+            messageZh: "现金变动只能记入店铺当前营业日，请刷新后重试",
+          });
+        if (!store.cashSettlementEnabled)
+          throw new ConflictException({
+            code: "CASH_SETTLEMENT_DISABLED",
+            messageZh: "请先开启店内现金结算",
+          });
+        const entry = await transaction.cashAdjustment.create({
+          data: {
+            storeId,
+            businessDate: dateAtUtc(businessDate),
+            amountCents: BigInt(input.amountCents),
+            note: input.note || null,
+          },
+        });
+        const result = {
+          id: entry.id,
+          businessDate,
+          amountCents: input.amountCents,
+          note: entry.note,
+        };
+        await transaction.auditLog.create({
+          data: {
+            storeId,
+            actorUserId: actor.id,
+            actorMembershipId: manager.id,
+            source: "api",
+            action: "cash_adjustment.created",
+            entityType: "cash_adjustment",
+            entityId: entry.id,
+            businessDate: entry.businessDate,
+            afterJson: result,
+            requestId,
+          },
+        });
+        return result;
+      },
+    );
   }
 
   async getWeeklyDispatch(actor: User, storeId: string, businessDate?: string) {

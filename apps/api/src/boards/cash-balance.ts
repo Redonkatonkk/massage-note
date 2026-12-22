@@ -111,7 +111,10 @@ export async function readBoardCashBalance(
         ]
       : [],
   );
-  return cashBalanceWithWorkDays(balance, payrollByDate, handoffs, priorPeriodPayouts);
+  return {
+    ...cashBalanceWithWorkDays(balance, payrollByDate, handoffs, priorPeriodPayouts),
+    canAdjust: businessDate === businessDateFor({ startAt: new Date(), timezone: store.timezone }),
+  };
 }
 
 /** Read receipts and posted payouts at the same point in time. */
@@ -130,61 +133,67 @@ export async function readCashBalance(
   const businessDateRange = { gte: new Date(resetDate), lte: new Date(businessDate) };
   const scope = { storeId, businessDate: businessDateRange, deletedAt: null };
   const history = payrollPayoutHistory(settings.payrollPayoutRules);
-  const [services, giftSales, settlements, payoutLedger, tips, handoffs] = await Promise.all([
-    client.workRecord.aggregate({
-      where: { ...scope, status: "CONFIRMED" },
-      _sum: { cashServiceCents: true },
-    }),
-    client.giftCardSale.aggregate({ where: scope, _sum: { cashCents: true } }),
-    client.dailyCashSettlement.findMany({
-      where: { ...scope, status: "SETTLED", membership: { role: "EMPLOYEE" } },
-      select: {
-        id: true,
-        membershipId: true,
-        businessDate: true,
-        settledAt: true,
-        membership: { select: { displayName: true } },
-        dailySettlementEnabled: true,
-        cashAcquiredServiceWageCents: true,
-        additionalServiceWagePaidCents: true,
-        nonCashTipPaidCents: true,
-      },
-    }),
-    history.length
-      ? client.payrollSettlement.findMany({
-          where: {
-            storeId,
-            settlementDate: businessDateRange,
-            deletedAt: null,
-            confirmation: { is: { payoutChannel: "CASH" } },
-          },
-          select: {
-            id: true,
-            membershipId: true,
-            settlementDate: true,
-            periodStart: true,
-            periodEnd: true,
-            totalPaidCents: true,
-            membership: { select: { displayName: true } },
-          },
-        })
-      : [],
-    readCashTipHandling(client, storeId, history, {
-      businessDate: businessDateRange,
-      employee: { role: { not: "OWNER" } },
-    }),
-    client.workRecord.findMany({
-      where: drawerHandoffWhere(storeId, businessDateRange),
-      select: {
-        id: true,
-        businessDate: true,
-        handoffPaidBusinessDate: true,
-        handoffRecipientMembershipId: true,
-        handoffAmountCents: true,
-        handoffRecipient: { select: { displayName: true } },
-      },
-    }),
-  ]);
+  const [services, giftSales, settlements, payoutLedger, tips, handoffs, adjustments] =
+    await Promise.all([
+      client.workRecord.aggregate({
+        where: { ...scope, status: "CONFIRMED" },
+        _sum: { cashServiceCents: true },
+      }),
+      client.giftCardSale.aggregate({ where: scope, _sum: { cashCents: true } }),
+      client.dailyCashSettlement.findMany({
+        where: { ...scope, status: "SETTLED", membership: { role: "EMPLOYEE" } },
+        select: {
+          id: true,
+          membershipId: true,
+          businessDate: true,
+          settledAt: true,
+          membership: { select: { displayName: true } },
+          dailySettlementEnabled: true,
+          cashAcquiredServiceWageCents: true,
+          additionalServiceWagePaidCents: true,
+          nonCashTipPaidCents: true,
+        },
+      }),
+      history.length
+        ? client.payrollSettlement.findMany({
+            where: {
+              storeId,
+              settlementDate: businessDateRange,
+              deletedAt: null,
+              confirmation: { is: { payoutChannel: "CASH" } },
+            },
+            select: {
+              id: true,
+              membershipId: true,
+              settlementDate: true,
+              periodStart: true,
+              periodEnd: true,
+              totalPaidCents: true,
+              membership: { select: { displayName: true } },
+            },
+          })
+        : [],
+      readCashTipHandling(client, storeId, history, {
+        businessDate: businessDateRange,
+        employee: { role: { not: "OWNER" } },
+      }),
+      client.workRecord.findMany({
+        where: drawerHandoffWhere(storeId, businessDateRange),
+        select: {
+          id: true,
+          businessDate: true,
+          handoffPaidBusinessDate: true,
+          handoffRecipientMembershipId: true,
+          handoffAmountCents: true,
+          handoffRecipient: { select: { displayName: true } },
+        },
+      }),
+      client.cashAdjustment.findMany({
+        where: { storeId, businessDate: businessDateRange },
+        orderBy: [{ businessDate: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, businessDate: true, amountCents: true, note: true },
+      }),
+    ]);
   const legacyPayments = settlements.map((row) => ({
     id: row.id,
     membershipId: row.membershipId,
@@ -237,5 +246,10 @@ export async function readCashBalance(
     giftCardReceipts: giftSales._sum.cashCents ?? 0n,
     retainedTips: tips.retainedByStore,
     payments: [...legacyPayments, ...payrollPayments, ...handoffPayments],
+    adjustments: adjustments.map((row) => ({
+      ...row,
+      businessDate: dateOnly(row.businessDate),
+      amountCents: Number(row.amountCents),
+    })),
   });
 }

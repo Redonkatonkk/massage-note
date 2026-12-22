@@ -7,6 +7,8 @@ import { useDecision } from "./decision-dialog";
 
 import { useAutoDismissState } from "./use-auto-dismiss-state";
 import { GiftCardIdentityField } from "./gift-card-identity-field";
+import { RecordTrack } from "./record-track";
+import { UiIcon } from "./ui/primitives";
 
 import { useMemo, useState } from "react";
 import { isGiftCardSerialNumber } from "@massage-note/contracts";
@@ -224,31 +226,39 @@ export function GiftCardSales({
       ) : (
         <>
           <header className="gift-card-sales__header">
-            <div>
-              <h2>礼物卡销售</h2>
-            </div>
+            <h2>礼物卡销售</h2>
           </header>
-          <div className="gift-card-sales__track">
+          <RecordTrack
+            key={`${storeId}:${businessDate}`}
+            alignAddRecord={canEdit}
+            movementKey={`${canEdit}:${sales.map((sale) => sale.id).join(" ")}`}
+          >
             {sales.map((sale) => (
               <button
-                className="gift-card-sale-card"
+                className="record-card gift-card-sale-card"
                 key={sale.id}
                 type="button"
-                disabled={!canEdit}
-                onClick={() => openEdit(sale)}
+                data-motion-item={sale.id}
+                data-record-unavailable={!canEdit || undefined}
+                aria-disabled={!canEdit || undefined}
+                aria-haspopup={canEdit ? "dialog" : undefined}
+                onClick={canEdit ? () => openEdit(sale) : undefined}
               >
-                <span className="gift-card-sale-card__serial">
+                <span className="gift-card-sale-card__row">
+                  <strong>{sale.serialNumber}</strong>
                   <small>{sale.isOnline ? "网上卖卡 · 用户名" : "序列号"}</small>
-                  <strong title={sale.serialNumber}>{sale.serialNumber}</strong>
                 </span>
-                <b>面值 {money(sale.faceValueCents)}</b>
+                <span className="gift-card-sale-card__row">
+                  <small>面值</small>
+                  <strong className="gift-card-sale-card__value">
+                    {money(sale.faceValueCents)}
+                  </strong>
+                </span>
                 {sale.discountRateBps > 0 && (
-                  <span className="gift-card-sale-card__payments">
-                    {giftCardActualDiscount(sale.faceValueCents, sale.amountCents)}
-                  </span>
+                  <small>{giftCardActualDiscount(sale.faceValueCents, sale.amountCents)}</small>
                 )}
-                <span className="gift-card-sale-card__payments gift-card-sale-card__payment-methods">
-                  <span>实收</span>
+                <span className="gift-card-sale-card__row">
+                  <small>实收</small>
                   {sale.cashCents > 0 && (
                     <span aria-label={`现金 ${money(sale.cashCents)}`}>
                       {money(sale.cashCents)}
@@ -264,24 +274,23 @@ export function GiftCardSales({
                     </span>
                   )}
                 </span>
-                <span
-                  className="gift-card-sale-card__operator"
-                  title={`操作人 · ${sale.operator.displayName}`}
-                >
-                  操作人 · {sale.operator.displayName}
-                </span>
+                <small>操作人 · {sale.operator.displayName}</small>
               </button>
             ))}
             {canEdit && (
               <button
                 className="add-record gift-card-sales__add"
                 type="button"
+                data-motion-item="add-record"
                 onClick={openCreate}
               >
-                <span aria-hidden="true">＋</span>记录卖卡
+                <span aria-hidden="true">
+                  <UiIcon name="plus" />
+                </span>
+                记录卖卡
               </button>
             )}
-          </div>
+          </RecordTrack>
         </>
       )}
       {notice && (

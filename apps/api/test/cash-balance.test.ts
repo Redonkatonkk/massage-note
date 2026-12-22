@@ -20,6 +20,7 @@ function fixture() {
     giftCardSale: { aggregate: vi.fn().mockResolvedValue({ _sum: { cashCents: 1501n } }) },
     dailyCashSettlement: { findMany: vi.fn().mockResolvedValue([]) },
     payrollSettlement: { findMany: vi.fn().mockResolvedValue([]) },
+    cashAdjustment: { findMany: vi.fn().mockResolvedValue([]) },
   };
   return {
     client,
@@ -93,6 +94,8 @@ describe("cash balance", () => {
         retainedTipsCents: 0,
         payrollPaidCents: 0,
         handoffPaidCents: 0,
+        adjustmentCents: 0,
+        adjustments: [],
         payments: [],
       },
     });
@@ -193,6 +196,32 @@ describe("cash balance", () => {
         { id: "ordinary", kind: "DAILY_SETTLEMENT", date: "2026-11-09", amountCents: 1000 },
       ],
     });
+  });
+
+  it("adds signed cash adjustments from the inclusive reset window", async () => {
+    const { client, read } = fixture();
+    client.cashAdjustment.findMany.mockResolvedValue([
+      { id: "expense", businessDate: new Date("2026-11-11"), amountCents: -625n, note: null },
+      { id: "extra", businessDate: new Date("2026-11-09"), amountCents: 2000n, note: "Refund" },
+    ]);
+    expect(await read()).toMatchObject({
+      balanceCents: 32876,
+      breakdown: {
+        adjustmentCents: 1375,
+        adjustments: [
+          { id: "expense", businessDate: "2026-11-11", amountCents: -625, note: null },
+          { id: "extra", businessDate: "2026-11-09", amountCents: 2000, note: "Refund" },
+        ],
+      },
+    });
+    expect(client.cashAdjustment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          storeId: "store",
+          businessDate: { gte: new Date("2026-11-09"), lte: new Date("2026-11-11") },
+        },
+      }),
+    );
   });
 
   it("counts empty days as zero and guards safe-number conversion", async () => {

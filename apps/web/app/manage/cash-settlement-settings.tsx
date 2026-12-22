@@ -3,6 +3,8 @@ import type { StoreDetails } from "../../lib/types";
 import { StoreSettingRule } from "./store-setting-rule";
 import { NumericInput } from "../numeric-input";
 
+export const cashResetWeekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+
 export interface CashSettlementDraft {
   enabled: boolean;
   cycle: "WEEKLY" | "MONTHLY";
@@ -47,12 +49,10 @@ export function CashSettlementSettings({
   onChange: (draft: CashSettlementDraft) => void;
   disabled: boolean;
 }) {
-  const weekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
   const update = (patch: Partial<CashSettlementDraft>) => onChange({ ...value, ...patch });
   return (
     <StoreSettingRule
       title="店内现金余额"
-      description="按重置日、起始金额、现金实收和员工已结现金计算余额。"
       enabled={value.enabled}
       disabled={disabled}
       onChange={(enabled) => update({ enabled })}
@@ -79,7 +79,7 @@ export function CashSettlementSettings({
               value={value.weekday}
               onChange={(event) => update({ weekday: Number(event.target.value) })}
             >
-              {weekdays.map((day, index) => (
+              {cashResetWeekdays.map((day, index) => (
                 <option key={day} value={index + 1}>
                   {day}
                 </option>
@@ -113,9 +113,6 @@ export function CashSettlementSettings({
           />
         </label>
       </div>
-      <p className="field-help">
-        重置日营业开始时设为指定金额，再累计当天及之后的现金净变化；短月使用最后一天。修改设置也会重新计算历史余额，原日结快照保留。
-      </p>
     </StoreSettingRule>
   );
 }

@@ -158,6 +158,7 @@ export async function exportStoreData(context: ApiContext): Promise<Response> {
     .prepare(
       `SELECT (SELECT count(*) FROM work_records WHERE store_id = ?1) + (SELECT count(*) FROM audit_logs WHERE store_id = ?1)
     + (SELECT count(*) FROM gift_card_sales WHERE store_id = ?1) + (SELECT count(*) FROM lost_customers WHERE store_id = ?1)
+    + (SELECT count(*) FROM cash_adjustments WHERE store_id = ?1)
     + (SELECT count(*) FROM domain_outbox WHERE store_id = ?1) + (SELECT count(*) FROM idempotency_requests WHERE store_id = ?1) AS total`,
     )
     .bind(scope.storeId)

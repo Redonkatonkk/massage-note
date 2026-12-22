@@ -60,6 +60,7 @@ import { WorkTimeInput } from "./work-time-input";
 import { RankingExplanationButton } from "./ranking-explanation";
 import { BoardWeeklyDispatch } from "./board-weekly-dispatch";
 import { BoardEmployeePicker } from "./board-employee-picker";
+import { MemberManagementDialog } from "./manage/member-management-dialog";
 import { RecordTrack } from "./record-track";
 import {
   allowsMotion,
@@ -73,10 +74,9 @@ import { RecordEditor, type RecordEditorSection } from "./record-editor";
 import { PlaceholderDeleteDialog } from "./placeholder-delete-dialog";
 import { PlaceholderCard } from "./placeholder-card";
 import { AutoCloseDetails } from "./auto-close-details";
-import { OverviewMetric, UiIcon } from "./ui/primitives";
-import { CashBalanceMetric } from "./cash-balance-metric";
+import { UiIcon } from "./ui/primitives";
+import { BoardOverview } from "./board-overview";
 import { CustomerTypeSwitch } from "./customer-type-switch";
-import { CustomerTypeMetric } from "./customer-type-metric";
 import { QuickWorkModeSwitch, type QuickWorkMode } from "./quick-work-mode-switch";
 import {
   beginDetachedWorkRecordSaveMotion,
@@ -122,6 +122,7 @@ interface TodayBoardProps {
   /** Board reload that also refreshes the month calendar, for record deletes, restores and gift card sales. */
   onRecordsChanged?: (() => Promise<void>) | undefined;
   onWeeklyDispatchSaved?: (() => Promise<void>) | undefined;
+  onMembersChanged?: (() => Promise<void>) | undefined;
   /** Shows a committed record from its write response; false when the board cannot place it yet. */
   onRecordSaved?: ((record: WorkRecord) => boolean) | undefined;
   /** Changes with each applied full read, so lists outside the board resynchronize with it. */
@@ -253,6 +254,7 @@ function TodayBoardContent({
   onBoardChanged = onReload,
   onRecordsChanged = onReload,
   onWeeklyDispatchSaved = onReload,
+  onMembersChanged = onReload,
   onRecordSaved,
   fullReadRevision = 0,
   statisticsSyncing = false,
@@ -291,12 +293,12 @@ function TodayBoardContent({
     currentDay.businessDate,
     true,
   );
-  const cashBalance = board.statistics.cashBalance;
   const canChangeRowVisibility =
     canManage && (!board.isClosed || (!isCurrentBusinessDay && !isFutureBusinessDay));
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [showHidden, setShowHidden] = useState(false);
   const [rankingSetupRequest, setRankingSetupRequest] = useState(0);
+  const [showMemberManagement, setShowMemberManagement] = useState(false);
   const [quickEmployeeId, setQuickEmployeeId] = useState<string | null>(null);
   const [quickServiceId, setQuickServiceId] = useState("");
   const [quickMode, setQuickMode] = useState<QuickWorkMode>("NORMAL");
@@ -968,6 +970,7 @@ function TodayBoardContent({
               members={members}
               disabled={busy}
               onSaved={onWeeklyDispatchSaved}
+              onManageMembers={() => setShowMemberManagement(true)}
             />
           )}
           <div className="ranking-action-group">
@@ -1005,6 +1008,7 @@ function TodayBoardContent({
           }}
           onReload={onBoardChanged}
           onWeeklyDispatchSaved={onWeeklyDispatchSaved}
+          onManageMembers={() => setShowMemberManagement(true)}
         />
       )}
     </>
@@ -1027,108 +1031,15 @@ function TodayBoardContent({
       )}
 
       {canManage && (
-        <section
-          className="board-overview"
-          aria-label="今日全店汇总"
-          aria-busy={statisticsSyncing || undefined}
-        >
-          <header className="overview-heading">
-            <h2>经营概览</h2>
-            <span>当前查看的营业日</span>
-          </header>
-          <div className="summary-strip board-desktop-metrics">
-            <OverviewMetric
-              title="折后服务金额＋礼物卡销售实际收款"
-              label="营业额（折扣后）"
-              value={money(board.statistics.revenueCents)}
-            />
-            {board.isClosed && board.statistics.recentClosedRevenue && (
-              <OverviewMetric
-                label={`过去${board.statistics.recentClosedRevenue.dayCount}天平均营业额`}
-                value={money(board.statistics.recentClosedRevenue.averageCents)}
-              />
-            )}
-            <OverviewMetric label="折扣总额" value={money(board.statistics.discountTotalCents)} />
-            <CustomerTypeMetric
-              counts={
-                board.statistics.customerTypeCounts ?? {
-                  newCount: 0,
-                  returningCount: 0,
-                  unmarkedCount: board.statistics.recordCount,
-                }
-              }
-            />
-            {cashBalance?.enabled && (
-              <CashBalanceMetric
-                key={`${board.storeId}:${board.businessDate}`}
-                balance={cashBalance}
-                businessDate={board.businessDate}
-                storeId={board.storeId}
-              />
-            )}
-            <OverviewMetric
-              title="营业额＋现金小费＋刷卡小费－员工应得"
-              label="店铺收入"
-              value={money(board.statistics.storeIncomeCents)}
-            />
-            <OverviewMetric
-              title="店铺收入＋店长收入＋经理收入－当日钱匣实付接手分成"
-              label="总收入"
-              value={money(board.statistics.totalIncomeCents)}
-            />
-          </div>
-          <div className="board-mobile-metrics">
-            <div className="summary-strip board-key-metrics">
-              <OverviewMetric
-                title="折后服务金额＋礼物卡销售实际收款"
-                label="营业额（折扣后）"
-                value={money(board.statistics.revenueCents)}
-              />
-              <OverviewMetric
-                title="店铺收入＋店长收入＋经理收入－当日钱匣实付接手分成"
-                label="总收入"
-                value={money(board.statistics.totalIncomeCents)}
-              />
-            </div>
-            <details className="board-summary-details">
-              <summary>更多汇总</summary>
-              <div className="summary-strip board-extra-metrics">
-                <CustomerTypeMetric
-                  counts={
-                    board.statistics.customerTypeCounts ?? {
-                      newCount: 0,
-                      returningCount: 0,
-                      unmarkedCount: board.statistics.recordCount,
-                    }
-                  }
-                />
-                {board.isClosed && board.statistics.recentClosedRevenue && (
-                  <OverviewMetric
-                    label={`过去${board.statistics.recentClosedRevenue.dayCount}天平均营业额`}
-                    value={money(board.statistics.recentClosedRevenue.averageCents)}
-                  />
-                )}
-                <OverviewMetric
-                  label="折扣总额"
-                  value={money(board.statistics.discountTotalCents)}
-                />
-                {cashBalance?.enabled && (
-                  <CashBalanceMetric
-                    key={`${board.storeId}:${board.businessDate}`}
-                    balance={cashBalance}
-                    businessDate={board.businessDate}
-                    storeId={board.storeId}
-                  />
-                )}
-                <OverviewMetric
-                  title="营业额＋现金小费＋刷卡小费－员工应得"
-                  label="店铺收入"
-                  value={money(board.statistics.storeIncomeCents)}
-                />
-              </div>
-            </details>
-          </div>
-        </section>
+        <BoardOverview
+          key={`${board.storeId}:${board.businessDate}`}
+          board={board}
+          store={store}
+          isCurrentBusinessDay={isCurrentBusinessDay}
+          onSettingsSaved={onReload}
+          onAdjustmentSaved={onBoardChanged}
+          statisticsSyncing={statisticsSyncing}
+        />
       )}
 
       {board.isClosed && (
@@ -1145,6 +1056,16 @@ function TodayBoardContent({
         </span>
       </div>
       {employeeRosterActions}
+      {canManage && showMemberManagement && (
+        <MemberManagementDialog
+          store={store}
+          members={members}
+          busy={busy}
+          run={run}
+          onMembersChanged={onMembersChanged}
+          onDismiss={() => setShowMemberManagement(false)}
+        />
+      )}
       <section
         className={visibleRows.length > 0 ? "board board-panel" : "board"}
         id="today"

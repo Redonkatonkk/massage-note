@@ -26,6 +26,7 @@ import { businessDateFor } from "@massage-note/domain";
 import { readBoardCashBalance, readCashBalance } from "../src/boards/cash-balance.js";
 import { readDrawerPayrollByWorkDate } from "../src/finance/settlement-payout-state.js";
 import { financeQuerySchema, type EmployeeSettlementPaymentScope } from "@massage-note/contracts";
+import { BoardsService } from "../src/boards/boards.service.js";
 
 const enabled = process.env.DATABASE_INTEGRATION_TESTS === "1";
 const prisma = new PrismaService();
@@ -173,6 +174,7 @@ describe.skipIf(!enabled).sequential("工资日历、抵扣与结清事务", () 
     if (enabled) {
       await prisma.payrollSettlement.deleteMany({ where: { storeId } });
       await prisma.dailyCashSettlement.deleteMany({ where: { storeId } });
+      await prisma.cashAdjustment.deleteMany({ where: { storeId } });
       await prisma.paymentBreakdown.deleteMany({ where: { workRecord: { storeId } } });
       await prisma.workRecord.deleteMany({ where: { storeId } });
       await prisma.idempotencyRequest.deleteMany({ where: { storeId } });
@@ -1690,5 +1692,37 @@ describe.skipIf(!enabled).sequential("工资日历、抵扣与结清事务", () 
         workDays: [{ membershipId, businessDate: friday, paidCents: 2400, unpaidCents: 0 }],
       },
     });
+  });
+  it("posts signed drawer adjustments with store permissions and replays without changing the balance twice", async () => {
+    const boards = new BoardsService(prisma, access, idempotency);
+    const settings = await prisma.store.update({
+      where: { id: storeId },
+      data: { cashSettlementEnabled: true },
+    });
+    const businessDate = businessDateFor({ startAt: new Date(), timezone: settings.timezone });
+    const before = await readBoardCashBalance(prisma, storeId, businessDate);
+    const input = { businessDate, amountCents: 2000, note: "Cash found" };
+    await expect(
+      boards.createCashAdjustment(employee, storeId, input, key(), key()),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const requestKey = key();
+    const created = await boards.createCashAdjustment(owner, storeId, input, requestKey, key());
+    expect(await boards.createCashAdjustment(owner, storeId, input, requestKey, key())).toEqual(
+      created,
+    );
+    const expense = await boards.createCashAdjustment(
+      owner,
+      storeId,
+      { businessDate, amountCents: -501 },
+      key(),
+      key(),
+    );
+    expect(await readBoardCashBalance(prisma, storeId, businessDate)).toMatchObject({
+      balanceCents: before.balanceCents! + 1499,
+      breakdown: { adjustmentCents: 1499, adjustments: expect.arrayContaining([created, expense]) },
+    });
+    expect(
+      await prisma.auditLog.count({ where: { storeId, action: "cash_adjustment.created" } }),
+    ).toBe(2);
   });
 });

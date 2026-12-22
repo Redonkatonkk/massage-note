@@ -1071,6 +1071,44 @@ button.employee-subtotal-value:focus-visible {
 .gift-card-ledger__summary strong {
   font-size: 1.3rem;
 }
+.gift-card-ledger__table thead th {
+  padding: 0;
+}
+.gift-card-ledger__sort-header {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.gift-card-ledger__table :is(th:first-child, th:last-child) .gift-card-ledger__sort-header {
+  flex-direction: row-reverse;
+}
+.gift-card-ledger__sort-header:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+.gift-card-ledger__sort-header:focus-visible {
+  outline-offset: -3px;
+}
+.gift-card-ledger__table th[aria-sort] .gift-card-ledger__sort-header {
+  color: var(--brand);
+}
+.gift-card-ledger__sort-header .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+.gift-card-ledger__table th:not([aria-sort]) .gift-card-ledger__sort-header .ui-icon {
+  visibility: hidden;
+}
 .gift-card-ledger__table td {
   vertical-align: top;
 }
@@ -1094,6 +1132,34 @@ button.employee-subtotal-value:focus-visible {
   display: block;
   margin-top: 4px;
   color: var(--muted);
+}
+.gift-card-ledger__mobile-sort,
+.gift-card-ledger__mobile-sort label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gift-card-ledger__mobile-sort {
+  margin-bottom: 12px;
+}
+.gift-card-ledger__mobile-sort label,
+.gift-card-ledger__mobile-sort select {
+  flex: 1;
+  min-width: 0;
+}
+.gift-card-ledger__mobile-sort label span {
+  white-space: nowrap;
+}
+.gift-card-ledger__mobile-sort select {
+  min-height: 44px;
+  font-size: 0.875rem;
+}
+.gift-card-ledger__mobile-sort button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
 }
 .gift-card-ledger__mobile-section {
   display: grid;

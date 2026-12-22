@@ -1,39 +1,14 @@
 "use client";
 
-import {
-  firstToLastDispatchRule,
-  fullTimePartTimeDispatchRule,
-  type DispatchRuleId,
-  type DispatchSmsSettings,
-} from "@massage-note/contracts";
-import {
-  DispatchSmsRule,
-  dispatchSmsDraft,
-  dispatchSmsPayload,
-  MacMessagesDevice,
-} from "./store-message-settings";
-import { StoreSettingRule } from "./store-setting-rule";
-import { DispatchRuleHelp } from "./dispatch-rule-help";
+import { fullTimePartTimeDispatchRule } from "@massage-note/contracts";
 import { NumericInput } from "../numeric-input";
-
-import {
-  CashSettlementSettings,
-  cashSettlementDraft,
-  cashSettlementPayload,
-} from "./cash-settlement-settings";
-import {
-  PayrollPayoutSettings,
-  payrollPayoutDraft,
-  payrollPayoutPayload,
-} from "./payroll-payout-settings";
+import { StorePanel } from "./store-settings-panel";
 
 import { useDecision } from "../decision-dialog";
 
 import { appHref } from "../../lib/demo-mode";
 
 import { useAutoDismissState } from "../use-auto-dismiss-state";
-
-import { browserStorage } from "../../lib/browser-storage";
 
 import {
   useCallback,
@@ -45,8 +20,7 @@ import {
   type ReactNode,
 } from "react";
 import { apiRequest, errorMessage } from "../../lib/api";
-import { dispatchRuleLabels } from "../../lib/dispatch-rules";
-import { cents as parseMoney, formatMoneyInput, formatUsd } from "../../lib/money";
+import { cents as parseMoney, formatMoneyInput, formatUsd, parsePercent } from "../../lib/money";
 import type {
   AddonItem,
   AuditLogItem,
@@ -86,14 +60,13 @@ import {
 type CatalogKind = "SERVICE" | "ADDON" | "DISCOUNT";
 type CatalogItem = ServiceItem | AddonItem | DiscountItem;
 
-const roleText = { OWNER: "店主", MANAGER: "经理", EMPLOYEE: "员工" } as const;
-
 const actionText: Record<string, string> = {
   "store.created": "创建店铺",
   "audit.undone": "撤销操作",
   "store.data_imported": "导入店铺数据",
   "dispatch_sms.settings_updated": "修改排工短信设置",
   "store.settings_updated": "修改店铺设置",
+  "cash_adjustment.created": "登记现金变动",
   "store.owner_transferred": "转移店主",
   "store.deleted": "删除店铺",
   "membership.join_requested": "申请加入店铺",
@@ -202,14 +175,6 @@ function money(cents: number) {
   return formatUsd(cents);
 }
 
-function parsePercent(value: string, label: string, nullable = false) {
-  if (nullable && !value.trim()) return null;
-  if (!/^\d+(?:\.\d{0,2})?$/.test(value.trim())) throw new Error(`${label}格式不正确`);
-  const number = Number(value);
-  if (number < 0 || number > 100) throw new Error(`${label}必须在 0% 到 100% 之间`);
-  return Math.round(number * 100);
-}
-
 function formatTime(value: string) {
   return new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(
     new Date(value),
@@ -219,7 +184,7 @@ function formatTime(value: string) {
 export function ManagePageClient({ timezones }: { timezones: readonly string[] }) {
   const decision = useDecision();
   const { t } = useLanguage();
-  const [memberDirty, setMemberDirty] = useState(false);
+  const [editorDirty, setEditorDirty] = useState(false);
   const [me, setMe] = useState<MeResponse | null>(null);
   const [membership, setMembership] = useState<MembershipSummary | null>(null);
   const [store, setStore] = useState<StoreDetails | null>(null);
@@ -314,9 +279,9 @@ export function ManagePageClient({ timezones }: { timezones: readonly string[] }
 
   const tabs = manageNavigationTabs(membership.role);
   async function changeTab(value: string) {
-    if (value === tab) return;
-    if (memberDirty && !(await decision.confirm(t("有未保存的修改，确认放弃吗？")))) return;
-    setMemberDirty(false);
+    if (value === tab || (tab === "store" && busy)) return;
+    if (editorDirty && !(await decision.confirm(t("有未保存的修改，确认放弃吗？")))) return;
+    setEditorDirty(false);
     selectTab(value);
   }
 
@@ -370,7 +335,7 @@ export function ManagePageClient({ timezones }: { timezones: readonly string[] }
       )}
       {tab === "store" && (
         <StorePanel
-          key={store.id}
+          key={`${store.id}:${membership.role}`}
           store={store}
           timezones={timezones}
           membership={membership}
@@ -379,6 +344,12 @@ export function ManagePageClient({ timezones }: { timezones: readonly string[] }
           run={run}
           reload={reloadStore}
           reloadAll={loader.loadAll}
+          onDirtyChange={setEditorDirty}
+          onSaved={(updated) =>
+            setStore((current) =>
+              current?.id === updated.id && current.version < updated.version ? updated : current,
+            )
+          }
         />
       )}
       {tab === "members" && canManage && (
@@ -394,7 +365,7 @@ export function ManagePageClient({ timezones }: { timezones: readonly string[] }
           busy={busy}
           run={run}
           reload={reloadMembers}
-          onDirtyChange={setMemberDirty}
+          onDirtyChange={setEditorDirty}
         />
       )}
       {tab === "catalog" && (
@@ -436,505 +407,6 @@ export function ManagePageClient({ timezones }: { timezones: readonly string[] }
         </div>
       )}
     </Workspace>
-  );
-}
-
-export function StorePanel({
-  store,
-  timezones,
-  membership,
-  members,
-  busy,
-  run,
-  reload,
-  reloadAll = reload,
-}: {
-  store: StoreDetails;
-  timezones: readonly string[];
-  membership: MembershipSummary;
-  members: StoreMember[];
-  busy: boolean;
-  run: (action: () => Promise<void>) => Promise<void>;
-  reload: (dispatchChanged?: boolean) => Promise<void>;
-  reloadAll?: () => Promise<void>;
-}) {
-  const decision = useDecision();
-  const [name, setName] = useState(store.name);
-  const [timezone, setTimezone] = useState(store.timezone);
-  const [timezoneOptions] = useState(() =>
-    timezones.includes(store.timezone) ? timezones : [store.timezone, ...timezones],
-  );
-  const [commission, setCommission] = useState((store.globalCommissionBps / 100).toString());
-  const [autoDiscountEnabled, setAutoDiscountEnabled] = useState(
-    store.mondayThursdayAutoDiscountEnabled,
-  );
-  const [autoDiscountThreshold, setAutoDiscountThreshold] = useState(
-    formatMoneyInput(store.mondayThursdayAutoDiscountThresholdCents),
-  );
-  const [autoDiscountAmount, setAutoDiscountAmount] = useState(
-    formatMoneyInput(store.mondayThursdayAutoDiscountAmountCents),
-  );
-  const [giftCardDiscountEnabled, setGiftCardDiscountEnabled] = useState(
-    store.giftCardAutoDiscountEnabled,
-  );
-  const [giftCardDiscountThreshold, setGiftCardDiscountThreshold] = useState(
-    formatMoneyInput(store.giftCardAutoDiscountThresholdCents),
-  );
-  const [giftCardDiscountPercent, setGiftCardDiscountPercent] = useState(
-    (store.giftCardAutoDiscountBps / 100).toString(),
-  );
-  const [cashSettings, setCashSettings] = useState(() => cashSettlementDraft(store));
-  const [payoutSettings, setPayoutSettings] = useState(() =>
-    payrollPayoutDraft(store.payrollPayoutSettings),
-  );
-  const [closingDefaultLocale, setClosingDefaultLocale] = useState(store.closingDefaultLocale);
-  const [automaticDispatchEnabled, setAutomaticDispatchEnabled] = useState(
-    store.automaticDispatchEnabled,
-  );
-  const [excludeHighlightedFromDispatch, setExcludeHighlightedFromDispatch] = useState(
-    store.excludeHighlightedFromDispatch ?? false,
-  );
-  const [smsDraft, setSmsDraft] = useState<DispatchSmsSettings | null>(null);
-  const savedSms = dispatchSmsDraft(store.dispatchSms);
-  const sms = smsDraft ?? savedSms;
-  const [dispatchRuleId, setDispatchRuleId] = useState<DispatchRuleId | "">(
-    store.dispatchRuleId ?? "",
-  );
-  const availableDispatchRules = store.availableDispatchRules ?? [];
-  const canUseDispatch = availableDispatchRules.length > 0;
-  const [nextOwner, setNextOwner] = useState("");
-  const [saved, setSaved] = useAutoDismissState(false);
-  const canManage = membership.role !== "EMPLOYEE";
-  const fieldsDisabled = !canManage || busy;
-
-  useEffect(() => {
-    setSaved(false);
-  }, [
-    cashSettings,
-    payoutSettings,
-    name,
-    timezone,
-    commission,
-    autoDiscountEnabled,
-    autoDiscountThreshold,
-    autoDiscountAmount,
-    giftCardDiscountEnabled,
-    giftCardDiscountThreshold,
-    giftCardDiscountPercent,
-    closingDefaultLocale,
-    automaticDispatchEnabled,
-    excludeHighlightedFromDispatch,
-    dispatchRuleId,
-  ]);
-
-  async function transferOwnership() {
-    if (
-      !(await decision.confirm("确认把店主身份转移给所选成员吗？", {
-        action: "转移店主身份",
-        danger: true,
-      }))
-    )
-      return;
-    await run(async () => {
-      await apiRequest(`/stores/${store.id}/owner-transfer`, {
-        method: "POST",
-        idempotent: true,
-        body: { version: store.version, newOwnerMembershipId: nextOwner },
-      });
-      // The transfer changes this viewer's role, which decides what the page may read.
-      await reloadAll();
-    });
-  }
-
-  async function deleteStore() {
-    const answer = await decision.prompt(`请输入店铺名称“${store.name}”确认删除`, {
-      action: "删除店铺",
-      exact: store.name,
-      danger: true,
-    });
-    if (answer !== store.name) return;
-    const reason = await decision.prompt("请填写删除店铺原因", {
-      action: "删除店铺",
-      required: true,
-      danger: true,
-    });
-    if (!reason?.trim()) return;
-    await run(async () => {
-      await apiRequest(`/stores/${store.id}`, {
-        method: "DELETE",
-        idempotent: true,
-        body: { version: store.version, reason: reason.trim() },
-      });
-      browserStorage.removeItem("massage_note_store_id");
-      window.location.replace(appHref("/"));
-    });
-  }
-
-  return (
-    <section
-      className={`manage-section store-settings-layout${canManage ? " store-settings-layout--managed" : ""}`}
-    >
-      <form
-        className="manage-card"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (fieldsDisabled || (automaticDispatchEnabled && !dispatchRuleId)) return;
-          setSaved(false);
-          void run(async () => {
-            const thresholdCents = autoDiscountThreshold.trim()
-              ? parseMoney(autoDiscountThreshold, "自动折扣应用门槛")
-              : 0;
-            const amountCents = autoDiscountAmount.trim()
-              ? parseMoney(autoDiscountAmount, "自动折扣额度")
-              : 0;
-            const giftCardThresholdCents = giftCardDiscountEnabled
-              ? parseMoney(giftCardDiscountThreshold, "礼物卡自动折扣门槛")
-              : 0;
-            const giftCardDiscountBps = giftCardDiscountEnabled
-              ? parsePercent(giftCardDiscountPercent, "礼物卡自动折扣")
-              : 0;
-            await apiRequest(`/stores/${store.id}`, {
-              method: "PATCH",
-              idempotent: true,
-              body: {
-                version: store.version,
-                ...cashSettlementPayload(cashSettings),
-                payrollPayoutRules: payrollPayoutPayload(payoutSettings),
-                name,
-                timezone,
-                globalCommissionBps: parsePercent(commission, "全店默认提成"),
-                mondayThursdayAutoDiscountEnabled: autoDiscountEnabled,
-                mondayThursdayAutoDiscountThresholdCents: thresholdCents,
-                mondayThursdayAutoDiscountAmountCents: amountCents,
-                giftCardAutoDiscountEnabled: giftCardDiscountEnabled,
-                giftCardAutoDiscountThresholdCents: giftCardThresholdCents,
-                giftCardAutoDiscountBps: giftCardDiscountBps,
-                closingDefaultLocale,
-                automaticDispatchEnabled,
-                excludeHighlightedFromDispatch,
-                ...(canUseDispatch ? { dispatchRuleId: dispatchRuleId || null } : {}),
-                ...(smsDraft
-                  ? {
-                      dispatchSms: dispatchSmsPayload(
-                        { ...smsDraft, enabled: automaticDispatchEnabled && smsDraft.enabled },
-                        savedSms,
-                      ),
-                    }
-                  : {}),
-              },
-            });
-            await reload(
-              automaticDispatchEnabled !== store.automaticDispatchEnabled ||
-                (canUseDispatch && (dispatchRuleId || null) !== (store.dispatchRuleId ?? null)),
-            );
-            setSmsDraft(null);
-            setSaved(true);
-          });
-        }}
-      >
-        <section className="store-settings-group">
-          <div className="manage-heading">
-            <h2>基础资料</h2>
-          </div>
-          <div className="manage-form-grid">
-            <label>
-              店铺名称
-              <input
-                disabled={fieldsDisabled}
-                required
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </label>
-            <label>
-              店铺代码
-              <input disabled value={store.storeCode} />
-            </label>
-            <label>
-              时区
-              <select
-                name="timezone"
-                translate="no"
-                disabled={fieldsDisabled}
-                required
-                value={timezone}
-                onChange={(event) => setTimezone(event.target.value)}
-              >
-                {timezoneOptions.map((zone) => (
-                  <option key={zone} value={zone}>
-                    {zone}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              全店默认提成（%）
-              <NumericInput
-                disabled={fieldsDisabled}
-                inputMode="decimal"
-                required
-                value={commission}
-                onChange={(event) => setCommission(event.target.value)}
-              />
-            </label>
-            <label>
-              个人日结默认语言
-              <select
-                disabled={fieldsDisabled}
-                value={closingDefaultLocale}
-                onChange={(event) =>
-                  setClosingDefaultLocale(event.target.value as "zh_CN" | "en_US")
-                }
-              >
-                <option value="zh_CN">中文</option>
-                <option value="en_US">English</option>
-              </select>
-            </label>
-            <label>
-              当前店主
-              <input disabled value={store.ownerMembership?.displayName ?? "—"} />
-            </label>
-          </div>
-          <details className="support-details">
-            <summary>提成优先级</summary>
-            <p>员工项目专属比例 → 员工默认比例 → 项目默认比例 → 全店默认比例。</p>
-            <p>保存员工提成后会重算未日结的当前营业日。已日结和历史记工保留原快照。</p>
-          </details>
-        </section>
-        <section className="store-settings-group">
-          <h2>排工与通知</h2>
-          <StoreSettingRule
-            title="每日开门排位"
-            description={
-              canUseDispatch
-                ? "为每日看板自动排列员工顺序。"
-                : "当前店铺暂无可用的自动排位规则，可在看板手动调整顺序。"
-            }
-            enabled={automaticDispatchEnabled}
-            disabled={fieldsDisabled || !canUseDispatch}
-            onChange={(enabled) => {
-              setAutomaticDispatchEnabled(enabled);
-              if (!enabled && sms.enabled) setSmsDraft({ ...sms, enabled: false });
-            }}
-          >
-            {automaticDispatchEnabled && canUseDispatch && (
-              <>
-                <div className="manage-form-grid store-setting-fields">
-                  <div className="dispatch-rule-field">
-                    <label>
-                      排位规则
-                      <select
-                        name="dispatchRuleId"
-                        disabled={fieldsDisabled}
-                        required
-                        value={dispatchRuleId}
-                        aria-describedby={dispatchRuleId ? "dispatch-rule-help" : undefined}
-                        onChange={(event) =>
-                          setDispatchRuleId(event.target.value as DispatchRuleId | "")
-                        }
-                      >
-                        <option value="" disabled>
-                          请选择排位规则
-                        </option>
-                        {availableDispatchRules.map((rule) => (
-                          <option key={rule} value={rule}>
-                            {dispatchRuleLabels[rule]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <DispatchRuleHelp
-                      rules={dispatchRuleId ? [dispatchRuleId] : availableDispatchRules}
-                    />
-                  </div>
-                </div>
-                {dispatchRuleId === firstToLastDispatchRule && (
-                  <p id="dispatch-rule-help" className="field-help">
-                    以前一有排工日的可见顺序轮转，首位移到队尾。上次缺席者按各自最近的出勤名次追加，同名次时较早出勤者在前，无历史者排最后。
-                  </p>
-                )}
-                {dispatchRuleId === fullTimePartTimeDispatchRule && (
-                  <p id="dispatch-rule-help" className="field-help">
-                    兼职先占位，全职按内部队列填空。请先在成员管理中为所有参与记工的在职人员设置全职或兼职。
-                  </p>
-                )}
-              </>
-            )}
-          </StoreSettingRule>
-          {canManage && automaticDispatchEnabled && (
-            <DispatchSmsRule
-              storeId={store.id}
-              timezone={timezone}
-              value={sms}
-              disabled={fieldsDisabled}
-              savedEnabled={savedSms.enabled}
-              onChange={(next) => {
-                setSaved(false);
-                setSmsDraft(next);
-              }}
-            />
-          )}
-          <StoreSettingRule
-            title="高亮记工默认不算排工"
-            description="新增高亮记工或将记工标为高亮时，自动勾选「不算排工」。可在记工详情中取消。"
-            enabled={excludeHighlightedFromDispatch}
-            disabled={fieldsDisabled}
-            onChange={setExcludeHighlightedFromDispatch}
-          />
-        </section>
-        <section className="store-settings-group">
-          <h2>自动优惠</h2>
-          <StoreSettingRule
-            title="周一至周四自动折扣"
-            description="按记工所属营业日判断；非高亮记工达到折前大费门槛后自动添加。"
-            enabled={autoDiscountEnabled}
-            disabled={fieldsDisabled}
-            onChange={setAutoDiscountEnabled}
-          >
-            <div className="manage-form-grid store-setting-fields">
-              <label>
-                大费满多少（美元）
-                <NumericInput
-                  disabled={fieldsDisabled || !autoDiscountEnabled}
-                  required={autoDiscountEnabled}
-                  inputMode="decimal"
-                  placeholder="例如 100"
-                  value={autoDiscountThreshold}
-                  onChange={(event) => setAutoDiscountThreshold(event.target.value)}
-                />
-              </label>
-              <label>
-                自动折扣额度（美元）
-                <NumericInput
-                  disabled={fieldsDisabled || !autoDiscountEnabled}
-                  required={autoDiscountEnabled}
-                  inputMode="decimal"
-                  placeholder="例如 10"
-                  value={autoDiscountAmount}
-                  onChange={(event) => setAutoDiscountAmount(event.target.value)}
-                />
-              </label>
-            </div>
-            <p className="field-help">
-              自动折扣和普通折扣一起计入折扣总额，由店铺承担；员工大费工资仍按折扣前的项目和加项金额计算。
-            </p>
-          </StoreSettingRule>
-          <StoreSettingRule
-            title="礼物卡自动折扣"
-            description="卖卡达到面值门槛后，自动按比例计算折扣和客人应付金额。"
-            enabled={giftCardDiscountEnabled}
-            disabled={fieldsDisabled}
-            onChange={setGiftCardDiscountEnabled}
-          >
-            <div className="manage-form-grid store-setting-fields">
-              <label>
-                礼物卡满多少（美元）
-                <NumericInput
-                  disabled={fieldsDisabled || !giftCardDiscountEnabled}
-                  required={giftCardDiscountEnabled}
-                  inputMode="decimal"
-                  placeholder="例如 100"
-                  value={giftCardDiscountThreshold}
-                  onChange={(event) => setGiftCardDiscountThreshold(event.target.value)}
-                />
-              </label>
-              <label>
-                自动折扣（%）
-                <NumericInput
-                  disabled={fieldsDisabled || !giftCardDiscountEnabled}
-                  required={giftCardDiscountEnabled}
-                  inputMode="decimal"
-                  placeholder="例如 5"
-                  value={giftCardDiscountPercent}
-                  onChange={(event) => setGiftCardDiscountPercent(event.target.value)}
-                />
-              </label>
-            </div>
-            <p className="field-help">历史记录保留售出时的折扣规则。</p>
-          </StoreSettingRule>
-        </section>
-        <section className="store-settings-group">
-          <h2>工资与现金</h2>
-          <PayrollPayoutSettings
-            value={payoutSettings}
-            onChange={setPayoutSettings}
-            disabled={fieldsDisabled}
-            savedRules={store.payrollPayoutSettings}
-          />
-          <CashSettlementSettings
-            value={cashSettings}
-            onChange={setCashSettings}
-            disabled={fieldsDisabled}
-          />
-        </section>
-        {canManage && (
-          <div className="store-settings-actions">
-            {saved && (
-              <p className="success-banner" role="status">
-                ✓ 店铺设置已保存
-              </p>
-            )}
-            <button
-              className="primary-action"
-              disabled={busy || (automaticDispatchEnabled && !dispatchRuleId)}
-              type="submit"
-            >
-              {busy ? "正在保存…" : "保存店铺设置"}
-            </button>
-          </div>
-        )}
-      </form>
-      {canManage && (
-        <MacMessagesDevice storeId={store.id} timezone={store.timezone} busy={busy} run={run} />
-      )}
-      {membership.role === "OWNER" && (
-        <section className="manage-card danger-zone">
-          <div className="manage-heading">
-            <h2>店主转移与删除店铺</h2>
-          </div>
-          <p className="field-help">
-            转移后你会变为经理，新店主获得全部店主权限。删除店铺会让所有成员立即无法进入，但历史数据不会物理删除。
-          </p>
-          <div className="inline-controls owner-controls">
-            <div className="owner-transfer-controls">
-              <select
-                aria-label="选择新店主"
-                value={nextOwner}
-                onChange={(event) => setNextOwner(event.target.value)}
-              >
-                <option value="">选择新店主</option>
-                {members
-                  .filter(
-                    (item) =>
-                      item.id !== membership.id && item.status === "ACTIVE" && Boolean(item.user),
-                  )
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.displayName}（{roleText[item.role]}）
-                    </option>
-                  ))}
-              </select>
-              <button
-                className="secondary-action"
-                type="button"
-                disabled={busy || !nextOwner}
-                onClick={() => void transferOwnership()}
-              >
-                转移店主身份
-              </button>
-            </div>
-            <button
-              className="danger-button"
-              type="button"
-              disabled={busy}
-              onClick={() => void deleteStore()}
-            >
-              删除店铺
-            </button>
-          </div>
-        </section>
-      )}
-    </section>
   );
 }
 

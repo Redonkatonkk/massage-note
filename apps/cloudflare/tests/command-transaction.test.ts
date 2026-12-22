@@ -13,6 +13,8 @@ import type {
   ExpenseMonthResponse,
 } from "../../../packages/contracts/src/expenses.ts";
 import { applyD1Migrations } from "./fixtures/d1-migrations.ts";
+import { businessDateFor } from "../../../packages/domain/src/business-day.ts";
+import { cashResetDate } from "../../../packages/domain/src/cash-balance.ts";
 
 const configPath = fileURLToPath(new URL("../wrangler.jsonc", import.meta.url));
 type Database = Parameters<typeof commitCommand>[0];
@@ -333,6 +335,119 @@ describe.sequential("D1 session and user operations", () => {
       password: signup.registration.password,
     });
     expect(await credentials.json()).toEqual({ customToken: `session-for-${authIdentity.uid}` });
+  });
+
+  it("posts drawer adjustments once, scoped to the enabled store and reset period", async () => {
+    const shop = crypto.randomUUID();
+    const member = crypto.randomUUID();
+    const subject = await db
+      .prepare("SELECT id FROM users WHERE firebase_uid = ?")
+      .bind(authIdentity.uid)
+      .first<string>("id");
+    const startAt = new Date();
+    const day = businessDateFor({ startAt, timezone: "America/New_York" });
+    const reset = cashResetDate(day, "WEEKLY", 1, 1);
+    const beforeReset = new Date(`${reset}T00:00:00Z`);
+    beforeReset.setUTCDate(beforeReset.getUTCDate() - 1);
+    const now = startAt.toISOString();
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO stores (id, store_code, name, timezone, business_cutoff_local, global_commission_bps,
+        cash_settlement_enabled, cash_reset_amount_cents, status, updated_at)
+        VALUES (?, '172099', 'Drawer fixture', 'America/New_York', '22:00', 5000, 1, 5000, 'ACTIVE', ?)`,
+        )
+        .bind(shop, now),
+      db
+        .prepare(
+          `INSERT INTO store_memberships (id, store_id, user_id, role, display_name, display_name_normalized, updated_at)
+        VALUES (?, ?, ?, 'EMPLOYEE', 'Drawer fixture', 'drawer fixture', ?)`,
+        )
+        .bind(member, shop, subject, now),
+      db
+        .prepare(
+          `INSERT INTO cash_adjustments (id, store_id, business_date, amount_cents, created_at)
+        VALUES (?, ?, ?, 999, ?), (?, ?, ?, 777, ?)`,
+        )
+        .bind(
+          crypto.randomUUID(),
+          shop,
+          beforeReset.toISOString().slice(0, 10),
+          now,
+          crypto.randomUUID(),
+          storeId,
+          day,
+          now,
+        ),
+    ]);
+    const request = authFixture();
+    const write = (body: object, key = crypto.randomUUID()) =>
+      request(`/stores/${shop}/cash-adjustments`, "POST", body, authCookie, {
+        "Idempotency-Key": key,
+      });
+    const denied = await write({ businessDate: day, amountCents: 1000 });
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ code: "STORE_CAPABILITY_REQUIRED" });
+    await db
+      .prepare("UPDATE store_memberships SET role = 'MANAGER' WHERE id = ?")
+      .bind(member)
+      .run();
+    const invalid = await write({ businessDate: day, amountCents: 0 });
+    expect(invalid.status, await invalid.text()).toBe(400);
+    expect(
+      (await write({ businessDate: beforeReset.toISOString().slice(0, 10), amountCents: 1000 }))
+        .status,
+    ).toBe(409);
+    const input = { businessDate: day, amountCents: 1000, note: "  Found cash  " };
+    const key = crypto.randomUUID();
+    const first = await write(input, key);
+    expect(first.status).toBe(201);
+    const deposit = await first.json();
+    expect(deposit).toMatchObject({ amountCents: 1000, note: "Found cash" });
+    expect(await (await write(input, key)).json()).toEqual(deposit);
+    const second = await write({ businessDate: day, amountCents: -650 });
+    expect(second.status).toBe(201);
+    const expense = await second.json();
+    expect(expense).toMatchObject({ amountCents: -650, note: null });
+    const board = await request(`/stores/${shop}/boards/${day}`, "GET", undefined, authCookie, {
+      "X-Device-Time": now,
+      "X-Device-Timezone": "America/New_York",
+    });
+    expect(board.status).toBe(200);
+    expect(await board.json()).toMatchObject({
+      statistics: {
+        cashBalance: {
+          resetDate: reset,
+          balanceCents: 5350,
+          breakdown: {
+            adjustmentCents: 350,
+            adjustments: expect.arrayContaining([deposit, expense]),
+          },
+        },
+      },
+    });
+    expect(
+      await db
+        .prepare(
+          "SELECT count(*) AS n FROM cash_adjustments WHERE store_id = ? AND business_date = ?",
+        )
+        .bind(shop, day)
+        .first("n"),
+    ).toBe(2);
+    expect(
+      await db
+        .prepare(
+          "SELECT count(*) AS n FROM audit_logs WHERE store_id = ? AND action = 'cash_adjustment.created'",
+        )
+        .bind(shop)
+        .first("n"),
+    ).toBe(2);
+    await db.prepare("UPDATE stores SET cash_settlement_enabled = 0 WHERE id = ?").bind(shop).run();
+    expect((await write({ businessDate: day, amountCents: 1000 })).status).toBe(409);
+    await db
+      .prepare("UPDATE store_memberships SET status = 'INACTIVE' WHERE id = ?")
+      .bind(member)
+      .run();
   });
 
   it("returns only active memberships and updates own profile and password", async () => {

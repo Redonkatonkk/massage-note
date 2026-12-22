@@ -382,7 +382,6 @@ html:root .employee-totals > div:last-child dd {
   .business-day-toolbar--compact .business-date-picker__trigger:hover:not([aria-expanded="true"]),
   .board-more-actions > summary:hover,
   .row-tools button:hover:not(:disabled),
-  .gift-card-sale-card:hover:not(:disabled),
   .lost-customers__list button:hover:not(:disabled) {
     background: var(--board-inset);
   }
@@ -612,33 +611,101 @@ html:root :is(.manage-heading, .catalog-group-heading, .members-page-heading) {
 html:root :is(.manage-heading, .catalog-group-heading) h2 {
   font-size: 1.125rem;
 }
-html:root .store-settings-layout > form {
+.store-settings-layout {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.store-settings-directory {
+  min-width: 0;
+  width: min(100%, 680px);
+}
+html:root .store-settings-directory {
+  padding: 6px;
+}
+.store-settings-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 58px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.store-settings-entry + .store-settings-entry {
+  margin-block-start: 2px;
+}
+.store-settings-entry:hover,
+.store-settings-entry[aria-current="page"] {
+  background: var(--surface-soft);
+}
+.store-settings-entry strong,
+.store-settings-entry small {
+  display: block;
+}
+.store-settings-entry small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.83rem;
+}
+.store-settings-entry svg,
+.store-settings-back svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.store-settings-entry svg {
+  color: var(--muted);
+}
+.store-settings-back {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  min-height: 44px;
+  padding-inline: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.store-settings-back svg {
+  transform: rotate(180deg);
+}
+.store-settings-detail {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.store-settings-detail h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.store-settings-detail .manage-card {
   padding: var(--sheet-gutter);
 }
-html:root .store-settings-layout > .danger-zone {
-  background: var(--surface);
-  border-top: 3px solid var(--danger-line);
+.store-settings-read-only {
+  margin: 0;
 }
-html:root .store-settings-layout > .store-device {
-  padding: var(--sheet-gutter);
+.store-settings-refresh {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  grid-column: 1 / -1;
 }
 .store-settings-group {
   display: grid;
   min-width: 0;
   gap: 14px;
 }
-.store-settings-group + .store-settings-group {
-  margin-block-start: 20px;
-  padding-block-start: 20px;
-  border-top: 1px solid var(--line);
-}
-.store-settings-group h2 {
-  font-size: 1.125rem;
-  margin: 0;
-}
-.store-settings-group .manage-heading {
-  margin: 0;
-}
+.store-settings-group .manage-heading,
 .store-settings-group > .field-help {
   margin: 0;
 }
@@ -1541,9 +1608,6 @@ html:root .member-sheet__body {
 }
 
 @media (min-width: 1200px) {
-  html:root .store-settings-layout--managed {
-    grid-template-columns: minmax(0, 2.4fr) minmax(270px, 1fr);
-  }
   html:root .data-operations-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }

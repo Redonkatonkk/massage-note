@@ -165,6 +165,8 @@ describe("weekly settings and full-time order", () => {
   it("cancels drafts and reloads the saved order on reopening", async () => {
     await render();
     await click(button("每周排工"));
+    const actions = container.querySelector("dialog > footer .weekly-dispatch-actions")!;
+    expect([...actions.querySelectorAll("button")]).toEqual([button("取消"), button("保存设置")]);
     await act(async () =>
       container
         .querySelector<HTMLButtonElement>('[aria-label="调整 B 的全职顺序"]')!

@@ -93,3 +93,13 @@ export function cents(value: string, label: string): number {
   if (amountPattern.test(value.trim())) throw new Error(`${label}超出系统允许范围`);
   throw new Error(`${label}必须是非负金额，最多保留两位小数`);
 }
+
+export function parsePercent(value: string, label: string): number;
+export function parsePercent(value: string, label: string, nullable: true): number | null;
+export function parsePercent(value: string, label: string, nullable = false) {
+  if (nullable && !value.trim()) return null;
+  if (!/^\d+(?:\.\d{0,2})?$/.test(value.trim())) throw new Error(`${label}格式不正确`);
+  const number = Number(value);
+  if (number < 0 || number > 100) throw new Error(`${label}必须在 0% 到 100% 之间`);
+  return Math.round(number * 100);
+}

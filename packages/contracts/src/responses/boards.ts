@@ -100,6 +100,13 @@ export type CashBalanceWorkRecord = Pick<
   addonSnapshots: Array<{ name: string }>;
 };
 
+export interface CashAdjustment {
+  id: string;
+  businessDate: string;
+  amountCents: number;
+  note: string | null;
+}
+
 export interface CashBalanceBreakdown {
   openingCents: number;
   serviceReceiptsCents: number;
@@ -107,6 +114,8 @@ export interface CashBalanceBreakdown {
   retainedTipsCents: number;
   payrollPaidCents: number;
   handoffPaidCents: number;
+  adjustmentCents?: number;
+  adjustments?: CashAdjustment[];
   payments: CashBalancePayment[];
   workDays?: CashBalanceWorkDay[];
   priorPeriodPayouts?: CashBalancePriorPeriodPayout[];
@@ -114,6 +123,7 @@ export interface CashBalanceBreakdown {
 
 export interface CashBalance {
   enabled: boolean;
+  canAdjust?: boolean;
   resetDate: string | null;
   balanceCents: number | null;
   missingClosingDates: string[];

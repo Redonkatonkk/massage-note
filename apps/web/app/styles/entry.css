@@ -334,10 +334,6 @@
     border-bottom: 1px solid var(--line);
   }
 
-  .summary-strip > div:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-  }
-
   .employee-content {
     grid-template-columns: 1fr;
   }
@@ -451,21 +447,6 @@
     max-height: 100dvh;
     align-self: end;
     padding: 20px 16px max(20px, env(safe-area-inset-bottom));
-  }
-
-  .gift-card-sales__header {
-    align-items: flex-start;
-  }
-
-  .gift-card-sales__track {
-    display: grid;
-    overflow: visible;
-  }
-
-  .gift-card-sale-card,
-  .gift-card-sales__add {
-    width: 100%;
-    min-width: 0;
   }
 
   .gift-card-sale-form {

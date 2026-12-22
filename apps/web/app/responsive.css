@@ -221,19 +221,7 @@ summary {
   .board-overview .board-extra-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .board-overview .board-extra-metrics > .overview-metric:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-  }
-  .board-overview
-    .board-extra-metrics:has(> .customer-type-metric)
-    > .overview-metric:not(.customer-type-metric):last-child:nth-child(odd) {
-    grid-column: auto;
-  }
-  .board-overview
-    .board-extra-metrics:has(> .customer-type-metric)
-    > .overview-metric:not(.customer-type-metric):last-child:nth-child(even) {
-    grid-column: 1 / -1;
-  }
+  .board-overview .board-extra-metrics > .overview-metric:last-child:nth-child(even),
   .board-overview .board-extra-metrics > .customer-type-metric:first-child {
     grid-column: 1 / -1;
   }
@@ -360,13 +348,6 @@ summary {
   .record-card,
   .add-record {
     border-radius: var(--radius-control);
-  }
-  .gift-card-sales__header {
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-  .gift-card-sales__header h2 {
-    font-size: 1rem;
   }
   .finance-shell .section-tabs,
   .manage-shell .section-tabs {
@@ -717,13 +698,13 @@ summary {
   }
   .board-overview .board-desktop-metrics {
     display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .board-overview .board-desktop-metrics:has(> div:nth-child(5)) {
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
   .board-overview .board-desktop-metrics:has(> div:nth-child(6)) {
     grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-  .board-overview .board-desktop-metrics:has(> div:nth-child(7)) {
-    grid-template-columns: repeat(7, minmax(0, 1fr));
   }
   .board-desktop-metrics strong {
     overflow-wrap: anywhere;
@@ -1570,10 +1551,6 @@ summary {
   margin-top: 0;
   align-content: start;
 }
-.board-store-projects .gift-card-sales__header {
-  flex-wrap: wrap;
-  gap: 10px;
-}
 .lost-customers {
   min-width: 0;
   overflow: hidden;
@@ -1731,9 +1708,6 @@ summary {
   .board-store-projects .gift-card-sales__header {
     padding: 12px 10px 0;
   }
-  .board-store-projects .gift-card-sales__track {
-    padding: 0 10px 12px;
-  }
   .lost-customers__form {
     margin-left: 10px;
     margin-right: 10px;
@@ -1776,56 +1750,6 @@ summary {
   color: var(--ink);
 }
 
-.gift-card-sale-card {
-  min-height: 132px;
-  padding: 8px 12px;
-  gap: 3px;
-  align-content: center;
-  line-height: 1.25;
-}
-.gift-card-sale-card b {
-  font-size: 1.125rem;
-}
-.gift-card-sale-card > .gift-card-sale-card__serial:first-child {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-.gift-card-sale-card__serial small {
-  flex-shrink: 0;
-}
-.gift-card-sale-card__operator {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.gift-card-sale-card__payment-methods {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 6px;
-  align-items: center;
-}
-.gift-card-sales__add {
-  min-height: 132px;
-}
-@media (max-width: 640px) {
-  .gift-card-sale-card,
-  .gift-card-sales__add {
-    min-height: 138px;
-  }
-}
-.gift-card-sale-card__card-amount {
-  display: inline-block;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  padding: 2px 6px;
-}
-
-.weekly-dispatch-trigger {
-  align-self: end;
-  white-space: nowrap;
-}
 .weekly-dispatch-table th:first-child {
   min-width: 88px;
 }
@@ -1834,6 +1758,7 @@ summary {
     width: 100vw;
     max-width: 100vw;
     max-height: 100dvh;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
     border-radius: 0;
   }
   .weekly-dispatch-table th,
@@ -2106,9 +2031,8 @@ summary {
 @media (min-width: 901px) and (max-width: 1199px) {
   .board-overview .summary-strip {
     gap: 8px;
-  }
-  .board-overview .summary-strip > .overview-metric {
-    padding: 16px 12px;
+    --overview-card-padding-block: 16px;
+    --overview-card-padding-inline: 12px;
   }
 }
 @media (max-width: 900px) {
@@ -2125,20 +2049,21 @@ summary {
     padding-bottom: 18px;
     margin-bottom: 18px;
   }
-  .board-overview .summary-strip > .overview-metric {
-    min-height: 100px;
-    padding: 16px;
+  .board-overview .summary-strip {
+    --overview-card-height: 100px;
+    --overview-card-padding-block: 16px;
   }
-  .board-overview .overview-metric > strong {
+  .board-overview :is(.overview-metric, .overview-metric__face) > strong {
     font-size: clamp(1.2rem, 5vw, 1.6rem);
   }
   .overview-metric .overview-metric__label {
     font-size: 0.85rem;
     gap: 6px;
   }
-  .board-overview .board-extra-metrics > .overview-metric {
-    min-height: 88px;
-    padding: 12px;
+  .board-overview .board-extra-metrics {
+    --overview-card-height: 88px;
+    --overview-card-padding-block: 12px;
+    --overview-card-padding-inline: 12px;
   }
   .manage-card,
   .help-card {
@@ -2149,8 +2074,9 @@ summary {
   }
 }
 @media (max-width: 390px) {
-  .board-overview .summary-strip > .overview-metric {
-    padding: 12px;
+  .board-overview .summary-strip {
+    --overview-card-padding-block: 12px;
+    --overview-card-padding-inline: 12px;
   }
   .overview-heading > span {
     font-size: 0.85rem;
@@ -2344,23 +2270,21 @@ summary {
 }
 /* The directory and editor share a page; phones show one deliberate step at a time. */
 @media (min-width: 901px) {
-  .members-master-detail {
+  .members-master-detail.has-selection {
     grid-template-columns: 304px minmax(0, 1fr);
   }
-  .members-directory {
+  .members-master-detail.has-selection .members-directory {
     position: sticky;
     top: 20px;
   }
-  .store-settings-layout--managed {
-    grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
-    align-items: start;
+  .members-master-detail:not(.has-selection) .members-toolbar__controls {
+    grid-template-columns: minmax(0, 340px) minmax(0, 160px) auto;
+    align-items: center;
+    justify-content: start;
+  }
+  .store-settings-layout.has-selection {
+    grid-template-columns: minmax(220px, 288px) minmax(0, 1fr);
     gap: 24px;
-  }
-  .store-settings-layout > form {
-    grid-column: 1;
-  }
-  .store-settings-layout > .danger-zone {
-    grid-column: 1 / -1;
   }
   .work-bot-panel {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2374,18 +2298,15 @@ summary {
   }
 }
 @media (max-width: 900px) {
-  .members-master-detail,
-  .store-settings-layout {
+  .members-master-detail {
     grid-template-columns: minmax(0, 1fr);
   }
-  .members-master-detail:not(.has-selection) .member-detail,
-  .members-master-detail.has-selection .members-directory {
+  .members-master-detail.has-selection .members-directory,
+  .store-settings-layout.has-selection .store-settings-directory {
     display: none;
   }
   .member-detail__back {
-    display: inline-flex;
-    margin: 0 0 20px;
-    padding-left: 0;
+    margin-bottom: 20px;
   }
   .members-roster {
     max-height: none;

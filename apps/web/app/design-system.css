@@ -537,6 +537,9 @@ textarea {
   font-size: 0.8rem;
 }
 .board-overview .summary-strip {
+  --overview-card-padding-block: 20px;
+  --overview-card-padding-inline: 16px;
+  --overview-card-height: 106px;
   gap: 12px;
   overflow: visible;
   border: 0;
@@ -545,16 +548,71 @@ textarea {
 }
 .board-overview .summary-strip > .overview-metric {
   position: relative;
-  justify-content: flex-start;
   min-width: 0;
-  min-height: 106px;
-  gap: 10px;
-  padding: 20px 16px;
   border: 0;
   border-radius: var(--radius-control);
+  text-align: left;
+}
+.board-overview .summary-strip > .overview-metric:not(.overview-metric--flip),
+.board-overview .overview-metric__face {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  min-height: var(--overview-card-height);
+  gap: 10px;
+  padding: var(--overview-card-padding-block) var(--overview-card-padding-inline);
   background: var(--surface-soft);
   box-shadow: var(--shadow-work-card);
-  text-align: left;
+}
+.board-overview .summary-strip > .overview-metric--flip {
+  min-height: 0;
+  padding: 0;
+  perspective: 850px;
+}
+.overview-metric__turn {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: inherit;
+  transform-style: preserve-3d;
+  /* The faces carry their own help buttons. The rest of the card uses the action beneath them. */
+  pointer-events: none;
+}
+.board-overview .overview-metric__face {
+  grid-area: 1 / 1;
+  border-radius: inherit;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+.overview-metric__face--back,
+.overview-metric--flip[data-flipped="true"] > .overview-metric__turn {
+  transform: rotateY(180deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .overview-metric__turn {
+    transition: transform 380ms cubic-bezier(0.65, 0, 0.35, 1);
+  }
+}
+.overview-metric__card-action {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.overview-metric__card-action:hover + .overview-metric__turn .overview-metric__face {
+  box-shadow: var(--shadow-work-card-hover);
+}
+.overview-metric__card-action:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+.overview-metric__face:not([inert]) .overview-metric__footer > button {
+  pointer-events: auto;
 }
 .overview-metric .overview-metric__label {
   display: flex;
@@ -571,7 +629,7 @@ textarea {
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
-.board-overview .overview-metric > strong {
+.board-overview :is(.overview-metric, .overview-metric__face) > strong {
   margin-top: 0;
   color: var(--ink);
   font-size: clamp(1.35rem, 2vw, 1.8rem);
@@ -2522,6 +2580,27 @@ textarea {
   align-items: start;
   min-width: 0;
 }
+.members-master-detail:not(.has-selection) .members-filter-tabs {
+  display: flex;
+  flex-wrap: wrap;
+}
+.members-master-detail:not(.has-selection) .members-roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 8px;
+  max-height: none;
+  padding: 12px;
+  background: var(--surface-soft);
+}
+.members-master-detail:not(.has-selection) .members-roster:empty {
+  display: none;
+}
+.members-master-detail:not(.has-selection) .members-roster-item {
+  border-color: var(--line);
+}
+.members-master-detail:not(.has-selection) .members-roster-item:hover {
+  background: var(--brand-soft);
+}
 .members-directory {
   min-width: 0;
   border: 1px solid var(--line);
@@ -2737,7 +2816,9 @@ textarea {
   font-size: 1.3rem;
 }
 .member-detail__back {
-  display: none;
+  display: inline-flex;
+  margin: 0 0 12px;
+  padding-left: 0;
 }
 .member-detail-tabs {
   display: flex;
@@ -2761,15 +2842,6 @@ textarea {
   background: var(--brand-soft);
   color: var(--brand);
   font-weight: 550;
-}
-.member-detail__empty {
-  padding: 24px;
-  color: var(--muted);
-}
-.member-detail__empty h2 {
-  margin: 0;
-  font-size: 0.9375rem;
-  font-weight: 500;
 }
 .member-detail__inactive,
 .member-account {
@@ -3106,10 +3178,36 @@ textarea {
   accent-color: var(--brand);
 }
 .members-filter-tabs button:focus-visible,
+.members-roster-item:focus-visible,
 .members-requests summary:focus-visible,
 .member-setting-toggle input:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
+}
+
+.member-management-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.member-management-dialog > .modal-heading {
+  flex: none;
+  margin: 0;
+  padding: 12px clamp(16px, 3vw, 24px);
+}
+.member-management-dialog__body {
+  min-height: 0;
+  padding: clamp(16px, 3vw, 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.member-management-dialog__error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
 }
 
 /* Page-specific information hierarchy. */

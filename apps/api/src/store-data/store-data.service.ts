@@ -6,6 +6,7 @@ import {
   storeBackupTables,
   type BackupRow,
   type StoreBackup,
+  type StoreBackupFile,
   type StoreBackupMode,
   type StoreImportPreview,
 } from "@massage-note/contracts";
@@ -180,7 +181,7 @@ export class StoreDataService {
   async confirm(
     actor: User,
     storeId: string,
-    input: { backup: StoreBackup; previewId: string; confirmName: string },
+    input: { backup: StoreBackupFile; previewId: string; confirmName: string },
     idempotencyKey: string,
     requestId: string,
   ) {

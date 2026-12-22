@@ -1,7 +1,53 @@
+import { useState } from "react";
 import type { GiftCardLedgerResponse, GiftCardSale } from "../../lib/types";
 import { formatUsdPrecise } from "../../lib/money";
 import { dateOnly } from "./date-utils";
+import { UiIcon } from "../ui/primitives";
 import { MobileDataCard, RecordFacts, ResponsiveDataView } from "../ui/responsive-data-view";
+
+const sortColumns = {
+  identity: "序列号 / 用户名",
+  businessDate: "售出日",
+  faceValue: "礼物卡面值",
+  discount: "折扣",
+  amount: "实际收款",
+  operator: "售出人",
+  payment: "付款方式",
+  usage: "使用记录",
+} as const;
+
+type SortColumn = keyof typeof sortColumns;
+type SortDirection = "ascending" | "descending";
+type SortValue = string | number | undefined;
+
+const sortColumnKeys = Object.keys(sortColumns) as SortColumn[];
+const ledgerCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const saleSortValue = {
+  businessDate: (sale: GiftCardSale) => sale.businessDate,
+  faceValue: (sale: GiftCardSale) => sale.faceValueCents,
+  discount: (sale: GiftCardSale) => sale.discountCents,
+  amount: (sale: GiftCardSale) => sale.amountCents,
+  operator: (sale: GiftCardSale) => sale.operator.displayName,
+  payment: (sale: GiftCardSale) => {
+    if (sale.cashCents > 0 && sale.cardCents > 0) return 3;
+    if (sale.cardCents > 0) return 2;
+    return sale.cashCents > 0 ? 1 : undefined;
+  },
+} satisfies Record<Exclude<SortColumn, "identity" | "usage">, (sale: GiftCardSale) => SortValue>;
+
+function compareSortValues(left: SortValue, right: SortValue, direction: SortDirection) {
+  if (left === undefined) return right === undefined ? 0 : 1;
+  if (right === undefined) return -1;
+  const comparison =
+    typeof left === "number" && typeof right === "number"
+      ? left - right
+      : ledgerCollator.compare(String(left), String(right));
+  return direction === "ascending" ? comparison : -comparison;
+}
+
+function reverseDirection(direction: SortDirection): SortDirection {
+  return direction === "ascending" ? "descending" : "ascending";
+}
 
 function money(cents: number): string {
   return formatUsdPrecise(cents);
@@ -16,21 +62,71 @@ function paymentMethod(cashCents: number, cardCents: number): string {
 }
 
 export function GiftCardLedger({ ledger }: { ledger: GiftCardLedgerResponse }) {
-  const onlineAccounts = ledger.onlineAccounts ?? [];
+  const [sort, setSort] = useState<{ column: SortColumn; direction: SortDirection }>({
+    column: "identity",
+    direction: "ascending",
+  });
+
+  function selectSort(column: SortColumn) {
+    setSort((current) => ({
+      column,
+      direction:
+        current.column === column
+          ? reverseDirection(current.direction)
+          : column === "businessDate"
+            ? "descending"
+            : "ascending",
+    }));
+  }
+
+  const { column, direction } = sort;
+  const saleValue = column === "identity" || column === "usage" ? undefined : saleSortValue[column];
+  const sortIcon = direction === "ascending" ? "arrow-up" : "arrow-down";
+
+  function ledgerSortValue(identity: string, usageCount: number, sale?: GiftCardSale) {
+    if (column === "identity") return identity;
+    if (column === "usage") return usageCount;
+    return sale && saleValue?.(sale);
+  }
+
+  const onlineAccounts = (ledger.onlineAccounts ?? [])
+    .map((account) => {
+      // Keep an account together and place it by its first purchase in the chosen order.
+      const sales = saleValue
+        ? [...account.sales].sort((left, right) =>
+            compareSortValues(saleValue(left), saleValue(right), direction),
+          )
+        : account.sales;
+      return {
+        ...account,
+        sales,
+        sortValue: ledgerSortValue(account.username, account.usageRecords.length, sales[0]),
+      };
+    })
+    .sort(
+      (left, right) =>
+        compareSortValues(left.sortValue, right.sortValue, direction) ||
+        ledgerCollator.compare(left.username, right.username),
+    );
   const ledgerRows = [
     ...ledger.sales
       .filter((sale) => !sale.isOnline)
-      .map((sale) => ({ kind: "sale" as const, serialNumber: sale.serialNumber, sale })),
+      .map((sale) => ({
+        kind: "sale" as const,
+        serialNumber: sale.serialNumber,
+        sale,
+        sortValue: ledgerSortValue(sale.serialNumber, sale.usageRecords.length, sale),
+      })),
     ...ledger.legacyUsages.map((card) => ({
       kind: "legacy" as const,
       serialNumber: card.serialNumber,
       card,
+      sortValue: ledgerSortValue(card.serialNumber, card.usageRecords.length),
     })),
-  ].sort((left, right) =>
-    left.serialNumber.localeCompare(right.serialNumber, undefined, {
-      numeric: true,
-      sensitivity: "base",
-    }),
+  ].sort(
+    (left, right) =>
+      compareSortValues(left.sortValue, right.sortValue, direction) ||
+      ledgerCollator.compare(left.serialNumber, right.serialNumber),
   );
   const totalSoldCents = ledger.sales.reduce((sum, sale) => sum + sale.amountCents, 0);
   const totalUsedCents =
@@ -127,14 +223,18 @@ export function GiftCardLedger({ ledger }: { ledger: GiftCardLedgerResponse }) {
               <table className="data-table gift-card-ledger__table" aria-label="礼物卡台账">
                 <thead>
                   <tr>
-                    <th>序列号 / 用户名</th>
-                    <th>售出日</th>
-                    <th>礼物卡面值</th>
-                    <th>折扣</th>
-                    <th>实际收款</th>
-                    <th>售出人</th>
-                    <th>付款方式</th>
-                    <th>使用记录</th>
+                    {sortColumnKeys.map((key) => (
+                      <th key={key} scope="col" aria-sort={key === column ? direction : undefined}>
+                        <button
+                          type="button"
+                          className="gift-card-ledger__sort-header"
+                          onClick={() => selectSort(key)}
+                        >
+                          <UiIcon name={sortIcon} />
+                          <span>{sortColumns[key]}</span>
+                        </button>
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 {ledgerRows.length > 0 && (
@@ -253,6 +353,30 @@ export function GiftCardLedger({ ledger }: { ledger: GiftCardLedgerResponse }) {
             </div>
           }
         >
+          <div className="gift-card-ledger__mobile-sort">
+            <label>
+              <span>排序依据</span>
+              <select
+                value={column}
+                onChange={(event) => selectSort(event.currentTarget.value as SortColumn)}
+              >
+                {sortColumnKeys.map((key) => (
+                  <option key={key} value={key}>
+                    {sortColumns[key]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="secondary-action"
+              aria-label={direction === "ascending" ? "升序" : "降序"}
+              title={direction === "ascending" ? "升序" : "降序"}
+              onClick={() => selectSort(column)}
+            >
+              <UiIcon name={sortIcon} />
+            </button>
+          </div>
           {ledgerRows.length > 0 && (
             <section className="gift-card-ledger__mobile-section" aria-label="实体卡">
               <h3 className="table-title">实体卡 · 按序列号记录</h3>

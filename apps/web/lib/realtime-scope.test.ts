@@ -43,7 +43,12 @@ it("refreshes later boards after historical attendance changes without refreshin
 });
 
 it("refreshes a closed balance for earlier changes inside its reset period", () => {
-  for (const entityType of ["work_record", "business_day_closing", "daily_cash_settlement"]) {
+  for (const entityType of [
+    "work_record",
+    "business_day_closing",
+    "daily_cash_settlement",
+    "cash_adjustment",
+  ]) {
     const change = { full: false, changes: [{ entityType, businessDate: "2026-11-10" }] };
     expect(boardRefreshScope(change, "2026-11-11", "2026-11-09")).toBe("board");
     expect(boardRefreshScope(change, "2026-11-11", "2026-11-11")).toBe("none");

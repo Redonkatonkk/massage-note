@@ -32,8 +32,13 @@ export class StoreAccessService {
     return membership;
   }
 
-  async requireCapability(userId: string, storeId: string, capability: StoreCapability) {
-    const membership = await this.requireActiveMembership(userId, storeId);
+  async requireCapability(
+    userId: string,
+    storeId: string,
+    capability: StoreCapability,
+    client?: Prisma.TransactionClient,
+  ) {
+    const membership = await this.requireActiveMembership(userId, storeId, client);
     if (!hasStoreCapability(membership.role, capability)) {
       throw new ForbiddenException({
         code: "STORE_CAPABILITY_REQUIRED",

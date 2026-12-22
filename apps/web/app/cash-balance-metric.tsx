@@ -4,19 +4,27 @@ import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import type { CashBalance } from "@massage-note/contracts";
 import { formatUsdPrecise } from "../lib/money";
+import type { StoreDetails } from "../lib/types";
 import { CashBalanceDailyPayments } from "./cash-balance-daily-payments";
+import { CashBalanceEditDialog } from "./cash-balance-edit-dialog";
 import { useLanguage } from "./language-provider";
-import { OverviewMetric } from "./ui/primitives";
+import { OverviewMetric, OverviewMetricHelp, UiIcon } from "./ui/primitives";
 import { useNativeDialog } from "./use-native-dialog";
 
 export function CashBalanceMetric({
   balance,
   businessDate,
-  storeId,
+  store,
+  canAdjust,
+  onSettingsSaved,
+  onAdjustmentSaved,
 }: {
   balance: CashBalance;
   businessDate: string;
-  storeId: string;
+  store: StoreDetails;
+  canAdjust: boolean;
+  onSettingsSaved: () => Promise<void>;
+  onAdjustmentSaved: () => Promise<void>;
 }) {
   const { locale, t } = useLanguage();
   const text = (zh: string, en: string) => (locale === "en-US" ? en : zh);
@@ -25,6 +33,7 @@ export function CashBalanceMetric({
   const [dialog, dialogRef, closeDialog] = useNativeDialog();
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
+  const [edit, setEdit] = useState<"settings" | "adjustment" | null>(null);
   useEffect(() => setPortalTarget(document.body), []);
 
   function showDetails() {
@@ -40,29 +49,54 @@ export function CashBalanceMetric({
   }
   const titleId = useId();
   const label = text("查看现金余额明细", "View cash balance details");
+  const settingsLabel = text("店铺现金设置", "Store cash settings");
   const note = balance.missingClosingDates.length
     ? `${t("历史数据不足，请补充日结：")}${balance.missingClosingDates.join(", ")}`
     : balance.resetDate && `${t("重置日：")}${balance.resetDate}`;
   const value = balance.balanceCents === null ? "—" : money(balance.balanceCents);
   const breakdown = balance.breakdown;
   const handoffPayments = breakdown?.payments.filter((payment) => payment.kind === "HANDOFF") ?? [];
+  const adjustments = breakdown?.adjustments ?? [];
 
   return (
     <OverviewMetric label="现金余额" value={value} note={note ?? ""}>
-      <div className="cash-balance-metric__footer">
-        <button
-          className="ranking-help-button cash-balance-metric__help"
-          type="button"
-          aria-label={label}
-          title={label}
-          aria-haspopup="dialog"
-          translate="no"
-          disabled={!portalTarget}
-          onClick={showDetails}
-        >
-          ?
-        </button>
-      </div>
+      <button
+        className="cash-balance-metric__settings"
+        type="button"
+        aria-label={settingsLabel}
+        title={settingsLabel}
+        aria-haspopup="dialog"
+        disabled={!portalTarget}
+        onClick={() => setEdit("settings")}
+      >
+        <UiIcon name="settings" />
+      </button>
+      <OverviewMetricHelp label={label} disabled={!portalTarget} onClick={showDetails}>
+        {canAdjust && (
+          <button
+            className="secondary-action cash-balance-metric__adjust"
+            type="button"
+            aria-haspopup="dialog"
+            disabled={!portalTarget}
+            onClick={() => setEdit("adjustment")}
+          >
+            {text("现金变动", "Cash adjustment")}
+          </button>
+        )}
+      </OverviewMetricHelp>
+      {portalTarget &&
+        edit &&
+        createPortal(
+          <CashBalanceEditDialog
+            key={edit}
+            mode={edit}
+            store={store}
+            businessDate={businessDate}
+            onClose={() => setEdit(null)}
+            onSaved={edit === "settings" ? onSettingsSaved : onAdjustmentSaved}
+          />,
+          portalTarget,
+        )}
       {portalTarget &&
         createPortal(
           <dialog
@@ -124,11 +158,38 @@ export function CashBalanceMetric({
                       <dt>{text("钱匣支付的接手分成", "Cash drawer handoff split")}</dt>
                       <dd>{change(-breakdown.handoffPaidCents)}</dd>
                     </div>
+                    {adjustments.length > 0 && (
+                      <div>
+                        <dt>{text("现金变动净额", "Net cash adjustments")}</dt>
+                        <dd>{change(breakdown.adjustmentCents ?? 0)}</dd>
+                      </div>
+                    )}
                     <div className="cash-balance-dialog__total">
                       <dt>{text("现金余额", "Cash balance")}</dt>
                       <dd>{value}</dd>
                     </div>
                   </dl>
+                  {adjustments.length > 0 && (
+                    <section
+                      className="cash-balance-dialog__payments"
+                      aria-label={text("现金变动明细", "Cash adjustment details")}
+                    >
+                      <h3>{text("现金变动明细", "Cash adjustment details")}</h3>
+                      <ul role="list">
+                        {adjustments.map((entry) => (
+                          <li key={entry.id}>
+                            <div>
+                              <time dateTime={entry.businessDate}>{entry.businessDate}</time>
+                              {entry.note && <small>{entry.note}</small>}
+                            </div>
+                            <div className="cash-balance-dialog__amount">
+                              {change(entry.amountCents)}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
                   {handoffPayments.length > 0 && (
                     <section
                       className="cash-balance-dialog__payments"
@@ -162,7 +223,7 @@ export function CashBalanceMetric({
                   <CashBalanceDailyPayments
                     breakdown={breakdown}
                     locale={locale}
-                    storeId={storeId}
+                    storeId={store.id}
                   />
                 </>
               ) : (

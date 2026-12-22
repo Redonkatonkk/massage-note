@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   STORE_BACKUP_MAX_BYTES,
   storeBackupSchema,
-  type StoreBackup,
+  type StoreBackupFile,
   type StoreBackupMode,
   type StoreImportPreview,
 } from "@massage-note/contracts";
@@ -25,7 +25,7 @@ export function DataOperationsPanel({
   importOnly?: boolean;
 }) {
   const [mode, setMode] = useState<StoreBackupMode>("anonymized");
-  const [backup, setBackup] = useState<StoreBackup | null>(null);
+  const [backup, setBackup] = useState<StoreBackupFile | null>(null);
   const [preview, setPreview] = useState<StoreImportPreview | null>(null);
   const [downloaded, setDownloaded] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -277,6 +277,7 @@ export function DataOperationsPanel({
 }
 
 const tableLabels: Record<string, string> = {
+  cashAdjustment: "现金变动",
   storeMembership: "成员档案",
   serviceItem: "主要项目",
   serviceItemPriceOption: "项目价格档位",

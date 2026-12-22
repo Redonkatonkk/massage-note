@@ -67,6 +67,13 @@ export function boardDrawerQueries(
         (r.handoff_paid_business_date BETWEEN ? AND ? OR r.business_date BETWEEN ? AND ?)`,
       )
       .bind(...key, reset, date),
+    database
+      .prepare(
+        `SELECT id, business_date, amount_cents, note FROM cash_adjustments
+        WHERE store_id = ? AND business_date BETWEEN ? AND ?
+        ORDER BY business_date DESC, created_at DESC, id DESC`,
+      )
+      .bind(...key),
   ];
 }
 
@@ -150,6 +157,12 @@ export function boardDrawerValues(
       ...payroll,
       ...handoffs.filter((row) => row.date >= reset && row.date <= date),
     ],
+    adjustments: rows[6]!.results.map((row) => ({
+      id: row.id as string,
+      businessDate: row.business_date as string,
+      amountCents: row.amount_cents as number,
+      note: row.note as string | null,
+    })),
   });
   const work = boardDrawerWorkDays(allocatedPayroll, reset, date);
   const priorIds = new Set(

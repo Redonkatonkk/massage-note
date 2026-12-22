@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](API.zh-CN.md)**
 
-> Applies to version: `2.0.32`
+> Applies to version: `2.0.41`
 > See `packages/contracts/src` for Zod request schemas and shared response types. This guide covers HTTP routes, permissions and client behavior.
 
 The HTTP API of this system is shared by current Chinese and English web applications and future native clients. The default prefix is `/api/v1`, all business amounts use integer cents, dates use `YYYY-MM-DD`, and time points use ISO 8601 strings with time zones.
@@ -107,6 +107,7 @@ The HTTP API of this system is shared by current Chinese and English web applica
 | GET | `/closing-delivery-agent/jobs/receipts` | List jobs awaiting receipt checks. |
 | POST | `/closing-delivery-agent/jobs/:deliveryId/receipt` | Report the delivery receipt for this job. |
 | GET | `/stores/:storeId/cash-settlements/:businessDate` | The day's cash settlement list only includes employees with work records on that day, for the financial daily closing performance column to read; employees only return themselves |
+| POST | `/stores/:storeId/cash-adjustments` | Record an extra cash receipt or expense on the store’s current business day |
 | POST | `/stores/:storeId/cash-settlements/:businessDate/settle-all` | Batch settlement of outstanding employees |
 | POST | `/stores/:storeId/cash-settlements/:businessDate/:membershipId/settle`, `/stores/:storeId/cash-settlements/:businessDate/:membershipId/reopen` | Single settlement or rollback; "Cash settled" of individual daily statement reuses this interface, rollback `reason` can be omitted |
 | GET/POST | `/stores/:storeId/payroll-settlements` | Query or add salary settlement ledger |
@@ -604,6 +605,8 @@ Member daily settlement takes priority over store payout rules. The personal cas
 Settlement previews include `payment.payout` for configured earnings, with `cashCents`, `checkCents`, `dailyCashCents`, `legacyCents` and `directCents`. Confirm with the same earnings scope and revision, plus `payoutChannel: "CASH" | "CHECK"` for a configured payment. Omit the channel for inherited earnings. To confirm cash handoff and pay the remaining configured daily cash in one transaction, pass the preview's `payout.revision` as `payoutRevision` to `cash-settlements/.../settle` or on each applicable `settle-all` item. A changed revision returns a conflict. Reopening reverses only ledger payments created by cash handoff. Existing requests without `payoutRevision` and separate `dailyCashOnly: true` payroll confirmations still work.
 
 ### Store cash settlement and homepage balance
+
+`POST /stores/:storeId/cash-adjustments` takes `{ businessDate, amountCents, note? }` and requires an `Idempotency-Key`, an Owner or Manager, and enabled store cash settlement. The date must match the current date in the store time zone. Amounts are signed nonzero safe integer cents. The optional note is trimmed, limited to 500 characters, and returned as null when empty. A 201 response returns `{ id, businessDate, amountCents, note }`. Created entries are append-only and audited. An enabled `cashBalance` reports `canAdjust` for the current store business day. The board’s `cashBalance.breakdown` returns `adjustmentCents` and `adjustments` from the reset date through the selected date, inclusive. The movements affect the live drawer balance. Closing snapshots, sales, payroll and the expense ledger keep their own amounts. Store backups include `cashAdjustment` rows. A verified older backup that omits the table imports it as empty.
 
 `GET/PATCH /stores/:storeId` includes `cashSettlementEnabled` (default false), `cashSettlementCycle` (`WEEKLY` by default or `MONTHLY`), `cashResetWeekday` (Monday=1 through Sunday=7, default 1), `cashResetMonthDay` (1–31, default 1), and `cashResetAmountCents` (nonnegative safe integer cents, default 0). PATCH submits all five together with the existing version, settings permission, idempotency and audit protections. Resets happen at business-day opening; short months use their last day. Full/demo backups preserve the settings; verified older backups missing all five fields default to disabled, while partial groups are rejected. The setting change applies from the save date in the store time zone. Cash balances for earlier business dates use the settings recorded for those dates. The selected settings determine the usual reset date and opening cash for the calculation.
 

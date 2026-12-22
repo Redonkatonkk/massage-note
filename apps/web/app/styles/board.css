@@ -33,25 +33,72 @@
   font-size: 1.35rem;
 }
 
-.cash-balance-metric__footer {
+.overview-metric__footer {
   display: flex;
   justify-content: flex-end;
   margin-block-start: auto;
 }
-.cash-balance-metric__footer .cash-balance-metric__help {
-  flex: 0 0 44px;
-  width: 44px;
-  height: 44px;
+.overview-metric__footer .ranking-help-button {
+  flex: 0 0 var(--control-height);
+  width: var(--control-height);
+  height: var(--control-height);
 }
-.cash-balance-metric__help:hover {
+.overview-metric__footer .ranking-help-button:hover {
   background: var(--brand-soft);
 }
+.overview-metric:has(> .cash-balance-metric__settings) > .overview-metric__label {
+  padding-inline-end: 34px;
+}
+.cash-balance-metric__settings {
+  position: absolute;
+  inset: 4px 4px auto auto;
+  display: grid;
+  place-items: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.cash-balance-metric__settings .ui-icon {
+  width: 17px;
+  height: 17px;
+}
+.cash-balance-metric__settings:hover {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.overview-metric__footer:has(> .cash-balance-metric__adjust) {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.overview-metric__footer .cash-balance-metric__adjust {
+  min-width: 0;
+  margin-inline-end: auto;
+  padding-inline: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 
-.board-delivery-dialog:is(.cash-balance-dialog, .cash-balance-records-dialog) {
+.board-delivery-dialog:is(
+  .cash-balance-dialog,
+  .cash-balance-records-dialog,
+  .cash-balance-edit-dialog,
+  .overview-calculation-dialog
+) {
   width: min(540px, calc(100vw - 32px));
   padding: 0;
 }
-:is(.cash-balance-dialog, .cash-balance-records-dialog) .modal-heading {
+:is(
+    .cash-balance-dialog,
+    .cash-balance-records-dialog,
+    .cash-balance-edit-dialog,
+    .overview-calculation-dialog
+  )
+  .modal-heading {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -64,6 +111,55 @@
   margin: 4px 0 0;
   color: var(--muted);
   font-size: 0.8125rem;
+}
+.cash-balance-edit-dialog form {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+}
+.cash-balance-edit-dialog time {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.cash-balance-edit-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.overview-calculation-dialog .modal-heading time {
+  display: block;
+  margin-block-start: 4px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.overview-calculation-dialog__body {
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.overview-calculation-dialog__body p {
+  margin: 0;
+  line-height: 1.5;
+}
+.overview-calculation-dialog__body p + p {
+  margin-block-start: 8px;
+  color: var(--muted);
+}
+.overview-calculation-dialog__body dl {
+  margin: 16px 0 0;
+}
+.overview-calculation-dialog__body dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(48%);
+  gap: 8px 16px;
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+}
+.overview-calculation-dialog__body dl > div:last-child {
+  font-weight: 650;
+}
+.overview-calculation-dialog__body dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
 }
 .cash-balance-dialog__summary {
   margin: 6px 16px 0;

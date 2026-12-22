@@ -1,4 +1,8 @@
-import type { CashBalancePayment, CashBalancePriorPeriodPayout } from "@massage-note/contracts";
+import type {
+  CashAdjustment,
+  CashBalancePayment,
+  CashBalancePriorPeriodPayout,
+} from "@massage-note/contracts";
 import { calculateCashBalance, compareText } from "@massage-note/domain";
 
 export interface DrawerPayment extends Omit<CashBalancePayment, "amountCents"> {
@@ -63,6 +67,7 @@ export function cashBalanceFromReceipts(input: {
   giftCardReceipts: bigint;
   retainedTips: bigint;
   payments: DrawerPayment[];
+  adjustments: CashAdjustment[];
 }) {
   const { resetDate, opening, serviceReceipts, giftCardReceipts, retainedTips } = input;
   let payrollPaid = 0n;
@@ -71,12 +76,14 @@ export function cashBalanceFromReceipts(input: {
     if (row.kind === "HANDOFF") handoffPaid += row.amount;
     else payrollPaid += row.amount;
   }
+  const adjustment = input.adjustments.reduce((sum, row) => sum + BigInt(row.amountCents), 0n);
   const balance = calculateCashBalance(opening, [
     serviceReceipts,
     giftCardReceipts,
     retainedTips,
     -payrollPaid,
     -handoffPaid,
+    adjustment,
   ]);
   const payments: CashBalancePayment[] = input.payments
     .filter((row) => row.amount !== 0n)
@@ -99,6 +106,8 @@ export function cashBalanceFromReceipts(input: {
       retainedTipsCents: safeCents(retainedTips),
       payrollPaidCents: safeCents(payrollPaid),
       handoffPaidCents: safeCents(handoffPaid),
+      adjustmentCents: safeCents(adjustment),
+      adjustments: input.adjustments,
       payments,
     },
   };

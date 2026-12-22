@@ -3,7 +3,7 @@ import { uuidSchema } from "./common.js";
 
 export const STORE_BACKUP_MAX_BYTES = 50 * 1024 * 1024;
 export const storeBackupModeSchema = z.enum(["full", "anonymized"]);
-export const storeBackupTables = [
+const legacyStoreBackupTables = [
   "storeMembership",
   "serviceItem",
   "serviceItemPriceOption",
@@ -31,6 +31,7 @@ export const storeBackupTables = [
   "workBotAlias",
   "auditLog",
 ] as const;
+export const storeBackupTables = [...legacyStoreBackupTables, "cashAdjustment"] as const;
 export type StoreBackupTable = (typeof storeBackupTables)[number];
 export const backupRowSchema = z.record(z.string(), z.json());
 export type BackupRow = z.infer<typeof backupRowSchema>;
@@ -48,7 +49,9 @@ const backupShape = z.strictObject({
   }),
   data: z.strictObject({
     store: backupRowSchema,
-    tables: z.record(z.enum(storeBackupTables), z.array(backupRowSchema)),
+    tables: z
+      .record(z.enum(storeBackupTables), z.array(backupRowSchema))
+      .or(z.record(z.enum(legacyStoreBackupTables), z.array(backupRowSchema))),
   }),
   checksum: z.string().regex(/^[a-f0-9]{64}$/),
 });
@@ -69,7 +72,10 @@ export const storeBackupSchema = z
     return input;
   })
   .pipe(backupShape);
-export type StoreBackup = z.infer<typeof storeBackupSchema>;
+export type StoreBackupFile = z.infer<typeof storeBackupSchema>;
+export type StoreBackup = Omit<StoreBackupFile, "data"> & {
+  data: { store: BackupRow; tables: Record<StoreBackupTable, BackupRow[]> };
+};
 export type StoreBackupMode = z.infer<typeof storeBackupModeSchema>;
 export const storeImportPreviewSchema = z.strictObject({ backup: storeBackupSchema });
 export const storeImportConfirmSchema = z.strictObject({

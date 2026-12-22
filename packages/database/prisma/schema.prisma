@@ -175,6 +175,7 @@ model Store {
   dispatchSmsSettings   DispatchSmsSettings?
   dispatchSmsDeliveries DispatchSmsDelivery[]
   cashSettlements      DailyCashSettlement[]
+  cashAdjustments      CashAdjustment[]
   expenseItems        ExpenseItem[]
   payrollSettlements   PayrollSettlement[]
   audits               AuditLog[]
@@ -728,6 +729,20 @@ model GiftCardSale {
   @@index([storeId, serialNumberNormalized])
   @@index([operatorMembershipId, businessDate])
   @@map("gift_card_sales")
+}
+
+model CashAdjustment {
+  id           String   @id @default(uuid()) @db.Uuid
+  storeId      String   @map("store_id") @db.Uuid
+  businessDate DateTime @map("business_date") @db.Date
+  amountCents  BigInt   @map("amount_cents")
+  note         String?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  store Store @relation(fields: [storeId], references: [id])
+
+  @@index([storeId, businessDate, createdAt, id])
+  @@map("cash_adjustments")
 }
 
 model LostCustomer {

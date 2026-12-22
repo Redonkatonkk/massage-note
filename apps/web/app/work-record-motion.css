@@ -1,4 +1,4 @@
-/* Work-record interactions. */
+/* Work-record interactions and shared record track. */
 .modal-backdrop--editor.modal-backdrop--record-detail {
   place-items: center;
 }
@@ -178,14 +178,14 @@
 }
 
 @media (any-hover: hover) and (any-pointer: fine) and (prefers-reduced-motion: no-preference) {
-  .board[data-work-record-motion] .record-card:not([data-record-unavailable]) {
+  .record-track > .record-card:where(:not([data-record-unavailable])) {
     transition:
       background-color var(--motion-fast),
       box-shadow var(--motion-fast),
       transform 180ms var(--ease-out);
   }
 
-  .board[data-work-record-motion] .record-card:hover:not([data-record-unavailable]) {
+  .record-track > .record-card:where(:hover:not([data-record-unavailable])) {
     z-index: 1;
     box-shadow: var(--shadow-work-card-hover);
     transform: var(--record-card-hover, none);
@@ -212,13 +212,12 @@
     --record-stack-spring: cubic-bezier(0.2, 0.8, 0.32, 1.18);
   }
 
-  .board[data-work-record-motion] .record-track[data-record-stack] > .record-card {
+  .record-track[data-record-stack] > .record-card {
     isolation: isolate;
     z-index: var(--record-stack-layer, 0);
   }
 
-  .board[data-work-record-motion]
-    .record-track[data-record-stack]
+  .record-track[data-record-stack]
     > .record-card:is(
       :focus-visible,
       :has(:focus-visible),
@@ -300,7 +299,7 @@
       --record-stack-spacing-duration: 0ms;
     }
 
-    .board[data-work-record-motion] .record-track[data-record-stack] > .record-card {
+    .record-track[data-record-stack] > .record-card {
       transition:
         background-color var(--motion-fast),
         box-shadow var(--motion-fast),

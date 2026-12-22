@@ -132,10 +132,35 @@
   margin: 0;
 }
 
+.weekly-dispatch-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-basis: 100%;
+  gap: 12px;
+}
+
+.weekly-dispatch-actions .weekly-dispatch-members {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0;
+}
+
 .weekly-dispatch-dialog {
   width: min(960px, calc(100vw - 32px));
 }
+.weekly-dispatch-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.weekly-dispatch-dialog .modal-heading {
+  margin: 0;
+  padding-bottom: 12px;
+}
 .weekly-dispatch-table-wrap {
+  min-height: 0;
   max-height: min(58vh, 560px);
   overflow: auto;
   margin: 14px 0;
@@ -152,7 +177,7 @@
   align-items: baseline;
   gap: 8px 12px;
   flex-wrap: wrap;
-  margin-top: 8px;
+  margin-top: 12px;
   color: var(--muted);
   font-size: 0.875rem;
 }
@@ -193,95 +218,82 @@
 }
 .weekly-dispatch-dialog .modal-actions {
   display: flex;
-  justify-content: flex-end;
-  gap: 10px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding-top: 12px;
+}
+.weekly-dispatch-actions {
+  display: flex;
+  gap: 8px;
+  margin-inline-start: auto;
 }
 
 .gift-card-sales {
   display: grid;
-  gap: 14px;
+  gap: 4px;
   margin-top: 16px;
   overflow: hidden;
 }
 
 .gift-card-sales__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
   padding: 16px 16px 0;
 }
 
-.gift-card-sales__header h2,
-.gift-card-sales__header p {
+.gift-card-sales__header h2 {
   margin: 0;
 }
 
-.gift-card-sales__header h2 {
-  margin: 3px 0 5px;
-  font-size: 1.25rem;
+.gift-card-sales > .record-track {
+  padding-block: 6px 12px;
 }
 
-.gift-card-sales__header p:not(.eyebrow) {
-  color: var(--muted);
-  font-size: 0.85rem;
-  line-height: 1.5;
-}
-
-.gift-card-sale-card small,
-.gift-card-sale-card__payments,
-.gift-card-sale-card__operator {
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-
-.gift-card-sales__track {
-  display: flex;
+.record-card.gift-card-sale-card,
+.add-record.gift-card-sales__add {
+  flex: 0 0 auto;
+  width: min(156px, 100%);
   min-width: 0;
-  gap: 12px;
-  overflow-x: auto;
-  padding: 0 16px 16px;
+  min-height: 104px;
+  padding: 10px;
 }
 
-.gift-card-sale-card {
+.record-card.gift-card-sale-card {
   display: grid;
-  width: 230px;
-  min-width: 230px;
-  min-height: 150px;
-  align-content: center;
-  gap: 8px;
-  padding: 15px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--ink);
-  text-align: left;
-  cursor: pointer;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 4px;
+  font-size: 0.85rem;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
-.gift-card-sale-card > span:first-child {
-  display: grid;
-  gap: 2px;
+.gift-card-sale-card small {
+  color: var(--muted);
+  font-size: 0.8rem;
 }
 
-.gift-card-sale-card > span:first-child strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.gift-card-sale-card__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
 }
 
-.gift-card-sale-card b {
+.gift-card-sale-card__row > * {
+  min-width: 0;
+}
+
+.gift-card-sale-card__value {
   color: var(--brand);
-  font-size: 1.25rem;
+  font-size: 1.125rem;
 }
 
-.gift-card-sale-card:disabled {
-  opacity: 1;
-  cursor: default;
-}
-
-.gift-card-sales__add {
-  min-height: 150px;
+.gift-card-sale-card__card-amount {
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 1px 4px;
 }
 
 .gift-card-sales--empty {

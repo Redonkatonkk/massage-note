@@ -12,6 +12,7 @@ import type {
 } from "../lib/types";
 import { useNativeDialog } from "./use-native-dialog";
 import { useListMotion } from "./ui/interaction-motion";
+import { UiIcon } from "./ui/primitives";
 
 const days: Array<{ key: WeeklyDispatchDay; label: string; english: string }> = [
   { key: "monday", label: "星期一", english: "Monday" },
@@ -38,6 +39,7 @@ export function BoardWeeklyDispatch({
   members,
   disabled,
   onSaved,
+  onManageMembers,
   setupRequest = 0,
 }: {
   storeId: string;
@@ -45,6 +47,7 @@ export function BoardWeeklyDispatch({
   members: StoreMember[];
   disabled: boolean;
   onSaved: () => Promise<void>;
+  onManageMembers?: (() => void) | undefined;
   setupRequest?: number;
 }) {
   const [dialog, dialogRef, closeDialog] = useNativeDialog();
@@ -65,7 +68,7 @@ export function BoardWeeklyDispatch({
   const drag = useRef<{ id: string; initial: string[]; pointerId: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useAutoDismissState("");
-  const { locale } = useLanguage();
+  const { locale, t } = useLanguage();
   const text = (zh: string, en: string) => (locale === "en-US" ? en : zh);
   const employees = members.filter(
     (member) => member.status === "ACTIVE" && member.isServiceProvider && !member.deletedAt,
@@ -188,14 +191,33 @@ export function BoardWeeklyDispatch({
   }
   return (
     <>
-      <button
-        className="secondary-action weekly-dispatch-trigger"
-        type="button"
-        disabled={disabled || busy}
-        onClick={() => void open()}
-      >
-        {text("每周排工", "Weekly schedule")}
-      </button>
+      <div className="weekly-dispatch-actions">
+        <button
+          className="secondary-action weekly-dispatch-trigger"
+          type="button"
+          aria-haspopup="dialog"
+          disabled={disabled || busy}
+          onClick={() => void open()}
+        >
+          {text("每周排工", "Weekly schedule")}
+        </button>
+        {onManageMembers && (
+          <button
+            className="secondary-action weekly-dispatch-members"
+            type="button"
+            aria-haspopup="dialog"
+            aria-label={t("成员管理")}
+            title={t("成员管理")}
+            disabled={disabled || busy}
+            onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true });
+              onManageMembers();
+            }}
+          >
+            <UiIcon name="settings" />
+          </button>
+        )}
+      </div>
       {error && !dialog.current?.open && (
         <p className="form-error" role="alert">
           {error}
@@ -212,9 +234,6 @@ export function BoardWeeklyDispatch({
       >
         <div className="modal-heading">
           <h2 id="weekly-dispatch-title">{text("每周排工", "Weekly schedule")}</h2>
-          <button className="close-button" type="button" disabled={busy} onClick={closeDialog}>
-            {text("取消", "Cancel")}
-          </button>
         </div>
         <div className="weekly-dispatch-context">
           <span>{dateLabel}</span>
@@ -375,7 +394,7 @@ export function BoardWeeklyDispatch({
             {text("保存后，在看板点击生成顺序。", "After saving, generate the order on the board.")}
           </p>
         )}
-        <div className="modal-actions">
+        <footer className="modal-actions">
           {rotationEnabled && !readOnly && automaticOrder && (
             <button
               className="secondary-action"
@@ -389,15 +408,25 @@ export function BoardWeeklyDispatch({
               {text("恢复自动轮转", "Restore automatic rotation")}
             </button>
           )}
-          <button
-            className="primary-action"
-            type="button"
-            disabled={busy}
-            onClick={() => void save()}
-          >
-            {busy ? text("正在保存…", "Saving…") : text("保存设置", "Save settings")}
-          </button>
-        </div>
+          <div className="weekly-dispatch-actions">
+            <button
+              className="secondary-action"
+              type="button"
+              disabled={busy}
+              onClick={closeDialog}
+            >
+              {text("取消", "Cancel")}
+            </button>
+            <button
+              className="primary-action"
+              type="button"
+              disabled={busy}
+              onClick={() => void save()}
+            >
+              {busy ? text("正在保存…", "Saving…") : text("保存设置", "Save settings")}
+            </button>
+          </div>
+        </footer>
       </dialog>
     </>
   );

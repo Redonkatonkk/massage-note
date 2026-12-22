@@ -8,6 +8,8 @@ import * as clipboard from "../lib/clipboard";
 import type { BoardStatistics, StoreDetails, StoreMember, WorkRecord } from "../lib/types";
 import { newWorkRecord } from "../lib/new-work-record";
 import { TodayBoard } from "./today-board";
+import { DecisionProvider } from "./decision-dialog";
+import { respondToDecision } from "./test-helpers/dialogs";
 import { WorkRecordFeedbackProvider } from "./work-record-feedback";
 import {
   absorbWorkRecordDialog,
@@ -78,7 +80,13 @@ vi.mock("./board-employee-picker", async (original) => {
       pickerRendering.actual ? <actual.BoardEmployeePicker {...props} /> : null,
   };
 });
-vi.mock("./board-weekly-dispatch", () => ({ BoardWeeklyDispatch: () => null }));
+vi.mock("./board-weekly-dispatch", async (original) => {
+  const actual = await original<typeof import("./board-weekly-dispatch")>();
+  return {
+    BoardWeeklyDispatch: (props: ComponentProps<typeof actual.BoardWeeklyDispatch>) =>
+      pickerRendering.actual ? <actual.BoardWeeklyDispatch {...props} /> : null,
+  };
+});
 vi.mock("./gift-card-sales", () => ({ GiftCardSales: () => null }));
 vi.mock("./lost-customers", () => ({ LostCustomers: () => null }));
 vi.mock("./employee-closing", () => ({ EmployeeClosingModal: () => null }));
@@ -789,6 +797,63 @@ it("applies board motion on first render and after remount", async () => {
   }
 });
 
+describe("member management from weekly scheduling", () => {
+  it.each([false, true])(
+    "opens members over the current board when closed is %s",
+    async (closed) => {
+      pickerRendering.actual = true;
+      props.board.isClosed = closed;
+      const href = window.location.href;
+      request.mockImplementation(async (path) => {
+        if (path.endsWith("/join-requests")) return [];
+        if (path.endsWith("/catalog?includeDeleted=true")) return props.catalog;
+        return { deliveries: [] };
+      });
+      await act(async () =>
+        root.render(
+          <DecisionProvider>
+            <WorkRecordFeedbackProvider>
+              <TodayBoard {...props} />
+            </WorkRecordFeedbackProvider>
+          </DecisionProvider>,
+        ),
+      );
+      expect(request.mock.calls.some(([path]) => path.endsWith("/join-requests"))).toBe(false);
+      const actions = container.querySelector(".weekly-dispatch-actions")!;
+      expect(actions.firstElementChild).toBe(button("每周排工", actions));
+      expect(actions.lastElementChild).toBe(button("成员管理", actions));
+      await click("成员管理", actions);
+
+      const dialog = container.querySelector<HTMLDialogElement>(".member-management-dialog[open]")!;
+      expect(dialog.querySelector(".members-roster")?.textContent).toContain(employee.displayName);
+      expect(dialog.querySelector(".member-detail")).toBeNull();
+      await act(async () =>
+        dialog.querySelector<HTMLButtonElement>(".members-roster-item")!.click(),
+      );
+      const name = dialog.querySelector<HTMLInputElement>(".member-detail input")!;
+      expect(name.value).toBe(employee.displayName);
+      await inputValue(name, "Edited name");
+      await click("关闭", dialog);
+      await respondToDecision(container, false);
+      expect(dialog.open).toBe(true);
+      expect(name.value).toBe("Edited name");
+
+      await act(async () => dialog.dispatchEvent(new Event("cancel", { cancelable: true })));
+      await respondToDecision(container, true);
+      expect(container.querySelector(".member-management-dialog")).toBeNull();
+      expect(window.location.href).toBe(href);
+      expect(writes()).toEqual([]);
+    },
+  );
+
+  it("keeps the member management trigger off the employee view", async () => {
+    pickerRendering.actual = true;
+    props.membership.role = "EMPLOYEE";
+    await render();
+    expect(container.querySelector(".weekly-dispatch-members")).toBeNull();
+  });
+});
+
 describe("历史排序依据入口", () => {
   beforeEach(() => {
     pickerRendering.actual = true;
@@ -824,7 +889,9 @@ describe("历史排序依据入口", () => {
     async (isClosed) => {
       props.board.isClosed = isClosed;
       await render();
-      expect(container.querySelectorAll(".ranking-help-button")).toHaveLength(1);
+      expect(container.querySelectorAll(".ranking-action-group .ranking-help-button")).toHaveLength(
+        1,
+      );
       await click("查看所选日期排序依据");
       const dialog = container.querySelector<HTMLDialogElement>(".ranking-explanation-dialog")!;
       expect(dialog.open).toBe(true);
@@ -996,17 +1063,19 @@ it.each([true, false])("总收入读取服务端结果并注明钱匣分成扣�
   props.wideLayout = wideLayout;
   props.board.statistics = { ...props.board.statistics, totalIncomeCents: -1234 };
   await render();
-  const metric = [...container.querySelectorAll<HTMLElement>("[title]")].find(
-    (node) => node.title === "店铺收入＋店长收入＋经理收入－当日钱匣实付接手分成",
+  const metric = button("查看总收入怎么算", container).closest(".overview-metric__face")!;
+  expect(metric.querySelector("strong")?.textContent).toBe(formatUsd(-1234));
+  await click("查看总收入怎么算", metric);
+  const dialog = document.querySelector(".overview-calculation-dialog[open]")!;
+  expect(dialog.querySelector("strong")?.textContent).toBe(
+    "店铺收入＋店长收入＋经理收入－当日钱匣实付接手分成",
   );
-  expect(metric).toBeDefined();
-  expect(metric!.textContent).toContain(formatUsd(-1234));
-  expect(metric!.title).not.toContain("支出");
+  await click("关闭", dialog);
   props.membership.role = "EMPLOYEE";
   props.membership.id = employee.id;
   props.board.rows[0]!.statistics = { ...stats, employeeIncomeCents: 4500 };
   await render();
-  expect(metric!.isConnected).toBe(false);
+  expect(metric.isConnected).toBe(false);
   const employeeTotal = container.querySelector(".employee-totals > div:last-child");
   expect(employeeTotal?.querySelector("dt")?.textContent).toBe("总收入");
   expect(employeeTotal?.querySelector("dd")?.textContent).toBe(formatUsd(4500));
@@ -2610,10 +2679,12 @@ describe("快速记工进入详细记工", () => {
     await click("不算排工");
     const heading = document.querySelector(".quick-work-modal > .modal-heading")!;
     const actions = heading.querySelector(".modal-heading__actions")!;
-    expect(button("关闭").parentElement).toBe(heading);
-    expect(button("详细记工").parentElement).toBe(heading);
-    expect(button("详细记工").nextElementSibling).toBe(button("关闭"));
-    expect(button("关闭").nextElementSibling).toBe(actions);
+    const close = button("关闭", heading);
+    const detailed = button("详细记工", heading);
+    expect(close.parentElement).toBe(heading);
+    expect(detailed.parentElement).toBe(heading);
+    expect(detailed.nextElementSibling).toBe(close);
+    expect(close.nextElementSibling).toBe(actions);
     await inputValue(document.querySelector<HTMLInputElement>("#start-time")!, "11");
     await click("详细记工");
     expect(document.querySelector(".quick-work-modal")).toBeNull();
@@ -2969,6 +3040,113 @@ describe("详细记工新建与零实收", () => {
   });
 });
 
+describe("经营概览的计算说明", () => {
+  it.each([".board-desktop-metrics", ".board-mobile-metrics"])(
+    "点卡面翻转，问号留在对应的卡面并打开该面的说明：%s",
+    async (selector) => {
+      props.board.isClosed = true;
+      Object.assign(props.board.statistics, {
+        recentClosedRevenue: { dayCount: 5, averageCents: 42850 },
+        discountTotalCents: 2125,
+        giftCardSalesAmountCents: 14075,
+        giftCardCashCents: 5025,
+        giftCardCardCents: 9050,
+        totalIncomeCents: 7654,
+        storeIncomeCents: 5432,
+      });
+      await render();
+      const section = container.querySelector(selector)!;
+      const details = section.querySelector("details");
+      if (details) details.open = true;
+      const discount = button("翻转卡片，查看礼卡销售额", section).parentElement!;
+      const income = button("翻转卡片，查看店铺收入", section).parentElement!;
+      const visibleFace = (card: Element) =>
+        card.querySelector(".overview-metric__face:not([inert])")!;
+      expect(visibleFace(discount).querySelector("strong")?.textContent).toBe("$21");
+      expect(visibleFace(income).querySelector("strong")?.textContent).toBe("$77");
+      expect(section.querySelectorAll(".summary-strip > .overview-metric")).toHaveLength(5);
+      expect(section.querySelector(".customer-type-metric")!.querySelector("button")).toBeNull();
+      for (const card of [discount, income]) {
+        const action = card.querySelector(".overview-metric__card-action")!;
+        expect(action.childElementCount).toBe(0);
+        expect(
+          card.querySelectorAll(".overview-metric__turn > .overview-metric__face button"),
+        ).toHaveLength(2);
+        expect(
+          card.querySelector(".overview-metric__face[inert]")?.getAttribute("aria-hidden"),
+        ).toBe("true");
+      }
+
+      for (const [label, formula] of [
+        ["营业额（折扣后）", "折后大费业绩＋礼卡销售实收－礼卡支付的服务费"],
+        ["过去30天平均营业额", "已日结营业额合计 ÷ 已日结天数"],
+        ["折扣总额", "所有记工的手动折扣＋自动折扣"],
+        ["总收入", "店铺收入＋店长收入＋经理收入－当日钱匣实付接手分成"],
+      ]) {
+        await click(`查看${label}怎么算`, section);
+        const dialog = document.querySelector(".overview-calculation-dialog[open]")!;
+        expect(dialog.querySelector("h2")?.textContent).toBe(`${label}怎么算`);
+        expect(dialog.querySelector("time")?.textContent).toBe(props.board.businessDate);
+        expect(dialog.querySelector("strong")?.textContent).toBe(formula);
+        await act(async () => dialog.dispatchEvent(new Event("cancel", { cancelable: true })));
+        expect(dialog.hasAttribute("open")).toBe(false);
+      }
+
+      await click("翻转卡片，查看礼卡销售额", discount);
+      expect(discount.getAttribute("data-flipped")).toBe("true");
+      expect(income.getAttribute("data-flipped")).toBe("false");
+      expect(
+        container.querySelectorAll('.overview-metric--flip[data-flipped="true"]'),
+      ).toHaveLength(2);
+      expect(visibleFace(discount).querySelector("strong")?.textContent).toBe("$141");
+      await click("查看礼卡销售额怎么算", visibleFace(discount));
+      const dialog = document.querySelector(".overview-calculation-dialog[open]")!;
+      expect(dialog.querySelector("h2")?.textContent).toBe("礼卡销售额怎么算");
+      expect([...dialog.querySelectorAll("dd")].map((node) => node.textContent)).toEqual([
+        "$50.25",
+        "$90.50",
+        "$140.75",
+      ]);
+      await click("关闭", dialog);
+      expect(discount.getAttribute("data-flipped")).toBe("true");
+      await click("翻转卡片，查看折扣总额", discount);
+      expect(visibleFace(discount).querySelector("strong")?.textContent).toBe("$21");
+
+      await click("翻转卡片，查看店铺收入", income);
+      expect(visibleFace(income).querySelector("strong")?.textContent).toBe("$54");
+      await click("查看店铺收入怎么算", visibleFace(income));
+      expect(dialog.querySelector("h2")?.textContent).toBe("店铺收入怎么算");
+      expect(dialog.querySelector("strong")?.textContent).toBe(
+        "营业额＋现金小费＋刷卡小费－员工应得",
+      );
+      expect(dialog.querySelector("dd")?.textContent).toBe("$54.32");
+      await click("关闭", dialog);
+      expect(income.getAttribute("data-flipped")).toBe("true");
+      await click("翻转卡片，查看总收入", income);
+      expect(visibleFace(income).querySelector("strong")?.textContent).toBe("$77");
+    },
+  );
+
+  it("切换营业日时复位翻转，并为英文界面显示礼卡销售零元", async () => {
+    language.locale = "en-US";
+    await render();
+    const desktop = container.querySelector(".board-desktop-metrics")!;
+    await click("Flip card to show Store income", desktop);
+    await click("Flip card to show Gift card sales", desktop);
+    await click("View calculation for Gift card sales", desktop);
+    const dialog = document.querySelector(".overview-calculation-dialog[open]")!;
+    expect(dialog.querySelector("h2")?.textContent).toBe("Gift card sales calculation");
+    expect(dialog.querySelector("dl > div:last-child > dd")?.textContent).toBe("$0.00");
+    props.board = { ...props.board, businessDate: "2026-10-07" };
+    await render();
+    expect(desktop.isConnected).toBe(false);
+    expect(
+      container.querySelectorAll('.board-desktop-metrics [data-flipped="false"]'),
+    ).toHaveLength(2);
+    expect(document.querySelector(".overview-calculation-dialog[open]")).toBeNull();
+  });
+});
+
 describe("经营概览的现金余额", () => {
   const balance = {
     enabled: true,
@@ -2976,6 +3154,104 @@ describe("经营概览的现金余额", () => {
     balanceCents: 12345,
     missingClosingDates: [],
   };
+  it("在现金卡弹窗编辑设置，只保存现金字段", async () => {
+    props.store = { ...store, cashSettlementEnabled: true, cashResetAmountCents: 50000 };
+    props.board.statistics.cashBalance = balance;
+    await render();
+    await click("店铺现金设置", container.querySelector(".board-desktop-metrics")!);
+    const dialog = document.querySelector(".cash-balance-edit-dialog[open]")!;
+    expect(dialog.querySelector("h2")?.textContent).toBe("店铺现金设置");
+    expect(dialog.textContent).not.toContain("按重置日、起始金额");
+    expect(dialog.textContent).not.toContain("短月使用最后一天");
+    await inputValue(
+      dialog.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!,
+      "600.25",
+    );
+    await act(async () =>
+      dialog
+        .querySelector("form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    );
+    expect(request).toHaveBeenCalledWith(
+      "/stores/store",
+      expect.objectContaining({
+        method: "PATCH",
+        body: {
+          version: store.version,
+          cashSettlementEnabled: true,
+          cashSettlementCycle: "WEEKLY",
+          cashResetWeekday: 1,
+          cashResetMonthDay: 1,
+          cashResetAmountCents: 60025,
+        },
+      }),
+    );
+    expect(document.querySelector(".cash-balance-edit-dialog[open]")).toBeNull();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("现金变动可提交负数和空备注，重试沿用同一个幂等键", async () => {
+    props.board.statistics.cashBalance = balance;
+    await render();
+    await click("现金变动", container.querySelector(".board-summary-details")!);
+    const dialog = document.querySelector(".cash-balance-edit-dialog[open]")!;
+    const amount = dialog.querySelector<HTMLInputElement>("input")!;
+    await inputValue(amount, "-8.50");
+    const submit = () =>
+      act(async () =>
+        dialog
+          .querySelector("form")!
+          .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+      );
+    request.mockRejectedValueOnce(new Error("网络断开"));
+    await submit();
+    expect(dialog.querySelector("[role=alert]")?.textContent).toBe("网络断开");
+    await submit();
+    const writes = request.mock.calls.filter(([path]) => path === "/stores/store/cash-adjustments");
+    expect(writes).toHaveLength(2);
+    expect(writes[0]![1]).toEqual(writes[1]![1]);
+    expect(writes[0]![1]?.body).toEqual({
+      businessDate: props.board.businessDate,
+      amountCents: -850,
+      note: "",
+    });
+    expect(new Headers(writes[0]![1]?.headers).get("Idempotency-Key")).toBeTruthy();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("历史余额明细展示现金净变动及每笔金额和备注", async () => {
+    props.isCurrentBusinessDay = false;
+    props.board.isClosed = true;
+    props.board.statistics.cashBalance = {
+      ...balance,
+      balanceCents: 1350,
+      breakdown: {
+        openingCents: 1000,
+        serviceReceiptsCents: 0,
+        giftCardReceiptsCents: 0,
+        retainedTipsCents: 0,
+        payrollPaidCents: 0,
+        handoffPaidCents: 0,
+        adjustmentCents: 350,
+        adjustments: [
+          { id: "one", businessDate: "2026-10-06", amountCents: 1000, note: "找回现金" },
+          { id: "two", businessDate: "2026-10-05", amountCents: -650, note: null },
+        ],
+        payments: [],
+      },
+    };
+    await render();
+    expect(container.querySelector(".cash-balance-metric__adjust")).toBeNull();
+    await click("查看现金余额明细", container.querySelector(".board-desktop-metrics")!);
+    const dialog = document.querySelector(".cash-balance-dialog[open]")!;
+    const list = dialog.querySelector('[aria-label="现金变动明细"]')!;
+    expect(list.textContent).toContain("找回现金");
+    expect(list.textContent).toContain("+$10.00");
+    expect(list.textContent).toContain("-$6.50");
+    expect(dialog.querySelector(".cash-balance-dialog__summary")?.textContent).toContain(
+      "现金变动净额+$3.50",
+    );
+  });
   it.each([false, true])("桌面和手机均显示开启后的现金余额和饼图，已日结：%s", async (isClosed) => {
     props.board = { ...props.board, isClosed };
     props.board.statistics.cashBalance = balance;
@@ -3114,7 +3390,7 @@ describe("经营概览的现金余额", () => {
         `${selector} [aria-label="查看现金余额明细"]`,
       )!;
       expect(button.textContent).toBe("?");
-      expect(button.parentElement?.className).toBe("cash-balance-metric__footer");
+      expect(button.parentElement?.className).toBe("overview-metric__footer");
       await act(async () => button.click());
       const dialog = document.querySelector<HTMLDialogElement>(".cash-balance-dialog[open]")!;
       expect(dialog.querySelector("h2")?.textContent).toBe("现金余额明细");

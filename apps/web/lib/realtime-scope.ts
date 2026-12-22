@@ -6,6 +6,7 @@ const boardEntities = new Set([
   "daily_employee_row",
   "daily_board",
   "daily_cash_settlement",
+  "cash_adjustment",
   "business_day_closing",
 ]);
 /**
@@ -58,9 +59,12 @@ export function boardRefreshScope(
         (attendanceEntities.has(item.entityType) ||
           (!!cashResetDate &&
             changedDate >= cashResetDate &&
-            ["work_record", "business_day_closing", "daily_cash_settlement"].includes(
-              item.entityType,
-            ))))
+            [
+              "work_record",
+              "business_day_closing",
+              "daily_cash_settlement",
+              "cash_adjustment",
+            ].includes(item.entityType))))
     );
   })
     ? "board"
@@ -149,6 +153,7 @@ const manageIndependentEntities = new Set([
   "daily_employee_row",
   "daily_board",
   "daily_cash_settlement",
+  "cash_adjustment",
   "business_day_closing",
   "expense_item",
   "payroll_settlement",

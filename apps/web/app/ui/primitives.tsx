@@ -4,6 +4,7 @@ export type IconName =
   | "log"
   | "chart"
   | "store"
+  | "settings"
   | "user"
   | "arrow"
   | "arrow-up"
@@ -37,6 +38,12 @@ const iconPaths: Record<IconName, ReactNode> = {
     <>
       <path d="m3 9 2-6h14l2 6M5 13v8h14v-8M9 21v-6h6v6" />
       <path d="M3 9v1a3 3 0 0 0 6 0V9m0 0v1a3 3 0 0 0 6 0V9m0 0v1a3 3 0 0 0 6 0V9" />
+    </>
+  ),
+  settings: (
+    <>
+      <path d="M10 3h4l.6 2.5 1.6.9 2.5-.7 2 3.5-1.9 1.8v2l1.9 1.8-2 3.5-2.5-.7-1.6.9L14 21h-4l-.6-2.5-1.6-.9-2.5.7-2-3.5 1.9-1.8v-2L3.3 9.2l2-3.5 2.5.7 1.6-.9L10 3Z" />
+      <circle cx="12" cy="12" r="2.7" />
     </>
   ),
   user: (
@@ -171,6 +178,36 @@ export function OverviewMetric({
       <strong>{value}</strong>
       {note && <small className="overview-metric__note">{note}</small>}
       {children}
+    </div>
+  );
+}
+
+export function OverviewMetricHelp({
+  label,
+  disabled,
+  onClick,
+  children,
+}: {
+  label: string;
+  disabled: boolean;
+  onClick: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="overview-metric__footer">
+      {children}
+      <button
+        className="ranking-help-button"
+        type="button"
+        aria-label={label}
+        title={label}
+        aria-haspopup="dialog"
+        translate="no"
+        disabled={disabled}
+        onClick={onClick}
+      >
+        ?
+      </button>
     </div>
   );
 }

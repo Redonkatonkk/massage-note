@@ -192,7 +192,6 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
   "此成员已不在当前名单中，请重新选择。":
     "This member is no longer in the directory. Select another employee.",
   团队管理: "Team management",
-  先选择一位员工: "Select an employee",
   "从员工列表选择已有成员，再查看和更改详细设置。":
     "Choose an existing member from the directory to view and update their settings.",
   "01 · 选择员工": "01 · Select",
@@ -468,6 +467,17 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
   店内现金结算: "Store cash settlement",
   店内现金余额: "Store cash balance",
   自动优惠: "Automatic discounts",
+  店铺资料: "Store profile",
+  店主管理: "Ownership",
+  店铺设置分类: "Store settings categories",
+  返回设置: "Back to settings",
+  钱箱结算未开启: "Cash settlement off",
+  每日开门排位未开启: "Opening order off",
+  自动优惠未开启: "Automatic discounts off",
+  转移店主或删除店铺: "Transfer ownership or delete store",
+  暂时无法刷新店铺设置: "Couldn’t refresh store settings",
+  保存本组设置: "Save this section",
+  仅店主和经理可以修改店铺设置: "Only owners and managers can edit store settings",
   工资与现金: "Payroll and cash",
   当场给员工: "Given directly",
   当天发现金: "Daily cash",
@@ -500,8 +510,13 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
   确认现金交接: "Confirm cash handoff",
   确认全部现金交接: "Confirm all cash handoffs",
   在现金交接更正: "Correct in cash handoff",
-  "按重置日、起始金额、现金实收和员工已结现金计算余额。":
-    "Calculate the cash balance from the reset date, starting amount, cash receipts, and settled employee cash.",
+  店铺现金设置: "Store cash settings",
+  登记现金变动: "Record cash adjustment",
+  现金变动: "Cash adjustment",
+  "现金变动金额（美元）": "Cash adjustment (USD)",
+  "备注（可空）": "Note (optional)",
+  "请输入非零现金金额，最多两位小数": "Enter a nonzero cash amount with up to two decimal places.",
+  "保存中…": "Saving…",
   结算周期: "Settlement cycle",
   按周结: "Weekly",
   按月结: "Monthly",
@@ -510,8 +525,6 @@ const ENGLISH_TRANSLATIONS: Record<string, string> = {
   "重置为多少（美元）": "Reset amount (USD)",
   现金重置金额格式不正确: "Enter a valid cash reset amount with at most two decimal places.",
   "现金结算开关、周期、重置日和金额必须一起保存": "Save all cash settlement settings together.",
-  "重置日营业开始时设为指定金额，再累计当天及之后的现金净变化；短月使用最后一天。修改设置也会重新计算历史余额，原日结快照保留。":
-    "Reset at the start of the business day, then add cash movements from that day onward. Short months use their last day. Changing settings recalculates historical balances while preserving daily closing snapshots.",
   "历史数据不足，请补充日结：": "Missing historical data; reopen and close these dates again: ",
   "重置日：": "Reset date: ",
   "重置金额＋重置日起的现金大费和卖卡现金实收－员工已结现金，现金小费不计入。":
@@ -2507,6 +2520,9 @@ Object.assign(ENGLISH_TRANSLATIONS, {
   已登记使用: "Recorded usage",
   下一张序列号: "Next serial number",
   礼物卡台账: "Gift card ledger",
+  排序依据: "Sort by",
+  升序: "Ascending",
+  降序: "Descending",
   按序列号自动排序: "Automatically sorted by serial number",
   "使用记录来自普通记账中的礼物卡付款，可在同一张卡下保留多条记录。":
     "Usage comes from gift-card payments in regular records. One card can keep multiple usage entries.",
@@ -2731,6 +2747,8 @@ const DYNAMIC_TRANSLATIONS: Array<[RegExp, (...groups: string[]) => string]> = [
     /^Mac 信息 App 返回错误 (\d+)，请在接收手机上核对。$/u,
     (code) => `Messages on the Mac reported error ${code}. Check the recipient’s phone.`,
   ],
+  [/^每月 (\d+) 日重置$/u, (day) => `Resets monthly on day ${day}`],
+  [/^每(周[一二三四五六日])重置$/u, (day) => `Resets every ${translateText(day, "en-US")}`],
   [/^已接入 (\d+) 个群$/u, (count) => `${count} ${count === "1" ? "group" : "groups"} connected`],
   [/^(\d+) 个群$/u, (count) => `${count} ${count === "1" ? "group" : "groups"}`],
   [/^(\d+) 位员工$/u, (count) => `${count} ${count === "1" ? "employee" : "employees"}`],
@@ -3439,6 +3457,9 @@ const API_ERROR_ENGLISH: Record<string, string> = {
   STORE_NOT_ACTIVE: "The store does not exist or is inactive.",
   STORE_NOT_FOUND: "The store does not exist or is inactive.",
   STORE_VERSION_CONFLICT: "Store settings changed. Refresh and try again.",
+  CASH_ADJUSTMENT_DATE_CHANGED:
+    "Cash adjustments must use the store’s current business day. Refresh and try again.",
+  CASH_SETTLEMENT_DISABLED: "Turn on store cash settlement first.",
   STT_NOT_CONFIGURED:
     "Speech recognition is not configured. Type your request or use phone keyboard dictation.",
   STT_PROVIDER_UNAVAILABLE:

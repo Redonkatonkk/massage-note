@@ -117,6 +117,15 @@ let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const stackInput = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal("matchMedia", () => stackInput);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   window.localStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
@@ -128,6 +137,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 async function click(text: string) {
   const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
@@ -151,7 +161,7 @@ function input(label: string) {
     node.htmlFor ? document.getElementById(node.htmlFor) : node.querySelector("input")
   ) as HTMLInputElement;
 }
-const salesForm = (sales: GiftCardSale[] = []) => (
+const salesForm = (sales: GiftCardSale[] = [], canEdit = true) => (
   <GiftCardSales
     storeId="store"
     businessDate="2026-10-15"
@@ -160,7 +170,7 @@ const salesForm = (sales: GiftCardSale[] = []) => (
     discountSettings={settings}
     members={[member]}
     defaultOperatorMembershipId={member.id}
-    canEdit
+    canEdit={canEdit}
     onReload={async () => {}}
   />
 );
@@ -222,6 +232,33 @@ it("编辑卖卡统一输入，空标识不提交", async () => {
   await click("保存卖卡记录");
   expect(request).not.toHaveBeenCalled();
   expect(container.textContent).toContain("请填写礼物卡序列号或用户名");
+});
+
+it("stacks gift card sales and keeps read-only records keyboard reachable", async () => {
+  const stackInput = Object.assign(new EventTarget(), { matches: true });
+  vi.stubGlobal("matchMedia", () => stackInput);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(360);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(156);
+  const sales = [sale, { ...sale, id: "second" }, { ...sale, id: "third" }];
+
+  await act(async () => root.render(salesForm(sales, false)));
+
+  const track = container.querySelector<HTMLElement>(".record-track")!;
+  expect(track.hasAttribute("data-record-stack")).toBe(true);
+  expect(track.style.getPropertyValue("--record-stack-inset")).toBe("-54px");
+  expect(track.querySelector(".add-record")).toBeNull();
+  const card = track.querySelector<HTMLButtonElement>(".gift-card-sale-card")!;
+  expect(card.getAttribute("aria-disabled")).toBe("true");
+  card.focus();
+  expect(document.activeElement).toBe(card);
+  await act(async () => card.click());
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+  await act(async () => {
+    stackInput.matches = false;
+    stackInput.dispatchEvent(new Event("change"));
+  });
+  expect(track.hasAttribute("data-record-stack")).toBe(false);
 });
 
 it.each(["0012", "123", "10000", "000000999", "alice"])(
@@ -323,6 +360,156 @@ it("台账把重复购买归为用户名一组，使用金额只合计一次且�
   expect(online.querySelectorAll(".gift-card-ledger__usage-list article")).toHaveLength(1);
   expect(online.textContent).toContain("用户名 unknown未登记销售");
   expect(dom.querySelectorAll(".mobile-data-view .mobile-data-card")).toHaveLength(3);
+});
+
+it("台账各列可双向排序，网上购买保持分组，手机与桌面共用顺序", async () => {
+  const usages = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `use-${index}`,
+      businessDate: "2026-12-04",
+      startAt: "2026-12-04T16:00:00Z",
+      serviceShortName: "按摩",
+      employee: member,
+      serviceCents: 100,
+      tipCents: 0,
+      amountCents: 100,
+    }));
+  const sales = [
+    {
+      ...sale,
+      id: "sale-1010",
+      isOnline: false,
+      serialNumber: "1010",
+      businessDate: "2026-12-03",
+      amountCents: 4000,
+      cashCents: 0,
+      cardCents: 4000,
+      operator: { ...member, displayName: "Amy" },
+      usageRecords: usages(2),
+    },
+    {
+      ...sale,
+      id: "sale-1002",
+      isOnline: false,
+      serialNumber: "1002",
+      businessDate: "2026-12-01",
+      faceValueCents: 900,
+      discountCents: 200,
+      amountCents: 700,
+      cashCents: 700,
+      operator: { ...member, displayName: "Zoe" },
+      usageRecords: [],
+    },
+    {
+      ...sale,
+      id: "sale-2000",
+      isOnline: false,
+      serialNumber: "2000",
+      businessDate: "2026-12-02",
+      faceValueCents: 5000,
+      discountCents: 100,
+      amountCents: 4900,
+      cashCents: 1900,
+      cardCents: 3000,
+      operator: { ...member, displayName: "Bob" },
+      usageRecords: usages(1),
+    },
+  ];
+  await act(async () => {
+    root.render(
+      <GiftCardLedger
+        ledger={{
+          nextSerialNumber: "2001",
+          sales,
+          legacyUsages: [{ serialNumber: "1001", usageRecords: usages(3) }],
+          onlineAccounts: [
+            {
+              username: "Alex",
+              sales: [
+                { ...sale, id: "alex-2", businessDate: "2026-12-03" },
+                { ...sale, id: "alex-1", businessDate: "2026-12-02" },
+              ],
+              usageRecords: usages(1),
+            },
+            { username: "Unknown", sales: [], usageRecords: [] },
+            {
+              username: "Bea",
+              sales: [{ ...sale, id: "bea", businessDate: "2026-12-04" }],
+              usageRecords: [],
+            },
+          ],
+        }}
+      />,
+    );
+  });
+
+  const physicalRows = () =>
+    Array.from(
+      document.querySelectorAll('tbody[aria-label="实体卡"] .gift-card-ledger__serial'),
+      (cell) => cell.textContent,
+    );
+  const online = document.querySelector('tbody[aria-label="网上卖卡"]')!;
+  const onlineRows = () =>
+    Array.from(online.querySelectorAll(".gift-card-ledger__serial"), (cell) => cell.textContent);
+  const onlineDates = () =>
+    Array.from(online.querySelectorAll(".gift-card-ledger__sale-date"), (cell) => cell.textContent);
+  const pressHeader = async (label: string, direction: string) => {
+    const button = Array.from(document.querySelectorAll("thead button")).find(
+      (element): element is HTMLButtonElement => element.textContent === label,
+    )!;
+    await act(async () => button.click());
+    expect([...document.querySelectorAll("thead th[aria-sort]")]).toEqual([button.parentElement]);
+    expect(button.parentElement?.getAttribute("aria-sort")).toBe(direction);
+  };
+
+  expect(physicalRows()).toEqual(["1001", "1002", "1010", "2000"]);
+  await pressHeader("序列号 / 用户名", "descending");
+  expect(physicalRows()).toEqual(["2000", "1010", "1002", "1001"]);
+  await pressHeader("序列号 / 用户名", "ascending");
+  expect(physicalRows()).toEqual(["1001", "1002", "1010", "2000"]);
+
+  await pressHeader("售出日", "descending");
+  expect(physicalRows()).toEqual(["1010", "2000", "1002", "1001"]);
+  expect(onlineRows()).toEqual(["用户名 Bea", "用户名 Alex", "用户名 Unknown"]);
+  expect(onlineDates()).toEqual(["2026-12-04", "2026-12-03", "2026-12-02"]);
+  await pressHeader("售出日", "ascending");
+  expect(physicalRows()).toEqual(["1002", "2000", "1010", "1001"]);
+  expect(onlineRows()).toEqual(["用户名 Alex", "用户名 Bea", "用户名 Unknown"]);
+  expect(onlineDates()).toEqual(["2026-12-02", "2026-12-03", "2026-12-04"]);
+  expect(online.querySelector(".gift-card-ledger__account")?.getAttribute("rowspan")).toBe("2");
+
+  for (const [label, ascending] of [
+    ["礼物卡面值", ["1002", "2000", "1010"]],
+    ["折扣", ["1010", "2000", "1002"]],
+    ["实际收款", ["1002", "1010", "2000"]],
+    ["售出人", ["1010", "2000", "1002"]],
+    ["付款方式", ["1002", "1010", "2000"]],
+  ] as const) {
+    await pressHeader(label, "ascending");
+    expect(physicalRows()).toEqual([...ascending, "1001"]);
+    await pressHeader(label, "descending");
+    expect(physicalRows()).toEqual([...Array.from(ascending).reverse(), "1001"]);
+  }
+
+  const mobileSort = document.querySelector<HTMLSelectElement>(
+    ".gift-card-ledger__mobile-sort select",
+  )!;
+  await act(async () => {
+    mobileSort.value = "usage";
+    mobileSort.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(document.querySelector("thead th[aria-sort]")?.textContent).toBe("使用记录");
+  expect(physicalRows()).toEqual(["1002", "2000", "1010", "1001"]);
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="升序"]')!.click(),
+  );
+  expect(physicalRows()).toEqual(["1001", "1010", "2000", "1002"]);
+  expect(
+    Array.from(
+      document.querySelectorAll('.gift-card-ledger__mobile-section[aria-label="实体卡"] li h3'),
+      (heading) => heading.textContent,
+    ),
+  ).toEqual(["礼物卡 1001", "礼物卡 1010", "礼物卡 2000", "礼物卡 1002"]);
 });
 
 it("统一标识输入在手机样式中可换行，保持文本输入与触控高度", async () => {

@@ -126,13 +126,16 @@ async function singleClick(button: HTMLButtonElement, duringPress?: () => Promis
   });
 }
 
-it("reveals only the hovered or keyboard-focused work card in a stack", async () => {
+it("reveals only the hovered or keyboard-focused card in work and sales stacks", async () => {
   const { window } =
     new JSDOM(`<div class="board" data-work-record-motion><div class="employee-content"><div class="record-track" data-record-stack>
     <button class="record-card"></button><div class="record-card record-card--placeholder"><button class="record-placeholder-delete"></button></div><button class="record-card"></button>
     <button class="add-record"></button><div class="record-card record-card--right-group"><button class="record-money"></button></div>
     <div class="record-card record-card--right-group"><button class="record-money"></button></div><div class="record-card record-card--right-group"><button class="record-money"></button></div>
-  </div><dl class="employee-totals"></dl></div></div>`);
+  </div><dl class="employee-totals"></dl></div></div>
+  <section class="gift-card-sales"><div class="record-track" data-record-stack>
+    <button class="record-card gift-card-sale-card" aria-disabled="true"></button><button class="record-card gift-card-sale-card" aria-disabled="true"></button>
+  </div></section>`);
   const { document, CSSMediaRule, CSSStyleRule, KeyboardEvent, MouseEvent, getComputedStyle } =
     window;
   const track = document.querySelector(".record-track")!;
@@ -213,6 +216,21 @@ it("reveals only the hovered or keyboard-focused work card in a stack", async ()
     track.removeAttribute("data-record-stack");
     expect(getComputedStyle(track).overflowX).toBe("auto");
     expect(getComputedStyle(track).flexWrap).toBe("nowrap");
+
+    const [firstSale, secondSale] =
+      document.querySelectorAll<HTMLButtonElement>(".gift-card-sale-card");
+    const salesTrack = firstSale!.parentElement!;
+    salesTrack.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    firstSale!.focus();
+    salesTrack.setAttribute("data-test-refresh-style", "focus-sale");
+    expect(getComputedStyle(firstSale!).zIndex).toBe("var(--record-stack-front)");
+    expect(getComputedStyle(secondSale!).getPropertyValue("--record-stack-gap")).toBe(
+      "var(--record-stack-open-inset)",
+    );
+    firstSale!.blur();
+    secondSale!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    salesTrack.setAttribute("data-test-refresh-style", "hover-sale");
+    expect(getComputedStyle(secondSale!).zIndex).toBe("var(--record-stack-front)");
   } finally {
     window.close();
   }

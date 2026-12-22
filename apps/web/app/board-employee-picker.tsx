@@ -26,6 +26,7 @@ interface BoardEmployeePickerProps {
   onReload: () => Promise<void>;
   /** Full reload after a weekly dispatch save, which must re-apply the roster. Defaults to onReload. */
   onWeeklyDispatchSaved?: (() => Promise<void>) | undefined;
+  onManageMembers?: (() => void) | undefined;
 }
 
 export function BoardEmployeePicker({
@@ -43,6 +44,7 @@ export function BoardEmployeePicker({
   onAdd,
   onReload,
   onWeeklyDispatchSaved = onReload,
+  onManageMembers,
 }: BoardEmployeePickerProps) {
   const [dialog, dialogRef, closeDialog] = useNativeDialog();
   const submitting = useRef(false);
@@ -93,6 +95,7 @@ export function BoardEmployeePicker({
               members={allMembers}
               disabled={disabled}
               onSaved={onWeeklyDispatchSaved}
+              onManageMembers={onManageMembers}
             />
           )}
           <label className="field-label">

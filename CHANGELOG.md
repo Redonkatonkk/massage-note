@@ -4,6 +4,42 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.41 — 2026-12-22
+
+- Split Store settings into a directory and individual sections. Save edits by section, confirm before leaving with unsaved changes, and view the saved cash reset schedule from the directory.
+
+## 2.0.40 — 2026-12-22
+
+- Compact the gift card sales cards and put them on the same track as work cards. The track overlaps sales cards when space runs short on desktop, reveals individual cards on hover or keyboard focus, and scrolls horizontally on touch devices.
+
+## 2.0.39 — 2026-12-22
+
+- Open Members in a dialog using the gear at the right of the Weekly schedule row. The active roster fills the workspace until a member is selected, then opens the existing profile editor.
+
+## 2.0.38 — 2026-12-22
+
+- Open store cash settings from the Cash balance card. Owners and managers can record extra cash received or spent with an optional note. Each entry contributes to the current reset period and appears in cash balance details. Both servers require the cash adjustments migration.
+
+## 2.0.37 — 2026-12-22
+
+- Place Cancel and Save settings side by side in the weekly schedule dialog footer. Long schedules scroll within the table so both buttons stay accessible.
+
+## 2.0.36 — 2026-12-22
+
+- Sort the gift card ledger by any column. Click a desktop column heading again to reverse the order, or use the sort controls above the mobile list. Sale date starts with the newest sales, and repeat online purchases stay grouped by username.
+
+## 2.0.35 — 2026-12-22
+
+- Remove the question mark from Customer mix. Its legend already shows the counts and percentages.
+
+## 2.0.34 — 2026-12-22
+
+- Combine Total income and Store income on a single Business overview card, with Total income shown first. Activate either flip card by pressing its surface. Each face carries its own question mark through the rotation.
+
+## 2.0.33 — 2026-12-22
+
+- Today’s Business overview flips the Total discounts card to show gift card sales. Each metric has a question-mark button for its calculation, with cash and card receipts listed for gift card sales. The average revenue card names its 30-day window and shows the number of closed days in the details.
+
 ## 2.0.32 — 2026-12-21
 
 - Session renewal: `POST /auth/session` and `POST /auth/app-session` answer `503 AUTH_UNAVAILABLE` while Firebase or Google cannot be reached, and 401 only when the credential itself is refused. The iOS app signed out when an outage hit the moment it renewed its session. Both servers.

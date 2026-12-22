@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`2.0.32`
+> 适用版本：`2.0.41`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -101,6 +101,7 @@
 | GET | `/closing-delivery-agent/jobs/receipts` | 读取待核对回执的任务。 |
 | POST | `/closing-delivery-agent/jobs/:deliveryId/receipt` | 回写该任务的送达回执。 |
 | GET | `/stores/:storeId/cash-settlements/:businessDate` | 当日现金结算列表，只含当日有记工的员工，供财务日结表现金列读取；员工仅返回本人 |
+| POST | `/stores/:storeId/cash-adjustments` | 在店铺当前营业日登记额外现金收支 |
 | POST | `/stores/:storeId/cash-settlements/:businessDate/settle-all` | 批量结清未结清员工 |
 | POST | `/stores/:storeId/cash-settlements/:businessDate/:membershipId/settle`、`/stores/:storeId/cash-settlements/:businessDate/:membershipId/reopen` | 单人结清或回退；个人日结的“已结现金”复用此接口，回退 `reason` 可省略 |
 | GET/POST | `/stores/:storeId/payroll-settlements` | 查询或新增工资结算账本 |
@@ -550,6 +551,8 @@ v3 生成只采用前一非空营业日的 v3 标记及最终可见第一名，�
 有配置的工资预览返回 `payment.payout`，包括 `cashCents`、`checkCents`、`dailyCashCents`、`legacyCents` 和 `directCents`。确认时沿用预览的工资范围和 revision，已配置项目附 `payoutChannel: "CASH" | "CHECK"`，沿用原规则的项目省略渠道。将预览的 `payout.revision` 作为 `payoutRevision` 传给 `cash-settlements/.../settle` 或适用的 `settle-all` 项，即可在同一事务里确认现金交接并登记当天剩余待发现金。版本变化时返回冲突。取消交接只撤回由现金交接生成的工资付款。省略 `payoutRevision` 的现有请求和单独的 `dailyCashOnly: true` 工资确认仍可使用。
 
 ### 店内现金结算与首页余额
+
+`POST /stores/:storeId/cash-adjustments` 接收 `{ businessDate, amountCents, note? }`，需要 `Idempotency-Key`、店主或经理身份，并且店铺已开启现金结算。营业日必须等于店铺时区的当前日期。金额使用非零的有符号安全整数美分，备注去掉首尾空白且最多 500 字，留空返回 null。成功返回 201 和 `{ id, businessDate, amountCents, note }`。记录只追加并写入审计。已开启的 `cashBalance` 通过 `canAdjust` 标明是否为店铺当前营业日。看板的 `cashBalance.breakdown` 返回从重置日至所选日（含首尾两天）的 `adjustmentCents` 和 `adjustments`。手工变动计入实时钱匣余额，日结快照、销售、工资和支出账本各自保留原金额。店铺备份包含 `cashAdjustment` 记录，旧备份经校验后可将缺失的表按空表导入。
 
 `GET/PATCH /stores/:storeId` 包含 `cashSettlementEnabled`（默认 false）、`cashSettlementCycle`（默认 `WEEKLY`，可选 `MONTHLY`）、`cashResetWeekday`（周一=1 至周日=7，默认 1）、`cashResetMonthDay`（1–31，默认 1）和 `cashResetAmountCents`（非负安全整数美分，默认 0）。PATCH 五项一起提交，沿用版本、设置权限、幂等和审计保护。重置发生在营业开始时，短月取最后一天。完整／演示备份保留设置；校验通过的旧备份五项全部缺失时默认关闭，部分缺失则拒绝。设置变更从店铺时区的保存当天生效，更早的营业日沿用当时的设置。用所选营业日有效的设置计算重置日和期初现金。
 

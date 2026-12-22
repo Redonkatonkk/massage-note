@@ -67,6 +67,16 @@ export const removeBoardRowSchema = z.object({
 
 export const boardDateSchema = businessDateSchema;
 
+export const createCashAdjustmentSchema = z.strictObject({
+  businessDate: boardDateSchema,
+  amountCents: z
+    .number()
+    .int()
+    .refine((amount) => amount !== 0, "现金变动金额不能为零"),
+  note: z.string().trim().max(500).optional(),
+});
+export type CreateCashAdjustmentInput = z.infer<typeof createCashAdjustmentSchema>;
+
 export type ClockOutInput = z.input<typeof clockOutSchema>;
 export type AddBoardRowInput = z.input<typeof addBoardRowSchema>;
 export type UpdateBoardRowInput = z.input<typeof updateBoardRowSchema>;

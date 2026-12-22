@@ -39,7 +39,7 @@ const panel = (selector) => [
   },
 ];
 const overviewCards = [
-  ".overview-metric",
+  ".overview-metric:not(.overview-metric--flip)",
   {
     "border-width": "0px",
     "border-radius": "6px",
@@ -114,7 +114,12 @@ const monthlyFinance =
   ).join("") +
   '</div><div class="monthly-finance__hero"><section class="analytics-card monthly-finance__trend"><div class="analytics-plot"><svg width="100%"></svg></div></section><section class="monthly-finance__panel"></section></div><section class="monthly-finance__panel monthly-finance__comparison"><table class="monthly-finance__table"><thead><tr><th>Metric</th><th>2026-10</th><th>2026-09</th><th>2026-08</th><th>vs. previous month</th></tr></thead><tbody><tr><th>Average income per order</th><td data-label="2026-10 (01–22)">-$1,234.56</td><td data-label="2026-09 (01–22)">$90.62</td><td data-label="2026-08 (01–22)">—</td><td data-label="vs. previous month">-1,462.3%</td></tr></tbody></table></section><article class="employee-subtotal-card"><header><button>12 单</button></header></article><section class="employee-subtotal-send-panel"><input type="tel"><button class="primary-action">发送</button></section></section>';
 const overviewAmount = '<div class="overview-metric"><strong>-$123,456.78</strong></div>';
-const summary = `<div class="summary-strip board-key-metrics">${overviewAmount.repeat(2)}</div><div class="summary-strip board-extra-metrics">${overviewAmount.repeat(4)}</div>`;
+const overviewFlip = (front, back) => {
+  const face = (label, hidden) =>
+    `<div class="overview-metric__face${hidden ? " overview-metric__face--back" : ""}"${hidden ? " inert" : ""}><span class="overview-metric__label">${label}</span><strong>-$123,456.78</strong><div class="overview-metric__footer"><button class="ranking-help-button">?</button></div></div>`;
+  return `<div class="overview-metric overview-metric--flip"><button class="overview-metric__card-action" aria-label="Flip card"></button><div class="overview-metric__turn">${face(front, false)}${face(back, true)}</div></div>`;
+};
+const summary = `<div class="summary-strip board-key-metrics">${overviewAmount}${overviewFlip("Total income", "Store income")}</div><div class="summary-strip board-extra-metrics"><div class="overview-metric customer-type-metric">Customer mix</div>${overviewAmount}${overviewFlip("Total discounts", "Gift card sales")}${overviewAmount}</div>`;
 const projectStates = [
   [true, true],
   [true, false],
@@ -253,7 +258,7 @@ export const mobileScreens = [
       [".record-service-fields__clock", { display: "grid", "justify-items": "start" }],
       [".customer-type-metric", { "grid-column": "1 / -1" }],
       overviewCards,
-      [".board-extra-metrics > :nth-child(3)", { "grid-column": "auto" }],
+      [".board-extra-metrics > :nth-child(3)", { "grid-column": ["", "auto"] }],
       [".record-customer-type", { "white-space": "nowrap" }],
     ],
   ],
@@ -316,6 +321,14 @@ export const mobileScreens = [
       single(".board-store-projects"),
       overviewCards,
       [".board-overview .summary-strip", { gap: "12px", overflow: "visible" }],
+      [".board-extra-metrics > :nth-child(4)", { "grid-column": "1 / -1" }],
+      [".overview-metric__turn", { "transform-style": "preserve-3d", "pointer-events": "none" }],
+      [".overview-metric__face", { "grid-area": "1 / 1", "backface-visibility": "hidden" }],
+      [".overview-metric__face--back", { transform: "rotateY(180deg)" }],
+      [
+        ".overview-metric__face:not([inert]) .ranking-help-button",
+        { width: "44px", height: "44px", "pointer-events": "auto" },
+      ],
       [".record-card--highlighted", { "background-color": highlightBackground }],
     ],
   ],
@@ -474,16 +487,23 @@ export const mobileScreens = [
     ],
   ],
   [
-    "店铺设置",
+    "店铺设置目录",
     "/manage",
-    `<main class="app-shell manage-shell">${tabs}<section class="manage-section store-settings-layout store-settings-layout--managed"><form class="manage-card"><section class="store-settings-group">${form}</section><section class="store-settings-group"><h2>排工与通知</h2><section class="store-setting-rule"><div class="store-setting-rule__header"><div><h3>Send tomorrow’s dispatch automatically</h3><p>Send tomorrow’s staff order in the store’s time zone.</p></div><label class="inline-check"><input type="checkbox">开启</label></div><div class="manage-form-grid store-setting-fields"><label>接收号码<input type="tel"></label><label>每日发送时间<input type="time"></label></div></section></section><div class="store-settings-actions"><button class="primary-action">保存</button></div></form><section class="manage-card store-device"><h2>Mac 信息发送设备</h2></section><section class="manage-card danger-zone"><h2>店主转移与删除店铺</h2></section></section></main>`,
+    `<main class="app-shell manage-shell">${tabs}<section class="manage-section store-settings-layout"><nav class="manage-card store-settings-directory"><button class="store-settings-entry"><span><strong>工资与现金</strong><small>Resets every Wednesday</small></span><svg></svg></button></nav></section></main>`,
+    [panel(".manage-card"), single(".store-settings-layout"), touch(".store-settings-entry")],
+  ],
+  [
+    "店铺设置分组",
+    "/manage",
+    `<main class="app-shell manage-shell">${tabs}<section class="manage-section store-settings-layout has-selection"><nav class="manage-card store-settings-directory"><button class="store-settings-entry">排工与通知</button></nav><section class="store-settings-detail"><button class="store-settings-back">返回设置</button><h2>排工与通知</h2><form class="manage-card store-settings-form"><section class="store-settings-group"><section class="store-setting-rule"><div class="store-setting-rule__header"><div><h3>Send tomorrow’s dispatch automatically</h3><p>Send tomorrow’s staff order in the store’s time zone.</p></div><label class="inline-check"><input type="checkbox">开启</label></div><div class="manage-form-grid store-setting-fields"><label>接收号码<input type="tel"></label><label>每日发送时间<input type="time"></label><label>排位规则<select><option>首位轮到队尾</option></select></label></div></section></section><div class="store-settings-actions"><button class="primary-action">保存本组设置</button></div></form><section class="manage-card store-device"><h2>Mac 信息发送设备</h2></section></section></section></main>`,
     [
-      panel(".manage-card"),
+      panel(".store-settings-form"),
       single(".store-settings-layout"),
-      single(".manage-form-grid"),
       single(".store-setting-fields"),
+      [".store-settings-directory", { display: "none" }],
       field(".manage-form-grid input"),
       field("select"),
+      touch(".store-settings-back"),
       touch(".store-setting-rule__header .inline-check"),
       [".section-tabs button", { "border-radius": "0px" }],
     ],
@@ -491,12 +511,30 @@ export const mobileScreens = [
   [
     "成员目录",
     "/manage",
-    '<main class="app-shell manage-shell"><div class="members-master-detail"><aside class="members-directory"><div class="members-toolbar"><div class="members-toolbar__controls"><label class="members-search"><input type="search"></label><select><option>全部角色</option></select></div></div><div class="members-roster"><button class="members-roster-item"><span class="members-identity"><strong>Long employee name</strong></span></button></div></aside><section class="member-detail"></section></div></main>',
+    '<main class="app-shell manage-shell"><div class="members-master-detail"><aside class="members-directory"><div class="members-toolbar"><div class="members-toolbar__controls"><label class="members-search"><input type="search"></label><select><option>全部角色</option></select></div></div><div class="members-roster"><button class="members-roster-item"><span class="members-identity"><strong>Long employee name</strong></span></button></div></aside></div></main>',
     [
       panel(".members-directory"),
       field("input"),
-      [".member-detail", { display: "none" }],
-      [".members-roster", { "max-height": "none" }],
+      [
+        ".members-roster",
+        {
+          display: "grid",
+          "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 240px), 1fr))",
+          "max-height": "none",
+        },
+      ],
+    ],
+  ],
+  [
+    "每周排工与成员管理窗口",
+    "/",
+    '<main class="app-shell"><div class="add-employee-panel"><div class="weekly-dispatch-actions"><button class="secondary-action weekly-dispatch-trigger">每周排工</button><button class="secondary-action weekly-dispatch-members" aria-label="成员管理"></button></div></div><dialog open class="board-delivery-dialog member-management-dialog"><header class="modal-heading"><h2>成员管理</h2><button class="close-button">关闭</button></header><div class="member-management-dialog__body"></div></dialog></main>',
+    [
+      [".weekly-dispatch-actions", { display: "flex", "justify-content": "space-between" }],
+      touch(".weekly-dispatch-members"),
+      [".member-management-dialog", { "flex-direction": "column", overflow: "hidden" }],
+      [".member-management-dialog__body", { "overflow-y": "auto" }],
+      touch(".close-button"),
     ],
   ],
   [
@@ -885,11 +923,21 @@ export const mobileScreens = [
   [
     "每周排工弹层",
     "/",
-    '<dialog class="board-delivery-dialog weekly-dispatch-dialog" open><div class="modal-heading"><button class="close-button">关闭</button></div><div class="weekly-dispatch-table-wrap"><table class="weekly-dispatch-table"><tbody><tr><td><input type="checkbox"></td></tr></tbody></table></div><div class="modal-actions"><button class="primary-action">保存</button></div></dialog>',
+    `<dialog class="board-delivery-dialog weekly-dispatch-dialog" open>
+      <div class="modal-heading"><h2>Weekly schedule</h2></div>
+      <div class="weekly-dispatch-table-wrap"><table class="weekly-dispatch-table"><tbody><tr><td><input type="checkbox"></td></tr></tbody></table></div>
+      <footer class="modal-actions">
+        <button class="secondary-action">Restore automatic rotation</button>
+        <div class="weekly-dispatch-actions"><button class="secondary-action">Cancel</button><button class="primary-action">Save settings</button></div>
+      </footer>
+    </dialog>`,
     [
-      [".weekly-dispatch-table-wrap", { overflow: "auto" }],
-      touch(".close-button"),
-      touch(".primary-action"),
+      [".weekly-dispatch-dialog", { display: "flex", "flex-direction": "column" }],
+      [".weekly-dispatch-table-wrap", { overflow: "auto", "min-height": "0px" }],
+      [".modal-actions", { "flex-wrap": "wrap", "padding-top": "12px", "flex-shrink": "0" }],
+      [".weekly-dispatch-actions", { display: "flex", "margin-inline-start": "auto" }],
+      touch(".weekly-dispatch-actions .secondary-action"),
+      touch(".weekly-dispatch-actions .primary-action"),
     ],
   ],
   [

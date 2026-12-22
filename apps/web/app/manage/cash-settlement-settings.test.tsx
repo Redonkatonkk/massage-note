@@ -7,13 +7,14 @@ import { apiRequest } from "../../lib/api";
 import type { StoreDetails } from "../../lib/types";
 import { translateText } from "../../lib/i18n";
 import { cashSettlementDraft, cashSettlementPayload } from "./cash-settlement-settings";
-import { StorePanel } from "./manage-page-client";
+import { StorePanel } from "./store-settings-panel";
 
 vi.mock("../../lib/api", () => ({
   apiRequest: vi.fn(),
   errorMessage: (error: Error) => error.message,
 }));
-vi.mock("../decision-dialog", () => ({ useDecision: () => ({}) }));
+const confirm = vi.hoisted(() => vi.fn<() => Promise<boolean>>());
+vi.mock("../decision-dialog", () => ({ useDecision: () => ({ confirm }) }));
 const store: StoreDetails = {
   id: "store",
   storeCode: "123456",
@@ -44,11 +45,16 @@ const store: StoreDetails = {
 };
 let root: Root, container: HTMLDivElement;
 const reload = vi.fn(async () => {});
+const onSaved = vi.fn<(details: StoreDetails) => void>();
+const onDirtyChange = vi.fn<(dirty: boolean) => void>();
 const request = vi.mocked(apiRequest);
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   request.mockReset().mockResolvedValue(null);
   reload.mockClear();
+  onSaved.mockClear();
+  onDirtyChange.mockClear();
+  confirm.mockReset().mockResolvedValue(false);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -57,7 +63,11 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
 });
-async function mount(role: "OWNER" | "EMPLOYEE" = "OWNER", busy = false, details = store) {
+async function mount(
+  role: "OWNER" | "EMPLOYEE" | "MANAGER" = "OWNER",
+  busy = false,
+  details = store,
+) {
   await act(async () =>
     root.render(
       <StorePanel
@@ -74,8 +84,24 @@ async function mount(role: "OWNER" | "EMPLOYEE" = "OWNER", busy = false, details
         busy={busy}
         run={async (action) => action()}
         reload={reload}
+        onSaved={onSaved}
+        onDirtyChange={onDirtyChange}
       />,
     ),
+  );
+}
+const entry = (label: string) =>
+  [...container.querySelectorAll<HTMLButtonElement>(".store-settings-entry")].find(
+    (button) => button.querySelector("strong")?.textContent === label,
+  );
+async function openSettings(label: string) {
+  await act(async () => entry(label)!.click());
+}
+async function saveSettings() {
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('.store-settings-form button[type="submit"]')!
+      .click(),
   );
 }
 const group = () => container.querySelector('[aria-label="店内现金余额"]')!;
@@ -92,6 +118,7 @@ async function enable() {
 
 it("saves the highlighted rotation default independently of daily opening order", async () => {
   await mount("OWNER", false, { ...store, availableDispatchRules: [] });
+  await openSettings("排工与通知");
   const toggle = checkbox("高亮记工默认不算排工");
   expect(toggle.checked).toBe(false);
   await act(async () => toggle.click());
@@ -104,7 +131,6 @@ it("saves the highlighted rotation default independently of daily opening order"
       method: "PATCH",
       body: expect.objectContaining({
         version: store.version,
-        automaticDispatchEnabled: false,
         excludeHighlightedFromDispatch: true,
       }),
     }),
@@ -113,6 +139,7 @@ it("saves the highlighted rotation default independently of daily opening order"
 
 it("defaults off, retains both reset days across cycle changes, and saves with the store version", async () => {
   await mount();
+  await openSettings("工资与现金");
   expect(group().querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(false);
   expect(group().querySelector("select")!.disabled).toBe(true);
   await enable();
@@ -140,29 +167,32 @@ it("defaults off, retains both reset days across cycle changes, and saves with t
     expect.objectContaining({
       method: "PATCH",
       idempotent: true,
-      body: expect.objectContaining({
+      body: {
         version: 3,
         cashSettlementEnabled: true,
         cashSettlementCycle: "WEEKLY",
         cashResetWeekday: 3,
         cashResetMonthDay: 31,
         cashResetAmountCents: 20001,
-      }),
+      },
     }),
   );
   expect(reload).toHaveBeenCalledOnce();
 });
 it("keeps settings read-only for employees and while saving", async () => {
   await mount("EMPLOYEE", false, { ...store, cashSettlementEnabled: true });
+  await openSettings("工资与现金");
   expect(
     [...group().querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select")].every(
       (field) => field.disabled,
     ),
   ).toBe(true);
+  expect(container.querySelector('button[type="submit"]')).toBeNull();
+  await openSettings("店铺资料");
   expect(container.querySelector<HTMLSelectElement>('select[name="timezone"]')!.disabled).toBe(
     true,
   );
-  expect(container.querySelector('button[type="submit"]')).toBeNull();
+  await openSettings("工资与现金");
   await mount("OWNER", true);
   expect(
     [...group().querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select")].every(
@@ -172,6 +202,7 @@ it("keeps settings read-only for employees and while saving", async () => {
 });
 it("keeps a saved time zone alias selected and saves the chosen time zone", async () => {
   await mount("OWNER", false, { ...store, timezone: "US/Eastern" });
+  await openSettings("店铺资料");
   const field = container.querySelector<HTMLSelectElement>('select[name="timezone"]')!;
   expect(field.value).toBe("US/Eastern");
   await act(async () => {
@@ -185,7 +216,7 @@ it("keeps a saved time zone alias selected and saves the chosen time zone", asyn
     "/stores/store",
     expect.objectContaining({
       method: "PATCH",
-      body: expect.objectContaining({ version: 3, timezone: "America/Los_Angeles" }),
+      body: { version: 3, timezone: "America/Los_Angeles" },
     }),
   );
 });
@@ -213,6 +244,9 @@ it("translates reset settings, weekdays and missing-history guidance", () => {
     "周一",
     "周日",
     "历史数据不足，请补充日结：",
+    "每周一重置",
+    "每月 31 日重置",
+    "保存本组设置",
   ]) {
     expect(translateText(text, "en-US")).not.toMatch(/[\p{Script=Han}]/u);
   }
@@ -220,6 +254,7 @@ it("translates reset settings, weekdays and missing-history guidance", () => {
 
 it("shows four individual wage rules and saves the store's cash and check settings together", async () => {
   await mount();
+  await openSettings("工资与现金");
   const rows = [...container.querySelectorAll(".payroll-payout-row")];
   expect(rows.map((row) => row.querySelector("strong")?.textContent)).toEqual([
     "现金大费",
@@ -313,6 +348,7 @@ it("preserves saved rules while filling older unconfigured items with the new de
       },
     },
   });
+  await openSettings("工资与现金");
   const rows = [...container.querySelectorAll(".payroll-payout-row")];
   expect(rows.map((row) => row.querySelector("select")?.value)).toEqual([
     "DAILY",
@@ -341,6 +377,7 @@ it.each([
   "shows dispatch SMS controls and saves %s with +1 for %s",
   async (phone, ruleId, description) => {
     await mount("OWNER", false, { ...store, availableDispatchRules: [ruleId] });
+    await openSettings("排工与通知");
     expect(smsGroup()).toBeNull();
     await act(async () => checkbox("每日开门排位").click());
     expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(
@@ -408,6 +445,7 @@ it.each([
     dispatchRuleId: fullTimePartTimeDispatchRule,
     dispatchSms,
   });
+  await openSettings("排工与通知");
   const recipient = smsGroup()!.querySelector<HTMLInputElement>('input[type="tel"]')!;
   expect(recipient.value).toBe(displayedPhone);
   expect(recipient.checkValidity()).toBe(true);
@@ -435,6 +473,7 @@ it.each([
 
 it("hides recipient details and status requests from employees", async () => {
   await mount("EMPLOYEE", false, { ...store, automaticDispatchEnabled: true });
+  await openSettings("排工与通知");
   expect(smsGroup()).toBeNull();
   expect(container.querySelector(".store-device")).toBeNull();
   expect(request).not.toHaveBeenCalled();
@@ -442,19 +481,16 @@ it("hides recipient details and status requests from employees", async () => {
 
 it("explains unavailable automatic ordering while allowing other store settings to be saved", async () => {
   await mount("OWNER", false, { ...store, availableDispatchRules: [] });
+  await openSettings("排工与通知");
   const toggle = container.querySelector<HTMLInputElement>('input[aria-label="每日开门排位"]')!;
   expect(toggle.disabled).toBe(true);
   expect(toggle.checked).toBe(false);
   expect(container.textContent).toContain("当前店铺暂无可用的自动排位规则");
   expect(container.querySelector('select[name="dispatchRuleId"]')).toBeNull();
-  await act(async () =>
-    container
-      .querySelector("form")!
-      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
-  );
+  await act(async () => checkbox("高亮记工默认不算排工").click());
+  await saveSettings();
   const write = request.mock.calls.find(([, options]) => options?.method === "PATCH")!;
-  expect(write[1]!.body).toMatchObject({ automaticDispatchEnabled: false });
-  expect(write[1]!.body).not.toHaveProperty("dispatchRuleId");
+  expect(write[1]!.body).toEqual({ version: 3, excludeHighlightedFromDispatch: true });
 });
 
 it("previews the available ordering rules and follows the unsaved selection without submitting settings", async () => {
@@ -463,6 +499,7 @@ it("previews the available ordering rules and follows the unsaved selection with
     automaticDispatchEnabled: true,
     availableDispatchRules: [fullTimePartTimeDispatchRule, firstToLastDispatchRule],
   });
+  await openSettings("排工与通知");
   const field = container.querySelector<HTMLSelectElement>('select[name="dispatchRuleId"]')!;
   const trigger = container.querySelector<HTMLButtonElement>('[aria-label="查看排位规则说明"]')!;
   const dialog = container.querySelector<HTMLDialogElement>(".dispatch-rule-help-dialog")!;
@@ -512,4 +549,92 @@ it("previews the available ordering rules and follows the unsaved selection with
     expect(field.value).toBe(rule);
   }
   expect(request.mock.calls.some(([, options]) => options?.method === "PATCH")).toBe(false);
+});
+
+it("opens one group at a time and confirms before returning or switching with edits", async () => {
+  await mount("OWNER", false, { ...store, cashSettlementEnabled: true });
+  const payroll = entry("工资与现金")!;
+  expect(payroll.textContent).toContain("每周一重置");
+  expect(container.querySelector("form")).toBeNull();
+  expect(entry("店主管理")).toBeDefined();
+  await openSettings("工资与现金");
+  expect(document.activeElement?.textContent).toBe("工资与现金");
+  await select(1, "3");
+  expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+  await openSettings("店铺资料");
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(group().querySelectorAll("select")[1]!.value).toBe("3");
+  expect(payroll.textContent).toContain("每周一重置");
+  confirm.mockResolvedValue(true);
+  const back = container.querySelector<HTMLButtonElement>(".store-settings-detail > button")!;
+  await act(async () => back.click());
+  expect(container.querySelector("form")).toBeNull();
+  expect(document.activeElement).toBe(payroll);
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+  await openSettings("工资与现金");
+  expect(group().querySelectorAll("select")[1]!.value).toBe("1");
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("keeps the draft and its original version after another edit, then reads back confirmed settings", async () => {
+  const initial = { ...store, cashSettlementEnabled: true };
+  await mount("MANAGER", false, initial);
+  expect(entry("店主管理")).toBeUndefined();
+  await openSettings("工资与现金");
+  await select(1, "3");
+  await mount("MANAGER", false, { ...initial, cashResetWeekday: 2, version: 4 });
+  expect(group().querySelectorAll("select")[1]!.value).toBe("3");
+  request.mockRejectedValueOnce(
+    Object.assign(new Error("Settings changed"), { code: "STORE_VERSION_CONFLICT" }),
+  );
+  await saveSettings();
+  expect(request).toHaveBeenLastCalledWith(
+    "/stores/store",
+    expect.objectContaining({
+      body: expect.objectContaining({ version: 3, cashResetWeekday: 3 }),
+    }),
+  );
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe("Settings changed");
+  expect(group().querySelectorAll("select")[1]!.value).toBe("3");
+  confirm.mockResolvedValue(true);
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>(".store-settings-detail > button")!.click(),
+  );
+  await openSettings("工资与现金");
+  expect(group().querySelectorAll("select")[1]!.value).toBe("2");
+  await select(1, "3");
+  const updated = { ...initial, cashResetWeekday: 3, version: 5 };
+  request.mockResolvedValueOnce(updated);
+  await saveSettings();
+  expect(onSaved).toHaveBeenCalledWith(updated);
+  await mount("MANAGER", false, updated);
+  expect(entry("工资与现金")?.textContent).toContain("每周三重置");
+  expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+});
+
+it("saves the gift-card discount as one rule without rewriting other discounts", async () => {
+  await mount("MANAGER", false, {
+    ...store,
+    mondayThursdayAutoDiscountEnabled: true,
+    mondayThursdayAutoDiscountThresholdCents: 10000,
+    mondayThursdayAutoDiscountAmountCents: 1000,
+    giftCardAutoDiscountEnabled: true,
+    giftCardAutoDiscountThresholdCents: 20000,
+    giftCardAutoDiscountBps: 500,
+  });
+  await openSettings("自动优惠");
+  await act(async () => checkbox("礼物卡自动折扣").click());
+  await saveSettings();
+  expect(request).toHaveBeenCalledWith(
+    "/stores/store",
+    expect.objectContaining({
+      method: "PATCH",
+      body: {
+        version: 3,
+        giftCardAutoDiscountEnabled: false,
+        giftCardAutoDiscountThresholdCents: 0,
+        giftCardAutoDiscountBps: 0,
+      },
+    }),
+  );
 });

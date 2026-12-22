@@ -113,10 +113,13 @@ afterEach(async () => {
 });
 
 describe("employee-first member management", () => {
-  it("requires selection, shows the selected profile, and never writes on selection", async () => {
-    expect(container.textContent).toContain("先选择一位员工");
-    expect(container.querySelector(".member-detail form")).toBeNull();
-    await click("Amy", container.querySelector(".members-roster")!);
+  it("opens to the active roster and returns from the selected profile without writing", async () => {
+    const roster = container.querySelector(".members-roster")!;
+    expect(roster.textContent).toContain("Amy");
+    expect(roster.textContent).toContain("Zoe");
+    expect(container.querySelector(".member-detail")).toBeNull();
+    await click("Amy", roster);
+    expect(container.querySelector(".members-master-detail.has-selection")).not.toBeNull();
     expect(field("店内显示名").value).toBe("Amy");
     expect(button("Amy").getAttribute("aria-pressed")).toBe("true");
     expect(document.activeElement?.textContent).toBe("Amy");
@@ -125,6 +128,9 @@ describe("employee-first member management", () => {
     expect(container.querySelector<HTMLSelectElement>(".member-detail select")!.disabled).toBe(
       true,
     );
+    await click("返回员工列表");
+    expect(container.querySelector(".member-detail")).toBeNull();
+    expect(document.activeElement).toBe(button("Zoe", roster));
     expect(request).not.toHaveBeenCalled();
   });
   it("keeps a dirty draft when switching employees or detail tabs is declined", async () => {

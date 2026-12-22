@@ -74,6 +74,7 @@ import {
 } from "./membership-write.mts";
 import { approveJoinRequest, rejectJoinRequest, requestToJoin } from "./join-requests.mts";
 import { changeLostCustomer, createLostCustomer, getLostCustomers } from "./lost-customers.mts";
+import { createCashAdjustment } from "./cash-adjustments.mts";
 import { listAuditLogs, undoAuditLog } from "./audit-routes.mts";
 import { getWorkRecord, listDeletedWorkRecords } from "./work-record-read.mts";
 import { confirmWorkPayment } from "./work-record-payment.mts";
@@ -246,6 +247,7 @@ export const apiRoutes = new Map<string, ApiHandler>([
   ["GET /stores/:storeId/business-days/open-work-dates", openWorkDates],
   ["GET /stores/:storeId/lost-customers", getLostCustomers],
   ["POST /stores/:storeId/lost-customers", createLostCustomer],
+  ["POST /stores/:storeId/cash-adjustments", createCashAdjustment],
   ["PATCH /stores/:storeId/lost-customers/:id", changeLostCustomer],
   ["DELETE /stores/:storeId/lost-customers/:id", changeLostCustomer],
   ["GET /stores/:storeId/audit-logs", listAuditLogs],

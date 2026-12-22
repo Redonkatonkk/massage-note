@@ -17,6 +17,7 @@ import {
   calendarDateRangeQuerySchema,
   clockInSchema,
   clockOutSchema,
+  createCashAdjustmentSchema,
   idempotencyKeySchema,
   reorderBoardSchema,
   updateBoardRowSchema,
@@ -89,6 +90,23 @@ export class BoardsController {
   @Get("business-days/current")
   currentBusinessDay(@CurrentUser() user: AuthenticatedUser, @Param("storeId") storeId: string) {
     return this.boards.currentBusinessDay(user, parseRequest(uuidSchema, storeId));
+  }
+
+  @Post("cash-adjustments")
+  createCashAdjustment(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param("storeId") storeId: string,
+    @Headers("idempotency-key") key: string | undefined,
+    @Body() body: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return this.boards.createCashAdjustment(
+      user,
+      parseRequest(uuidSchema, storeId),
+      parseRequest(createCashAdjustmentSchema, body),
+      parseRequest(idempotencyKeySchema, key),
+      response.locals.requestId as string,
+    );
   }
 
   @Get("business-days/open-work-dates")

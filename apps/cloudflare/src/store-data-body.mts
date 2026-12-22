@@ -1,7 +1,4 @@
-import {
-  storeBackupSchema,
-  storeBackupTables,
-} from "../../../packages/contracts/src/store-data.ts";
+import { storeBackupSchema } from "../../../packages/contracts/src/store-data.ts";
 import { ApiHttpError, readForm } from "./api-http.mts";
 
 // Express parses the two import routes with `json({ limit: "51mb" })`; the file
@@ -122,7 +119,9 @@ function withRows<T extends { data: { tables: Record<string, unknown> } }>(
 ) {
   const tables = (backup.data as { tables: Record<string, unknown> }).tables;
   // Zod emits an enum-keyed record in enum order.
-  parsed.data.tables = Object.fromEntries(storeBackupTables.map((table) => [table, tables[table]]));
+  parsed.data.tables = Object.fromEntries(
+    Object.keys(parsed.data.tables).map((table) => [table, tables[table]]),
+  );
   return parsed;
 }
 

@@ -780,7 +780,7 @@ function MassageNotePage() {
     setCalendarRevision((current) => current + 1);
   }, [calendarCache]);
 
-  const loadMe = useCallback(async (storeId?: string) => {
+  const loadMe = useCallback(async (storeId?: string, keepBoardView = false) => {
     try {
       const profile = await apiRequest<MeResponse>("/me", { timeoutMs: refreshReadTimeoutMs });
       setMe(profile);
@@ -792,9 +792,11 @@ function MassageNotePage() {
           profile.memberships.find((item) => item.store.id === requestedStore) ??
           profile.memberships.find((item) => item.store.id === remembered) ??
           profile.memberships[0]!;
-        const requestedDate = requestedDateParam(params);
-        if (requestedDate) viewDateRef.current = requestedDate;
-        setInitialRecordId(params.get("record") ?? "");
+        if (!keepBoardView) {
+          const requestedDate = requestedDateParam(params);
+          if (requestedDate) viewDateRef.current = requestedDate;
+          setInitialRecordId(params.get("record") ?? "");
+        }
         setMembership(selected);
         browserStorage.setItem("massage_note_store_id", selected.store.id);
         saveStoreBootHint(selected);
@@ -1029,6 +1031,18 @@ function MassageNotePage() {
   const loadStore = useCallback(() => fullReload(true), [fullReload, readStore]);
   // Weekly dispatch changes the roster and ranking, not work records or closings, so the month calendar stays.
   const reloadAfterWeeklyDispatch = useCallback(() => fullReload(false), [fullReload]);
+  const reloadAfterMemberChange = useCallback(async () => {
+    fullRefreshPending.current = true;
+    try {
+      await requestRead();
+    } catch (caught) {
+      if ((caught as { status?: number }).status !== 403) throw caught;
+      // A manager can change their own role or deactivate their own membership.
+      showBoard(null);
+      setStoreDetails(null);
+      await loadMe(membership?.store.id, true);
+    }
+  }, [loadMe, membership?.store.id, requestRead, showBoard]);
   // Saves and board actions change only board data: catalog, store settings and members stay as they are.
   const reloadBoard = useCallback(async () => {
     if (viewDateRef.current && currentDayRef.current && viewDateRef.current > currentDayRef.current)
@@ -1424,6 +1438,7 @@ function MassageNotePage() {
         onBoardChanged={reloadAfterBoardAction}
         onRecordsChanged={reloadBoardAndCalendar}
         onWeeklyDispatchSaved={reloadAfterWeeklyDispatch}
+        onMembersChanged={reloadAfterMemberChange}
         onRecordSaved={mergeSavedRecord}
         fullReadRevision={fullReadRevision}
         statisticsSyncing={statisticsSyncing}

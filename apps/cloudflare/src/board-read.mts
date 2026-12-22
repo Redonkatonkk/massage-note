@@ -451,7 +451,7 @@ async function readBoard(
       statistics: {
         ...income,
         recentClosedRevenue,
-        cashBalance: drawer,
+        cashBalance: drawer?.enabled ? { ...drawer, canAdjust: date === serverDate } : drawer,
         cashChangeCents: closing
           ? savedCashChange(JSON.parse(closing.totals_snapshot_json as string))
           : null,

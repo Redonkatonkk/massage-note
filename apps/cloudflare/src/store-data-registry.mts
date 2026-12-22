@@ -533,6 +533,15 @@ export const backupModelRegistry: readonly D1BackupModel[] = [
     { name: "createdAt", kind: "scalar", type: "DateTime", isRequired: true, nativeType: ["Timestamptz", ["3"]], column: "created_at" },
     { name: "store", kind: "object", type: "Store", isRequired: true, relationFromFields: ["storeId"] },
   ] },
+  { key: "cashAdjustment", name: "CashAdjustment", dbName: "cash_adjustments", fields: [
+    { name: "id", kind: "scalar", type: "String", isRequired: true, nativeType: ["Uuid", []] },
+    { name: "storeId", kind: "scalar", type: "String", isRequired: true, nativeType: ["Uuid", []], column: "store_id" },
+    { name: "businessDate", kind: "scalar", type: "DateTime", isRequired: true, nativeType: ["Date", []], column: "business_date" },
+    { name: "amountCents", kind: "scalar", type: "BigInt", isRequired: true, column: "amount_cents" },
+    { name: "note", kind: "scalar", type: "String", isRequired: false },
+    { name: "createdAt", kind: "scalar", type: "DateTime", isRequired: true, column: "created_at" },
+    { name: "store", kind: "object", type: "Store", isRequired: true, relationFromFields: ["storeId"] },
+  ] },
 ];
 
 export const backupEnumRegistry: Readonly<Record<string, readonly string[]>> = {
@@ -549,4 +558,4 @@ export const backupEnumRegistry: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** Every table of the schema; anonymized audit history keeps entity types that name one of them. */
-export const backupTableNames: readonly string[] = ["users", "stores", "store_memberships", "store_join_requests", "shifts", "daily_boards", "daily_employee_rows", "service_items", "service_item_price_options", "addon_items", "discount_items", "employee_default_commissions", "employee_item_commissions", "work_records", "work_bot_group_bindings", "work_bot_member_bindings", "work_bot_aliases", "work_bot_operations", "work_record_service_snapshots", "work_record_addon_snapshots", "work_record_discount_snapshots", "payment_breakdowns", "gift_card_sales", "lost_customers", "business_day_closings", "employee_closing_deliveries", "employee_daily_snapshot_shares", "employee_settlement_shares", "employee_settlement_deliveries", "dispatch_sms_settings", "dispatch_sms_deliveries", "closing_delivery_agents", "daily_cash_settlements", "payroll_settlements", "payroll_settlement_confirmations", "audit_logs", "audit_row_changes", "audit_log_transactions", "audit_undos", "store_data_import_previews", "idempotency_requests", "domain_outbox", "ai_conversations", "ai_query_logs", "ai_change_previews", "expense_items", "expense_rule_revisions", "expense_period_overrides"];
+export const backupTableNames: readonly string[] = ["users", "stores", "store_memberships", "store_join_requests", "shifts", "daily_boards", "daily_employee_rows", "service_items", "service_item_price_options", "addon_items", "discount_items", "employee_default_commissions", "employee_item_commissions", "work_records", "work_bot_group_bindings", "work_bot_member_bindings", "work_bot_aliases", "work_bot_operations", "work_record_service_snapshots", "work_record_addon_snapshots", "work_record_discount_snapshots", "payment_breakdowns", "gift_card_sales", "cash_adjustments", "lost_customers", "business_day_closings", "employee_closing_deliveries", "employee_daily_snapshot_shares", "employee_settlement_shares", "employee_settlement_deliveries", "dispatch_sms_settings", "dispatch_sms_deliveries", "closing_delivery_agents", "daily_cash_settlements", "payroll_settlements", "payroll_settlement_confirmations", "audit_logs", "audit_row_changes", "audit_log_transactions", "audit_undos", "store_data_import_previews", "idempotency_requests", "domain_outbox", "ai_conversations", "ai_query_logs", "ai_change_previews", "expense_items", "expense_rule_revisions", "expense_period_overrides"];

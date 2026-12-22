@@ -4,7 +4,7 @@ import { NumericInput } from "../numeric-input";
 
 import { useDecision } from "../decision-dialog";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { apiRequest, errorMessage } from "../../lib/api";
 import { displayUsPhone, effectiveClosingDeliveryPhone } from "../../lib/member-closing-delivery";
 import {
@@ -68,6 +68,7 @@ export function MembersPanel({
   const [filter, setFilter] = useState<MemberFilter>("ACTIVE");
   const [role, setRole] = useState<MemberRoleFilter>("ALL");
   const [selectedMember, setSelectedMember] = useState<StoreMember | null>(null);
+  const detailId = useId();
   const [detailTab, setDetailTab] = useState<"settings" | "commission" | "account">("settings");
   const detailIndicator = useSelectionIndicator<HTMLElement>(detailTab);
   const detailMotion = useContentMotion<HTMLElement>(
@@ -111,14 +112,15 @@ export function MembersPanel({
   }, [dirty]);
   useEffect(() => {
     if (selectedMember) detailHeading.current?.focus();
-    else rosterTrigger.current?.focus({ preventScroll: true });
+    else rosterTrigger.current?.focus();
   }, [selectedMember?.id]);
 
   async function mayLeave() {
     return !disabled && (!dirty || (await decision.confirm(t("有未保存的修改，确认放弃吗？"))));
   }
-  async function choose(member: StoreMember | null) {
+  async function choose(member: StoreMember | null, trigger?: HTMLButtonElement) {
     if (selectedMember?.id === member?.id || !(await mayLeave())) return;
+    if (trigger) rosterTrigger.current = trigger;
     setSelectedMember(member);
     setDetailTab("settings");
     setDirty(false);
@@ -294,11 +296,8 @@ export function MembersPanel({
                 type="button"
                 disabled={disabled}
                 aria-pressed={selectedMember?.id === member.id}
-                aria-controls="member-detail"
-                onClick={(event) => {
-                  rosterTrigger.current = event.currentTarget;
-                  void choose(member);
-                }}
+                aria-controls={selectedMember ? detailId : undefined}
+                onClick={(event) => void choose(member, event.currentTarget)}
               >
                 <span className="member-avatar" aria-hidden="true">
                   {Array.from(member.displayName)[0]}
@@ -362,153 +361,142 @@ export function MembersPanel({
             </span>
           </div>
         </section>
-        <section
-          ref={detailMotion}
-          className="member-detail"
-          id="member-detail"
-          aria-label="员工详情"
-        >
-          {selectedMember && current ? (
-            <>
-              <header className="member-detail__heading">
-                <button
-                  className="table-action member-detail__back"
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => choose(null)}
-                >
-                  返回员工列表
-                </button>
-                <div className="members-person">
-                  <span className="member-avatar" aria-hidden="true">
-                    {Array.from(current.displayName)[0]}
-                  </span>
-                  <div>
-                    <h2 ref={detailHeading} tabIndex={-1}>
-                      {current.displayName}
-                    </h2>
-                    <p>
-                      <span>{roleText[current.role]}</span> ·{" "}
-                      <span>
-                        {current.status === "ACTIVE"
-                          ? current.isServiceProvider
-                            ? "参与记工"
-                            : "不参与记工"
-                          : "已离职/停用"}
-                      </span>
-                    </p>
-                  </div>
+        {selectedMember && current && (
+          <section ref={detailMotion} className="member-detail" id={detailId} aria-label="员工详情">
+            <header className="member-detail__heading">
+              <button
+                className="table-action member-detail__back"
+                type="button"
+                disabled={disabled}
+                onClick={() => choose(null)}
+              >
+                返回员工列表
+              </button>
+              <div className="members-person">
+                <span className="member-avatar" aria-hidden="true">
+                  {Array.from(current.displayName)[0]}
+                </span>
+                <div>
+                  <h2 ref={detailHeading} tabIndex={-1}>
+                    {current.displayName}
+                  </h2>
+                  <p>
+                    <span>{roleText[current.role]}</span> ·{" "}
+                    <span>
+                      {current.status === "ACTIVE"
+                        ? current.isServiceProvider
+                          ? "参与记工"
+                          : "不参与记工"
+                        : "已离职/停用"}
+                    </span>
+                  </p>
                 </div>
-              </header>
-              {selectedMember.status === "ACTIVE" && latest ? (
-                <>
-                  <nav ref={detailIndicator} className="member-detail-tabs" aria-label="员工设置">
-                    {(
-                      [
-                        ["settings", "资料与工资"],
-                        ["commission", "项目专属提成"],
-                        ["account", "账号与状态"],
-                      ] as const
-                    ).map(([value, label]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        aria-pressed={detailTab === value}
-                        disabled={disabled}
-                        onClick={async () => {
-                          if (value === detailTab || !(await mayLeave())) return;
-                          setSelectedMember(latest);
-                          setDetailTab(value);
-                          setDirty(false);
-                          setError("");
-                          setEditorRevision((revision) => revision + 1);
-                        }}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </nav>
-                  {detailTab === "settings" && !dialog && (
-                    <MemberEditor
-                      key={`${selectedMember.id}-${editorRevision}`}
-                      member={selectedMember}
-                      latest={latest}
-                      dailyRankingEnabled={dailyRankingEnabled}
-                      busy={disabled}
-                      onDirty={setDirty}
-                      onCancel={discard}
-                      clearError={() => setError("")}
-                      onSubmit={(member, draft, progress) =>
-                        act(async () => {
-                          const result = await saveMemberSettings(
-                            storeId,
-                            member,
-                            draft,
-                            dailyRankingEnabled,
-                            progress,
-                          );
-                          setSelectedMember(result.member);
-                          setEditorRevision((revision) => revision + 1);
-                          await finish(
-                            result.refreshedToday
-                              ? "成员资料已保存，今日记工小结已同步。"
-                              : "成员资料已保存。",
-                          );
-                        })
-                      }
-                    />
-                  )}
-                  {detailTab === "commission" && !dialog && (
-                    <ItemCommissionForm
-                      key={`${selectedMember.id}-${editorRevision}`}
-                      storeId={storeId}
-                      member={selectedMember}
-                      latest={latest}
-                      catalog={catalog}
-                      busy={disabled}
-                      onDirty={setDirty}
-                      onCancel={discard}
-                      act={act}
-                      onSaved={async () => {
-                        await finish("项目提成已保存。");
+              </div>
+            </header>
+            {selectedMember.status === "ACTIVE" && latest ? (
+              <>
+                <nav ref={detailIndicator} className="member-detail-tabs" aria-label="员工设置">
+                  {(
+                    [
+                      ["settings", "资料与工资"],
+                      ["commission", "项目专属提成"],
+                      ["account", "账号与状态"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={detailTab === value}
+                      disabled={disabled}
+                      onClick={async () => {
+                        if (value === detailTab || !(await mayLeave())) return;
+                        setSelectedMember(latest);
+                        setDetailTab(value);
+                        setDirty(false);
+                        setError("");
                         setEditorRevision((revision) => revision + 1);
                       }}
-                    />
-                  )}
-                  {detailTab === "account" && (
-                    <MemberAccount
-                      member={current}
-                      busy={disabled}
-                      onDeactivate={() => open({ kind: "deactivate", member: current })}
-                    />
-                  )}
-                </>
-              ) : (
-                <div className="member-detail__inactive">
-                  <p className="member-info-note">
-                    {latest
-                      ? "停用成员的历史记工与财务记录会保留。"
-                      : "此成员已不在当前名单中，请重新选择。"}
-                  </p>
-                  {latest && current.role !== "OWNER" && (
-                    <button
-                      className="primary-action"
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => open({ kind: "restore", member: current })}
                     >
-                      恢复成员
+                      {label}
                     </button>
-                  )}
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="member-detail__empty">
-              <h2>先选择一位员工</h2>
-            </div>
-          )}
-        </section>
+                  ))}
+                </nav>
+                {detailTab === "settings" && !dialog && (
+                  <MemberEditor
+                    key={`${selectedMember.id}-${editorRevision}`}
+                    member={selectedMember}
+                    latest={latest}
+                    dailyRankingEnabled={dailyRankingEnabled}
+                    busy={disabled}
+                    onDirty={setDirty}
+                    onCancel={discard}
+                    clearError={() => setError("")}
+                    onSubmit={(member, draft, progress) =>
+                      act(async () => {
+                        const result = await saveMemberSettings(
+                          storeId,
+                          member,
+                          draft,
+                          dailyRankingEnabled,
+                          progress,
+                        );
+                        setSelectedMember(result.member);
+                        setEditorRevision((revision) => revision + 1);
+                        await finish(
+                          result.refreshedToday
+                            ? "成员资料已保存，今日记工小结已同步。"
+                            : "成员资料已保存。",
+                        );
+                      })
+                    }
+                  />
+                )}
+                {detailTab === "commission" && !dialog && (
+                  <ItemCommissionForm
+                    key={`${selectedMember.id}-${editorRevision}`}
+                    storeId={storeId}
+                    member={selectedMember}
+                    latest={latest}
+                    catalog={catalog}
+                    busy={disabled}
+                    onDirty={setDirty}
+                    onCancel={discard}
+                    act={act}
+                    onSaved={async () => {
+                      await finish("项目提成已保存。");
+                      setEditorRevision((revision) => revision + 1);
+                    }}
+                  />
+                )}
+                {detailTab === "account" && (
+                  <MemberAccount
+                    member={current}
+                    busy={disabled}
+                    onDeactivate={() => open({ kind: "deactivate", member: current })}
+                  />
+                )}
+              </>
+            ) : (
+              <div className="member-detail__inactive">
+                <p className="member-info-note">
+                  {latest
+                    ? "停用成员的历史记工与财务记录会保留。"
+                    : "此成员已不在当前名单中，请重新选择。"}
+                </p>
+                {latest && current.role !== "OWNER" && (
+                  <button
+                    className="primary-action"
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => open({ kind: "restore", member: current })}
+                  >
+                    恢复成员
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        )}
       </div>
       {dialog && (
         <MemberSheet

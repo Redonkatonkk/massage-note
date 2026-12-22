@@ -9,7 +9,7 @@ export function StoreSettingRule({
   children,
 }: {
   title: string;
-  description: string;
+  description?: string;
   enabled: boolean;
   disabled: boolean;
   onChange: (enabled: boolean) => void;
@@ -20,7 +20,7 @@ export function StoreSettingRule({
       <div className="store-setting-rule__header">
         <div>
           <h3>{title}</h3>
-          <p>{description}</p>
+          {description && <p>{description}</p>}
         </div>
         <label className="inline-check">
           <input

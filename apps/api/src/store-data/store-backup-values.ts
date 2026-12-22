@@ -112,9 +112,15 @@ export function* validateSteps(
   if (!parsed.success) invalid("格式或备份版本不受支持");
   const { checksum: expected, ...content } = parsed.data;
   if (!sealed && (yield* checksumSteps(content)) !== expected) invalid("校验值不匹配");
-  const backup = parsed.data;
+  const { data } = parsed.data;
+  const tables =
+    "cashAdjustment" in data.tables ? data.tables : { ...data.tables, cashAdjustment: [] };
+  const backup: StoreBackup = {
+    ...parsed.data,
+    data: { ...data, tables },
+  };
   // Legacy defaults change the content; only then does the sealed checksum differ.
-  let changed = false;
+  let changed = tables !== data.tables;
   const fill = (row: BackupRow, key: string, value: BackupRow[string]) => {
     row[key] = value;
     changed = true;
@@ -354,6 +360,7 @@ export function* validateSteps(
 }
 
 const auditActions = new Set([
+  "cash_adjustment.created",
   "work_record.handoff_split_changed",
   "ai.preview_consumed",
   "board.row_added",

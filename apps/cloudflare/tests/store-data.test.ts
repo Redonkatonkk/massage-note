@@ -7,6 +7,7 @@ import {
   storeBackupTables,
   type BackupRow,
   type StoreBackup,
+  type StoreBackupFile,
 } from "../../../packages/contracts/src/store-data.ts";
 import {
   remapBackupData,
@@ -21,6 +22,7 @@ type Env = Parameters<typeof worker.fetch>[1];
 let db: D1Database;
 let dispose: () => Promise<void>;
 let fixture: StoreBackup;
+let legacyFixture: StoreBackupFile;
 const origin = "https://store-data.test";
 const now = "2026-12-16T12:00:00.000Z";
 const [owner, manager, employee, stranger] = [
@@ -43,9 +45,28 @@ const seal = (backup: StoreBackup) =>
   runHashing(sealSteps(backup), (text) => createHash("sha256").update(text).digest("hex"));
 
 beforeAll(async () => {
-  fixture = JSON.parse(
+  legacyFixture = JSON.parse(
     await readFile(new URL("./fixtures/store-data-nas-backup.json", import.meta.url), "utf8"),
-  ) as StoreBackup;
+  ) as StoreBackupFile;
+  fixture = seal({
+    ...legacyFixture,
+    data: {
+      ...legacyFixture.data,
+      tables: {
+        ...legacyFixture.data.tables,
+        cashAdjustment: [
+          {
+            id: randomUUID(),
+            storeId: legacyFixture.data.store.id!,
+            businessDate: "2026-12-16T00:00:00.000Z",
+            amountCents: "-650",
+            note: "Drawer fixture note",
+            createdAt: now,
+          },
+        ],
+      },
+    },
+  });
   const proxy = await getPlatformProxy<Pick<Env, "DB">>({
     configPath: fileURLToPath(new URL("../wrangler.jsonc", import.meta.url)),
     persist: false,
@@ -136,6 +157,14 @@ async function json(response: Response, status: number) {
   expect(response.status, text).toBe(status);
   return JSON.parse(text) as Record<string, unknown>;
 }
+
+it("previews checksum-verified legacy backups without a drawer adjustment table", async () => {
+  const result = await json(
+    await call("POST", `${spare}/data/import/preview`, { body: { backup: legacyFixture } }),
+    201,
+  );
+  expect(result).toMatchObject({ counts: { cashAdjustment: 0 } });
+});
 
 const exportFull = async (store = target) =>
   (await json(await call("GET", `${store}/data/export?mode=full`), 200)) as unknown as StoreBackup;

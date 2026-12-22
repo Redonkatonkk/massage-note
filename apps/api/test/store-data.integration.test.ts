@@ -74,6 +74,9 @@ describe.skipIf(!enabled).sequential("single-store backup and recovery", () => {
       await prisma.store.update({ where: { id }, data: { ownerMembershipId: owners[index]! } });
     }
     const storeId = stores[0]!;
+    await prisma.cashAdjustment.create({
+      data: { storeId, businessDate: date, amountCents: -4321n, note: secret },
+    });
     await prisma.storeMembership.createMany({
       data: [
         {
@@ -526,6 +529,11 @@ describe.skipIf(!enabled).sequential("single-store backup and recovery", () => {
   it("exports every supported table, preserves precision and masks the entire file", async () => {
     for (const table of storeBackupTables)
       expect(full.data.tables[table].length, table).toBeGreaterThan(0);
+    expect(full.data.tables.cashAdjustment[0]).toMatchObject({
+      amountCents: "-4321",
+      note: secret,
+    });
+    expect(demo.data.tables.cashAdjustment[0]).toMatchObject({ amountCents: "-4321" });
     expect(JSON.stringify(full)).toContain(secret);
     expect(JSON.stringify(full)).not.toContain("PRIVATE_PASSWORD");
     const text = JSON.stringify(demo);

@@ -26,7 +26,7 @@ interface BoardEmployeePickerProps {
   onReload: () => Promise<void>;
   /** Full reload after a weekly dispatch save, which must re-apply the roster. Defaults to onReload. */
   onWeeklyDispatchSaved?: (() => Promise<void>) | undefined;
-  onManageMembers?: (() => void) | undefined;
+  memberManagementAction?: ReactNode;
 }
 
 export function BoardEmployeePicker({
@@ -44,7 +44,7 @@ export function BoardEmployeePicker({
   onAdd,
   onReload,
   onWeeklyDispatchSaved = onReload,
-  onManageMembers,
+  memberManagementAction,
 }: BoardEmployeePickerProps) {
   const [dialog, dialogRef, closeDialog] = useNativeDialog();
   const submitting = useRef(false);
@@ -87,82 +87,84 @@ export function BoardEmployeePicker({
     <>
       {(members.length > 0 || rankingAction || rankingHelp || weeklyDispatchEnabled) && (
         <section className="board-panel add-employee-panel" aria-label="员工与排工操作">
-          {weeklyDispatchEnabled && (
-            <BoardWeeklyDispatch
-              setupRequest={rankingSetupRequest ?? 0}
-              storeId={storeId}
-              businessDate={businessDate}
-              members={allMembers}
-              disabled={disabled}
-              onSaved={onWeeklyDispatchSaved}
-              onManageMembers={onManageMembers}
-            />
-          )}
-          <label className="field-label">
-            手动添加员工到今日表格
-            {empty ? (
-              <button
-                className="employee-picker-trigger"
-                type="button"
-                aria-haspopup="dialog"
-                disabled={busy || disabled}
-                onClick={openPicker}
-              >
-                <span>请选择员工</span>
-                <span aria-hidden="true">⌄</span>
-              </button>
-            ) : (
-              <select
-                value={singleId}
-                disabled={busy || disabled}
-                onChange={(event) => setSingleId(event.target.value)}
-              >
-                <option value="">请选择员工</option>
-                {members.map((member) => (
-                  <option key={member.id} value={member.id}>
-                    {member.displayName}
-                  </option>
-                ))}
-              </select>
+          <div className="add-employee-panel__controls">
+            {weeklyDispatchEnabled && (
+              <BoardWeeklyDispatch
+                setupRequest={rankingSetupRequest ?? 0}
+                storeId={storeId}
+                businessDate={businessDate}
+                members={allMembers}
+                disabled={disabled}
+                onSaved={onWeeklyDispatchSaved}
+              />
             )}
-          </label>
-          <div className="add-employee-actions">
-            <button
-              className="secondary-action"
-              type="button"
-              disabled={busy || disabled || members.length === 0 || (!empty && !singleId)}
-              onClick={() => (empty ? openPicker() : void submit([singleId], false))}
-            >
-              添加员工
-            </button>
-            {(rankingAction || rankingHelp) && (
-              <div className="ranking-action-group">
-                {rankingAction ? (
-                  <button
-                    className="secondary-action"
-                    type="button"
-                    disabled={busy || disabled}
-                    onClick={rankingAction.onClick}
-                  >
-                    {rankingAction.label}
-                  </button>
-                ) : (
-                  <span>排序依据</span>
-                )}
-                {rankingHelp}
-              </div>
-            )}
-            {rankingAction && onCopyRanking && (
+            <label className="field-label">
+              手动添加员工到今日表格
+              {empty ? (
+                <button
+                  className="employee-picker-trigger"
+                  type="button"
+                  aria-haspopup="dialog"
+                  disabled={busy || disabled}
+                  onClick={openPicker}
+                >
+                  <span>请选择员工</span>
+                  <span aria-hidden="true">⌄</span>
+                </button>
+              ) : (
+                <select
+                  value={singleId}
+                  disabled={busy || disabled}
+                  onChange={(event) => setSingleId(event.target.value)}
+                >
+                  <option value="">请选择员工</option>
+                  {members.map((member) => (
+                    <option key={member.id} value={member.id}>
+                      {member.displayName}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </label>
+            <div className="add-employee-actions">
               <button
                 className="secondary-action"
                 type="button"
-                disabled={busy || disabled}
-                onClick={onCopyRanking}
+                disabled={busy || disabled || members.length === 0 || (!empty && !singleId)}
+                onClick={() => (empty ? openPicker() : void submit([singleId], false))}
               >
-                复制排工顺序
+                添加员工
               </button>
-            )}
+              {(rankingAction || rankingHelp) && (
+                <div className="ranking-action-group">
+                  {rankingAction ? (
+                    <button
+                      className="secondary-action"
+                      type="button"
+                      disabled={busy || disabled}
+                      onClick={rankingAction.onClick}
+                    >
+                      {rankingAction.label}
+                    </button>
+                  ) : (
+                    <span>排序依据</span>
+                  )}
+                  {rankingHelp}
+                </div>
+              )}
+              {rankingAction && onCopyRanking && (
+                <button
+                  className="secondary-action"
+                  type="button"
+                  disabled={busy || disabled}
+                  onClick={onCopyRanking}
+                >
+                  复制排工顺序
+                </button>
+              )}
+            </div>
           </div>
+          {weeklyDispatchEnabled && memberManagementAction}
         </section>
       )}
       {error && (

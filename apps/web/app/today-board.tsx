@@ -959,24 +959,42 @@ function TodayBoardContent({
       </div>
     </section>
   );
+  const memberManagementAction = (
+    <button
+      className="secondary-action weekly-dispatch-members"
+      type="button"
+      aria-haspopup="dialog"
+      aria-label={t("成员管理")}
+      title={t("成员管理")}
+      disabled={busy}
+      onClick={(event) => {
+        event.currentTarget.focus({ preventScroll: true });
+        setShowMemberManagement(true);
+      }}
+    >
+      <UiIcon name="settings" />
+    </button>
+  );
   const employeeRosterActions = (
     <>
       {canManage && board.isClosed && (
         <section className="board-panel add-employee-panel">
-          {isCurrentBusinessDay && (
-            <BoardWeeklyDispatch
-              storeId={membership.store.id}
-              businessDate={currentDay.businessDate}
-              members={members}
-              disabled={busy}
-              onSaved={onWeeklyDispatchSaved}
-              onManageMembers={() => setShowMemberManagement(true)}
-            />
-          )}
-          <div className="ranking-action-group">
-            <span>排序依据</span>
-            <RankingExplanationButton board={board} readOnly />
+          <div className="add-employee-panel__controls">
+            {isCurrentBusinessDay && (
+              <BoardWeeklyDispatch
+                storeId={membership.store.id}
+                businessDate={currentDay.businessDate}
+                members={members}
+                disabled={busy}
+                onSaved={onWeeklyDispatchSaved}
+              />
+            )}
+            <div className="ranking-action-group">
+              <span>排序依据</span>
+              <RankingExplanationButton board={board} readOnly />
+            </div>
           </div>
+          {isCurrentBusinessDay && memberManagementAction}
         </section>
       )}
       {canManage && !board.isClosed && (
@@ -1008,7 +1026,7 @@ function TodayBoardContent({
           }}
           onReload={onBoardChanged}
           onWeeklyDispatchSaved={onWeeklyDispatchSaved}
-          onManageMembers={() => setShowMemberManagement(true)}
+          memberManagementAction={memberManagementAction}
         />
       )}
     </>

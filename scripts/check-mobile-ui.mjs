@@ -528,9 +528,17 @@ export const mobileScreens = [
   [
     "每周排工与成员管理窗口",
     "/",
-    '<main class="app-shell"><div class="add-employee-panel"><div class="weekly-dispatch-actions"><button class="secondary-action weekly-dispatch-trigger">每周排工</button><button class="secondary-action weekly-dispatch-members" aria-label="成员管理"></button></div></div><dialog open class="board-delivery-dialog member-management-dialog"><header class="modal-heading"><h2>成员管理</h2><button class="close-button">关闭</button></header><div class="member-management-dialog__body"></div></dialog></main>',
+    '<main class="app-shell"><div class="add-employee-panel"><div class="add-employee-panel__controls"><button class="secondary-action weekly-dispatch-trigger">每周排工</button><label class="field-label">手动添加员工到今日表格<select><option>选择员工</option></select></label><div class="add-employee-actions"><button class="secondary-action">添加员工</button><div class="ranking-action-group"><button class="secondary-action">重新生成今日顺序</button><button class="ranking-help-button">?</button></div></div></div><button class="secondary-action weekly-dispatch-members" aria-label="成员管理"></button></div><dialog open class="board-delivery-dialog member-management-dialog"><header class="modal-heading"><h2>成员管理</h2><button class="close-button">关闭</button></header><div class="member-management-dialog__body"></div></dialog></main>',
     [
-      [".weekly-dispatch-actions", { display: "flex", "justify-content": "space-between" }],
+      [
+        ".add-employee-panel",
+        { display: "flex", "flex-direction": ["", "row"], "flex-wrap": ["", "nowrap"] },
+      ],
+      [
+        ".add-employee-panel__controls",
+        { display: "flex", "overflow-x": "auto", "flex-wrap": ["", "nowrap"] },
+      ],
+      [".add-employee-actions", { display: "flex", "flex-wrap": ["", "nowrap"] }],
       touch(".weekly-dispatch-members"),
       [".member-management-dialog", { "flex-direction": "column", overflow: "hidden" }],
       [".member-management-dialog__body", { "overflow-y": "auto" }],

@@ -479,14 +479,9 @@
     grid-template-columns: 1fr;
   }
 
-  .board-toolbar,
-  .add-employee-panel {
+  .board-toolbar {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .add-employee-panel .field-label {
-    min-width: 0;
   }
 }
 

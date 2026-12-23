@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.42 — 2026-12-22
+
+- Keep Weekly schedule, employee selection, and ranking actions in one row, with the Members gear at the right. Scroll the controls horizontally when space runs short.
+
 ## 2.0.41 — 2026-12-22
 
 - Split Store settings into a directory and individual sections. Save edits by section, confirm before leaving with unsaved changes, and view the saved cash reset schedule from the directory.

@@ -123,26 +123,53 @@
   display: flex;
   align-items: end;
   gap: 12px;
-  margin-top: 16px;
+  margin: 0 0 16px;
   padding: 16px;
 }
 
+.add-employee-panel__controls {
+  display: flex;
+  flex: 1;
+  align-items: end;
+  gap: 12px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-color: var(--line) transparent;
+}
+
+.add-employee-panel__controls > * {
+  flex: none;
+}
+
+.add-employee-panel__controls :is(button, select):focus-visible:not(dialog *) {
+  outline-offset: -3px;
+}
+
+.add-employee-panel__controls > .form-error {
+  max-width: min(320px, 65vw);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .add-employee-panel .field-label {
-  min-width: 260px;
+  width: clamp(180px, 25vw, 270px);
   margin: 0;
 }
 
-.weekly-dispatch-actions {
+.add-employee-actions {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-basis: 100%;
   gap: 12px;
 }
 
-.weekly-dispatch-actions .weekly-dispatch-members {
+.add-employee-panel__controls button:not(dialog *),
+.ranking-action-group > span {
+  white-space: nowrap;
+}
+
+.add-employee-panel .weekly-dispatch-members {
   display: inline-grid;
   place-items: center;
+  flex: none;
   min-width: var(--control-height);
   min-height: var(--control-height);
   padding: 0;

@@ -12,7 +12,6 @@ import type {
 } from "../lib/types";
 import { useNativeDialog } from "./use-native-dialog";
 import { useListMotion } from "./ui/interaction-motion";
-import { UiIcon } from "./ui/primitives";
 
 const days: Array<{ key: WeeklyDispatchDay; label: string; english: string }> = [
   { key: "monday", label: "星期一", english: "Monday" },
@@ -39,7 +38,6 @@ export function BoardWeeklyDispatch({
   members,
   disabled,
   onSaved,
-  onManageMembers,
   setupRequest = 0,
 }: {
   storeId: string;
@@ -47,7 +45,6 @@ export function BoardWeeklyDispatch({
   members: StoreMember[];
   disabled: boolean;
   onSaved: () => Promise<void>;
-  onManageMembers?: (() => void) | undefined;
   setupRequest?: number;
 }) {
   const [dialog, dialogRef, closeDialog] = useNativeDialog();
@@ -68,7 +65,7 @@ export function BoardWeeklyDispatch({
   const drag = useRef<{ id: string; initial: string[]; pointerId: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useAutoDismissState("");
-  const { locale, t } = useLanguage();
+  const { locale } = useLanguage();
   const text = (zh: string, en: string) => (locale === "en-US" ? en : zh);
   const employees = members.filter(
     (member) => member.status === "ACTIVE" && member.isServiceProvider && !member.deletedAt,
@@ -191,33 +188,15 @@ export function BoardWeeklyDispatch({
   }
   return (
     <>
-      <div className="weekly-dispatch-actions">
-        <button
-          className="secondary-action weekly-dispatch-trigger"
-          type="button"
-          aria-haspopup="dialog"
-          disabled={disabled || busy}
-          onClick={() => void open()}
-        >
-          {text("每周排工", "Weekly schedule")}
-        </button>
-        {onManageMembers && (
-          <button
-            className="secondary-action weekly-dispatch-members"
-            type="button"
-            aria-haspopup="dialog"
-            aria-label={t("成员管理")}
-            title={t("成员管理")}
-            disabled={disabled || busy}
-            onClick={(event) => {
-              event.currentTarget.focus({ preventScroll: true });
-              onManageMembers();
-            }}
-          >
-            <UiIcon name="settings" />
-          </button>
-        )}
-      </div>
+      <button
+        className="secondary-action weekly-dispatch-trigger"
+        type="button"
+        aria-haspopup="dialog"
+        disabled={disabled || busy}
+        onClick={() => void open()}
+      >
+        {text("每周排工", "Weekly schedule")}
+      </button>
       {error && !dialog.current?.open && (
         <p className="form-error" role="alert">
           {error}

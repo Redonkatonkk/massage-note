@@ -1452,16 +1452,6 @@ summary {
   margin: 0;
 }
 
-.add-employee-panel {
-  flex-wrap: wrap;
-  margin: 0 0 16px;
-  padding: 16px;
-}
-.add-employee-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-}
 .add-employee-actions > .secondary-action {
   min-width: 0;
 }
@@ -1530,15 +1520,6 @@ summary {
   background: var(--surface);
   line-height: 1.6;
 }
-@media (max-width: 390px) {
-  .ranking-action-group {
-    width: 100%;
-  }
-  .ranking-action-group > .secondary-action {
-    flex: 1;
-  }
-}
-
 /* Store projects stay side by side; a populated project takes the spare width. */
 .board-store-projects {
   display: grid;

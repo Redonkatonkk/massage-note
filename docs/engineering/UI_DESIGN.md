@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](UI_DESIGN.zh-CN.md)**
 
-> Applies to version: `2.0.41` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
+> Applies to version: `2.0.42` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
 
 This article is the design basis for subsequent AI modifications to the front end and generation of payroll share pages and individual daily statement images. Aesthetic judgment comes from store working scenes, user feedback on adjacent panels, highlight colors, member operations, phone reading and generated pictures, and existing implementations. New requirements from users are given priority; specific business rules are subject to [Product Document](../product/PRODUCT.md). For specific style values, check the source code entry below. Reason: The design rationale needs to be sustained and needs to be able to be revised with clear feedback.
 
@@ -250,7 +250,7 @@ Low-frequency data pages share [Responsive Record Component](../../apps/web/app/
 
 ## Member management process
 
-Place the Members gear at the far right of the Weekly schedule row. It opens the same member workspace in a dialog with a fixed header and a scrollable body. When the roster opens, active members fill an adaptive grid, with name, role, employment type where applicable, and account status. On narrow screens, each member occupies a full-width row. Desktop selection restores the directory and profile columns. Phone selection shows the profile, with a return action that restores the filtered roster. Save, draft and account rules are shared with the [product rules](../product/PRODUCT.md).
+Keep Weekly schedule, employee selection, Add employee, and the ranking controls in one row. Place the Members gear at the far right. When space runs short, the controls scroll horizontally while the gear stays visible. It opens the same member workspace in a dialog with a fixed header and a scrollable body. When the roster opens, active members fill an adaptive grid, with name, role, employment type where applicable, and account status. On narrow screens, each member occupies a full-width row. Desktop selection restores the directory and profile columns. Phone selection shows the profile, with a return action that restores the filtered roster. Save, draft and account rules are shared with the [product rules](../product/PRODUCT.md).
 
 <a id="交互边界与验证"></a>
 

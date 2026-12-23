@@ -802,7 +802,10 @@ describe("member management from weekly scheduling", () => {
     "opens members over the current board when closed is %s",
     async (closed) => {
       pickerRendering.actual = true;
+      explanationRendering.actual = true;
       props.board.isClosed = closed;
+      props.board.ranking.enabled = true;
+      props.board.ranking.rankedAt = "2026-10-06T16:00:00.000Z";
       const href = window.location.href;
       request.mockImplementation(async (path) => {
         if (path.endsWith("/join-requests")) return [];
@@ -819,10 +822,18 @@ describe("member management from weekly scheduling", () => {
         ),
       );
       expect(request.mock.calls.some(([path]) => path.endsWith("/join-requests"))).toBe(false);
-      const actions = container.querySelector(".weekly-dispatch-actions")!;
-      expect(actions.firstElementChild).toBe(button("每周排工", actions));
-      expect(actions.lastElementChild).toBe(button("成员管理", actions));
-      await click("成员管理", actions);
+      const panel = container.querySelector(".add-employee-panel")!;
+      const controls = panel.querySelector(".add-employee-panel__controls")!;
+      expect(panel.firstElementChild).toBe(controls);
+      expect(controls.firstElementChild).toBe(button("每周排工", controls));
+      expect(controls.querySelector(".ranking-help-button")).not.toBeNull();
+      if (!closed) {
+        expect(controls.querySelector("select")).not.toBeNull();
+        expect(button("添加员工", controls)).toBeDefined();
+        expect(button("重新生成今日顺序", controls)).toBeDefined();
+      }
+      expect(panel.lastElementChild).toBe(button("成员管理", panel));
+      await click("成员管理", panel);
 
       const dialog = container.querySelector<HTMLDialogElement>(".member-management-dialog[open]")!;
       expect(dialog.querySelector(".members-roster")?.textContent).toContain(employee.displayName);

@@ -4,6 +4,14 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.0.44 — 2026-12-27
+
+- In Web work records, infer AM or PM from the time before the hour edit. The 11 o’clock hour still defaults to AM, and staff can override the period manually.
+
+## 2.0.43 — 2026-12-27
+
+- When changing the start hour in a Web work record, select AM or PM automatically. Changing noon to 11:50 now gives 11:50 AM. The period can still be changed manually.
+
 ## 2.0.42 — 2026-12-22
 
 - Keep Weekly schedule, employee selection, and ranking actions in one row, with the Members gear at the right. Scroll the controls horizontally when space runs short.

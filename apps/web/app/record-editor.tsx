@@ -1269,6 +1269,7 @@ export function RecordEditor({
               value={startAt.slice(11)}
               onChange={(value) => changeStartAt(`${startAt.slice(0, 10)}T${value}`)}
               onValidityChange={setStartTimeValid}
+              inferPeriod
             />
           </div>
           <CustomerTypeSwitch

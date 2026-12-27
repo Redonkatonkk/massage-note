@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseWorkTime,
   parseWorkTimeParts,
+  inferWorkTimePeriod,
   formatWorkTime,
   displayTime,
   businessTimeToIso,
@@ -76,6 +77,20 @@ describe("分栏时间输入", () => {
       expect(parseWorkTimeParts(fields[0]!, fields[1]!, fields[2]!)).toBeNull();
     }
   });
+});
+
+it.each([
+  ["12:15", 10, "15", "AM"],
+  ["23:15", 10, "15", "PM"],
+  ["09:45", 8, "45", "AM"],
+  ["21:45", 8, "45", "PM"],
+  ["23:15", 11, "15", "AM"],
+  ["09:30", 12, "30", "PM"],
+  ["00:30", 12, "15", "AM"],
+  ["12:15", 6, "15", "PM"],
+  ["07:30", 1, "30", "AM"],
+])("以 %s 为参照，把 %i 点 %s 分推断为 %s", (reference, hour, minute, period) => {
+  expect(inferWorkTimePeriod(hour, minute, reference)).toBe(period);
 });
 
 it("晚间输入保留所选自然日期", () => {

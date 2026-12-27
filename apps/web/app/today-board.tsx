@@ -1682,6 +1682,7 @@ function TodayBoardContent({
                   value={startTime}
                   onChange={setStartTime}
                   onValidityChange={setStartTimeValid}
+                  inferPeriod
                 />
                 {quickMode === "PLACEHOLDER" ? (
                   <button

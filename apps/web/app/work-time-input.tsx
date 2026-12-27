@@ -2,8 +2,8 @@
 
 import { NumericInput } from "./numeric-input";
 
-import { useEffect, useState } from "react";
-import { parseWorkTimeParts } from "../lib/time";
+import { useEffect, useRef, useState } from "react";
+import { inferWorkTimePeriod, parseWorkTimeParts } from "../lib/time";
 import { useLanguage } from "./language-provider";
 
 interface WorkTimeInputProps {
@@ -12,6 +12,7 @@ interface WorkTimeInputProps {
   onChange: (value: string) => void;
   onValidityChange: (valid: boolean) => void;
   optional?: boolean;
+  inferPeriod?: boolean;
 }
 
 export function WorkTimeInput({
@@ -20,9 +21,11 @@ export function WorkTimeInput({
   onChange,
   onValidityChange,
   optional = false,
+  inferPeriod = false,
 }: WorkTimeInputProps) {
   const { locale } = useLanguage();
   const english = locale === "en-US";
+  const hourEditReference = useRef<string | null>(null);
   const [draft, setDraft] = useState<{
     value: string;
     hour: string;
@@ -44,6 +47,16 @@ export function WorkTimeInput({
 
   function update(field: "hour" | "minute" | "period", text: string) {
     const next = { ...fields, [field]: text };
+    if (inferPeriod && field === "hour") {
+      if (draft?.value !== value) hourEditReference.current = null;
+      hourEditReference.current ??= value;
+      if (Number(text) !== Number(fields.hour)) {
+        next.period =
+          inferWorkTimePeriod(Number(text), next.minute, hourEditReference.current) ?? next.period;
+      }
+    } else {
+      hourEditReference.current = null;
+    }
     const parsedNext = parseWorkTimeParts(next.hour, next.minute, next.period);
     const empty = optional && next.hour.trim() === "";
     const nextValue = parsedNext ?? (empty ? "" : value);
@@ -62,7 +75,13 @@ export function WorkTimeInput({
         aria-label={english ? "Hour" : "小时"}
         placeholder={english ? "Hour" : "小时"}
         onFocus={(event) => event.currentTarget.select()}
-        onClick={(event) => event.currentTarget.select()}
+        onClick={(event) => {
+          hourEditReference.current = null;
+          event.currentTarget.select();
+        }}
+        onBlur={() => {
+          hourEditReference.current = null;
+        }}
         value={fields.hour}
         aria-invalid={!valid}
         onChange={(event) => update("hour", event.target.value)}

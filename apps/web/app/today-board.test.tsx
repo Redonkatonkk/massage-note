@@ -2402,10 +2402,12 @@ describe("不算排工", () => {
 describe("详情回车保存", () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => localStorage.clear());
-  async function renderEditor(isClosed = false) {
+  async function renderEditor(
+    isClosed = false,
+    record: WorkRecord = { ...ordinary, status: "PENDING_PAYMENT" },
+  ) {
     const { RecordEditor } =
       await vi.importActual<typeof import("./record-editor")>("./record-editor");
-    const record = { ...ordinary, status: "PENDING_PAYMENT" as const };
     request.mockResolvedValue(record);
     await act(async () =>
       root.render(
@@ -2440,6 +2442,35 @@ describe("详情回车保存", () => {
     );
     expect(writes()).toHaveLength(0);
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+  it("把中午 12:00 改为 11:50 时保存上午时间并重新计算结束时间", async () => {
+    await renderEditor(false, {
+      ...ordinary,
+      status: "PENDING_PAYMENT",
+      startAt: "2026-10-06T16:00:00.000Z",
+      endAt: "2026-10-06T17:00:00.000Z",
+    });
+    const hour = document.querySelector<HTMLInputElement>('.record-editor [aria-label="小时"]')!;
+    const minute = document.querySelector<HTMLInputElement>('.record-editor [aria-label="分钟"]')!;
+    const period = document.querySelector<HTMLSelectElement>(
+      '.record-editor [aria-label="AM/PM"]',
+    )!;
+    expect([hour.value, minute.value, period.value]).toEqual(["12", "00", "PM"]);
+
+    await inputValue(hour, "11");
+    await inputValue(minute, "50");
+    expect(period.value).toBe("AM");
+    await pressEnter(minute);
+    expect(request).toHaveBeenCalledWith(
+      "/stores/store/work-records/ordinary",
+      expect.objectContaining({
+        method: "PATCH",
+        body: expect.objectContaining({
+          startAt: "2026-10-06T15:50:00.000Z",
+          endAt: "2026-10-06T16:50:00.000Z",
+        }),
+      }),
+    );
   });
   it("付款拒绝非数字输入，合法金额按回车与详情同时保存", async () => {
     await renderEditor();

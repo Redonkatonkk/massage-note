@@ -228,3 +228,53 @@ it("work-time hour and minute fields preserve the last valid time when letters o
   await fill(minute!, "45");
   expect(changed).toHaveBeenLastCalledWith("10:45");
 });
+
+it("infers a work record's period when the hour changes and keeps manual choices on minute edits", async () => {
+  const valid = vi.fn();
+  function Field() {
+    const [value, setValue] = useState("23:15");
+    return (
+      <WorkTimeInput
+        value={value}
+        inferPeriod
+        onChange={(time) => {
+          setValue(time);
+          changed(time);
+        }}
+        onValidityChange={valid}
+      />
+    );
+  }
+  await act(async () => root.render(<Field />));
+  const [hour, minute] = container.querySelectorAll("input");
+  const period = container.querySelector("select")!;
+  expect(period.value).toBe("PM");
+  expect(changed).not.toHaveBeenCalled();
+
+  await fill(hour!, "1");
+  expect(changed).toHaveBeenLastCalledWith("13:15");
+  await fill(hour!, "10");
+  expect(period.value).toBe("PM");
+  expect(changed).toHaveBeenLastCalledWith("22:15");
+  await act(async () => hour!.click());
+  await fill(hour!, "12");
+  expect(period.value).toBe("PM");
+  expect(changed).toHaveBeenLastCalledWith("12:15");
+  await act(async () => hour!.click());
+  await fill(hour!, "10");
+  expect(period.value).toBe("AM");
+  expect(changed).toHaveBeenLastCalledWith("10:15");
+  await fill(hour!, "11");
+  await fill(minute!, "50");
+  expect(period.value).toBe("AM");
+  expect(changed).toHaveBeenLastCalledWith("11:50");
+
+  await act(async () => {
+    period.value = "PM";
+    period.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(changed).toHaveBeenLastCalledWith("23:50");
+  await fill(minute!, "45");
+  expect(period.value).toBe("PM");
+  expect(changed).toHaveBeenLastCalledWith("23:45");
+});

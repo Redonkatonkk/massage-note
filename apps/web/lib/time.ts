@@ -74,15 +74,43 @@ export function currentStoreTime(timezone: string): string {
   return `${value.hour.toString().padStart(2, "0")}:${value.minute.toString().padStart(2, "0")}`;
 }
 
+function defaultWorkTimePeriod(hour: number): "AM" | "PM" | null {
+  if (!Number.isInteger(hour) || hour < 1 || hour > 12) return null;
+  return hour >= 9 && hour <= 11 ? "AM" : "PM";
+}
+
+export function inferWorkTimePeriod(
+  hour: number,
+  minute: string,
+  referenceTime: string,
+): "AM" | "PM" | null {
+  const defaultPeriod = defaultWorkTimePeriod(hour);
+  if (defaultPeriod === null || hour === 11) return defaultPeriod;
+
+  const reference = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(referenceTime);
+  if (!reference) return defaultPeriod;
+
+  const referenceHour = Number(reference[1]);
+  const referenceMinute = Number(reference[2]);
+  const enteredMinute =
+    /^\d{1,2}$/.test(minute) && Number(minute) < 60 ? Number(minute) : referenceMinute;
+  const referenceMinutes = referenceHour * 60 + referenceMinute;
+  const midpoint = (hour % 12) * 60 + enteredMinute + 6 * 60;
+  // The AM and PM candidates are 12 hours apart on the same date.
+  if (referenceMinutes === midpoint) return referenceHour < 12 ? "AM" : "PM";
+  return referenceMinutes < midpoint ? "AM" : "PM";
+}
+
 // Bare clock hours follow the shop's usual daytime shift; explicit AM/PM wins.
 export function parseWorkTime(value: string): string | null {
   const match = /^(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/i.exec(value.trim());
   if (!match) return null;
   const hour = Number(match[1]);
   const minute = Number(match[2] ?? 0);
-  if (hour < 1 || hour > 12 || minute > 59) return null;
-  const period = match[3]?.toLowerCase() ?? (hour >= 9 && hour <= 11 ? "am" : "pm");
-  const hour24 = (hour % 12) + (period === "pm" ? 12 : 0);
+  const defaultPeriod = defaultWorkTimePeriod(hour);
+  if (!defaultPeriod || minute > 59) return null;
+  const period = match[3]?.toUpperCase() ?? defaultPeriod;
+  const hour24 = (hour % 12) + (period === "PM" ? 12 : 0);
   return `${String(hour24).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 

@@ -1,5 +1,5 @@
 import type { StoreRole, StoreMember } from "./stores.js";
-import type { WorkRecordCustomerType } from "../work-record.js";
+import type { WorkRecordCustomerGender, WorkRecordCustomerType } from "../work-record.js";
 
 export interface ServicePriceOption {
   id: string;
@@ -99,6 +99,7 @@ export interface DiscountSnapshot {
 export interface WorkRecord {
   // Optional for cached responses and portfolio snapshots created before 1.57.
   customerType?: WorkRecordCustomerType | null;
+  customerGender?: WorkRecordCustomerGender | null;
   id: string;
   employeeMembershipId: string;
   businessDate: string;
@@ -181,8 +182,10 @@ export interface GiftCardSale {
 export interface GiftCardUsageRecord {
   id: string;
   businessDate: string;
+  /** Service start, kept for older clients. */
   startAt: string;
-  serviceShortName: string | null;
+  usedAt: string | null;
+  storeTimezoneSnapshot: string;
   employee: { id: string; displayName: string };
   serviceCents: number;
   tipCents: number;

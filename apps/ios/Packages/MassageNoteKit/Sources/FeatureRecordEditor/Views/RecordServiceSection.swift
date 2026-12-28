@@ -30,19 +30,19 @@ struct RecordServiceSection: View {
                 }
             }
             FieldGrid {
-                TimeField(
-                    label: tr("开始时间"),
+                WorkTimeField(
+                    tr("开始时间"),
                     time: model.draft.start.time,
                     isEditing: $isEditingTime,
-                    error: model.timeProblem,
                     hint: model.endTimeText,
+                    error: model.timeProblem,
                 )
                 LabeledField(tr("客人")) {
                     CustomerTypeSwitch(selection: $model.draft.customerType)
                 }
             }
             if isEditingTime {
-                TimeWheel(label: tr("开始时间"), time: model.draft.start.time, onChange: model.changeStart)
+                WorkTimePicker(time: model.draft.start.time, onChange: model.changeStart)
             }
             FieldGrid {
                 MoneyField(tr("主要项目金额"), value: $model.draft.serviceAmount)

@@ -80,6 +80,7 @@ struct CodingRulesTests {
                 + #""employee":{"id":"m","displayName":"Anna"},"serviceCents":11000,"tipCents":0,"amountCents":11000}"#,
         )
         #expect(sale.businessDate == BusinessDate(year: 2026, month: 12, day: 18))
+        #expect(sale.usedAt == nil)
         #expect(throws: DecodingError.self) {
             try decode(
                 LostCustomer.self,

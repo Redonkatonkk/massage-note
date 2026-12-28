@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`2.0.44`
+> 适用版本：`2.1.2`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -79,7 +79,7 @@
 | POST | `/stores/:storeId/work-records/:recordId/confirm-payment` | 确认现金/刷卡/礼物卡大费和小费拆分；使用礼物卡时提交序列号，四位数字自动识别为序列号，其他非空内容为用户名 |
 | GET | `/stores/:storeId/work-records/deleted` | 记工回收站 |
 | POST | `/stores/:storeId/work-records/:recordId/restore` | 恢复软删除记工。用删除响应中的版本加可选的 `undoDelete: true`，在服务器记录删除后 15 秒内撤销本人操作。Web 倒计时较短，为网络延迟留出时间。常规回收站恢复仍限店主和经理。两条路径都检查营业日锁和版本。 |
-| GET | `/stores/:storeId/gift-card-sales` | 店长或经理读取按序列号及用户名归组的礼物卡台账、下一实体卡序列号及多条使用记录 |
+| GET | `/stores/:storeId/gift-card-sales` | 店长或经理读取按序列号及用户名归组的礼物卡台账和下一实体卡序列号。使用记录包含付款时间 `usedAt`（缺失时为 null）、`storeTimezoneSnapshot`、员工和使用金额。 |
 | POST | `/stores/:storeId/gift-card-sales` | 记录卖出的礼物卡；提交营业日、面值、现金、刷卡和操作人，实体卡序列号由服务端每店从 1001 原子分配，网上卖卡按用户名记录；新增和修改均允许现金＋刷卡与折后应付不同，`amountCents` 保存实收合计（必须大于 0），折扣快照不受差额影响 |
 | PATCH/DELETE | `/stores/:storeId/gift-card-sales/:saleId` | 修改或软删除卖卡记录；使用 `version`、`Idempotency-Key`、营业日锁和审计 |
 | GET | `/stores/:storeId/gift-card-sales/deleted` | 店长查看已删除卖卡记录 |
@@ -256,7 +256,7 @@ Web 快速记工下拉框默认选择目录顺序中的首个启用项目，提�
 
 项目排序提交完整的未删除项目列表及当前版本，例如 `{ "type": "SERVICE", "items": [{ "id": "...", "version": 2 }] }`。服务端在同一事务中校验列表、项目归属和全部版本，再统一写入顺序；列表不完整或任一版本过期时返回 `CATALOG_ORDER_CONFLICT`，不会留下半套排序。
 
-今日记工页面只调用 `POST /stores/:storeId/shifts/clock-in` 支持普通员工把本人加入当前营业日表格，不调用下班接口。新营业日上班若发现本人仍有旧营业日未结束班次，会先原子结束旧班次并记录 `shift.stale_auto_closed` 审计，再创建当前班次和本人表格行；同一营业日重复上班返回 `SHIFT_ALREADY_OPEN`。`clock-out` 继续保留给旧客户端和历史审计兼容，员工页面读取保存的下班记录来标记已下班。当前营业日开放时，仍在岗员工的空闲状态和预计下工时间由记工时间段决定。保留原因：调用方须遵循当前契约、权限和兼容语义，不能用旧流程推断写入结果。
+今日记工页面只调用 `POST /stores/:storeId/shifts/clock-in` 支持普通员工把本人加入当前营业日表格，不调用下班接口。新营业日上班若发现本人仍有旧营业日未结束班次，会先原子结束旧班次并记录 `shift.stale_auto_closed` 审计，再创建当前班次和本人表格行；同一营业日重复上班返回 `SHIFT_ALREADY_OPEN`。`clock-out` 继续保留给旧客户端和历史审计兼容，员工页面读取保存的下班记录来标记已下班。当前营业日开放时，仍在岗员工的空闲状态和预计下工时间由记工时间段决定。确认付款会保留记工的服务时间，已付款的服务到结束时间才算下工。保留原因：调用方须遵循当前契约、权限和兼容语义，不能用旧流程推断写入结果。
 
 ### 记工占位
 
@@ -570,9 +570,9 @@ AI 金额文本在两种语言下统一使用 `$`，兼容并移除模型输出�
 
 ## 记工客人分类
 
-`customerType` 是记工创建和 PATCH 接受的可选可空字段，也适用于详细新建及原子保存的 `create`、`details` 对象。取值为 `NEW`、`RETURNING` 或 `null`；更新省略时保留原值，显式 `null` 清空，响应返回已保存值。占位创建禁止该字段，包括显式空值；数据库也要求占位分类为空。沿用权限、日结锁、版本和幂等规则。
+`customerType`（`NEW` 或 `RETURNING`）和 `customerGender`（`MALE` 或 `FEMALE`）是相互独立、可省略且可为空的字段，支持记工创建、PATCH 及详细新建或原子保存中的 `create`、`details` 对象。更新省略字段时保留原值，显式提交 `null` 则清空。响应返回已保存的值。创建占位时不能提交任一字段，包括显式空值，数据库也要求两项均为空。沿用权限、日结锁、版本及幂等规则。
 
-看板响应新增 `statistics.customerTypeCounts`，包含整数 `newCount`、`returningCount`、`unmarkedCount`。按所选店铺、营业日及既有授权记录范围统计，每条实际记工计一次，包含待结账和已确认服务，不受高亮、不算排工或员工行隐藏影响；排除已删除记录和占位。历史记录及校验通过的旧备份缺少字段时补为空值，完整和匿名备份均保留分类。
+看板统计返回 `customerTypeCounts`（`newCount`、`returningCount`、`unmarkedCount`）和 `customerGenderCounts`（`maleCount`、`femaleCount`、`unmarkedCount`）。两组均按所选店铺、营业日及既有授权记录范围统计，每条未删除实际记工计一次，包含待结账和已确认服务，不受高亮、不算排工和员工行隐藏影响。占位不计入。历史记录和校验通过的旧备份缺少字段时补为空值。完整和匿名备份均保留分类。
 
 ### 微信记工确认与排工
 

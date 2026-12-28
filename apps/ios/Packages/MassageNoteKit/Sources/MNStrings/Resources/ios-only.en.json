@@ -200,6 +200,7 @@
   "客人": "Customer",
   "客人数": "Number of customers",
   "客人数必须是 1 到 999 的整数": "Enter a whole number from 1 to 999",
+  "小时": "Hour",
   "小费已结清": "Tips settled",
   "尚未生成所选日期顺序。生成后，这里会逐人说明排位原因。": "No order has been generated for this date. Generate it to see an explanation for each employee.",
   "已保存的大费工资 %@": "Saved service-fee wages %@",

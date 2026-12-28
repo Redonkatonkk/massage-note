@@ -36,6 +36,7 @@ import { ensureBoardRow } from "../common/ensure-board-row.js";
 import { lockBusinessDay } from "../common/business-day-lock.js";
 import { IdempotencyService } from "../common/idempotency.service.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
+import { giftCardUseTime } from "../gift-cards/gift-card-ledger.js";
 import {
   reopenChangedCashSettlements,
   type CashSettlementChange,
@@ -158,6 +159,7 @@ export class WorkRecordsService {
               status: isPlaceholder ? "PLACEHOLDER" : "PENDING_PAYMENT",
               isHighlighted: !isPlaceholder && isHighlighted,
               customerType: isPlaceholder ? null : (input.customerType ?? null),
+              customerGender: isPlaceholder ? null : (input.customerGender ?? null),
               isDispatchExcluded: !isPlaceholder && isDispatchExcluded,
               mainServiceAmountCents: 0n,
               grossFeeBaseCents: 0n,
@@ -186,6 +188,7 @@ export class WorkRecordsService {
                 startAt: startAt.toISOString(),
                 status: record.status,
                 customerType: record.customerType,
+                customerGender: record.customerGender,
                 version: record.version,
                 ...(!isPlaceholder
                   ? {
@@ -193,7 +196,6 @@ export class WorkRecordsService {
                       durationMinutes: input.durationMinutes,
                       isHighlighted: record.isHighlighted,
                       isDispatchExcluded: record.isDispatchExcluded,
-                      customerType: record.customerType,
                     }
                   : {}),
               },
@@ -312,6 +314,7 @@ export class WorkRecordsService {
             status: "PENDING_PAYMENT",
             isHighlighted,
             customerType: input.customerType ?? null,
+            customerGender: input.customerGender ?? null,
             isDispatchExcluded,
             mainServiceAmountCents: amountCents,
             addonTotalCents: 0n,
@@ -368,6 +371,8 @@ export class WorkRecordsService {
               amountCents: amountCents.toString(),
               commissionBps,
               commissionSource,
+              customerType: record.customerType,
+              customerGender: record.customerGender,
               isHighlighted: record.isHighlighted,
               isDispatchExcluded: record.isDispatchExcluded,
               status: record.status,
@@ -731,6 +736,9 @@ export class WorkRecordsService {
               ...(input.note === undefined ? {} : { note: input.note }),
               isHighlighted,
               ...(input.customerType === undefined ? {} : { customerType: input.customerType }),
+              ...(input.customerGender === undefined
+                ? {}
+                : { customerGender: input.customerGender }),
               isDispatchExcluded,
               ...(input.tipSettledManualFlag === undefined
                 ? {}
@@ -830,6 +838,7 @@ export class WorkRecordsService {
                 isHighlighted: record.isHighlighted,
                 isDispatchExcluded: record.isDispatchExcluded,
                 customerType: record.customerType,
+                customerGender: record.customerGender,
                 version: record.version,
               },
               afterJson: {
@@ -842,6 +851,7 @@ export class WorkRecordsService {
                 isHighlighted: updated.isHighlighted,
                 isDispatchExcluded: updated.isDispatchExcluded,
                 customerType: updated.customerType,
+                customerGender: updated.customerGender,
                 version: updated.version,
               },
               requestId,
@@ -1433,6 +1443,13 @@ export class WorkRecordsService {
             await this.throwRecordConflict(transaction, recordId, storeId);
           }
 
+          const confirmedAt = new Date();
+          const giftCardUsedAt = giftCardUseTime(
+            input.giftCardSerialNumber,
+            record.giftCardSerialNumber,
+            record.payment?.giftCardUsedAt ?? null,
+            confirmedAt,
+          );
           await transaction.paymentBreakdown.upsert({
             where: { workRecordId: recordId },
             create: {
@@ -1445,7 +1462,8 @@ export class WorkRecordsService {
               cashTipCents: finance.cashTipCents,
               cardTipCents: finance.cardTipCents,
               giftCardTipCents: finance.giftCardTipCents,
-              confirmedAt: new Date(),
+              confirmedAt,
+              giftCardUsedAt,
               confirmedBy: actor.id,
             },
             update: {
@@ -1457,7 +1475,8 @@ export class WorkRecordsService {
               cashTipCents: finance.cashTipCents,
               cardTipCents: finance.cardTipCents,
               giftCardTipCents: finance.giftCardTipCents,
-              confirmedAt: new Date(),
+              confirmedAt,
+              giftCardUsedAt,
               confirmedBy: actor.id,
               version: { increment: 1 },
             },
@@ -1497,6 +1516,7 @@ export class WorkRecordsService {
               beforeJson: {
                 status: record.status,
                 customerType: record.customerType,
+                customerGender: record.customerGender,
                 version: record.version,
               },
               afterJson: {

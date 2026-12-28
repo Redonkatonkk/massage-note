@@ -206,6 +206,7 @@ describe.skipIf(!enabled).sequential("single-store backup and recovery", () => {
     const work = await prisma.workRecord.create({
       data: {
         customerType: "RETURNING",
+        customerGender: "FEMALE",
         storeId,
         employeeMembershipId: memberId,
         businessDate: date,
@@ -472,22 +473,28 @@ describe.skipIf(!enabled).sequential("single-store backup and recovery", () => {
     });
   });
 
-  it("preserves customer types in full and anonymous restores, and normalizes older backups", async () => {
-    expect(full.data.tables.workRecord[0]!.customerType).toBe("RETURNING");
-    expect(demo.data.tables.workRecord[0]!.customerType).toBe("RETURNING");
+  it("preserves customer classifications in full and anonymous restores, and normalizes older backups", async () => {
+    const classification = { customerType: "RETURNING", customerGender: "FEMALE" };
     for (const backup of [full, demo]) {
+      expect(backup.data.tables.workRecord[0]).toMatchObject(classification);
       await service.confirm(actor(), stores[1]!, await prepare(backup), randomUUID(), randomUUID());
       expect(
-        (await service.export(actor(), stores[1]!, "full")).data.tables.workRecord[0]!.customerType,
-      ).toBe("RETURNING");
+        (await service.export(actor(), stores[1]!, "full")).data.tables.workRecord[0],
+      ).toMatchObject(classification);
     }
     const older = structuredClone(full);
-    for (const row of older.data.tables.workRecord) delete row.customerType;
+    for (const row of older.data.tables.workRecord) {
+      delete row.customerType;
+      delete row.customerGender;
+    }
     const normalized = validateBackup(sealBackup(older));
-    expect(normalized.data.tables.workRecord[0]!.customerType).toBeNull();
+    expect(normalized.data.tables.workRecord[0]).toMatchObject({
+      customerType: null,
+      customerGender: null,
+    });
     expect(validateBackup(normalized)).toEqual(normalized);
     const invalid = structuredClone(full);
-    invalid.data.tables.workRecord[0]!.customerType = "OLD";
+    invalid.data.tables.workRecord[0]!.customerGender = "OTHER";
     expect(() => validateBackup(sealBackup(invalid))).toThrow();
   });
 

@@ -421,6 +421,14 @@ it("shows availability, working and off-duty symbols beside the matching status"
   await render();
   expect(container.querySelector(".on-duty")?.textContent).toContain("1:00");
   expect(symbol()).toBe("working");
+  row.workRecords = row.workRecords.map((record) => ({ ...record, status: "CONFIRMED" }));
+  await render();
+  expect(container.querySelector(".on-duty")?.textContent).toContain("1:00");
+  expect(symbol()).toBe("working");
+  props.currentDay = { ...props.currentDay, serverTime: "2026-10-06T17:00:00.000Z" };
+  await render();
+  expect(container.querySelector(".off-duty")?.textContent).toBe("空闲");
+  expect(symbol()).toBe("available");
   row.cashSettled = true;
   await render();
   expect(container.querySelector(".employee-settled")?.textContent).toBe("已结");
@@ -3107,7 +3115,9 @@ describe("经营概览的计算说明", () => {
       expect(visibleFace(discount).querySelector("strong")?.textContent).toBe("$21");
       expect(visibleFace(income).querySelector("strong")?.textContent).toBe("$77");
       expect(section.querySelectorAll(".summary-strip > .overview-metric")).toHaveLength(5);
-      expect(section.querySelector(".customer-type-metric")!.querySelector("button")).toBeNull();
+      expect(
+        section.querySelector(".customer-mix-metric")!.querySelectorAll("button"),
+      ).toHaveLength(1);
       for (const card of [discount, income]) {
         const action = card.querySelector(".overview-metric__card-action")!;
         expect(action.childElementCount).toBe(0);
@@ -3173,6 +3183,7 @@ describe("经营概览的计算说明", () => {
     language.locale = "en-US";
     await render();
     const desktop = container.querySelector(".board-desktop-metrics")!;
+    await click("Flip card to show Customer gender mix", desktop);
     await click("Flip card to show Store income", desktop);
     await click("Flip card to show Gift card sales", desktop);
     await click("View calculation for Gift card sales", desktop);
@@ -3184,7 +3195,7 @@ describe("经营概览的计算说明", () => {
     expect(desktop.isConnected).toBe(false);
     expect(
       container.querySelectorAll('.board-desktop-metrics [data-flipped="false"]'),
-    ).toHaveLength(2);
+    ).toHaveLength(3);
     expect(document.querySelector(".overview-calculation-dialog[open]")).toBeNull();
   });
 });
@@ -3298,7 +3309,7 @@ describe("经营概览的现金余额", () => {
     props.board = { ...props.board, isClosed };
     props.board.statistics.cashBalance = balance;
     await render();
-    expect(container.querySelectorAll(".customer-type-metric")).toHaveLength(2);
+    expect(container.querySelectorAll(".customer-mix-metric")).toHaveLength(2);
     expect(container.textContent).not.toContain("礼物卡总额");
     for (const scope of [".board-desktop-metrics", ".board-summary-details"]) {
       const metrics = [...container.querySelectorAll(`${scope} .overview-metric`)].filter((node) =>
@@ -3312,7 +3323,7 @@ describe("经营概览的现金余额", () => {
       statistics: { ...props.board.statistics, cashBalance: { ...balance, enabled: false } },
     };
     await render();
-    expect(container.querySelectorAll(".customer-type-metric")).toHaveLength(2);
+    expect(container.querySelectorAll(".customer-mix-metric")).toHaveLength(2);
     expect(container.textContent).not.toContain("现金余额");
   });
   it.each([
@@ -3749,6 +3760,7 @@ describe("独立保存任务", () => {
             .click(),
         );
       await click("老客");
+      await click("女客");
       await note("上一笔完整备注 / retained note");
       let fail!: (error: unknown) => void;
       request.mockImplementationOnce(
@@ -3760,7 +3772,9 @@ describe("独立保存任务", () => {
       await click("保存");
       expect(document.querySelector(".record-editor")).toBeNull();
       expect(writes()).toHaveLength(1);
-      expect(writes()[0]![1]!.body).toMatchObject({ details: { customerType: "RETURNING" } });
+      expect(writes()[0]![1]!.body).toMatchObject({
+        details: { customerType: "RETURNING", customerGender: "FEMALE" },
+      });
       if (!isNew) {
         const actions = [
           ...container.querySelectorAll<HTMLButtonElement>(
@@ -3787,6 +3801,7 @@ describe("独立保存任务", () => {
         "上一笔完整备注 / retained note",
       );
       expect(button("老客").getAttribute("aria-pressed")).toBe("true");
+      expect(button("女客").getAttribute("aria-pressed")).toBe("true");
       expect(document.querySelector(".record-error-toast[role=alert]")!.textContent).toContain(
         "版本冲突",
       );
@@ -3818,41 +3833,39 @@ describe("新老客标记", () => {
   it("默认不选，可切换和取消；新表单重置，快速转详细继承", async () => {
     await render();
     await click("新增记工");
-    expect(document.querySelectorAll('.customer-type-switch [aria-pressed="true"]')).toHaveLength(
-      0,
-    );
+    expect(document.querySelectorAll('.customer-switch [aria-pressed="true"]')).toHaveLength(0);
     await click("新客");
     await click("新客");
-    expect(document.querySelectorAll('.customer-type-switch [aria-pressed="true"]')).toHaveLength(
-      0,
-    );
+    expect(document.querySelectorAll('.customer-switch [aria-pressed="true"]')).toHaveLength(0);
     await click("老客");
+    await click("男客");
     await click("详细记工");
     expect(
       JSON.parse(document.querySelector(".normal-record-editor")!.getAttribute("data-record")!),
-    ).toMatchObject({ customerType: "RETURNING" });
+    ).toMatchObject({ customerType: "RETURNING", customerGender: "MALE" });
     await click("取消详细记工");
     await click("新增记工");
-    expect(document.querySelectorAll('.customer-type-switch [aria-pressed="true"]')).toHaveLength(
-      0,
-    );
+    expect(document.querySelectorAll('.customer-switch [aria-pressed="true"]')).toHaveLength(0);
   });
   it("快速保存发送选择，失败恢复保留；占位隐藏并且不发送类型", async () => {
     await render();
     await click("新增记工");
     await click("新客");
+    await click("女客");
     request.mockRejectedValueOnce(
       new ApiError(400, { code: "VALIDATION_ERROR", messageZh: "保存失败" }),
     );
     await chooseDuration(60);
-    expect(writes()[0]![1]!.body).toMatchObject({ customerType: "NEW" });
+    expect(writes()[0]![1]!.body).toMatchObject({ customerType: "NEW", customerGender: "FEMALE" });
     await click("恢复填写内容");
     expect(button("新客").getAttribute("aria-pressed")).toBe("true");
+    expect(button("女客").getAttribute("aria-pressed")).toBe("true");
     await click("占位");
-    expect(document.querySelector(".customer-type-switch")).toBeNull();
+    expect(document.querySelector(".customer-switch")).toBeNull();
     request.mockResolvedValueOnce(placeholder);
     await click("确认");
     expect(writes()[1]![1]!.body).not.toHaveProperty("customerType");
+    expect(writes()[1]![1]!.body).not.toHaveProperty("customerGender");
   });
   it.each(["NEW", "RETURNING", null] as const)(
     "小卡 %s 的标志位于项目与时间之间",
@@ -3874,6 +3887,7 @@ describe("新老客标记", () => {
       {
         ...ordinary,
         customerType: "NEW",
+        customerGender: "FEMALE",
         tipSettledManualFlag: true,
         largeFeeSettledManualFlag: true,
       },
@@ -3887,7 +3901,8 @@ describe("新老客标记", () => {
     expect(button("新客").getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector(".record-editor")!.textContent).not.toContain("已人工结算");
     const startTime = document.querySelector('.record-service-fields [aria-label="开始时间"]');
-    expect(startTime?.nextElementSibling?.classList.contains("customer-type-switch")).toBe(true);
+    expect(startTime?.nextElementSibling?.querySelectorAll(".customer-switch")).toHaveLength(2);
+    expect(button("女客").getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector(".record-editor")!.textContent).not.toContain(
       "修改会保留审计记录",
     );
@@ -3900,47 +3915,60 @@ describe("新老客标记", () => {
     );
     expect(button("老客").getAttribute("aria-pressed")).toBe("true");
     await click("老客");
+    await click("女客");
     await click("关闭");
     await act(async () =>
       container
         .querySelector<HTMLButtonElement>('[data-work-record-id="ordinary"] .record-card__open')!
         .click(),
     );
-    expect(document.querySelectorAll('.customer-type-switch [aria-pressed="true"]')).toHaveLength(
-      0,
-    );
+    expect(document.querySelectorAll('.customer-switch [aria-pressed="true"]')).toHaveLength(0);
     request.mockResolvedValueOnce(ordinary);
     await click("保存");
     const body = writes()[0]![1]!.body as { details: Record<string, unknown> };
     expect(body.details.customerType).toBeNull();
+    expect(body.details.customerGender).toBeNull();
     expect(body.details).not.toHaveProperty("tipSettledManualFlag");
     expect(body.details).not.toHaveProperty("largeFeeSettledManualFlag");
   });
-  it("首页使用服务端三类计数而非可见员工记录，并兼容旧快照", async () => {
+  it("两面使用服务端计数，可来回翻转并兼容旧快照", async () => {
+    const charts = () => [
+      ...container.querySelectorAll(".customer-mix-metric .overview-metric__face:not([inert])"),
+    ];
+    const percentages = (chart: Element) =>
+      [...chart.querySelectorAll("dd span:last-child")].map((node) => node.textContent);
     await render();
-    expect(container.querySelector(".customer-type-metric__empty")?.textContent).toBe("暂无记工");
-    expect(container.querySelector(".customer-type-metric dd")).toBeNull();
+    expect(charts()[0]?.querySelector(".customer-mix-chart__empty")?.textContent).toBe("暂无记工");
+    expect(charts()[0]?.querySelector("dd")).toBeNull();
     props.board.statistics.customerTypeCounts = {
       newCount: 1,
       returningCount: 2,
       unmarkedCount: 1,
     };
+    props.board.statistics.customerGenderCounts = {
+      maleCount: 3,
+      femaleCount: 0,
+      unmarkedCount: 1,
+    };
     await render();
-    for (const chart of container.querySelectorAll(".customer-type-metric")) {
-      expect([...chart.querySelectorAll("dd")].map((node) => node.textContent)).toEqual([
-        "125.0%",
-        "250.0%",
-        "125.0%",
-      ]);
+    for (const chart of charts()) {
+      expect(percentages(chart)).toEqual(["25.0%", "50.0%", "25.0%"]);
       expect(chart.querySelectorAll("svg path")).toHaveLength(3);
     }
+    const desktop = container.querySelector(".board-desktop-metrics")!;
+    await click("翻转卡片，查看男女客占比", desktop);
+    for (const chart of charts()) {
+      expect(chart.querySelector(".overview-metric__label")?.textContent).toBe("男女客占比");
+      expect(percentages(chart)).toEqual(["75.0%", "0.0%", "25.0%"]);
+    }
+    delete props.board.statistics.customerGenderCounts;
     delete props.board.statistics.customerTypeCounts;
     props.board.statistics.recordCount = 3;
     await render();
-    expect([...container.querySelectorAll(".customer-type-metric dd")].at(2)?.textContent).toBe(
-      "3100.0%",
-    );
-    expect(container.querySelector(".customer-type-metric svg circle")).not.toBeNull();
+    expect(percentages(charts()[0]!)).toEqual(["0.0%", "0.0%", "100.0%"]);
+    await click("翻转卡片，查看新老客占比", desktop);
+    expect(percentages(charts()[0]!)).toEqual(["0.0%", "0.0%", "100.0%"]);
+    expect(charts()[0]?.querySelector("svg circle")).not.toBeNull();
   });
 });
 

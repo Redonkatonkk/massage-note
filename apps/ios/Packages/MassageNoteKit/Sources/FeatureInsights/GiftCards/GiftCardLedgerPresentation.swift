@@ -61,7 +61,7 @@ nonisolated struct GiftCardPurchaseLine: Identifiable, Equatable, Sendable {
 /// One work record paid with the card.
 nonisolated struct GiftCardUsageLine: Identifiable, Equatable, Sendable {
     let id: String
-    /// `2026年12月18日 · Anna Chen · Combo`.
+    /// `2026-12-18 15:42 · Anna Chen`.
     let title: String
     /// `大费 $110.00 · 小费 $20.00`.
     let detail: String
@@ -179,10 +179,19 @@ nonisolated enum GiftCardLedgerPresentation {
     }
 
     static func usage(_ record: GiftCardUsageRecord) -> GiftCardUsageLine {
-        let service = record.serviceShortName.map(MNStrings.catalogName) ?? tr("自定义项目")
+        let title: String
+        if let usedAt = record.usedAt,
+           let identifier = record.storeTimezoneSnapshot,
+           let timeZone = TimeZone(identifier: identifier)
+        {
+            let local = StoreTime.local(usedAt, in: timeZone)
+            title = "\(local.date.rawValue) \(local.time.rawValue) · \(record.employee.displayName)"
+        } else {
+            title = "\(InsightsFormat.fullDate(record.businessDate)) · \(record.employee.displayName) · \(tr("付款时间未记录"))"
+        }
         return GiftCardUsageLine(
             id: record.id,
-            title: "\(InsightsFormat.fullDate(record.businessDate)) · \(record.employee.displayName) · \(service)",
+            title: title,
             detail: tr("大费 %@ · 小费 %@", Money.usdPrecise(record.serviceCents), Money.usdPrecise(record.tipCents)),
             total: tr("合计 %@", Money.usdPrecise(record.amountCents)),
         )

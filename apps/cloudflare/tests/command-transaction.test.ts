@@ -1177,6 +1177,8 @@ describe.sequential("D1 business commands", () => {
     expect(attempts.map((response) => response.status).sort()).toEqual([201, 409]);
     const winning = attempts.findIndex((response) => response.ok);
     const paid = await attempts[winning]!.json<Record<string, unknown>>();
+    const paidAt = (paid.payment as { giftCardUsedAt: string }).giftCardUsedAt;
+    expect(paidAt).toEqual(expect.any(String));
     expect(paid).toMatchObject({
       status: "CONFIRMED",
       version: 2,
@@ -1192,6 +1194,7 @@ describe.sequential("D1 business commands", () => {
         giftCardServiceCents: 2000,
         giftCardTipCents: 50,
         giftCardIsOnline: false,
+        confirmedAt: paidAt,
       },
     });
     expect(await (await send(keys[winning]!)).json()).toEqual(paid);
@@ -1229,6 +1232,23 @@ describe.sequential("D1 business commands", () => {
       .bind(member)
       .run();
     try {
+      const ledger = await request(`${base}/gift-card-sales`, "GET", undefined, authCookie, device);
+      expect(ledger.status).toBe(200);
+      expect(await ledger.json()).toMatchObject({
+        legacyUsages: expect.arrayContaining([
+          {
+            serialNumber: "1234",
+            usageRecords: expect.arrayContaining([
+              expect.objectContaining({
+                id,
+                usedAt: paidAt,
+                storeTimezoneSnapshot: "America/New_York",
+                amountCents: 2050,
+              }),
+            ]),
+          },
+        ]),
+      });
       const response = await request(drawerDetails, "GET", undefined, authCookie, device);
       expect(response.status).toBe(200);
       const rows = await response.json<{ id: string }[]>();
@@ -1280,7 +1300,7 @@ describe.sequential("D1 business commands", () => {
     expect(await edited.json()).toMatchObject({
       version: 3,
       cashTipCents: 900,
-      payment: { version: 2, cashTipCents: 900 },
+      payment: { version: 2, cashTipCents: 900, giftCardUsedAt: paidAt },
     });
     expect(
       await db
@@ -1662,6 +1682,8 @@ describe.sequential("D1 daily board", () => {
             {
               employee: { id: workerId },
               businessDate: `${day}T00:00:00.000Z`,
+              usedAt: null,
+              storeTimezoneSnapshot: "America/New_York",
               serviceCents: 2000,
               tipCents: 0,
               amountCents: 2000,

@@ -31,7 +31,7 @@
 | `ManagerBoardView`、`BoardSummaryPanel`、`DayNotice`、`SavingWithoutRowPanel`、`HiddenRowsPanel`、`AddMemberMenu`、`BoardMoreMenu` | `Views/ManagerBoardView.swift` | 店主和经理版；`DayNotice`（提示行里的标记和说明文字）员工版也用 |
 | `EmployeeRowView`、`RowActionsMenu`、`RecordTrack`、`SavingChip`、`RowTotals` | `Views/EmployeeRowView.swift` | 店主版看板上的一名员工 |
 | `EmployeeBoardView`、`SavingCard` | `Views/EmployeeBoardView.swift` | 员工版 |
-| `QuickRecordView`、`QuickRecordHeader`、`QuickModeSwitch`、`QuickDurations` | `Views/QuickRecordView.swift` | 「记一笔」半屏弹层和其中的标题行、模式、时长格；开始时间和客人类型用 MNSharedUI 的 `ClockTimePicker`、`CustomerTypeSwitch` |
+| `QuickRecordView`、`QuickRecordHeader`、`QuickModeSwitch`、`QuickDurations` | `Views/QuickRecordView.swift` | 「记一笔」半屏弹层和其中的标题行、模式、时长格；开始时间和客人类型用 MNSharedUI 的 `WorkTimeField`、`WorkTimePicker` 和 `CustomerTypeSwitch` |
 | `BoardSamples` | `Views/BoardPreviews.swift` | 界面稿里的那一天，只给 `#Preview` 用（DEBUG） |
 | `WeeklyDispatchView`、`RankingExplanationView` | `WeeklyDispatch/`、`Ranking/` | 「更多」菜单的两个弹层，见下文「每周排工与排序依据」 |
 
@@ -53,7 +53,7 @@
 | `已隐藏员工 · N` | 当前用户能改显示状态时，列出隐藏的行、各自的记工数和 `恢复显示` |
 | 销售 | `GiftCardSalesPanel(board:onChanged:)` 和 `LostCustomersPanel(businessDate:isDayClosed:)`（FeatureSales） |
 
-行状态（`employeeRowStatus`）：`已结`（现金已结），`未上班`（未来日期），`已下班`（其他日期、已日结，或所有班次都已下班），`上工中 · 预计 6:00 PM` / `上工中 · 未定`（有一笔待结账记工覆盖当前时间），否则 `空闲`。时间用服务端的（`context.currentDay.now(at:)`），只在今天的看板上每 15 秒走一次。有异常文字时圆点是 `.issue`，下班灰色，上工中琥珀色，空闲绿色。
+行状态（`employeeRowStatus`）：`已结`（现金已结），`未上班`（未来日期），`已下班`（其他日期、已日结，或所有班次都已下班），`上工中 · 预计 6:00 PM` / `上工中 · 未定`（有未删除的实际记工覆盖当前时间，已付款的也计入），否则 `空闲`。时间用服务端的（`context.currentDay.now(at:)`），只在今天的看板上每 15 秒走一次。有异常文字时圆点是 `.issue`，下班灰色，上工中琥珀色，空闲绿色。
 
 「记一笔」格出现的条件：未日结，这一行没被隐藏，成员仍在店里（`context.isCurrentMember`；给已离店的成员记工，服务端会以 `SERVICE_PROVIDER_NOT_FOUND` 拒绝），并且是今天或者当前用户是店主、经理。
 
@@ -87,7 +87,7 @@
 
 ### 快速记工（`QuickRecordView`，`shots/quick.png`）
 
-半屏弹层（`.presentationDetents([.medium, .large])`，带拖动条）。标题行：左边 `记一笔 · Mei Lin`，右边 `详细记工`（`占位` 模式下禁用，与网页一致）和次要色的 `关闭`；辅助功能大字号下两个按钮移到标题下面。名字需要几行，标题就占几行。下面依次是模式（`QuickModeSwitch`：`正常排工`、`占位`、`不算排工`、`高亮标记` 四列等宽，名字放不下时换行，四个模式共用一枚胶囊，选中项切换时轻弹滑动）、`开始时间`（MNSharedUI 的 `ClockTimePicker`，两种语言都显示 `h:mm AM/PM`）和 `项目`（`quickServices` 菜单）、`客人`（MNSharedUI 的 `CustomerTypeSwitch`，占满弹层宽度：`新客` / `老客`，默认都不选，点已选的那个会清空）、`时长`：每个价格档一个格子（`60 分钟` / `$80`；同一时长有多个价格时也显示档位名），一行最多三格，辅助功能大字号下一行一格。`占位` 模式下只剩开始时间和 `确认`。一次弹层只交出一次选择：弹层收起过程中落在另一个时长或 `详细记工` 上的点按不起作用。写入被拒时弹层重新打开，带回刚才的选择，模式上方显示服务端的原因。
+半屏弹层（`.presentationDetents([.medium, .large])`，带拖动条）。标题行：左边 `记一笔 · Mei Lin`，右边 `详细记工`（`占位` 模式下禁用，与网页一致）和次要色的 `关闭`；辅助功能大字号下两个按钮移到标题下面。名字需要几行，标题就占几行。下面依次是模式（`QuickModeSwitch`：`正常排工`、`占位`、`不算排工`、`高亮标记` 四列等宽，名字放不下时换行，四个模式共用一枚胶囊，选中项切换时轻弹滑动）、`开始时间`（MNSharedUI 的 `WorkTimeField`，两种语言都显示 `h:mm AM/PM`，点开可选小时、分钟和 AM/PM）和 `项目`（`quickServices` 菜单）、`客人`（MNSharedUI 的 `CustomerTypeSwitch`，占满弹层宽度：`新客` / `老客`，默认都不选，点已选的那个会清空）、`时长`：每个价格档一个格子（`60 分钟` / `$80`；同一时长有多个价格时也显示档位名），一行最多三格，辅助功能大字号下一行一格。`占位` 模式下只剩开始时间和 `确认`。一次弹层只交出一次选择：弹层收起过程中落在另一个时长或 `详细记工` 上的点按不起作用。写入被拒时弹层重新打开，带回刚才的选择，模式上方显示服务端的原因。
 
 | 模式 | 请求体（`createQuick`） |
 | --- | --- |
@@ -203,7 +203,7 @@
 | 弹层标题从不截断；辅助功能大字号下每个时长单独占一行 | 点时长立即保存，所以要先看得清这笔记工记给谁、价格多少。最大字号下，375 pt 宽的弹层三分之一放不下 `$120` |
 | 模式用本模块的 `QuickModeSwitch`，由选中按钮的实际位置驱动同一枚胶囊 | `UISegmentedControl` 只有一行，在 393 pt 宽的手机上会用省略号截断英文名字（`Normal rotation`、`Exclude from rotation`）；网页的 `.quick-mode-switch` 会换行（`overflow-wrap: anywhere`）。四列等宽，字号与分段控件相同（footnote），每列与最高的一列同高，选中的那项带 `isSelected`。辅助功能大字号下改成两行两列、圆角矩形底：四分之一宽时「正常排工」会变成一字一行。不用 `.menu`，因为它会把网页直接列出的选项藏起来 |
 | `客人` 用 MNSharedUI 的 `CustomerTypeSwitch`，不用系统分段控件 | 这个标记可不填，点已选的那个会清空（`customer-type-switch.tsx`）；系统分段控件回不到「都不选」。和记工编辑器是同一个控件 |
-| `开始时间` 用 MNSharedUI 的 `ClockTimePicker`：系统时间选择器，钟面固定在 UTC，写成 `h:mm AM/PM` | 设计文档 4.5（日期选择器用系统样式）、技术文档 11.5（全 App 一种时间写法，与手机的地区和 24 小时制无关）。选择器编辑的是墙上时间；只在拼请求体时才套用店铺时区，所以本机时区和夏令时规则都不会改动它 |
+| `开始时间` 和详情共用 `WorkTimeField` 与 `WorkTimePicker` | 改小时参考修改前的时间，11 点默认 AM；可手动切换时段，只改分钟时保留时段。保存时才将时间换算到店铺时区 |
 | 因项目目录过期而被拒时，先读完新目录再重新打开快速记工弹层；网页先打开弹层，同时重新读取 | 这里的弹层在打开时取一次项目和价格；先打开的话，提示要重新选择的弹层里还是旧价格 |
 | 时长格显示 `$80`，价格有美分时显示 `$82.50`；网页总显示美分 | 界面稿的 `.dur small` |
 | `discountBadgeText`、`recordPaymentDisplay` 和 `compactPaymentAmount` 连同测试一起移植了，但小卡用的是 `MNSharedUI.RecordChip` | 技术文档 4.6 要求移植 `board.ts` 及其测试；小卡的绘制在 MNSharedUI |

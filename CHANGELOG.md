@@ -4,6 +4,23 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.1.2 — 2026-12-27
+
+- Gift card usage in Web and iOS shows the payment date and minute in the store time zone alongside the employee and amounts. Both backends require the gift card usage time migration.
+
+## 2.1.1 — 2026-12-27
+
+- Keep employees in service until the recorded end time when customers pay early. Apply the same payment-independent rule to Web and iOS board status and work-bot availability.
+
+## 2.1.0 — 2026-12-27
+
+- Use the same elastic capsule component for rotation mode, new or returning visitors, and optional customer gender in Web work records.
+- Flip the Business overview customer mix card to see male, female, and unmarked records for the displayed business day.
+
+## 2.0.45 — 2026-12-27
+
+- Use the original time to infer AM or PM when changing the start hour in iOS work records. The 11 o’clock hour defaults to AM, and the period can be changed manually.
+
 ## 2.0.44 — 2026-12-27
 
 - In Web work records, infer AM or PM from the time before the hour edit. The 11 o’clock hour still defaults to AM, and staff can override the period manually.

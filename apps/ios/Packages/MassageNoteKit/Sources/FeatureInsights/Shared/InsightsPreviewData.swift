@@ -219,8 +219,8 @@
             let use = GiftCardUsageRecord(
                 id: "preview-use-1",
                 businessDate: today,
-                startAt: now,
-                serviceShortName: "Combo",
+                usedAt: now,
+                storeTimezoneSnapshot: "America/New_York",
                 employee: .init(id: "preview-anna", displayName: "Anna Chen"),
                 serviceCents: 11000,
                 tipCents: 2000,

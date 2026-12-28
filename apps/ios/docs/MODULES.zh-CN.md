@@ -55,7 +55,8 @@
 | `BoardClient.readBoard(_:_:weeklyDispatchKey:)`（读看板并按需应用每周排工，对应 `store-reads.ts`） | `MNSession` | `MNAPI` 的 `BoardClient` | `StoreContext`、`FeatureBoard` |
 | `boardRefreshScope`、`lostCustomersNeedRefresh`、`isBoardRelated`、`boardReadCovers`、`RefreshQueue` | `MNRealtime`（由 `MNSession` 转出） | — | 收到实时变更后刷新的功能页面模型 |
 | `WriteOutcome`、`APIResponse` | `MNNetworking`（由 `MNAPI` 转出） | — | 每个有写操作的功能页面模型 |
-| `ClockTimePicker`、`CustomerTypeSwitch`、`MenuField` | `MNSharedUI` | — | `FeatureBoard`（快速记工）、`FeatureRecordEditor`、`FeatureSales` |
+| `WorkTimeField`、`WorkTimePicker`、`CustomerTypeSwitch`、`MenuField` | `MNSharedUI` | — | `FeatureBoard`（快速记工）、`FeatureRecordEditor` |
+| `ClockTimePicker`、`MenuField` | `MNSharedUI` | — | `FeatureSales` |
 | `AssistantDisclosure`（成员同意的那段文字，版本号是 `AssistantConsent.version`） | `MNSharedUI` | — | `FeatureAssistant`、`FeatureProfile` |
 | `SafariView`、`PrivacyPolicyLink` | `MNSharedUI` | — | `FeatureProfile`，以及还没有店铺时的页面（`FeatureAuth`、`FeatureStoreAccess`） |
 | `ToastCenter`、`.toastHost()` | `MNSharedUI` | `AppFeature` 在根视图挂一次 `.toastHost()`，显示带倒计时进度条的顶部提示 | 各页面，经 `@Environment(ToastCenter.self)` |
@@ -72,12 +73,12 @@
 | `AppFeature` | 启动、登录分流、账号加载与失败、店铺打开页、标签栏、升级拦截页 | `AppRootView()`、`AppLifecycle` | [AppFeature](modules/AppFeature.zh-CN.md) |
 | `FeatureAuth` | 手机号、密码、验证码、注册和设置密码各页，本地测试登录（Debug）；补填姓名页 | `AuthFlowView()`、`CompleteProfileView(me:)` | [FeatureAuth](modules/FeatureAuth.zh-CN.md) |
 | `FeatureStoreAccess` | 「加入店铺」：输入代码、核对、等待审批、已加入 | `JoinStoreView(defaultDisplayName:isRoot:)`、`JoinStoreView(defaultDisplayName:isRoot:accountDeletion:)` | [FeatureStoreAccess](modules/FeatureStoreAccess.zh-CN.md) |
-| `FeatureBoard` | 「记工」标签：店主和经理看板、员工看板、月历、「记一笔」快速记工、每周排工、排序依据 | `BoardRootView()` | [FeatureBoard](modules/FeatureBoard.zh-CN.md) |
+| `FeatureBoard` | 「记工」标签：按服务时间显示空闲状态的店主和经理看板、员工看板、月历、「记一笔」快速记工、每周排工、排序依据 | `BoardRootView()` | [FeatureBoard](modules/FeatureBoard.zh-CN.md) |
 | `FeatureRecordEditor` | 记工详情（新建、已有、按编号读取）、礼物卡付款、接手分成 | `RecordEditorView(route:onFinish:)`、`RecordDeletion` | [FeatureRecordEditor](modules/FeatureRecordEditor.zh-CN.md) |
 | `FeatureSales` | 礼物卡销售面板和弹层、跑客面板和弹层 | `GiftCardSalesPanel(board:onChanged:)`、`LostCustomersPanel(businessDate:isDayClosed:)` | [FeatureSales](modules/FeatureSales.zh-CN.md) |
 | `FeatureEarnings` | 「收入」标签（按日、按月、月历弹层）、个人日结页 | `EarningsRootView()`、`MemberStatementView(membershipID:displayName:date:)` | [FeatureEarnings](modules/FeatureEarnings.zh-CN.md) |
 | `FeatureClosing` | 日结页：检查项、员工现金、全店合计、强制日结和取消已结现金的原因 | `ClosingView(date:)`、`ClosingView(date:board:)`、`HomeClosingAction` | [FeatureClosing](modules/FeatureClosing.zh-CN.md) |
-| `FeatureInsights` | 「经营」标签：分析、月度对比、礼物卡账本 | `InsightsRootView()` | [FeatureInsights](modules/FeatureInsights.zh-CN.md) |
+| `FeatureInsights` | 「经营」标签：分析、月度对比、显示付款分钟的礼物卡台账 | `InsightsRootView()` | [FeatureInsights](modules/FeatureInsights.zh-CN.md) |
 | `FeatureAssistant` | 「助手」标签：对话、确认卡、历史对话弹层、语音输入 | `AssistantRootView()` | [FeatureAssistant](modules/FeatureAssistant.zh-CN.md) |
 | `FeatureProfile` | 「我的」标签、姓名、密码、删除账号、「删除这家店」弹层 | `ProfileRootView()`、`DeleteAccountView()` | [FeatureProfile](modules/FeatureProfile.zh-CN.md) |
 
@@ -176,6 +177,7 @@ MN_SIMULATOR_ID=5406E848-AA3C-4E2F-ABFA-2A2975E5D2B8 MN_BUILD_SLOTS=1 bash apps/
 | 9.3：第 3 步重读 `GET /me` | 调 `appActions.switchStore(storeID)`；多一个「已加入」步骤；409 `ALREADY_STORE_MEMBER` 直接打开店铺；「检查审批结果」先 `reloadAccount()` 再 `switchStore` | 从「我的」推入时，单纯重读会打开上次的店（见 FeatureStoreAccess.zh-CN.md） |
 | 9.4：看板 | 「日结」和「取消日结」都推入 9.9 的页面，看板不读日结预览；「添加员工」放在「更多」和空表里；「复制排工顺序」任何日期都有；`上工中 · 预计 …`；不移植「保存图片」；实时循环由页面状态自己持有 | 日结页本来就要读预览；设计文档 5.1 的行菜单；切到别的标签时看板也要保持最新（见 FeatureBoard.zh-CN.md） |
 | 9.5：快速记工 | 自己画标题行；自定义的客人类型开关；结果未确认时小卡变成「保存结果未确认」并带「重试」；被拒绝时重新打开弹层；整美元价格 | 照界面稿；系统分段控件无法回到都不选（见 FeatureBoard.zh-CN.md） |
+| 9.5–9.6：记工开始时间 | 快速记工、详细记工和记工详情共用小时、分钟滚轮与 AM/PM 分段控件 | 更改小时和手动选时段各自触发对应的规则，营业归日仍按店铺时区 |
 | 9.4–9.5：看板日期和快速记工交互 | 独立日期行。轨道默认定位到「记一笔」附近，排工记工在按钮左侧。模式共用一枚滑动胶囊，弹层关闭后小卡出现 | 常用按钮靠近最近的记录。收起弹层时请求已在后台进行，减弱动态效果时只淡入 |
 | 9.4：不算排工的卡片 | iOS 右组整体贴轨道最右端，组内先排高亮卡片。排工归组依据已保存的标记 | 卡片不足一屏时用留白区分两组 |
 | 9.4：待结账流光 | 两种尺寸的看板卡片都用 SwiftUI Canvas 绘制网页版光带 | 不活跃或离开视野时暂停，减弱动态效果时显示静态光带 |

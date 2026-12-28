@@ -8,16 +8,27 @@ export function compareGiftCardSerials(left: string, right: string): number {
   return compareSerialNumbers(left, right);
 }
 
+export function giftCardUseTime<T extends Date | string>(
+  serialNumber: string | null | undefined,
+  previousSerialNumber: string | null | undefined,
+  previousUsedAt: T | null,
+  confirmedAt: T,
+): T | null {
+  if (!serialNumber) return null;
+  return serialNumber === previousSerialNumber?.trim() ? previousUsedAt : confirmedAt;
+}
+
 interface GiftCardUsage {
   id: string;
   businessDate: Date | string;
   startAt: Date | string;
+  usedAt: Date | string | null;
+  storeTimezoneSnapshot: string;
   giftCardSerialNumber: string | null;
   giftCardIsOnline: boolean;
   giftCardServiceCents: bigint | null;
   giftCardTipCents: bigint | null;
   employee: { id: string; displayName: string };
-  serviceSnapshot: { shortName: string } | null;
 }
 
 export function giftCardLedger<Sale extends { serialNumber: string; isOnline: boolean }>(
@@ -29,7 +40,8 @@ export function giftCardLedger<Sale extends { serialNumber: string; isOnline: bo
     id: record.id,
     businessDate: record.businessDate,
     startAt: record.startAt,
-    serviceShortName: record.serviceSnapshot?.shortName ?? null,
+    usedAt: record.usedAt,
+    storeTimezoneSnapshot: record.storeTimezoneSnapshot,
     employee: record.employee,
     serviceCents: record.giftCardServiceCents ?? 0n,
     tipCents: record.giftCardTipCents ?? 0n,

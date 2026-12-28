@@ -94,11 +94,12 @@ export async function listGiftCards(context: ApiContext) {
       .bind(scope.storeId),
     database
       .prepare(
-        `SELECT r.id, r.business_date, r.start_at, r.gift_card_serial_number, r.gift_card_is_online,
+        `SELECT r.id, r.business_date, r.start_at, r.store_timezone_snapshot,
+      r.gift_card_serial_number, r.gift_card_is_online, p.gift_card_used_at,
       ${moneyProjection("r", ["gift_card_service_cents", "gift_card_tip_cents"])},
-      m.id AS employeeId, m.display_name AS displayName, s.short_name AS shortName
+      m.id AS employeeId, m.display_name AS displayName
       FROM work_records r JOIN store_memberships m ON m.id = r.employee_membership_id AND m.store_id = r.store_id
-      LEFT JOIN work_record_service_snapshots s ON s.work_record_id = r.id
+      LEFT JOIN payment_breakdowns p ON p.work_record_id = r.id
       WHERE r.store_id = ? AND r.deleted_at IS NULL AND r.status = 'CONFIRMED' AND r.gift_card_serial_number IS NOT NULL
       ORDER BY r.business_date, r.start_at, r.id`,
       )
@@ -111,12 +112,13 @@ export async function listGiftCards(context: ApiContext) {
       id: raw.id as string,
       businessDate: prismaDate(raw.business_date as string)!,
       startAt: raw.start_at as string,
+      usedAt: raw.gift_card_used_at as string | null,
+      storeTimezoneSnapshot: raw.store_timezone_snapshot as string,
       giftCardSerialNumber: raw.gift_card_serial_number as string,
       giftCardIsOnline: Boolean(raw.gift_card_is_online),
       giftCardServiceCents: raw.gift_card_service_cents as bigint | null,
       giftCardTipCents: raw.gift_card_tip_cents as bigint | null,
       employee: { id: raw.employeeId as string, displayName: raw.displayName as string },
-      serviceSnapshot: typeof raw.shortName === "string" ? { shortName: raw.shortName } : null,
     };
   });
   return apiResponse(

@@ -288,6 +288,7 @@ export function workEditAuditSnapshot(row: Row) {
     isHighlighted: row.is_highlighted,
     isDispatchExcluded: row.is_dispatch_excluded,
     customerType: row.customer_type,
+    customerGender: row.customer_gender,
     version: row.version,
   };
 }

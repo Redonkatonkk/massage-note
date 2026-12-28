@@ -3,13 +3,13 @@ import MNCore
 import MNModels
 import MNStrings
 
-/// The record an employee is working on at `now` (`activeWorkRecord`, apps/web/lib/work-status.ts): a record
-/// waiting for payment that has started and not ended (no end time means still going). When several overlap, the
-/// one ending last.
+/// The service covering `now` that ends last (see `activeWorkRecord` in apps/web/lib/work-status.ts).
+/// Payment status does not affect occupancy, and a missing end time means the service is still going.
 func activeWorkRecord(_ records: [WorkRecord], now: Date) -> WorkRecord? {
     var active: WorkRecord?
     var activeEnd = Date.distantPast
-    for record in records where record.status == .pendingPayment && record.startAt <= now {
+    for record in records where record.startAt <= now && record.deletedAt == nil {
+        guard record.status == .pendingPayment || record.status == .confirmed else { continue }
         let end = record.endAt ?? .distantFuture
         guard end > now else { continue }
         if end > activeEnd {

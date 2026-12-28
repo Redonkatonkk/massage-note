@@ -55,7 +55,8 @@ These types let modules cooperate without depending on each other. Change them o
 | `BoardClient.readBoard(_:_:weeklyDispatchKey:)` (board read plus weekly-dispatch apply, as `store-reads.ts`) | `MNSession` | `MNAPI` `BoardClient` | `StoreContext`, `FeatureBoard` |
 | `boardRefreshScope`, `lostCustomersNeedRefresh`, `isBoardRelated`, `boardReadCovers`, `RefreshQueue` | `MNRealtime` (re-exported by `MNSession`) | — | feature page models that refresh on realtime changes |
 | `WriteOutcome`, `APIResponse` | `MNNetworking` (re-exported by `MNAPI`) | — | every feature page model that writes |
-| `ClockTimePicker`, `CustomerTypeSwitch`, `MenuField` | `MNSharedUI` | — | `FeatureBoard` (quick record), `FeatureRecordEditor`, `FeatureSales` |
+| `WorkTimeField`, `WorkTimePicker`, `CustomerTypeSwitch`, `MenuField` | `MNSharedUI` | — | `FeatureBoard` (quick record), `FeatureRecordEditor` |
+| `ClockTimePicker`, `MenuField` | `MNSharedUI` | — | `FeatureSales` |
 | `AssistantDisclosure` (the text a member agrees to; its version is `AssistantConsent.version`) | `MNSharedUI` | — | `FeatureAssistant`, `FeatureProfile` |
 | `SafariView`, `PrivacyPolicyLink` | `MNSharedUI` | — | `FeatureProfile`, and the pages shown before there is a store (`FeatureAuth`, `FeatureStoreAccess`) |
 | `ToastCenter`, `.toastHost()` | `MNSharedUI` | `AppFeature` applies `.toastHost()` once at the root for top-of-screen cards with a timed progress bar | pages, through `@Environment(ToastCenter.self)` |
@@ -72,12 +73,12 @@ Each feature module exposes only its fixed entry points; everything else is inte
 | `AppFeature` | Launch, sign-in routing, account loading and failure, the store opening screen, the tab bar, the upgrade gate | `AppRootView()`, `AppLifecycle` | [AppFeature](modules/AppFeature.md) |
 | `FeatureAuth` | Phone, password, code, registration and set-password pages, local test login (Debug); the name page | `AuthFlowView()`, `CompleteProfileView(me:)` | [FeatureAuth](modules/FeatureAuth.md) |
 | `FeatureStoreAccess` | `加入店铺`: code, confirm, waiting for approval, joined | `JoinStoreView(defaultDisplayName:isRoot:)`, `JoinStoreView(defaultDisplayName:isRoot:accountDeletion:)` | [FeatureStoreAccess](modules/FeatureStoreAccess.md) |
-| `FeatureBoard` | The `记工` tab: owner and manager board, employee board, month calendar, `记一笔` quick record, weekly dispatch, ranking explanation | `BoardRootView()` | [FeatureBoard](modules/FeatureBoard.md) |
+| `FeatureBoard` | The `记工` tab: owner and manager board with time-based availability, employee board, month calendar, `记一笔` quick record, weekly dispatch, ranking explanation | `BoardRootView()` | [FeatureBoard](modules/FeatureBoard.md) |
 | `FeatureRecordEditor` | Record detail (new, existing, read by id), gift card payment, handoff split | `RecordEditorView(route:onFinish:)`, `RecordDeletion` | [FeatureRecordEditor](modules/FeatureRecordEditor.md) |
 | `FeatureSales` | Gift card sales panel and sheet, lost customers panel and sheet | `GiftCardSalesPanel(board:onChanged:)`, `LostCustomersPanel(businessDate:isDayClosed:)` | [FeatureSales](modules/FeatureSales.md) |
 | `FeatureEarnings` | The `收入` tab (by day, by month, calendar sheet), the personal closing page | `EarningsRootView()`, `MemberStatementView(membershipID:displayName:date:)` | [FeatureEarnings](modules/FeatureEarnings.md) |
 | `FeatureClosing` | The closing page: checks, staff cash, store totals, force and cancel reasons | `ClosingView(date:)`, `ClosingView(date:board:)`, `HomeClosingAction` | [FeatureClosing](modules/FeatureClosing.md) |
-| `FeatureInsights` | The `经营` tab: analysis, monthly comparison, gift card ledger | `InsightsRootView()` | [FeatureInsights](modules/FeatureInsights.md) |
+| `FeatureInsights` | The `经营` tab: analysis, monthly comparison, gift card ledger with minute-level payment times | `InsightsRootView()` | [FeatureInsights](modules/FeatureInsights.md) |
 | `FeatureAssistant` | The `助手` tab: conversation, confirm cards, history sheet, voice input | `AssistantRootView()` | [FeatureAssistant](modules/FeatureAssistant.md) |
 | `FeatureProfile` | The `我的` tab, name, password, account deletion, `删除这家店` sheet | `ProfileRootView()`, `DeleteAccountView()` | [FeatureProfile](modules/FeatureProfile.md) |
 
@@ -176,6 +177,7 @@ Each row is a deliberate difference; the tech spec has been updated to match.
 | 9.3: step 3 re-reads `GET /me` | `appActions.switchStore(storeID)`; a fourth `已加入` step; 409 `ALREADY_STORE_MEMBER` opens the store; `检查审批结果` is `reloadAccount()`, then `switchStore` | A bare re-read would open the last store when the page is pushed from `我的` (FeatureStoreAccess.md) |
 | 9.4: board | The closing entry pushes 9.9 for both `日结` and `取消日结` without reading the preview; `添加员工` in `更多` and on an empty board; `复制排工顺序` on any date; `上工中 · 预计 …`; `保存图片` not ported; the model owns its realtime loop | The closing page reads the preview anyway; design doc 5.1's row menu; the board stays current behind other tabs (FeatureBoard.md) |
 | 9.5: quick record | Its own header row; a custom customer-type switch; an uncertain write turns the chip into `保存结果未确认` with `重试`; a refused write reopens the sheet; whole-dollar prices | The mockup; a system segmented control cannot return to no selection (FeatureBoard.md) |
+| 9.5–9.6: work-record start time | Quick entry, detailed entry and record details share hour and minute wheels and a segmented AM/PM control | Hour edits and manual period choices have separate actions. The store time zone governs date attribution |
 | 9.4–9.5: date and quick-record interactions | Leading date row, the track opens near Add record with dispatch cards on the left, a single spring-driven mode capsule and a card reveal after sheet dismissal | Keeps the frequent action and most recent work together. The write runs during dismissal, and Reduce Motion limits the feedback to a fade |
 | 9.4: excluded cards | The excluded group aligns to the far edge of the iOS track, with highlighted excluded cards first. Saved dispatch flags determine the side | Spare width makes the two groups distinct |
 | 9.4: pending-payment shimmer | SwiftUI Canvas draws the web sweep on both board card sizes | Inactive or offscreen cards pause. Reduce Motion keeps the bands static |

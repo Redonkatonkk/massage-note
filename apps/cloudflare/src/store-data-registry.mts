@@ -223,6 +223,7 @@ export const backupModelRegistry: readonly D1BackupModel[] = [
     { name: "actualDurationMinutes", kind: "scalar", type: "Int", isRequired: false, column: "actual_duration_minutes" },
     { name: "status", kind: "enum", type: "WorkRecordStatus", isRequired: true },
     { name: "customerType", kind: "enum", type: "WorkRecordCustomerType", isRequired: false, column: "customer_type" },
+    { name: "customerGender", kind: "enum", type: "WorkRecordCustomerGender", isRequired: false, column: "customer_gender" },
     { name: "mainServiceAmountCents", kind: "scalar", type: "BigInt", isRequired: true, column: "main_service_amount_cents" },
     { name: "addonTotalCents", kind: "scalar", type: "BigInt", isRequired: true, column: "addon_total_cents" },
     { name: "grossFeeBaseCents", kind: "scalar", type: "BigInt", isRequired: true, column: "gross_fee_base_cents" },
@@ -328,6 +329,7 @@ export const backupModelRegistry: readonly D1BackupModel[] = [
     { name: "cardTipCents", kind: "scalar", type: "BigInt", isRequired: false, column: "card_tip_cents" },
     { name: "giftCardTipCents", kind: "scalar", type: "BigInt", isRequired: false, column: "gift_card_tip_cents" },
     { name: "confirmedAt", kind: "scalar", type: "DateTime", isRequired: false, nativeType: ["Timestamptz", ["3"]], column: "confirmed_at" },
+    { name: "giftCardUsedAt", kind: "scalar", type: "DateTime", isRequired: false, nativeType: ["Timestamptz", ["3"]], column: "gift_card_used_at" },
     { name: "confirmedBy", kind: "scalar", type: "String", isRequired: false, nativeType: ["Uuid", []], column: "confirmed_by" },
     { name: "version", kind: "scalar", type: "Int", isRequired: true },
     { name: "createdAt", kind: "scalar", type: "DateTime", isRequired: true, nativeType: ["Timestamptz", ["3"]], column: "created_at" },
@@ -555,6 +557,7 @@ export const backupEnumRegistry: Readonly<Record<string, readonly string[]>> = {
   CashSettlementStatus: ["UNSETTLED", "SETTLED"],
   ItemType: ["SERVICE", "ADDON"],
   WorkRecordCustomerType: ["NEW", "RETURNING"],
+  WorkRecordCustomerGender: ["MALE", "FEMALE"],
 };
 
 /** Every table of the schema; anonymized audit history keeps entity types that name one of them. */

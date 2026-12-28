@@ -422,6 +422,7 @@ export async function prepareWorkRecordCreate(
     is_dispatch_excluded: excluded,
     gift_card_is_online: false,
     customer_type: placeholder ? null : (input.customerType ?? null),
+    customer_gender: placeholder ? null : (input.customerGender ?? null),
     handoff_recipient_membership_id: null,
     handoff_amount_cents: null,
     handoff_paid_business_date: null,
@@ -442,12 +443,15 @@ export async function prepareWorkRecordCreate(
         amountCents: amount,
         commissionBps: service.commission_bps,
         commissionSource: service.commission_source,
+        customerType: record.customer_type,
+        customerGender: record.customer_gender,
         isHighlighted: highlighted,
         isDispatchExcluded: excluded,
       }
     : {
         ...baseAudit,
         customerType: record.customer_type,
+        customerGender: record.customer_gender,
         ...(!placeholder && {
           endAt: end,
           durationMinutes: duration,

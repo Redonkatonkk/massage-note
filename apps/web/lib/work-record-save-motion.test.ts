@@ -165,7 +165,7 @@ it("captures the form into VFX-JS and keeps the stroke anchored to its moving he
 
 it("hides an explicitly visible mode capsule with its parent, including during entrance animations", async () => {
   dialog.innerHTML =
-    '<div class="quick-mode-switch"><span class="quick-mode-switch__capsule" style="visibility:visible;background:white">Mode</span></div>';
+    '<div class="quick-mode-switch"><span class="capsule-switch__indicator" style="visibility:visible;background:white">Mode</span></div>';
   dialog.style.animation = "mn-enter 180ms ease-out";
   const capsule = dialog.querySelector<HTMLElement>("span")!;
   await start();

@@ -12,6 +12,7 @@ export interface AiPreview {
 export type {
   EmployeeSettlementPaymentScope,
   WorkRecordCustomerType,
+  WorkRecordCustomerGender,
   StoreRole,
   StoreSummary,
   MembershipSummary,
@@ -48,6 +49,7 @@ export type {
   DeletedGiftCardSale,
   DeletedWorkRecord,
   CustomerTypeCounts,
+  CustomerGenderCounts,
   BoardStatistics,
   Shift,
   BoardRow,

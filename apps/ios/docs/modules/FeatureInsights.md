@@ -68,7 +68,7 @@ Change rule (`monthlyChange`): a percentage only when last month is above zero; 
 | Element | Data |
 | --- | --- |
 | `已售礼物卡` (`张`), `下一张序列号` | `sales.count`; `nextSerialNumber` (`自动号码已用完` when empty) |
-| `实体卡 · 按序列号记录` | `sales` whose `isOnline` is not true, plus `legacyUsages`, sorted by serial number numerically (`gift-card-ledger.tsx:18-30`; equal serials keep sales first). A sale shows `#serial`, sold date and seller, received amount, face value, discount, payment; a legacy card shows `未登记销售 · 老卡使用记录`. Then `使用记录`: date, service and employee, `大费 · 小费`, `合计` |
+| `实体卡 · 按序列号记录` | `sales` whose `isOnline` is not true, plus `legacyUsages`, sorted by serial number numerically (equal serials keep sales first). A sale shows `#serial`, sold date and seller, received amount, face value, discount, and payment. A legacy card shows `未登记销售 · 老卡使用记录`. Each use shows the payment date and minute in the saved store time zone, the employee, `大费 · 小费`, and `合计`. For uses without a recorded payment time, show the business date and `付款时间未记录`. |
 | `网上卖卡 · 按用户名记录` | `onlineAccounts` in the server's order: `用户名`, each purchase, the uses |
 
 ## Reads and refresh

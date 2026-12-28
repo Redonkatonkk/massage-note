@@ -23,7 +23,8 @@ Rules every component follows: tokens only (no raw colors or font sizes; SwiftLi
 | `ServicePausedBanner` | web `service-pause.ts` notice | `resumesAt: Date` |
 | `EmptyStateView` | empty panel text, design doc 5.1 | title, `message:`, optional action buttons |
 | `ToastCenter`, `.toastHost()` | web `.work-record-toast`, `.record-error-toast` | `show(_:style:)`, `show(AppError)`, `showUndo(_:title:action:)`, `showRetry(_:runningTitle:action:)` |
-| `ClockTimePicker` | web time fields | VoiceOver label, `Binding<ClockTime>` |
+| `ClockTimePicker` | lost customer time | VoiceOver label, `Binding<ClockTime>` |
+| `WorkTimeField`, `WorkTimePicker` | Web work-record start time | Displayed time and expansion state. Updates the hour, minute or period of a `ClockTime` |
 | `CustomerTypeSwitch` | `.seg`, web `customer-type-switch.tsx` | `Binding<WorkRecordCustomerType?>` |
 | `MenuField`, `MenuChoice` | `.input` with a chevron | label, title, choices, selection, `onSelect` |
 | `AssistantDisclosure` | — | none |
@@ -67,7 +68,8 @@ The live behavior of each action is in [AppFeature](AppFeature.md#live-appaction
 
 ### Forms (`Forms/`)
 
-- `ClockTimePicker(label:time:)`: the system's compact time picker over a store-local `ClockTime`, always `h:mm AM/PM` whatever the phone's region and 24-hour setting (tech spec 11.5). It works on a fixed UTC day, so no daylight-saving change can skip a time. The label is for VoiceOver; put a `LabeledField` around it. Used by the quick record sheet and the lost customer form.
+- `ClockTimePicker(label:time:)`: the system's compact time picker over a store-local `ClockTime`, always `h:mm AM/PM` whatever the phone's region and 24-hour setting (tech spec 11.5). It works on a fixed UTC day, so no daylight-saving change can skip a time. The label is for VoiceOver; put a `LabeledField` around it. Used by the lost customer form.
+- `WorkTimeField` and `WorkTimePicker`: quick entry and record details share the disclosure field, native hour and minute wheels, and the AM/PM segmented control. The hour uses the pre-edit time as its reference, keeps that period on a tie, and defaults 11 o’clock to AM. Manual period choices take effect directly, and minute edits keep the current period.
 - `CustomerTypeSwitch(selection:)`: `新客` / `老客`, both unselected at first; tapping the chosen one clears it. It fills the width it is given and grows with the text size; each segment is 44 pt tall. Used by the quick record sheet and the record editor.
 - `MenuField(label:title:choices:selection:error:onSelect:)`: a labeled menu drawn as an input, the current `MenuChoice` checked. Used by the quick record sheet, the record editor and the gift card sale.
 - `.closeQuestions(isConfirmingDiscard:isConfirmingUnconfirmedClose:discard:retry:close:)`: the two dialogs a form shows before it closes, `放弃未保存的修改？` for typed values and `结果未确认，仍要关闭？` for a write that may have run (tech spec 7.6). The form's model decides which one shows. Used by the record editor and both sales sheets.

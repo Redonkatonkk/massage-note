@@ -39,7 +39,7 @@
 | `OpenWorkDatesResponse`、`ApplyWeeklyDispatchResponse`、`UpdateBoardRowResponse`（`Board.swift`） | `apps/web/lib/business-date-calendar-cache.ts`、`apps/cloudflare/src/weekly-dispatch-apply.mts`、`board-row-write.mts` | 只有 Worker 定义的形状 |
 | `RankingExplanation` 及其组成（`RankingExplanation.swift`） | `board.ts` 的 `rankingExplanationSchema` | 联合类型的两种形状合成一个结构体；`rule` 默认全职/兼职轮换 |
 | `WeeklyDispatchConfig`、`WeeklyDispatchInput`（= `WeeklyDispatchSchedule`）（`WeeklyDispatch.swift`） | `responses/stores.ts`、`board.ts` | `subscript(weekdayIndex:)`，0 = 周一 |
-| `GiftCardSale`、`GiftCardUsageRecord`、`GiftCardLedgerSale`、`OnlineGiftCardAccount`、`GiftCardLedgerResponse`（`GiftCard.swift`） | `responses/records.ts` | |
+| `GiftCardSale`、`GiftCardUsageRecord`、`GiftCardLedgerSale`、`OnlineGiftCardAccount`、`GiftCardLedgerResponse`（`GiftCard.swift`） | `responses/records.ts` | 使用记录将 `usedAt` 和 `storeTimezoneSnapshot` 作为可选字段解码，以兼容旧版服务端。 |
 | `LostCustomer`（`LostCustomer.swift`） | `lost-customer.ts`、`apps/cloudflare/src/lost-customers.mts` | |
 | `ClosingPreview`、`ClosingWarning`、`ClosingWarningCode`、`ClosingTotals`、`ClosingEmployeeTotals`、`ActiveClosingSummary`、`EmployeeClosingPreview`、`EmployeeClosingRecord`（`Closing.swift`） | `responses/settlements.ts`；警告代码来自 `apps/api/src/finance/closing-values.ts` | |
 | `CashSettlementResponse`、`CashSettlementRow`、`CashSettlementStatus`、`DailyPayrollPayout`（`CashSettlement.swift`） | `responses/settlements.ts` | |

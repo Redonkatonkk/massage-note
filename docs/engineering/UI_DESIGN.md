@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](UI_DESIGN.zh-CN.md)**
 
-> Applies to version: `2.0.44` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
+> Applies to version: `2.1.2` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
 
 This article is the design basis for subsequent AI modifications to the front end and generation of payroll share pages and individual daily statement images. Aesthetic judgment comes from store working scenes, user feedback on adjacent panels, highlight colors, member operations, phone reading and generated pictures, and existing implementations. New requirements from users are given priority; specific business rules are subject to [Product Document](../product/PRODUCT.md). For specific style values, check the source code entry below. Reason: The design rationale needs to be sustained and needs to be able to be revised with clear feedback.
 
@@ -324,7 +324,7 @@ Place cash controls above image and SMS actions so staff can check the amount fi
 
 ### Homepage metric calculations
 
-Each amount in Business overview has a 44px question-mark button at the bottom right of its card face. Customer mix shows its counts and percentages directly in the legend. The dialog identifies the metric and selected business day, states its formula and scope, and shows amounts to the cent. For each store and date, the two flip cards start on Total discounts and Total income. Activate either card surface to show Gift card sales or Store income. Each question mark rotates with its own face and opens that face’s calculation independently. The faces share a grid slot and use the CSS 3D rotation pattern from [React Card Flip](https://github.com/AaronCCWong/react-card-flip), with instant switching under reduced motion. On phones the income card stays in the main summary, and the discount card stays under More summary.
+Each amount in Business overview has a 44px question-mark button at the bottom right of its card face. The dialog identifies the metric and selected business day, states its formula and scope, and shows amounts to the cent. For each store and date, flip cards start on Total discounts, Total income and Customer mix. Activate their surfaces to view Gift card sales, Store income and Customer gender mix. The amount faces each have their own calculation button. The faces share a grid slot and use the CSS 3D rotation pattern from [React Card Flip](https://github.com/AaronCCWong/react-card-flip), with instant switching under reduced motion. On phones the income card stays in the main summary, and the discount and customer mix cards stay under More summary.
 
 ### Homepage cash-balance metric
 
@@ -334,6 +334,6 @@ Keep Customer mix visible before and after closing. When cash settlement is enab
 
 ### Customer classification
 
-Use one optional two-button capsule for New / Returning, with neither selected initially and repeat-click clearing. Reuse the existing spring travel between choices, visible-current-position interruption, resize/language alignment, reduced motion, keyboard focus and disabled states; clearing hides the capsule. Quick entry aligns it to the right of the service selector. Detailed entry and record details place it directly below the start time. Narrow rows wrap instead of shrinking controls. Board service cards show a small text badge between service name and time, without a badge for unmarked records. Reason: optional classification must not imply a default or obscure service and payment status.
+New/Returning and Male/Female use the same elastic capsule component as the Quick entry mode switch. Both customer choices are optional and clicking the selected option clears it. Stack the switches beside the service selector in Quick entry. In Detailed entry and record details, place them side by side below Start time, wrapping when needed to preserve touch targets. Keep keyboard focus, disabling and reduced motion consistent across switches. The saved new or returning badge stays between service and time on work cards.
 
-Show a compact SVG Customer mix pie and a labeled count/one-decimal-percentage legend for New, Returning and Unmarked. Use shared customer-category tokens: New is blue, Returning is orange, and Unmarked is gray. Selected capsules use solid category fill with white text; badges use category-tinted surfaces and dark text. Keep the same category colors in the pie and legend, retain text labels and visible keyboard focus, preserve genuine zero counts, show No work records for an empty date, and retain the mobile More summary entry. Cash balance is independent and follows the visibility rules above. Keep the desktop row aligned with four, five or six cards. Reason: category shares need an explicit denominator while cash reconciliation remains available.
+Both customer mix faces reuse the same compact pie chart and a legend with counts and one-decimal percentages. Blue marks New or Male, orange marks Returning or Female, and gray marks Unmarked. The capsules and charts use the same palette. Preserve zero counts and show No work records on an empty date. Reason: both faces need a visible denominator and consistent reading order.

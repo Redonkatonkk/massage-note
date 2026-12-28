@@ -339,7 +339,7 @@ WHERE work.id::text LIKE '50000000-0000-4000-8000-0000000000%'
 INSERT INTO payment_breakdowns (
   id, work_record_id, cash_service_cents, card_service_cents,
   gift_card_serial_number, gift_card_service_cents, cash_tip_cents,
-  card_tip_cents, gift_card_tip_cents, confirmed_at, confirmed_by,
+  card_tip_cents, gift_card_tip_cents, confirmed_at, gift_card_used_at, confirmed_by,
   version, created_at, updated_at
 )
 SELECT
@@ -353,6 +353,7 @@ SELECT
   work.card_tip_cents,
   work.gift_card_tip_cents,
   now(),
+  CASE WHEN work.gift_card_serial_number IS NOT NULL THEN now() END,
   (SELECT id FROM users WHERE phone_e164 = '+17705750450'),
   1,
   now(),

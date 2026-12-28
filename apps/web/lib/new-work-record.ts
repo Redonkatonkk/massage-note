@@ -12,7 +12,7 @@ export function newWorkRecord(
     | "isHighlighted"
     | "isDispatchExcluded"
   > &
-    Pick<WorkRecord, "customerType">,
+    Pick<WorkRecord, "customerType" | "customerGender">,
 ): WorkRecord {
   return {
     id: "new",
@@ -20,6 +20,7 @@ export function newWorkRecord(
     status: "PENDING_PAYMENT",
     deletedAt: null,
     customerType: null,
+    customerGender: null,
     endAt: new Date(Date.parse(input.startAt) + 60 * 60_000).toISOString(),
     actualDurationMinutes: 60,
     mainServiceAmountCents: 0,

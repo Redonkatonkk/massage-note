@@ -1,5 +1,6 @@
 import { uuidSchema } from "../../../packages/contracts/src/common.ts";
 import { isGiftCardUsername } from "../../../packages/contracts/src/gift-card.ts";
+import { giftCardUseTime } from "../../api/src/gift-cards/gift-card-ledger.ts";
 import {
   confirmPaymentSchema,
   type ConfirmedPayment,
@@ -236,6 +237,12 @@ export async function confirmWorkPayment(context: ApiContext) {
         gift_card_is_online: input.giftCardIsOnline,
         confirmed_by: scope.actorId,
         confirmed_at: now,
+        gift_card_used_at: giftCardUseTime(
+          input.giftCardSerialNumber,
+          raw.gift_card_serial_number as string | null,
+          (record.payment?.giftCardUsedAt as string | null | undefined) ?? null,
+          now,
+        ),
         updated_at: now,
         version: Number(record.payment?.version ?? 0) + 1,
       };
@@ -257,7 +264,12 @@ export async function confirmWorkPayment(context: ApiContext) {
         entityId: id,
         businessDate: date,
         now,
-        before: { status: raw.status, customerType: raw.customer_type, version: raw.version },
+        before: {
+          status: raw.status,
+          customerType: raw.customer_type,
+          customerGender: raw.customer_gender,
+          version: raw.version,
+        },
         after: {
           status: update.status,
           version: update.version,

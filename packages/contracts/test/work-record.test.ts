@@ -486,17 +486,38 @@ describe("optional customer classification", () => {
       );
     },
   );
+  it.each(["MALE", "FEMALE", null, undefined])(
+    "accepts customerGender %s in create and update",
+    (customerGender) => {
+      expect(createWorkRecordSchema.parse({ ...create, customerGender }).customerGender).toBe(
+        customerGender,
+      );
+      expect(updateWorkRecordSchema.parse({ version: 1, customerGender }).customerGender).toBe(
+        customerGender,
+      );
+    },
+  );
   it("rejects invalid classifications and any classification field on placeholders", () => {
     expect(updateWorkRecordSchema.safeParse({ version: 1, customerType: "OLD" }).success).toBe(
       false,
     );
-    for (const customerType of ["NEW", "RETURNING", null]) {
+    expect(updateWorkRecordSchema.safeParse({ version: 1, customerGender: "OTHER" }).success).toBe(
+      false,
+    );
+    for (const classification of [
+      { customerType: "NEW" },
+      { customerType: "RETURNING" },
+      { customerType: null },
+      { customerGender: "MALE" },
+      { customerGender: "FEMALE" },
+      { customerGender: null },
+    ]) {
       expect(
         createWorkRecordSchema.safeParse({
           employeeMembershipId: create.employeeMembershipId,
           startAt: create.startAt,
           isPlaceholder: true,
-          customerType,
+          ...classification,
         }).success,
       ).toBe(false);
     }

@@ -1,6 +1,6 @@
 interface AvailableMember {
   displayName: string;
-  // Only current, non-deleted pending records, from every recording source.
+  // The caller selects ongoing or imminent services from every recording source.
   workRecords: { endAt: Date | null }[];
 }
 

@@ -2703,7 +2703,7 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it("persists optional customer types, preserves omitted fields, clears explicitly and restores deleted records", async () => {
+  it("persists optional customer classifications, preserves omitted fields, clears explicitly and restores deleted records", async () => {
     const created = await workRecords.createDetailed(
       actor(ownerId),
       storeId,
@@ -2713,13 +2713,14 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
           startAt: "2026-02-13T16:00:00.000Z",
           durationMinutes: 60,
           customerType: "NEW",
+          customerGender: "MALE",
         },
         details: { version: 1 },
       },
       randomUUID(),
       "customer-create",
     );
-    expect(created.customerType).toBe("NEW");
+    expect(created).toMatchObject({ customerType: "NEW", customerGender: "MALE" });
     const preserved = await workRecords.update(
       actor(ownerId),
       storeId,
@@ -2728,12 +2729,12 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
       randomUUID(),
       "customer-preserve",
     );
-    expect(preserved.customerType).toBe("NEW");
+    expect(preserved).toMatchObject({ customerType: "NEW", customerGender: "MALE" });
     const returning = await workRecords.update(
       actor(ownerId),
       storeId,
       created.id,
-      { version: preserved.version, customerType: "RETURNING" },
+      { version: preserved.version, customerType: "RETURNING", customerGender: "FEMALE" },
       randomUUID(),
       "customer-returning",
     );
@@ -2763,16 +2764,16 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
       randomUUID(),
       "customer-restore",
     );
-    expect(restored.customerType).toBe("RETURNING");
+    expect(restored).toMatchObject({ customerType: "RETURNING", customerGender: "FEMALE" });
     const cleared = await workRecords.update(
       actor(ownerId),
       storeId,
       created.id,
-      { version: restored.version, customerType: null },
+      { version: restored.version, customerType: null, customerGender: null },
       randomUUID(),
       "customer-clear",
     );
-    expect(cleared.customerType).toBeNull();
+    expect(cleared).toMatchObject({ customerType: null, customerGender: null });
     await prisma.businessDayClosing.create({
       data: {
         storeId,
@@ -2801,7 +2802,7 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
     const first = await workRecords.create(
       actor(ownerId),
       storeId,
-      { ...create, customerType: "NEW", isHighlighted: true },
+      { ...create, customerType: "NEW", customerGender: "FEMALE", isHighlighted: true },
       randomUUID(),
       "mix-new",
     );
@@ -2818,6 +2819,7 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
           durationMinutes: 60,
         },
         customerType: "RETURNING",
+        customerGender: "FEMALE",
         isDispatchExcluded: true,
       },
       randomUUID(),
@@ -2851,7 +2853,7 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
     const deleted = await workRecords.create(
       actor(ownerId),
       storeId,
-      { ...create, customerType: "NEW" },
+      { ...create, customerType: "NEW", customerGender: "MALE" },
       randomUUID(),
       "mix-deleted",
     );
@@ -2873,6 +2875,9 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
     await expect(
       prisma.workRecord.update({ where: { id: placeholder.id }, data: { customerType: "NEW" } }),
     ).rejects.toThrow();
+    await expect(
+      prisma.workRecord.update({ where: { id: placeholder.id }, data: { customerGender: "MALE" } }),
+    ).rejects.toThrow();
     await prisma.dailyEmployeeRow.updateMany({
       where: {
         storeId,
@@ -2882,6 +2887,11 @@ describe.skipIf(!enabled).sequential("项目与记工持久化", () => {
       data: { isHidden: true },
     });
     const board = await boards.getBoard(actor(ownerId), storeId, "2026-02-14");
+    expect(board.statistics.customerGenderCounts).toEqual({
+      maleCount: 0,
+      femaleCount: 2,
+      unmarkedCount: 1,
+    });
     expect(board.statistics.customerTypeCounts).toEqual({
       newCount: 1,
       returningCount: 1,

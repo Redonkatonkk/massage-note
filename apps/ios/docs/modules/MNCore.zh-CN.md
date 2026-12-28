@@ -32,7 +32,7 @@
 
 | 接口 | 结果 |
 | --- | --- |
-| `ClockTime` | 墙上时间，原始值 `HH:mm`；`hour`、`minute`、`isPM`、`minutesSinceMidnight`、`display`（`h:mm AM/PM`，`formatWorkTime`） |
+| `ClockTime` | 墙上时间，原始值 `HH:mm`；`hour`、`hour12`、`minute`、`isPM`、`settingPeriod(isPM:)`、`minutesSinceMidnight`、`display`（`h:mm AM/PM`，`formatWorkTime`） |
 | `LocalDateTime` | 店铺当地日期时间，原始值 `YYYY-MM-DDTHH:mm`：`date` + `time`（对应 `localDateTimeValue` 的字符串） |
 | `StoreTime.local(_:in:)` | 时间点 → 店铺当地日期和时间；`.date` 就是所属营业日（`localDateTimeValue`、`businessDateFor`） |
 | `StoreTime.instant(_:in:)` | 店铺当地时间 → `Date`；夏令时跳过的时刻抛出 `.nonexistentLocalTime`（`zonedLocalToIso`） |
@@ -40,6 +40,7 @@
 | `StoreTime.display(_:timeZone:)` | `12:00 PM`（`displayTime`） |
 | `StoreTime.displayRange(start:end:timeZone:)` | `5:00–6:00 PM`、`11:30 AM–12:30 PM`，没有结束时间时只显示 `2:00 PM`（界面稿） |
 | `StoreTime.now(in:at:)` | 某个时间点的店铺钟点（`currentStoreTime`） |
+| `StoreTime.changingWorkHour(of:to:relativeTo:)` | 使用原时间推断同日最近的时段，11 点默认 AM，等距保留原时段 |
 | `StoreTime.parseWorkTime(_:)` | 解析输入的时间；只写 9–11 点当上午，其他只写钟点的当下午（`parseWorkTime`） |
 | `StoreTime.parseWorkTimeParts(hour:minute:period:)` | 分栏输入；时段必填 AM/PM 或 上午/下午（`parseWorkTimeParts`） |
 | `StoreTime.recordTimeProblem(start:end:)` | `RecordTimeProblem?`：`.missingStart`、`.differentDays`、`.endBeforeStart`（`recordTimeError`） |

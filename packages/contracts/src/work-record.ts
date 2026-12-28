@@ -12,6 +12,9 @@ import { giftCardSerialNumberSchema, isGiftCardUsername } from "./gift-card.js";
 export const workRecordCustomerTypeSchema = z.enum(["NEW", "RETURNING"]);
 export type WorkRecordCustomerType = z.infer<typeof workRecordCustomerTypeSchema>;
 
+export const workRecordCustomerGenderSchema = z.enum(["MALE", "FEMALE"]);
+export type WorkRecordCustomerGender = z.infer<typeof workRecordCustomerGenderSchema>;
+
 const namedAmountFields = {
   name: z.string().trim().min(1).max(120),
   shortName: z.string().trim().min(1).max(30),
@@ -64,6 +67,7 @@ export const createWorkRecordSchema = z
     startAt: instantSchema,
     isPlaceholder: z.boolean().optional(),
     customerType: workRecordCustomerTypeSchema.nullable().optional(),
+    customerGender: workRecordCustomerGenderSchema.nullable().optional(),
     durationMinutes: z.number().int().min(1).max(720).nullable().optional(),
     serviceItemId: uuidSchema.optional(),
     servicePriceOptionId: uuidSchema.optional(),
@@ -115,6 +119,7 @@ export const updateWorkRecordSchema = z
   .object({
     version: versionSchema,
     customerType: workRecordCustomerTypeSchema.nullable().optional(),
+    customerGender: workRecordCustomerGenderSchema.nullable().optional(),
     employeeMembershipId: uuidSchema.optional(),
     businessDate: businessDateSchema.optional(),
     startAt: instantSchema.optional(),

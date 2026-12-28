@@ -1,5 +1,6 @@
 import MNCore
 import MNDesignSystem
+import MNSharedUI
 import MNStrings
 import SwiftUI
 
@@ -25,13 +26,13 @@ struct NewPlaceholderSection: View {
 
     var body: some View {
         FormSection(tr("占位")) {
-            TimeField(
-                label: tr("开始时间"),
+            WorkTimeField(
+                tr("开始时间"),
                 time: model.draft.start.time,
                 isEditing: $isEditingTime,
             )
             if isEditingTime {
-                TimeWheel(label: tr("开始时间"), time: model.draft.start.time, onChange: model.changeStart)
+                WorkTimePicker(time: model.draft.start.time, onChange: model.changeStart)
             }
             Text(tr("占位只记员工和时间，之后只能删除。"))
                 .font(MNFont.label)

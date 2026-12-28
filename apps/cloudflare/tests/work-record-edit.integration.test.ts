@@ -164,6 +164,7 @@ const detailed = {
   create: {
     employeeMembershipId: member,
     startAt: day + "T16:00:00.000Z",
+    customerGender: "MALE",
     customService: {
       name: "Fixture service",
       shortName: "FS",
@@ -204,7 +205,15 @@ function omitGeneratedIds(value: unknown): unknown {
   return Object.fromEntries(
     Object.entries(value)
       .filter(
-        ([key]) => !["id", "workRecordId", "updatedAt", "createdAt", "confirmedAt"].includes(key),
+        ([key]) =>
+          ![
+            "id",
+            "workRecordId",
+            "updatedAt",
+            "createdAt",
+            "confirmedAt",
+            "giftCardUsedAt",
+          ].includes(key),
       )
       .map(([key, field]) => [key, omitGeneratedIds(field)]),
   );
@@ -218,6 +227,8 @@ it("commits detailed creation, mixed payment, date edits and payment clearing wi
   expect(value).toMatchObject({
     version: 3,
     status: "CONFIRMED",
+    payment: { giftCardUsedAt: expect.any(String) },
+    customerGender: "MALE",
     endAt: day + "T17:15:00.000Z",
     grossFeeBaseCents: 12500,
     discountTotalCents: 625,
@@ -260,6 +271,7 @@ it("commits detailed creation, mixed payment, date edits and payment clearing wi
   expect(edited.status, JSON.stringify(editBody)).toBe(200);
   expect(editBody).toMatchObject({
     version: 4,
+    customerGender: "MALE",
     businessDate: "2026-12-15T00:00:00.000Z",
     discountTotalCents: 725,
     paymentDifferenceCents: -1900,
@@ -272,7 +284,7 @@ it("commits detailed creation, mixed payment, date edits and payment clearing wi
   }
 
   const save = {
-    details: { version: 4, note: "Pending correction" },
+    details: { version: 4, note: "Pending correction", customerGender: null },
     payment: { version: 4, cashServiceCents: 0 },
     handoffSplit: null,
   };
@@ -281,6 +293,7 @@ it("commits detailed creation, mixed payment, date edits and payment clearing wi
   expect(saved.status, JSON.stringify(saveBody)).toBe(201);
   expect(saveBody).toMatchObject({
     version: 6,
+    customerGender: null,
     status: "PENDING_PAYMENT",
     payment: null,
     handoffAmountCents: null,

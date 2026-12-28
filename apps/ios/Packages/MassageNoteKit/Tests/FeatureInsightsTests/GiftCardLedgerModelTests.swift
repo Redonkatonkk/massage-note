@@ -1,4 +1,5 @@
 @testable import FeatureInsights
+import Foundation
 import MNCore
 import MNModels
 import MNStrings
@@ -113,12 +114,15 @@ struct GiftCardLedgerModelTests {
         #expect(unsold.subtitle == tr("未登记销售"))
     }
 
-    @Test func `payments, discounts and service names follow the web`() {
+    @Test func `payments, discounts and usage times follow the web`() throws {
         #expect(GiftCardLedgerPresentation.payment(cash: 0, card: 0) == "—")
         #expect(GiftCardLedgerPresentation.payment(cash: 0, card: 5000) == tr("刷卡 %@", "$50.00"))
         #expect(GiftCardLedgerPresentation.discount(InsightsHarness.sale("1")) == nil)
-        let custom = GiftCardLedgerPresentation.usage(InsightsHarness.use("u", service: nil))
-        #expect(custom.title.hasSuffix(tr("自定义项目")))
+        let usedAt = try Date.ISO8601FormatStyle().parse("2026-12-19T05:42:59Z")
+        let usage = GiftCardLedgerPresentation.usage(InsightsHarness.use("u", usedAt: usedAt))
+        #expect(usage.title == "2026-12-19 00:42 · Anna Chen")
+        let legacy = GiftCardLedgerPresentation.usage(InsightsHarness.use("legacy", usedAt: nil))
+        #expect(legacy.title.hasSuffix(tr("付款时间未记录")))
     }
 }
 

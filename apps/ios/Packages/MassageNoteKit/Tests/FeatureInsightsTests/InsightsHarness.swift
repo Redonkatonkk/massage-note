@@ -188,12 +188,12 @@ struct InsightsHarness {
         return sale
     }
 
-    static func use(_ id: String, service: String? = "Combo") -> GiftCardUsageRecord {
+    static func use(_ id: String, usedAt: Date? = SampleData.serverTime) -> GiftCardUsageRecord {
         GiftCardUsageRecord(
             id: id,
             businessDate: today,
-            startAt: SampleData.serverTime,
-            serviceShortName: service,
+            usedAt: usedAt,
+            storeTimezoneSnapshot: SampleData.timezone,
             employee: .init(id: SampleData.ID.anna, displayName: "Anna Chen"),
             serviceCents: 11000,
             tipCents: 2000,

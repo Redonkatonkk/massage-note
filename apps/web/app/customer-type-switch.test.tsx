@@ -48,10 +48,10 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
   ) {
-    if (this.classList.contains("customer-type-switch")) return new DOMRect(0, 0, 176, 52);
-    if (this.matches(".customer-type-switch button"))
+    if (this.classList.contains("customer-switch")) return new DOMRect(0, 0, 176, 52);
+    if (this.matches(".customer-switch button"))
       return new DOMRect(4 + buttons().indexOf(this as HTMLButtonElement) * 84, 4, 84, 44);
-    if (this.classList.contains("customer-type-switch__capsule"))
+    if (this.classList.contains("capsule-switch__indicator"))
       return (
         visibleBounds ??
         new DOMRect(parseFloat(this.style.left) || 0, 4, parseFloat(this.style.width) || 0, 44)
@@ -74,7 +74,7 @@ afterEach(async () => {
 it("starts empty, selects exclusively, cancels on repeat, and supports keyboard navigation", async () => {
   await act(async () => root.render(<Harness />));
   expect(buttons().map((node) => node.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
-  const capsule = container.querySelector<HTMLElement>(".customer-type-switch__capsule")!;
+  const capsule = container.querySelector<HTMLElement>(".capsule-switch__indicator")!;
   expect(capsule.style.visibility).toBe("hidden");
   await choose(0);
   await choose(1);
@@ -108,7 +108,7 @@ it("honors reduced motion, resize and disabled controls", async () => {
   await choose(1);
   await act(async () => resize());
   expect(animate).not.toHaveBeenCalled();
-  expect(container.querySelector<HTMLElement>(".customer-type-switch__capsule")!.style.left).toBe(
+  expect(container.querySelector<HTMLElement>(".capsule-switch__indicator")!.style.left).toBe(
     "88px",
   );
   await act(async () => root.render(<Harness disabled />));

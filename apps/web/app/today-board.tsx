@@ -76,7 +76,7 @@ import { PlaceholderCard } from "./placeholder-card";
 import { AutoCloseDetails } from "./auto-close-details";
 import { UiIcon } from "./ui/primitives";
 import { BoardOverview } from "./board-overview";
-import { CustomerTypeSwitch } from "./customer-type-switch";
+import { CustomerGenderSwitch, CustomerTypeSwitch } from "./customer-type-switch";
 import { QuickWorkModeSwitch, type QuickWorkMode } from "./quick-work-mode-switch";
 import {
   beginDetachedWorkRecordSaveMotion,
@@ -304,6 +304,9 @@ function TodayBoardContent({
   const [quickMode, setQuickMode] = useState<QuickWorkMode>("NORMAL");
   const [quickCustomerType, setQuickCustomerType] = useState<NonNullable<
     WorkRecord["customerType"]
+  > | null>(null);
+  const [quickCustomerGender, setQuickCustomerGender] = useState<NonNullable<
+    WorkRecord["customerGender"]
   > | null>(null);
   const quickDialog = useRef<HTMLElement>(null);
   const quickDialogRef = useOverlayExitRef(quickDialog);
@@ -534,6 +537,7 @@ function TodayBoardContent({
       setQuickSessionId(crypto.randomUUID());
       setQuickEmployeeId(draft.employeeId);
       setQuickCustomerType(draft.customerType ?? null);
+      setQuickCustomerGender(draft.customerGender ?? null);
       setQuickServiceId(draft.serviceId);
       setQuickMode(draft.mode);
       setStartTime(draft.startTime);
@@ -686,6 +690,7 @@ function TodayBoardContent({
         businessCutoffSnapshot: currentDay.businessCutoffLocal,
         startAt: businessTimeToIso(currentDay.businessDate, startTime, currentDay.timezone),
         customerType: quickCustomerType,
+        customerGender: quickCustomerGender,
         isHighlighted: quickMode === "HIGHLIGHTED",
         isDispatchExcluded: quickMode === "DISPATCH_EXCLUDED",
       }),
@@ -715,6 +720,7 @@ function TodayBoardContent({
           mode: quickMode,
           startTime,
           customerType: quickCustomerType,
+          customerGender: quickCustomerGender,
         },
         motion: beginDetachedWorkRecordSaveMotion(quickDialog.current),
         request: {
@@ -726,6 +732,7 @@ function TodayBoardContent({
             ...(option
               ? {
                   customerType: quickCustomerType,
+                  customerGender: quickCustomerGender,
                   serviceItemId: quickService!.id,
                   serviceDurationMinutes: option.durationMinutes,
                   servicePriceOptionId: option.id,
@@ -1335,6 +1342,7 @@ function TodayBoardContent({
                               setQuickServiceId(quickServices[0]?.id ?? "");
                               setQuickMode("NORMAL");
                               setQuickCustomerType(null);
+                              setQuickCustomerGender(null);
                               setQuickEmployeeId(row.membershipId);
                             }}
                           >
@@ -1716,11 +1724,18 @@ function TodayBoardContent({
                           ))}
                         </select>
                       </div>
-                      <CustomerTypeSwitch
-                        value={quickCustomerType}
-                        onChange={setQuickCustomerType}
-                        disabled={busy || board.isClosed}
-                      />
+                      <div className="customer-switches">
+                        <CustomerTypeSwitch
+                          value={quickCustomerType}
+                          onChange={setQuickCustomerType}
+                          disabled={busy || board.isClosed}
+                        />
+                        <CustomerGenderSwitch
+                          value={quickCustomerGender}
+                          onChange={setQuickCustomerGender}
+                          disabled={busy || board.isClosed}
+                        />
+                      </div>
                     </div>
                     <fieldset
                       className={`duration-picker${!hasMultiplePrices && quickGroups.length === 3 ? " duration-picker--three-options" : ""}`}

@@ -1,5 +1,6 @@
 import { uuidSchema } from "../../../packages/contracts/src/common.ts";
 import { isGiftCardUsername } from "../../../packages/contracts/src/gift-card.ts";
+import { giftCardUseTime } from "../../api/src/gift-cards/gift-card-ledger.ts";
 import {
   createDetailedWorkRecordSchema,
   saveWorkRecordSchema,
@@ -516,6 +517,8 @@ async function editWorkRecord(
         note: details.note ?? original.note,
         customer_type:
           details.customerType === undefined ? original.customer_type : details.customerType,
+        customer_gender:
+          details.customerGender === undefined ? original.customer_gender : details.customerGender,
         tip_settled_manual_flag: details.tipSettledManualFlag ?? original.tip_settled_manual_flag,
         large_fee_settled_manual_flag:
           details.largeFeeSettledManualFlag ?? original.large_fee_settled_manual_flag,
@@ -615,6 +618,12 @@ async function editWorkRecord(
             ...identifier,
             confirmed_by: scope.actorId,
             confirmed_at: now,
+            gift_card_used_at: giftCardUseTime(
+              normalized.giftCardSerialNumber,
+              original.gift_card_serial_number as string | null,
+              (previousPayment?.gift_card_used_at as string | null | undefined) ?? null,
+              now,
+            ),
             updated_at: now,
             created_at: previousPayment?.created_at ?? now,
             version: Number(previousPayment?.version ?? 0) + 1,
@@ -629,6 +638,7 @@ async function editWorkRecord(
             before: {
               status: edited.status,
               customerType: edited.customer_type,
+              customerGender: edited.customer_gender,
               version: edited.version,
             },
             after: {

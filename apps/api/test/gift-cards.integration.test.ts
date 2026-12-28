@@ -443,6 +443,8 @@ describe.skipIf(!enabled).sequential("礼物卡销售", () => {
     expect(ledger.nextSerialNumber).toBe("1004");
     expect(ledger.sales.map((sale) => sale.serialNumber)).toEqual(["1001", "1002", "1003"]);
     expect(ledger.sales[0]!.usageRecords).toHaveLength(2);
+    expect(ledger.sales[0]!.usageRecords[0]).toMatchObject({ usedAt: null });
+    expect(ledger.sales[0]!.usageRecords[0]).not.toHaveProperty("serviceShortName");
     expect(ledger.sales[0]!.usageRecords.map((record) => record.amountCents)).toEqual([
       1_200n,
       1_300n,
@@ -716,17 +718,31 @@ describe.skipIf(!enabled).sequential("礼物卡销售", () => {
       expect(confirmed).toMatchObject({
         giftCardSerialNumber: username,
         giftCardIsOnline: true,
-        payment: { giftCardSerialNumber: username, giftCardIsOnline: true },
+        payment: {
+          giftCardSerialNumber: username,
+          giftCardIsOnline: true,
+          giftCardUsedAt: confirmed.payment?.confirmedAt,
+        },
       });
-      const edited = await workRecords.update(
+      expect(confirmed.payment?.giftCardUsedAt).toBeInstanceOf(Date);
+      const usedAt = new Date("2026-12-27T18:42:59.000Z");
+      await prisma.paymentBreakdown.update({
+        where: { workRecordId: record.id },
+        data: { giftCardUsedAt: usedAt },
+      });
+      const edited = await workRecords.save(
         actor(ownerId),
         storeId,
         record.id,
-        { version: confirmed.version, note: "保留用户名付款" },
+        {
+          details: { version: confirmed.version, note: "保留用户名付款" },
+          payment: { ...payment, version: confirmed.version },
+        },
         randomUUID(),
         "online-use-edit",
       );
       expect(edited.giftCardIsOnline).toBe(true);
+      expect(edited.payment?.giftCardUsedAt).toEqual(usedAt);
       paymentRecords.push(edited);
     }
     const ledger = await giftCards.list(actor(ownerId), storeId);
@@ -739,7 +755,13 @@ describe.skipIf(!enabled).sequential("礼物卡销售", () => {
           expect.objectContaining({ id: first.id }),
           expect.objectContaining({ id: repeated.id }),
         ]),
-        usageRecords: [expect.objectContaining({ amountCents: 1100n })],
+        usageRecords: [
+          expect.objectContaining({
+            amountCents: 1100n,
+            usedAt: paymentRecords[0]!.payment?.giftCardUsedAt,
+            storeTimezoneSnapshot: "America/New_York",
+          }),
+        ],
       }),
       expect.objectContaining({
         username: "0001999",
@@ -775,7 +797,7 @@ describe.skipIf(!enabled).sequential("礼物卡销售", () => {
     expect(cleared).toMatchObject({
       giftCardIsOnline: false,
       giftCardSerialNumber: null,
-      payment: { giftCardIsOnline: false, giftCardSerialNumber: null },
+      payment: { giftCardIsOnline: false, giftCardSerialNumber: null, giftCardUsedAt: null },
     });
     expect(
       (await giftCards.list(actor(ownerId), storeId)).onlineAccounts.some(

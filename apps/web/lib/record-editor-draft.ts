@@ -76,6 +76,7 @@ interface RecordDraft {
   record: WorkRecord;
   note: string;
   customerType: NonNullable<WorkRecord["customerType"]> | null;
+  customerGender: NonNullable<WorkRecord["customerGender"]> | null;
   employeeId: string;
   startAt: string;
   endAt: string;
@@ -107,6 +108,7 @@ export function buildRecordUpdate(
     record,
     note,
     customerType,
+    customerGender,
     employeeId,
     startAt,
     endAt,
@@ -137,6 +139,7 @@ export function buildRecordUpdate(
     version,
     note,
     customerType,
+    customerGender,
   };
   if (employeeId !== record.employeeMembershipId) {
     payload.employeeMembershipId = employeeId;

@@ -15,6 +15,7 @@ export type WorkRecordSaveDraft =
       mode: "NORMAL" | "PLACEHOLDER" | "DISPATCH_EXCLUDED" | "HIGHLIGHTED";
       startTime: string;
       customerType?: WorkRecord["customerType"];
+      customerGender?: WorkRecord["customerGender"];
     }
   | {
       kind: "editor";

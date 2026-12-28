@@ -32,7 +32,7 @@ Sources: `apps/web/lib/time.ts`, `apps/web/lib/record-time.ts`, `packages/domain
 
 | API | Result |
 | --- | --- |
-| `ClockTime` | Wall-clock `HH:mm` (raw value); `hour`, `minute`, `isPM`, `minutesSinceMidnight`, `display` (`h:mm AM/PM`, `formatWorkTime`) |
+| `ClockTime` | Wall-clock `HH:mm` (raw value); `hour`, `hour12`, `minute`, `isPM`, `settingPeriod(isPM:)`, `minutesSinceMidnight`, `display` (`h:mm AM/PM`, `formatWorkTime`) |
 | `LocalDateTime` | Store-local `YYYY-MM-DDTHH:mm` (raw value): `date` + `time` (`localDateTimeValue` strings) |
 | `StoreTime.local(_:in:)` | Instant → store-local date and time; `.date` is the business day (`localDateTimeValue`, `businessDateFor`) |
 | `StoreTime.instant(_:in:)` | Store-local → `Date`; throws `.nonexistentLocalTime` in a DST gap (`zonedLocalToIso`) |
@@ -40,6 +40,7 @@ Sources: `apps/web/lib/time.ts`, `apps/web/lib/record-time.ts`, `packages/domain
 | `StoreTime.display(_:timeZone:)` | `12:00 PM` (`displayTime`) |
 | `StoreTime.displayRange(start:end:timeZone:)` | `5:00–6:00 PM`, `11:30 AM–12:30 PM`, `2:00 PM` without an end (mockups) |
 | `StoreTime.now(in:at:)` | The store's clock time at an instant (`currentStoreTime`) |
+| `StoreTime.changingWorkHour(of:to:relativeTo:)` | Chooses the nearest period on the same date, defaults 11 o’clock to AM and keeps the reference period on a tie |
 | `StoreTime.parseWorkTime(_:)` | Typed time; bare 9–11 = AM, other bare hours = PM (`parseWorkTime`) |
 | `StoreTime.parseWorkTimeParts(hour:minute:period:)` | Split fields; period `AM`/`PM` or `上午`/`下午` required (`parseWorkTimeParts`) |
 | `StoreTime.recordTimeProblem(start:end:)` | `RecordTimeProblem?`: `.missingStart`, `.differentDays`, `.endBeforeStart` (`recordTimeError`) |

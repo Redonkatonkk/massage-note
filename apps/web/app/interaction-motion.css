@@ -21,7 +21,7 @@
       [aria-disabled="true"],
       .record-card__open,
       .record-money,
-      .quick-mode-switch__option
+      .capsule-switch__option
     ):active {
     scale: 0.985;
   }

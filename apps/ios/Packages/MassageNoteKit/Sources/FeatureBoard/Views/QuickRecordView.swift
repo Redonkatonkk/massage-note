@@ -13,6 +13,7 @@ import SwiftUI
 struct QuickRecordView: View {
     @Bindable var model: QuickRecordModel
     @Environment(\.realtimeStatus) private var realtimeStatus
+    @State private var isEditingTime = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -28,13 +29,19 @@ struct QuickRecordView: View {
                     QuickModeSwitch(selection: $model.mode)
                     if model.mode == .placeholder {
                         startTimeField
-                        PrimaryButton(tr("确认")) { model.confirmPlaceholder() }
-                            .disabled(realtimeStatus == .offline)
                     } else {
                         FieldGrid {
                             startTimeField
                             serviceField
                         }
+                    }
+                    if isEditingTime {
+                        WorkTimePicker(time: model.startTime) { model.startTime = $0 }
+                    }
+                    if model.mode == .placeholder {
+                        PrimaryButton(tr("确认")) { model.confirmPlaceholder() }
+                            .disabled(realtimeStatus == .offline)
+                    } else {
                         LabeledField(tr("客人")) {
                             CustomerTypeSwitch(selection: $model.customerType)
                         }
@@ -53,9 +60,7 @@ struct QuickRecordView: View {
     }
 
     private var startTimeField: some View {
-        LabeledField(tr("开始时间")) {
-            ClockTimePicker(label: tr("开始时间"), time: $model.startTime)
-        }
+        WorkTimeField(tr("开始时间"), time: model.startTime, isEditing: $isEditingTime)
     }
 
     @ViewBuilder private var serviceField: some View {

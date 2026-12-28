@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { GiftCardLedgerResponse, GiftCardSale } from "../../lib/types";
 import { formatUsdPrecise } from "../../lib/money";
+import { localDateTimeValue } from "../../lib/time";
 import { dateOnly } from "./date-utils";
 import { UiIcon } from "../ui/primitives";
 import { MobileDataCard, RecordFacts, ResponsiveDataView } from "../ui/responsive-data-view";
@@ -150,21 +151,31 @@ export function GiftCardLedger({ ledger }: { ledger: GiftCardLedgerResponse }) {
     const usedCents = records.reduce((sum, record) => sum + record.amountCents, 0);
     const content = (
       <div className="gift-card-ledger__usage-list">
-        {records.map((record) => (
-          <article key={record.id}>
-            <div>
-              <strong>
-                {dateOnly(record.businessDate)} · {record.employee.displayName}
-              </strong>
-              <span>{record.serviceShortName ?? "自定义项目"}</span>
-            </div>
-            <div>
-              <span>大费 {money(record.serviceCents)}</span>
-              <span>小费 {money(record.tipCents)}</span>
-              <strong>合计 {money(record.amountCents)}</strong>
-            </div>
-          </article>
-        ))}
+        {records.map((record) => {
+          const usedAt = record.usedAt;
+          return (
+            <article key={record.id}>
+              <div>
+                <strong>
+                  {usedAt ? (
+                    <time dateTime={usedAt}>
+                      {localDateTimeValue(usedAt, record.storeTimezoneSnapshot).replace("T", " ")}
+                    </time>
+                  ) : (
+                    dateOnly(record.businessDate)
+                  )}{" "}
+                  · {record.employee.displayName}
+                </strong>
+                {!usedAt && <span>付款时间未记录</span>}
+              </div>
+              <div>
+                <span>大费 {money(record.serviceCents)}</span>
+                <span>小费 {money(record.tipCents)}</span>
+                <strong>合计 {money(record.amountCents)}</strong>
+              </div>
+            </article>
+          );
+        })}
       </div>
     );
     return records.length === 1 ? (

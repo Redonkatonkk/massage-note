@@ -68,7 +68,11 @@ export function boardStatistics(
 }
 
 export function boardIncome(
-  records: readonly (RecordTotals & { customerType: string | null; employee: { role: string } })[],
+  records: readonly (RecordTotals & {
+    customerType: string | null;
+    customerGender: string | null;
+    employee: { role: string };
+  })[],
   sales: readonly SaleTotals[],
   drawerHandoffPaidCents: bigint,
 ) {
@@ -78,8 +82,15 @@ export function boardIncome(
     (total, record) => total + (record.giftCardServiceCents ?? 0n),
     0n,
   );
+  const maleCount = services.filter((record) => record.customerGender === "MALE").length;
+  const femaleCount = services.filter((record) => record.customerGender === "FEMALE").length;
   return {
     ...statistics,
+    customerGenderCounts: {
+      maleCount,
+      femaleCount,
+      unmarkedCount: services.length - maleCount - femaleCount,
+    },
     customerTypeCounts: {
       newCount: services.filter((record) => record.customerType === "NEW").length,
       returningCount: services.filter((record) => record.customerType === "RETURNING").length,

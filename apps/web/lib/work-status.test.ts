@@ -49,16 +49,18 @@ describe("今日员工工作状态", () => {
     ).toBe("late");
   });
 
-  it("所有待结账项目结清后立即恢复为空闲", () => {
-    expect(
-      activeWorkRecord(
-        [record("confirmed", "2026-08-11T15:30:00.000Z", "2026-08-11T17:00:00.000Z", "CONFIRMED")],
-        now,
-      ),
-    ).toBeNull();
+  it("提前付款保留预计下工时间，并在到点后恢复空闲", () => {
+    const confirmed = record(
+      "confirmed",
+      "2026-08-11T15:30:00.000Z",
+      "2026-08-11T17:00:00.000Z",
+      "CONFIRMED",
+    );
+    expect(activeWorkRecord([confirmed], now)).toBe(confirmed);
+    expect(activeWorkRecord([confirmed], Date.parse(confirmed.endAt!))).toBeNull();
   });
 
-  it("混合状态时只使用仍待结账项目的下工时间", () => {
+  it("已付款和待结账的记工重叠时，使用最晚的下工时间", () => {
     expect(
       activeWorkRecord(
         [
@@ -72,7 +74,7 @@ describe("今日员工工作状态", () => {
         ],
         now,
       )?.id,
-    ).toBe("pending");
+    ).toBe("confirmed-late");
   });
 
   it("到达下工时间即恢复为空闲，无结束时间则保持进行中", () => {
@@ -82,8 +84,8 @@ describe("今日员工工作状态", () => {
         now,
       ),
     ).toBeNull();
-    expect(activeWorkRecord([record("open", "2026-08-11T15:00:00.000Z", null)], now)?.id).toBe(
-      "open",
-    );
+    const open = record("open", "2026-08-11T15:00:00.000Z", null, "CONFIRMED");
+    expect(activeWorkRecord([open], now)).toBe(open);
+    expect(activeWorkRecord([{ ...open, deletedAt: "2026-08-11T15:01:00.000Z" }], now)).toBeNull();
   });
 });

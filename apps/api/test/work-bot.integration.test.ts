@@ -1578,7 +1578,7 @@ describe.skipIf(!enabled).sequential("记工机器人端到端写账", () => {
       workBot.handleEvent(
         `Bearer ${token}`,
         key(id),
-        { ...event(id, rawText, now), senderId, parsedIntent },
+        { ...event(id, rawText, new Date()), senderId, parsedIntent },
         id,
       );
     const roster = await query("board-roster", "今天谁排工", { kind: "BOARD", view: "ROSTER" });
@@ -1607,14 +1607,37 @@ describe.skipIf(!enabled).sequential("记工机器人端到端写账", () => {
         "not-a-store-member",
       ),
     ).toMatchObject({ outcome: "MEMBER_NOT_BOUND" });
-    await workBot.handleEvent(
-      `Bearer ${token}`,
-      key("board-finish"),
-      event("board-finish", "Jessie 下工 100 0 卡", new Date("2026-09-23T20:00:00Z")),
-      "board-finish",
+    const records = new WorkRecordsService(prisma, access, new IdempotencyService(prisma));
+    const current = await prisma.workRecord.findUniqueOrThrow({ where: { id: started.recordId! } });
+    const paid = await records.confirmPayment(
+      actor,
+      storeId,
+      current.id,
+      {
+        version: current.version,
+        cashServiceCents: 0,
+        cardServiceCents: 10000,
+        cashTipCents: 0,
+        cardTipCents: 0,
+      },
+      randomUUID(),
+      "board-prepayment",
     );
+    expect(paid).toMatchObject({ status: "CONFIRMED", endAt: current.endAt });
     expect(
-      await query("board-availability", "现在谁有空", { kind: "BOARD", view: "AVAILABILITY" }),
+      await query("board-paid-availability", "现在谁有空", { kind: "BOARD", view: "AVAILABILITY" }),
+    ).toMatchObject({ outcome: "WORK_BOARD", reply: "空闲：小王" });
+    expect(
+      await query("board-paid-end", "Jessie 预计几点下工", {
+        kind: "BOARD",
+        view: "END_TIME",
+        memberName: "Jessie",
+      }),
+    ).toMatchObject({ outcome: "WORK_BOARD", reply: "预计下工：Jessie 16:00（预计）" });
+
+    vi.setSystemTime(new Date("2026-09-23T20:00:00Z"));
+    expect(
+      await query("board-after-end", "现在谁有空", { kind: "BOARD", view: "AVAILABILITY" }),
     ).toMatchObject({
       outcome: "WORK_BOARD",
       reply: expect.stringMatching(/Jessie.*小王|小王.*Jessie/u),

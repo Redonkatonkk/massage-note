@@ -62,9 +62,9 @@ beforeEach(() => {
     this: HTMLElement,
   ) {
     if (this.classList.contains("quick-mode-switch")) return new DOMRect(0, 0, 408, 56);
-    if (this.classList.contains("quick-mode-switch__option"))
+    if (this.classList.contains("capsule-switch__option"))
       return new DOMRect(4 + options().indexOf(this as HTMLButtonElement) * 100, 4, 100, 48);
-    if (this.classList.contains("quick-mode-switch__capsule"))
+    if (this.classList.contains("capsule-switch__indicator"))
       return (
         displayed ??
         new DOMRect(parseFloat(this.style.left) || 0, 4, parseFloat(this.style.width) || 0, 48)
@@ -153,7 +153,7 @@ it("retargets from the visible capsule during rapid clicks; unchanged resize kee
   await act(async () => resize());
   expect(cancellations[1]).toHaveBeenCalledOnce();
   expect(animate).toHaveBeenCalledTimes(2);
-  expect(container.querySelector<HTMLElement>(".quick-mode-switch__capsule")!.style.left).toBe(
+  expect(container.querySelector<HTMLElement>(".capsule-switch__indicator")!.style.left).toBe(
     "304px",
   );
 });
@@ -183,7 +183,7 @@ it("fades the surface and capsule for the same travel duration and retargets the
     const selected = options().findIndex(
       (option) => option.getAttribute("aria-checked") === "true",
     );
-    style.setProperty("--quick-mode-color", palette[selected]!);
+    style.setProperty("--capsule-color", palette[selected]!);
     style.backgroundColor = visibleColor;
     return style;
   });

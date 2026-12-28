@@ -49,6 +49,25 @@ struct RecordFormWriteTests {
         #expect(harness.finished.savedRecord != nil)
     }
 
+    @Test func `moving a noon record to eleven saves the morning start and recalculated end`() async throws {
+        var record = SampleData.meiRecords[3]
+        record.startAt = EditorSamples.instant(12, 0)
+        record.endAt = EditorSamples.instant(13, 0)
+        let harness = EditorHarness(record: record)
+        let noon = harness.model.draft.start.time
+        let eleven = try #require(StoreTime.changingWorkHour(of: noon, to: 11, relativeTo: noon))
+        harness.model.changeStart(eleven)
+        try harness.model.changeStart(#require(ClockTime(hour: eleven.hour, minute: 50)))
+        await harness.model.save()
+
+        guard case let .patch(_, details)? = harness.writes.first?.write else {
+            Issue.record("expected patch, got \(harness.writes)")
+            return
+        }
+        #expect(details.startAt == EditorSamples.instant(11, 50))
+        #expect(details.endAt == .value(EditorSamples.instant(12, 50)))
+    }
+
     @Test func `a form problem is shown and nothing is sent`() async {
         let harness = EditorHarness()
         harness.model.draft.cardTip = 500

@@ -115,6 +115,7 @@ function workRecord(
     actualDurationMinutes: duration,
     status,
     customerType: placeholder ? null : (["NEW", "RETURNING", null] as const)[index % 3]!,
+    customerGender: placeholder ? null : (["FEMALE", null, "MALE"] as const)[index % 3]!,
     mainServiceAmountCents: main,
     addonTotalCents: addon,
     grossFeeBaseCents: gross,

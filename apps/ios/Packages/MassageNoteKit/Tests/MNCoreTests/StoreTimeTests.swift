@@ -51,6 +51,34 @@ struct StoreTimeTests {
         #expect(StoreTime.parseWorkTime(input)?.rawValue == expected)
     }
 
+    @Test(arguments: [
+        ("12:15", 10, "10:15"), ("23:15", 10, "22:15"),
+        ("09:45", 8, "08:45"), ("21:45", 8, "20:45"),
+        ("12:50", 11, "11:50"), ("22:50", 11, "11:50"),
+        ("09:30", 12, "12:30"), ("01:15", 12, "00:15"),
+        ("12:15", 6, "18:15"), ("07:30", 1, "01:30"),
+    ])
+    func `editing the work hour chooses its period relative to the pre-edit time`(original: String, hour: Int, expected: String) throws {
+        let time = try clock(original)
+        #expect(StoreTime.changingWorkHour(of: time, to: hour, relativeTo: time)?.rawValue == expected)
+    }
+
+    @Test
+    func `intermediate wheel steps use the same reference and manual periods are preserved`() throws {
+        let reference = try clock("23:15")
+        let intermediate = try #require(StoreTime.changingWorkHour(of: reference, to: 1, relativeTo: reference))
+        #expect(intermediate.rawValue == "13:15")
+        #expect(StoreTime.changingWorkHour(of: intermediate, to: 10, relativeTo: reference)?.rawValue == "22:15")
+
+        let eleven = try clock("11:50")
+        let manualPM = eleven.settingPeriod(isPM: true)
+        #expect(manualPM.rawValue == "23:50")
+        #expect(StoreTime.changingWorkHour(of: manualPM, to: 11, relativeTo: eleven) == manualPM)
+        #expect(manualPM.settingPeriod(isPM: false) == eleven)
+        #expect(try clock("12:50").settingPeriod(isPM: false).rawValue == "00:50")
+        #expect(StoreTime.changingWorkHour(of: eleven, to: 13, relativeTo: eleven) == nil)
+    }
+
     /// Web case: 拒绝无效输入
     @Test(arguments: ["", "0", "13", "24:00", "1:60", "-1", "1:3", "1:300", "1:30xyz"])
     func `rejects invalid input`(input: String) {

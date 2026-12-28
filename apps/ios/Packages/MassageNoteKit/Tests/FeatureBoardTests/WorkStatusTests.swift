@@ -42,22 +42,26 @@ struct WorkStatusTests {
         #expect(activeWorkRecord(records, now: Self.now)?.id == "late")
     }
 
-    @Test func `available again as soon as every pending record is paid`() {
+    @Test func `prepayment keeps the employee working until the end time`() {
         let records = [record("confirmed", "2026-08-11T15:30:00Z", "2026-08-11T17:00:00Z", .confirmed)]
-        #expect(activeWorkRecord(records, now: Self.now) == nil)
+        #expect(activeWorkRecord(records, now: Self.now)?.id == "confirmed")
+        #expect(activeWorkRecord(records, now: Self.iso("2026-08-11T17:00:00Z")) == nil)
     }
 
-    @Test func `with mixed statuses only pending records give the end time`() {
+    @Test func `with mixed payment statuses the record ending last gives the end time`() {
         let records = [
             record("confirmed-late", "2026-08-11T15:30:00Z", "2026-08-11T18:00:00Z", .confirmed),
             record("pending", "2026-08-11T15:45:00Z", "2026-08-11T16:30:00Z"),
         ]
-        #expect(activeWorkRecord(records, now: Self.now)?.id == "pending")
+        #expect(activeWorkRecord(records, now: Self.now)?.id == "confirmed-late")
     }
 
     @Test func `available at the end time; without an end time still working`() {
         #expect(activeWorkRecord([record("ended", "2026-08-11T15:00:00Z", "2026-08-11T16:00:00Z")], now: Self.now) == nil)
-        #expect(activeWorkRecord([record("open", "2026-08-11T15:00:00Z", nil)], now: Self.now)?.id == "open")
+        var open = record("open", "2026-08-11T15:00:00Z", nil, .confirmed)
+        #expect(activeWorkRecord([open], now: Self.now)?.id == "open")
+        open.deletedAt = Self.now
+        #expect(activeWorkRecord([open], now: Self.now) == nil)
     }
 
     // MARK: Row header (today-board.tsx:704-714)
@@ -88,6 +92,8 @@ struct WorkStatusTests {
         #expect(working == EmployeeRowStatus(kind: .working, text: "上工中 · 预计 6:00 PM", issues: nil))
         #expect(working.dot == .busy)
         var open = row
+        open.workRecords[3].status = .confirmed
+        #expect(status(open, now: SampleData.meiRecords[3].startAt.addingTimeInterval(600)) == working)
         open.workRecords[3].endAt = nil
         #expect(status(open, now: SampleData.meiRecords[3].startAt.addingTimeInterval(600)).text == "上工中 · 未定")
     }

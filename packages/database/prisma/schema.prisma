@@ -451,6 +451,11 @@ enum WorkRecordCustomerType {
   RETURNING
 }
 
+enum WorkRecordCustomerGender {
+  MALE
+  FEMALE
+}
+
 model WorkRecord {
   id                              String           @id @default(uuid()) @db.Uuid
   storeId                         String           @map("store_id") @db.Uuid
@@ -463,6 +468,7 @@ model WorkRecord {
   actualDurationMinutes           Int?             @map("actual_duration_minutes")
   status                          WorkRecordStatus @default(PENDING_PAYMENT)
   customerType                    WorkRecordCustomerType? @map("customer_type")
+  customerGender                  WorkRecordCustomerGender? @map("customer_gender")
   mainServiceAmountCents          BigInt           @map("main_service_amount_cents")
   addonTotalCents                 BigInt           @default(0) @map("addon_total_cents")
   grossFeeBaseCents               BigInt           @map("gross_fee_base_cents")
@@ -688,6 +694,7 @@ model PaymentBreakdown {
   cardTipCents       BigInt?   @map("card_tip_cents")
   giftCardTipCents   BigInt?   @map("gift_card_tip_cents")
   confirmedAt        DateTime? @map("confirmed_at") @db.Timestamptz(3)
+  giftCardUsedAt     DateTime? @map("gift_card_used_at") @db.Timestamptz(3)
   confirmedBy        String?   @map("confirmed_by") @db.Uuid
   version            Int       @default(1)
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

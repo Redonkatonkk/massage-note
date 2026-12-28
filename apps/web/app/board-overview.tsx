@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { formatUsd, formatUsdPrecise } from "../lib/money";
 import type { BoardResponse, StoreDetails } from "../lib/types";
 import { CashBalanceMetric } from "./cash-balance-metric";
-import { CustomerTypeMetric } from "./customer-type-metric";
+import { CustomerMixChart } from "./customer-mix-chart";
 import { useLanguage } from "./language-provider";
 import { OverviewMetric, OverviewMetricHelp } from "./ui/primitives";
 import { useNativeDialog } from "./use-native-dialog";
@@ -22,8 +22,7 @@ interface Calculation {
 
 interface MetricFace {
   label: string;
-  value: string;
-  help: ReactNode;
+  content: ReactNode;
   flipLabel: string;
 }
 
@@ -32,16 +31,21 @@ function FlippableMetric({
   back,
   flipped,
   onFlip,
+  className = "",
 }: {
   front: MetricFace;
   back: MetricFace;
   flipped: boolean;
   onFlip: () => void;
+  className?: string;
 }) {
   const next = flipped ? front : back;
 
   return (
-    <div className="overview-metric overview-metric--flip" data-flipped={flipped}>
+    <div
+      className={`overview-metric overview-metric--flip ${className}`.trim()}
+      data-flipped={flipped}
+    >
       <button
         className="overview-metric__card-action"
         type="button"
@@ -51,8 +55,7 @@ function FlippableMetric({
       <div className="overview-metric__turn">
         <div className="overview-metric__face" aria-hidden={flipped} inert={flipped}>
           <span className="overview-metric__label">{front.label}</span>
-          <strong>{front.value}</strong>
-          {front.help}
+          {front.content}
         </div>
         <div
           className="overview-metric__face overview-metric__face--back"
@@ -60,8 +63,7 @@ function FlippableMetric({
           inert={!flipped}
         >
           <span className="overview-metric__label">{back.label}</span>
-          <strong>{back.value}</strong>
-          {back.help}
+          {back.content}
         </div>
       </div>
     </div>
@@ -85,9 +87,14 @@ export function BoardOverview({
 }) {
   const { businessDate, statistics } = board;
   const { cashBalance, recentClosedRevenue } = statistics;
-  const counts = statistics.customerTypeCounts ?? {
+  const typeCounts = statistics.customerTypeCounts ?? {
     newCount: 0,
     returningCount: 0,
+    unmarkedCount: statistics.recordCount,
+  };
+  const genderCounts = statistics.customerGenderCounts ?? {
+    maleCount: 0,
+    femaleCount: 0,
     unmarkedCount: statistics.recordCount,
   };
   const { locale } = useLanguage();
@@ -100,6 +107,7 @@ export function BoardOverview({
   const [selected, setSelected] = useState<CalculationId | null>(null);
   const [discountFlipped, setDiscountFlipped] = useState(false);
   const [incomeFlipped, setIncomeFlipped] = useState(false);
+  const [customerMixFlipped, setCustomerMixFlipped] = useState(false);
   const titleId = useId();
   useEffect(() => setPortalTarget(document.body), []);
   useEffect(() => {
@@ -219,16 +227,56 @@ export function BoardOverview({
       </OverviewMetric>
     );
   };
-  const face = (id: "discount" | "sales" | "total" | "store"): MetricFace => {
+  const flipFace = (label: string, content: ReactNode): MetricFace => ({
+    label,
+    content,
+    flipLabel: text(`翻转卡片，查看${label}`, `Flip card to show ${label}`),
+  });
+  const face = (id: "discount" | "sales" | "total" | "store") => {
     const { label, cents } = calculations[id];
-    return {
+    return flipFace(
       label,
-      value: amount(cents),
-      help: help(id),
-      flipLabel: text(`翻转卡片，查看${label}`, `Flip card to show ${label}`),
-    };
+      <>
+        <strong>{amount(cents)}</strong>
+        {help(id)}
+      </>,
+    );
   };
-  const customerMix = <CustomerTypeMetric counts={counts} />;
+  const customerFace = (
+    label: string,
+    first: { label: string; count: number },
+    second: { label: string; count: number },
+    unmarkedCount: number,
+  ) =>
+    flipFace(
+      label,
+      <CustomerMixChart
+        parts={[
+          { ...first, color: "var(--customer-new)" },
+          { ...second, color: "var(--customer-returning)" },
+          { label: "未标记", count: unmarkedCount, color: "var(--customer-unmarked)" },
+        ]}
+      />,
+    );
+  const customerMix = (
+    <FlippableMetric
+      className="customer-mix-metric"
+      front={customerFace(
+        text("新老客占比", "Customer mix"),
+        { label: "新客", count: typeCounts.newCount },
+        { label: "老客", count: typeCounts.returningCount },
+        typeCounts.unmarkedCount,
+      )}
+      back={customerFace(
+        text("男女客占比", "Customer gender mix"),
+        { label: "男客", count: genderCounts.maleCount },
+        { label: "女客", count: genderCounts.femaleCount },
+        genderCounts.unmarkedCount,
+      )}
+      flipped={customerMixFlipped}
+      onFlip={() => setCustomerMixFlipped((previous) => !previous)}
+    />
+  );
   const average = board.isClosed && recentClosedRevenue && metric("average");
   const discountSales = (
     <FlippableMetric

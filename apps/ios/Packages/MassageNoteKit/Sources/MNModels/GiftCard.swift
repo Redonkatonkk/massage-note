@@ -102,8 +102,8 @@ public struct GiftCardUsageRecord: Decodable, Sendable, Hashable, Identifiable {
 
     public var id: String
     @LenientBusinessDate public var businessDate: BusinessDate
-    public var startAt: Date
-    public var serviceShortName: String?
+    public var usedAt: Date?
+    public var storeTimezoneSnapshot: String?
     public var employee: Employee
     public var serviceCents: Cents
     public var tipCents: Cents
@@ -112,8 +112,8 @@ public struct GiftCardUsageRecord: Decodable, Sendable, Hashable, Identifiable {
     public init(
         id: String,
         businessDate: BusinessDate,
-        startAt: Date,
-        serviceShortName: String? = nil,
+        usedAt: Date? = nil,
+        storeTimezoneSnapshot: String? = nil,
         employee: Employee,
         serviceCents: Cents,
         tipCents: Cents,
@@ -121,8 +121,8 @@ public struct GiftCardUsageRecord: Decodable, Sendable, Hashable, Identifiable {
     ) {
         self.id = id
         self.businessDate = businessDate
-        self.startAt = startAt
-        self.serviceShortName = serviceShortName
+        self.usedAt = usedAt
+        self.storeTimezoneSnapshot = storeTimezoneSnapshot
         self.employee = employee
         self.serviceCents = serviceCents
         self.tipCents = tipCents

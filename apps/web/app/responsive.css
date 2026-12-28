@@ -222,7 +222,7 @@ summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .board-overview .board-extra-metrics > .overview-metric:last-child:nth-child(even),
-  .board-overview .board-extra-metrics > .customer-type-metric:first-child {
+  .board-overview .board-extra-metrics > .customer-mix-metric:first-child {
     grid-column: 1 / -1;
   }
 }

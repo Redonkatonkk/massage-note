@@ -54,6 +54,14 @@ beforeAll(async () => {
       ...legacyFixture.data,
       tables: {
         ...legacyFixture.data.tables,
+        workRecord: legacyFixture.data.tables.workRecord.map((record) => ({
+          ...record,
+          customerGender: "FEMALE",
+        })),
+        paymentBreakdown: legacyFixture.data.tables.paymentBreakdown.map((payment) => ({
+          ...payment,
+          giftCardUsedAt: null,
+        })),
         cashAdjustment: [
           {
             id: randomUUID(),

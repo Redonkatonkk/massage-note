@@ -316,9 +316,11 @@ it("重新打开草稿保留输入，旧手动类型不干扰自动识别", asyn
 it("台账把重复购买归为用户名一组，使用金额只合计一次且与同号实体卡分开", () => {
   const usage = {
     id: "use",
-    businessDate: "2026-10-15",
+    businessDate: "2026-10-14",
     startAt: "2026-10-15T16:00:00Z",
-    serviceShortName: "按摩",
+    usedAt: "2026-10-15T17:42:59Z",
+    storeTimezoneSnapshot: "America/New_York",
+    serviceShortName: "旧版项目名称",
     employee: member,
     serviceCents: 1000,
     tipCents: 0,
@@ -329,7 +331,14 @@ it("台账把重复购买归为用户名一组，使用金额只合计一次且�
       ledger={{
         nextSerialNumber: "1002",
         sales: [
-          { ...sale, id: "physical", isOnline: false, usageRecords: [] },
+          {
+            ...sale,
+            id: "physical",
+            isOnline: false,
+            usageRecords: [
+              { ...usage, id: "old-use", usedAt: null, amountCents: 0, serviceCents: 0 },
+            ],
+          },
           { ...sale, usageRecords: [] },
           { ...sale, id: "repeat", usageRecords: [] },
         ],
@@ -358,6 +367,11 @@ it("台账把重复购买归为用户名一组，使用金额只合计一次且�
   expect(online.querySelectorAll("tr")).toHaveLength(4);
   expect(online.querySelector(".gift-card-ledger__account")?.getAttribute("rowspan")).toBe("2");
   expect(online.querySelectorAll(".gift-card-ledger__usage-list article")).toHaveLength(1);
+  expect(online.querySelector("time")?.textContent).toBe("2026-10-15 13:42");
+  expect(online.querySelector("time")?.dateTime).toBe(usage.usedAt);
+  expect(dom.querySelector(".mobile-data-view time")?.textContent).toBe("2026-10-15 13:42");
+  expect(dom.textContent).toContain("付款时间未记录");
+  expect(dom.textContent).not.toContain("旧版项目名称");
   expect(online.textContent).toContain("用户名 unknown未登记销售");
   expect(dom.querySelectorAll(".mobile-data-view .mobile-data-card")).toHaveLength(3);
 });
@@ -368,7 +382,8 @@ it("台账各列可双向排序，网上购买保持分组，手机与桌面共�
       id: `use-${index}`,
       businessDate: "2026-12-04",
       startAt: "2026-12-04T16:00:00Z",
-      serviceShortName: "按摩",
+      usedAt: null,
+      storeTimezoneSnapshot: "America/New_York",
       employee: member,
       serviceCents: 100,
       tipCents: 0,

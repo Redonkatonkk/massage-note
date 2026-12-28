@@ -31,6 +31,7 @@ const labels: Record<string, string> = {
   isHighlighted: "高亮记工",
   isDispatchExcluded: "不算排工",
   customerType: "客人类型",
+  customerGender: "客人性别",
   isWalkIn: "Walk-in",
   businessDate: "营业日",
   serviceName: "项目",
@@ -70,6 +71,8 @@ const labels: Record<string, string> = {
 const values: Record<string, string> = {
   NEW: "新客",
   RETURNING: "老客",
+  MALE: "男客",
+  FEMALE: "女客",
   WEEKLY: "按周结",
   MONTHLY: "按月结",
   OWNER: "店主",
@@ -93,6 +96,7 @@ const values: Record<string, string> = {
 };
 const enumFields = new Set([
   "customerType",
+  "customerGender",
   "cashSettlementCycle",
   "role",
   "status",
@@ -118,6 +122,7 @@ export function auditFacts(snapshot: unknown) {
           "isHighlighted",
           "isDispatchExcluded",
           "customerType",
+          "customerGender",
           "note",
         ].includes(key))
     )

@@ -119,7 +119,6 @@ const overviewFlip = (front, back) => {
     `<div class="overview-metric__face${hidden ? " overview-metric__face--back" : ""}"${hidden ? " inert" : ""}><span class="overview-metric__label">${label}</span><strong>-$123,456.78</strong><div class="overview-metric__footer"><button class="ranking-help-button">?</button></div></div>`;
   return `<div class="overview-metric overview-metric--flip"><button class="overview-metric__card-action" aria-label="Flip card"></button><div class="overview-metric__turn">${face(front, false)}${face(back, true)}</div></div>`;
 };
-const summary = `<div class="summary-strip board-key-metrics">${overviewAmount}${overviewFlip("Total income", "Store income")}</div><div class="summary-strip board-extra-metrics"><div class="overview-metric customer-type-metric">Customer mix</div>${overviewAmount}${overviewFlip("Total discounts", "Gift card sales")}${overviewAmount}</div>`;
 const projectStates = [
   [true, true],
   [true, false],
@@ -140,8 +139,20 @@ const durationPickers = [1, 2, 3, 4]
 
 // Small DOM fixtures use the real component classes, not a browser or a layout renderer.
 // They verify resolved styles and reflow rules; they cannot prove pixel layout or overflow.
-const customerTypeSwitch = (value) =>
-  `<div class="customer-type-switch" data-customer-type="${value}" role="group"><span class="customer-type-switch__capsule"></span><button data-customer-type="NEW" aria-pressed="${value === "NEW"}">New / 新客</button><button data-customer-type="RETURNING" aria-pressed="${value === "RETURNING"}">Returning / 老客</button></div>`;
+const customerSwitch = (value, options) =>
+  `<div class="capsule-switch customer-switch" data-value="${value}" role="group"><span class="capsule-switch__indicator"></span>${options.map(([option, label]) => `<button class="capsule-switch__option" data-value="${option}" aria-pressed="${value === option}">${label}</button>`).join("")}</div>`;
+const customerSwitches = (type, gender) =>
+  `<div class="customer-switches">${customerSwitch(type, [
+    ["NEW", "New / 新客"],
+    ["RETURNING", "Returning / 老客"],
+  ])}${customerSwitch(gender, [
+    ["MALE", "Male / 男客"],
+    ["FEMALE", "Female / 女客"],
+  ])}</div>`;
+const customerChart =
+  '<div class="customer-mix-chart"><svg viewBox="0 0 80 80"></svg><dl><div><dt>Unmarked</dt><dd><span>9999</span><span>100.0%</span></dd></div></dl></div>';
+const customerMix = `<div class="overview-metric overview-metric--flip customer-mix-metric"><button class="overview-metric__card-action" aria-label="Flip card to show Customer gender mix"></button><div class="overview-metric__turn"><div class="overview-metric__face"><span class="overview-metric__label">Customer mix</span>${customerChart}</div><div class="overview-metric__face overview-metric__face--back" inert><span class="overview-metric__label">Customer gender mix</span>${customerChart}</div></div></div>`;
+const summary = `<div class="summary-strip board-key-metrics">${overviewAmount}${overviewFlip("Total income", "Store income")}</div><div class="summary-strip board-extra-metrics">${customerMix}${overviewAmount}${overviewFlip("Total discounts", "Gift card sales")}${overviewAmount}</div>`;
 
 const dailySnapshotPreview = [
   "Daily snapshot preview",
@@ -228,12 +239,20 @@ export const mobileScreens = [
   [
     "新老客选择及饼图",
     "/",
-    `<section class="quick-modal"><div class="quick-service-customer-row"><div class="quick-service-field"><label class="field-label">Select service / 选择项目</label><select><option>Long massage service</option></select></div>${customerTypeSwitch("NEW")}</div></section><section class="record-editor"><div class="record-service-fields__clock"><div class="field-label" role="group" aria-label="Start time">开始时间<span class="work-time-field"><input><input><select><option>AM</option></select></span></div>${customerTypeSwitch("RETURNING")}</div></section><button class="record-card"><strong>Service</strong><span class="record-customer-type" data-customer-type="NEW">New / 新客</span><span class="record-customer-type" data-customer-type="RETURNING">Returning / 老客</span><span class="record-time">12:00–13:00</span></button><section class="board-overview"><div class="summary-strip board-extra-metrics"><div class="overview-metric customer-type-metric"><span class="overview-metric__label">Customer mix</span><div class="customer-type-metric__body"><svg viewBox="0 0 80 80"></svg><dl><div><dt>Unmarked</dt><dd><span>9999</span><span>100.0%</span></dd></div></dl></div></div><div class="overview-metric">Discount / 折扣总额</div><div class="overview-metric">Store income / 店铺收入</div></div></section>`,
+    `<section class="quick-modal"><div class="quick-service-customer-row"><div class="quick-service-field"><label class="field-label">Select service / 选择项目</label><select><option>Long massage service</option></select></div>${customerSwitches("NEW", "MALE")}</div></section><section class="record-editor"><div class="record-service-fields__clock"><div class="field-label" role="group" aria-label="Start time">开始时间<span class="work-time-field"><input><input><select><option>AM</option></select></span></div>${customerSwitches("RETURNING", "FEMALE")}</div></section><button class="record-card"><strong>Service</strong><span class="record-customer-type" data-customer-type="NEW">New / 新客</span><span class="record-customer-type" data-customer-type="RETURNING">Returning / 老客</span><span class="record-time">12:00–13:00</span></button><section class="board-overview"><div class="summary-strip board-extra-metrics">${customerMix}<div class="overview-metric">Discount / 折扣总额</div><div class="overview-metric">Store income / 店铺收入</div></div></section>`,
     [
-      touch(".customer-type-switch button"),
-      [".quick-modal .customer-type-switch__capsule", { "background-color": "rgb(37, 99, 166)" }],
-      [".record-editor .customer-type-switch__capsule", { "background-color": "rgb(180, 83, 9)" }],
-      [".customer-type-switch button[aria-pressed=true]", { color: "rgb(255, 255, 255)" }],
+      touch(".customer-switch button"),
+      [".quick-modal .customer-switch", { "--capsule-color": "#2563a6" }],
+      [".record-editor .customer-switch", { "--capsule-color": "#b45309" }],
+      [".customer-switch [aria-pressed=true]", { color: "rgb(255, 255, 255)" }],
+      [
+        ".quick-service-customer-row > .customer-switches",
+        { "grid-template-columns": "minmax(0, 1fr)" },
+      ],
+      [
+        ".record-editor .customer-switches",
+        { "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 128px), 1fr))" },
+      ],
       [
         ".record-customer-type[data-customer-type=NEW]",
         { color: "rgb(24, 75, 122)", "background-color": "rgb(232, 242, 253)" },
@@ -243,20 +262,20 @@ export const mobileScreens = [
         { color: "rgb(127, 67, 13)", "background-color": "rgb(255, 240, 218)" },
       ],
       [
-        ".customer-type-switch",
+        ".customer-switch",
         {
           display: "grid",
           "grid-template-columns": "repeat(2, minmax(0, 1fr))",
           overflow: "hidden",
         },
       ],
-      [".customer-type-switch__capsule", { "pointer-events": "none" }],
+      [".customer-switch .capsule-switch__indicator", { "pointer-events": "none" }],
       [
         ".quick-service-customer-row",
         { display: "flex", "flex-wrap": "wrap", "align-items": "flex-end" },
       ],
       [".record-service-fields__clock", { display: "grid", "justify-items": "start" }],
-      [".customer-type-metric", { "grid-column": "1 / -1" }],
+      [".customer-mix-metric", { "grid-column": "1 / -1" }],
       overviewCards,
       [".board-extra-metrics > :nth-child(3)", { "grid-column": ["", "auto"] }],
       [".record-customer-type", { "white-space": "nowrap" }],
@@ -783,7 +802,7 @@ export const mobileScreens = [
   [
     "快速记工占位弹层",
     "/",
-    '<div class="modal-backdrop modal-backdrop--quick-work"><section class="quick-modal quick-work-modal" data-quick-mode="NORMAL"><div class="modal-heading"><div><h2>Long employee name / 很长的员工姓名</h2></div><button class="secondary-action quick-detailed-entry">详细记工</button><button class="close-button">关闭</button><div class="modal-heading__actions"><div class="quick-mode-switch" role="radiogroup" aria-label="记工模式"><span class="quick-mode-switch__capsule" aria-hidden="true"></span><button class="quick-mode-switch__option" role="radio" aria-checked="true"><span class="quick-mode-switch__label">Normal rotation / 正常排工</span></button><button class="quick-mode-switch__option" role="radio" aria-checked="false"><span class="quick-mode-switch__label">Placeholder / 占位</span></button><button class="quick-mode-switch__option" role="radio" aria-checked="false"><span class="quick-mode-switch__label">Exclude from rotation / 不算排工</span></button><button class="quick-mode-switch__option" role="radio" aria-checked="false"><span aria-hidden="true">★</span><span class="quick-mode-switch__label">Highlight / 高亮标记</span></button></div></div></div><div class="quick-modal-content"><span class="work-time-field"><input><input><select><option>AM</option></select></span></div></section></div><section class="quick-modal quick-work-modal mode-placeholder" data-quick-mode="PLACEHOLDER"></section><section class="quick-modal quick-work-modal mode-excluded" data-quick-mode="DISPATCH_EXCLUDED"></section><section class="quick-modal quick-work-modal mode-highlighted" data-quick-mode="HIGHLIGHTED"></section><div class="work-record-toasts"><div class="work-record-toast"><div class="work-record-toast__message" role="status">Work record deleted / 记工已删除</div><button class="secondary-action work-record-toast__undo">Undo / 撤销</button><div class="work-record-toast__progress"></div></div></div><div class="screen-feedback screen-feedback--error is-leaving" role="alert">Conflict / 版本冲突</div><div class="work-record-delete-motion" aria-hidden="true"><div class="work-record-delete-motion__card"><button class="record-card">Deleted card / 已删除记工</button></div><canvas></canvas></div><div class="work-record-save-motion" data-renderer="canvas" role="status"><span class="work-record-save-motion__status">Saving work record / 正在保存记工</span><div class="work-record-save-motion__stage"><div class="work-record-save-motion__slot"></div><canvas></canvas></div><div class="work-record-save-motion__fallback"></div></div><div class="work-record-save-motion" data-renderer="fallback"><div class="work-record-save-motion__fallback"></div></div>',
+    '<div class="modal-backdrop modal-backdrop--quick-work"><section class="quick-modal quick-work-modal" data-quick-mode="NORMAL"><div class="modal-heading"><div><h2>Long employee name / 很长的员工姓名</h2></div><button class="secondary-action quick-detailed-entry">详细记工</button><button class="close-button">关闭</button><div class="modal-heading__actions"><div class="capsule-switch quick-mode-switch" role="radiogroup" aria-label="记工模式"><span class="capsule-switch__indicator" aria-hidden="true"></span><button class="capsule-switch__option" role="radio" aria-checked="true"><span class="capsule-switch__label">Normal rotation / 正常排工</span></button><button class="capsule-switch__option" role="radio" aria-checked="false"><span class="capsule-switch__label">Placeholder / 占位</span></button><button class="capsule-switch__option" role="radio" aria-checked="false"><span class="capsule-switch__label">Exclude from rotation / 不算排工</span></button><button class="capsule-switch__option" role="radio" aria-checked="false"><span aria-hidden="true">★</span><span class="capsule-switch__label">Highlight / 高亮标记</span></button></div></div></div><div class="quick-modal-content"><span class="work-time-field"><input><input><select><option>AM</option></select></span></div></section></div><section class="quick-modal quick-work-modal mode-placeholder" data-quick-mode="PLACEHOLDER"></section><section class="quick-modal quick-work-modal mode-excluded" data-quick-mode="DISPATCH_EXCLUDED"></section><section class="quick-modal quick-work-modal mode-highlighted" data-quick-mode="HIGHLIGHTED"></section><div class="work-record-toasts"><div class="work-record-toast"><div class="work-record-toast__message" role="status">Work record deleted / 记工已删除</div><button class="secondary-action work-record-toast__undo">Undo / 撤销</button><div class="work-record-toast__progress"></div></div></div><div class="screen-feedback screen-feedback--error is-leaving" role="alert">Conflict / 版本冲突</div><div class="work-record-delete-motion" aria-hidden="true"><div class="work-record-delete-motion__card"><button class="record-card">Deleted card / 已删除记工</button></div><canvas></canvas></div><div class="work-record-save-motion" data-renderer="canvas" role="status"><span class="work-record-save-motion__status">Saving work record / 正在保存记工</span><div class="work-record-save-motion__stage"><div class="work-record-save-motion__slot"></div><canvas></canvas></div><div class="work-record-save-motion__fallback"></div></div><div class="work-record-save-motion" data-renderer="fallback"><div class="work-record-save-motion__fallback"></div></div>',
     [
       [".modal-backdrop--quick-work", { "grid-template-rows": "minmax(0, 1fr)" }],
       [
@@ -801,7 +820,7 @@ export const mobileScreens = [
       [".quick-modal-content", { "overflow-y": "auto" }],
       [".quick-detailed-entry", { "flex-shrink": "0" }],
       touch(".quick-detailed-entry"),
-      touch(".quick-mode-switch__option"),
+      touch(".capsule-switch__option"),
       [
         ".quick-mode-switch",
         {
@@ -810,8 +829,8 @@ export const mobileScreens = [
           overflow: "hidden",
         },
       ],
-      [".quick-mode-switch__label", { "overflow-wrap": "anywhere" }],
-      [".quick-mode-switch__capsule", { "pointer-events": "none", "border-radius": "999px" }],
+      [".capsule-switch__label", { "overflow-wrap": "anywhere" }],
+      [".capsule-switch__indicator", { "pointer-events": "none", "border-radius": "999px" }],
       [".quick-work-modal[data-quick-mode]", { "background-color": "var(--quick-mode-color)" }],
       [".quick-work-modal[data-quick-mode=NORMAL]", { "--quick-mode-color": "#ffffff" }],
       [".mode-placeholder", { "--quick-mode-color": "#f0f1f0" }],

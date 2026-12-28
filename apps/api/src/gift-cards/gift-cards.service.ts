@@ -66,12 +66,13 @@ export class GiftCardsService {
           id: true,
           businessDate: true,
           startAt: true,
+          storeTimezoneSnapshot: true,
           giftCardSerialNumber: true,
           giftCardIsOnline: true,
           giftCardServiceCents: true,
           giftCardTipCents: true,
           employee: { select: { id: true, displayName: true } },
-          serviceSnapshot: { select: { shortName: true } },
+          payment: { select: { giftCardUsedAt: true } },
         },
         orderBy: [{ businessDate: "asc" }, { startAt: "asc" }, { id: "asc" }],
       }),
@@ -82,7 +83,14 @@ export class GiftCardsService {
         messageZh: "店铺不存在或已停用",
       });
     }
-    return giftCardLedger(store.nextGiftCardSerialNumber, sales, records);
+    return giftCardLedger(
+      store.nextGiftCardSerialNumber,
+      sales,
+      records.map(({ payment, ...record }) => ({
+        ...record,
+        usedAt: payment?.giftCardUsedAt ?? null,
+      })),
+    );
   }
 
   async listDeleted(actor: User, storeId: string) {

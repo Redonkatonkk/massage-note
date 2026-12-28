@@ -1965,6 +1965,8 @@ export class WorkBotService {
 
   private boardMembers(transaction: Prisma.TransactionClient, store: StoreSettings, now: Date) {
     const today = businessDateFor({ startAt: now, timezone: store.timezone });
+    const startsBy = new Date(now.getTime() + workBotUpcomingStartMs);
+    const lastDate = businessDateFor({ startAt: startsBy, timezone: store.timezone });
     return transaction.storeMembership.findMany({
       where: {
         storeId: store.id,
@@ -1988,9 +1990,12 @@ export class WorkBotService {
           where: {
             storeId: store.id,
             deletedAt: null,
-            status: "PENDING_PAYMENT",
-            startAt: { lte: new Date(now.getTime() + workBotUpcomingStartMs) },
-            OR: [{ endAt: null }, { endAt: { gt: now } }],
+            status: { in: ["PENDING_PAYMENT", "CONFIRMED"] },
+            startAt: { lte: startsBy },
+            OR: [
+              { endAt: { gt: now } },
+              { endAt: null, businessDate: { gte: dateAtUtc(today), lte: dateAtUtc(lastDate) } },
+            ],
           },
           select: { endAt: true },
         },

@@ -39,6 +39,8 @@
   "BUSINESS_DATE_MISMATCH": "The business date must match the device-local date of the start time.",
   "BUSINESS_DAY_ALREADY_CLOSED": "This business date is already closed.",
   "BUSINESS_DAY_CLOSED": "This business date is closed. Reopen it before changing the board.",
+  "CASH_ADJUSTMENT_DATE_CHANGED": "Cash adjustments must use the store’s current business day. Refresh and try again.",
+  "CASH_SETTLEMENT_DISABLED": "Turn on store cash settlement first.",
   "CASH_SETTLEMENT_ROWS_MISMATCH": "Settle all must include every employee and latest version on this page.",
   "CASH_SETTLEMENT_ROW_NOT_FOUND": "The employee's cash settlement was not found for this business date.",
   "CASH_SETTLEMENT_VERSION_CONFLICT": "The cash-settlement amounts or status changed. Refresh and try again.",

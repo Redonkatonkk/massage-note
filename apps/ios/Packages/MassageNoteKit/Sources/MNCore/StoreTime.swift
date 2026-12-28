@@ -57,6 +57,19 @@ public enum StoreTime {
         local(instant, in: timeZone).time
     }
 
+    /// Edits a record's 12-hour field. Match the web by choosing the candidate nearest the reference
+    /// time on the same date, keeping its period on a tie and defaulting a new 11 o'clock hour to AM.
+    public static func changingWorkHour(of time: ClockTime, to hour: Int, relativeTo reference: ClockTime) -> ClockTime? {
+        guard (1 ... 12).contains(hour) else { return nil }
+        guard hour != time.hour12 else { return time }
+        let morning = ClockTime(checkedHour: hour % 12, minute: time.minute)
+        if hour == 11 { return morning }
+
+        let midpoint = morning.minutesSinceMidnight + 6 * 60
+        let isPM = reference.minutesSinceMidnight == midpoint ? reference.isPM : reference.minutesSinceMidnight > midpoint
+        return morning.settingPeriod(isPM: isPM)
+    }
+
     /// Parses a typed time: `8:15 am`, `9 PM`, ` 1:05pm `. Without AM/PM, 9–11 are morning and every
     /// other hour (12, 1–8) is afternoon, the shop's usual day shift. Hours must be 1–12 and minutes two
     /// digits (web `parseWorkTime`).

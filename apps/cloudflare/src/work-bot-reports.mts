@@ -41,7 +41,7 @@ export interface PendingStart {
 const eligibleMember = `m.store_id = ? AND m.status = 'ACTIVE' AND m.deleted_at IS NULL AND m.is_service_provider = 1
   AND (m.user_id IS NULL OR EXISTS (SELECT 1 FROM users u WHERE u.id = m.user_id AND u.status = 'ACTIVE'))`;
 
-/** NAS `boardMembers`: visible members of today's board and their in-progress pending records. */
+/** NAS `boardMembers`: visible members of today's board and their ongoing or imminent services. */
 export async function boardMembers(
   session: BotSession,
   store: BotStore,
@@ -53,6 +53,7 @@ export async function boardMembers(
   const instant = now.toISOString();
   // A start announced for the coming hour already takes the employee off the free list.
   const startsBy = new Date(now.getTime() + workBotUpcomingStartMs);
+  const lastDate = session.businessDate(startsBy, store.timezone);
   const [members, records, pendingRow] = await database.batch<Row>([
     database
       .prepare(
@@ -64,10 +65,23 @@ export async function boardMembers(
       .bind(store.id, store.id, store.id, today),
     database
       .prepare(
-        `SELECT employee_membership_id, end_at FROM work_records WHERE store_id = ? AND deleted_at IS NULL
-      AND status = 'PENDING_PAYMENT' AND start_at <= ? AND (end_at IS NULL OR end_at > ?)`,
+        `SELECT employee_membership_id, end_at FROM work_records
+         WHERE store_id = ? AND deleted_at IS NULL AND status IN ('PENDING_PAYMENT', 'CONFIRMED')
+           AND end_at > ? AND start_at <= ?
+         UNION ALL
+         SELECT employee_membership_id, end_at FROM work_records
+         WHERE store_id = ? AND deleted_at IS NULL AND status IN ('PENDING_PAYMENT', 'CONFIRMED')
+           AND end_at IS NULL AND business_date BETWEEN ? AND ? AND start_at <= ?`,
       )
-      .bind(store.id, startsBy.toISOString(), instant),
+      .bind(
+        store.id,
+        instant,
+        startsBy.toISOString(),
+        store.id,
+        today,
+        lastDate,
+        startsBy.toISOString(),
+      ),
     database
       .prepare(
         `SELECT EXISTS (SELECT 1 FROM daily_employee_rows r JOIN daily_boards b ON b.id = r.board_id

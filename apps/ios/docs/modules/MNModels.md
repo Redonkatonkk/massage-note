@@ -39,7 +39,7 @@ Every response struct is `Decodable, Sendable, Hashable` (and so `Equatable`); t
 | `OpenWorkDatesResponse`, `ApplyWeeklyDispatchResponse`, `UpdateBoardRowResponse` (`Board.swift`) | `apps/web/lib/business-date-calendar-cache.ts`, `apps/cloudflare/src/weekly-dispatch-apply.mts`, `board-row-write.mts` | Worker-only shapes |
 | `RankingExplanation` and its parts (`RankingExplanation.swift`) | `board.ts` `rankingExplanationSchema` | Both union members in one struct; `rule` defaults to full-time/part-time |
 | `WeeklyDispatchConfig`, `WeeklyDispatchInput` (= `WeeklyDispatchSchedule`) (`WeeklyDispatch.swift`) | `responses/stores.ts`, `board.ts` | `subscript(weekdayIndex:)`, 0 = Monday |
-| `GiftCardSale`, `GiftCardUsageRecord`, `GiftCardLedgerSale`, `OnlineGiftCardAccount`, `GiftCardLedgerResponse` (`GiftCard.swift`) | `responses/records.ts` | |
+| `GiftCardSale`, `GiftCardUsageRecord`, `GiftCardLedgerSale`, `OnlineGiftCardAccount`, `GiftCardLedgerResponse` (`GiftCard.swift`) | `responses/records.ts` | Usage decodes `usedAt` and `storeTimezoneSnapshot` as optional fields for older server responses. |
 | `LostCustomer` (`LostCustomer.swift`) | `lost-customer.ts`, `apps/cloudflare/src/lost-customers.mts` | |
 | `ClosingPreview`, `ClosingWarning`, `ClosingWarningCode`, `ClosingTotals`, `ClosingEmployeeTotals`, `ActiveClosingSummary`, `EmployeeClosingPreview`, `EmployeeClosingRecord` (`Closing.swift`) | `responses/settlements.ts`, codes from `apps/api/src/finance/closing-values.ts` | |
 | `CashSettlementResponse`, `CashSettlementRow`, `CashSettlementStatus`, `DailyPayrollPayout` (`CashSettlement.swift`) | `responses/settlements.ts` | |

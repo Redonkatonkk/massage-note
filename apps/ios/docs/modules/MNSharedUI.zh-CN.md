@@ -31,7 +31,8 @@
 | `ServicePausedBanner` | 网页 `service-pause.ts` 的提示 | `resumesAt: Date` |
 | `EmptyStateView` | 空面板文字，设计文档 5.1 | 标题、`message:`、可选按钮 |
 | `ToastCenter`、`.toastHost()` | 网页 `.work-record-toast`、`.record-error-toast` | `show(_:style:)`、`show(AppError)`、`showUndo(_:title:action:)`、`showRetry(_:runningTitle:action:)` |
-| `ClockTimePicker` | 网页的时间输入 | VoiceOver 标签、`Binding<ClockTime>` |
+| `ClockTimePicker` | 跑客时间 | VoiceOver 标签、`Binding<ClockTime>` |
+| `WorkTimeField`、`WorkTimePicker` | 网页记工的开始时间 | 显示时间和展开状态；以小时、分钟或时段为单位更新 `ClockTime` |
 | `CustomerTypeSwitch` | `.seg`，网页 `customer-type-switch.tsx` | `Binding<WorkRecordCustomerType?>` |
 | `MenuField`、`MenuChoice` | 带箭头的 `.input` | 标签、标题、选项、当前值、`onSelect` |
 | `AssistantDisclosure` | — | 无 |
@@ -98,7 +99,8 @@
 
 ### 表单（`Forms/`）
 
-- `ClockTimePicker(label:time:)`：系统的紧凑时间选择器，值是店铺当地的 `ClockTime`。不管手机的地区和 24 小时制设置，一律显示 `h:mm AM/PM`（技术文档 11.5）。内部用固定的 UTC 日期，夏令时切换不会让某个时刻选不到。标签只给 VoiceOver 读，外面自己套 `LabeledField`。快速记工和跑客表单共用。
+- `ClockTimePicker(label:time:)`：系统的紧凑时间选择器，值是店铺当地的 `ClockTime`。不管手机的地区和 24 小时制设置，一律显示 `h:mm AM/PM`（技术文档 11.5）。内部用固定的 UTC 日期，夏令时切换不会让某个时刻选不到。标签只给 VoiceOver 读，外面自己套 `LabeledField`。用于跑客表单。
+- `WorkTimeField` 与 `WorkTimePicker`：快速记工和详情共用。时间字段展开小时、分钟滚轮和 AM/PM 分段控件。改小时参考修改前的时间，距离相同时沿用原时段，11 点默认 AM。手动切换时段直接生效，只改分钟保留当前时段。
 - `CustomerTypeSwitch(selection:)`：`新客` / `老客`，一开始都不选；点已选中的那个就取消。占满给它的宽度，字体变大时变高，每一格都有 44 pt 高。快速记工和记工详情共用。
 - `MenuField(label:title:choices:selection:error:onSelect:)`：画成输入框样子的下拉菜单，当前的 `MenuChoice` 打勾。快速记工、记工详情和卖卡表单共用。
 - `.closeQuestions(isConfirmingDiscard:isConfirmingUnconfirmedClose:discard:retry:close:)`：表单关闭前的两个对话框。填过内容时问「放弃未保存的修改？」，写入可能已经执行时问「结果未确认，仍要关闭？」（技术文档 7.6）。显示哪一个由表单的页面状态决定。记工详情和两个卖卡、跑客弹层共用。

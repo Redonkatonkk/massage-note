@@ -223,7 +223,7 @@ describe.skipIf(!enabled)("PostgreSQL and D1 work bot parity", () => {
     });
     const records = [
       record(staffMember, yesterday, at(-24 * 60), "CONFIRMED", 300n),
-      record(ownerMember, today, at(-90), "CONFIRMED", 0n),
+      record(ownerMember, today, at(-50), "CONFIRMED", 0n),
       record(helperMember, today, at(-20), "PENDING_PAYMENT", 0n),
     ];
     const snapshots = records.map((row) => ({
@@ -292,7 +292,7 @@ describe.skipIf(!enabled)("PostgreSQL and D1 work bot parity", () => {
       createdAt: created,
       updatedAt: created,
     };
-    const rows = [helperMember, staffMember].map((membershipId, index) => ({
+    const rows = [helperMember, staffMember, ownerMember].map((membershipId, index) => ({
       id: randomUUID(),
       boardId,
       storeId,
@@ -499,7 +499,8 @@ describe.skipIf(!enabled)("PostgreSQL and D1 work bot parity", () => {
       expect(replies[0]).toContain("共 2 笔，第 1/1 页。");
       expect(replies[2]).toContain("Ben｜1 笔");
       expect(replies[4]).toContain("核实此微信身份");
-      expect(replies[6]).toContain("Cara");
+      expect(replies[5]).toBe("空闲：Ben");
+      expect(replies[6]).toContain("最早下工：Amy");
     } finally {
       await platform.dispose();
     }

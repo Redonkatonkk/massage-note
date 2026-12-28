@@ -38,12 +38,20 @@ public struct ClockTime: RawRepresentable, Hashable, Comparable, Sendable, Custo
     /// True from 12:00 PM.
     public var isPM: Bool { hour >= 12 }
 
+    /// The hour as displayed on a 12-hour clock, where noon and midnight both read 12.
+    public var hour12: Int { hour % 12 == 0 ? 12 : hour % 12 }
+
+    /// Selects AM or PM without changing the displayed hour or minute.
+    public func settingPeriod(isPM: Bool) -> ClockTime {
+        ClockTime(checkedHour: hour % 12 + (isPM ? 12 : 0), minute: minute)
+    }
+
     /// `h:mm AM/PM`, the same in both languages: `00:05` → `12:05 AM`, `13:30` → `1:30 PM`
     /// (web `formatWorkTime`; tech spec 11.5).
     public var display: String { clock + (isPM ? " PM" : " AM") }
 
     /// `h:mm` without AM/PM, for the start of a compact range (`StoreTime.displayRange`).
-    var clock: String { String(hour % 12 == 0 ? 12 : hour % 12) + ":" + Self.twoDigits(minute) }
+    var clock: String { String(hour12) + ":" + Self.twoDigits(minute) }
 
     public static func < (lhs: ClockTime, rhs: ClockTime) -> Bool {
         lhs.minutesSinceMidnight < rhs.minutesSinceMidnight

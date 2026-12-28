@@ -1,6 +1,6 @@
 "use client";
 
-import { CustomerTypeSwitch } from "./customer-type-switch";
+import { CustomerGenderSwitch, CustomerTypeSwitch } from "./customer-type-switch";
 
 import { NumericInput } from "./numeric-input";
 
@@ -272,6 +272,7 @@ export function RecordEditor({
   );
   const [handoffAmount, setHandoffAmount] = useState(dollars(record.handoffAmountCents ?? null));
   const [customerType, setCustomerType] = useState(record.customerType ?? null);
+  const [customerGender, setCustomerGender] = useState(record.customerGender ?? null);
   const [note, setNote] = useState(record.note);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useAutoDismissState("");
@@ -315,6 +316,7 @@ export function RecordEditor({
       handoffRecipient,
       handoffAmount,
       customerType,
+      customerGender,
       note,
     };
   }
@@ -444,6 +446,12 @@ export function RecordEditor({
             draft.customerType === "RETURNING"
           )
             setCustomerType(draft.customerType);
+          if (
+            draft.customerGender === null ||
+            draft.customerGender === "MALE" ||
+            draft.customerGender === "FEMALE"
+          )
+            setCustomerGender(draft.customerGender);
           if (typeof draft.note === "string") setNote(draft.note);
           setDraftDirty(true);
         } else {
@@ -523,6 +531,7 @@ export function RecordEditor({
         handoffRecipient,
         handoffAmount,
         customerType,
+        customerGender,
         note,
       }),
     );
@@ -561,6 +570,7 @@ export function RecordEditor({
     handoffRecipient,
     handoffAmount,
     customerType,
+    customerGender,
     note,
   ]);
 
@@ -799,6 +809,7 @@ export function RecordEditor({
       record,
       note,
       customerType,
+      customerGender,
       employeeId,
       startAt,
       endAt,
@@ -975,6 +986,7 @@ export function RecordEditor({
           isHighlighted,
           isDispatchExcluded: dispatchExclusionOverride ?? (record.isDispatchExcluded || undefined),
           customerType,
+          customerGender,
         },
         details,
         ...(willConfirmPayment ? { payment } : {}),
@@ -1272,14 +1284,24 @@ export function RecordEditor({
               inferPeriod
             />
           </div>
-          <CustomerTypeSwitch
-            value={customerType}
-            disabled={busy || dayClosed}
-            onChange={(value) => {
-              setDraftDirty(true);
-              setCustomerType(value);
-            }}
-          />
+          <div className="customer-switches">
+            <CustomerTypeSwitch
+              value={customerType}
+              disabled={busy || dayClosed}
+              onChange={(value) => {
+                setDraftDirty(true);
+                setCustomerType(value);
+              }}
+            />
+            <CustomerGenderSwitch
+              value={customerGender}
+              disabled={busy || dayClosed}
+              onChange={(value) => {
+                setDraftDirty(true);
+                setCustomerGender(value);
+              }}
+            />
+          </div>
         </div>
       </div>
       {timeNotice && (

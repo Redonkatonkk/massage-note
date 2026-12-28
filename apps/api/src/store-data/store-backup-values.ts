@@ -173,9 +173,10 @@ export function* validateSteps(
         if (!("fullTimeOrderOverride" in row)) fill(row, "fullTimeOrderOverride", null);
         if (!("rankingPending" in row)) fill(row, "rankingPending", false);
       }
-      // Older snapshots predate the optional customer classification.
-      if (table === "workRecord" && !("customerType" in row)) fill(row, "customerType", null);
       if (table === "workRecord") {
+        // Older snapshots predate optional customer classifications.
+        if (!("customerType" in row)) fill(row, "customerType", null);
+        if (!("customerGender" in row)) fill(row, "customerGender", null);
         const fields = [
           "handoffRecipientMembershipId",
           "handoffAmountCents",
@@ -183,6 +184,9 @@ export function* validateSteps(
           "handoffFromDrawer",
         ];
         if (fields.every((key) => !(key in row))) for (const key of fields) fill(row, key, null);
+      }
+      if (table === "paymentBreakdown" && !("giftCardUsedAt" in row)) {
+        fill(row, "giftCardUsedAt", row.giftCardSerialNumber ? (row.confirmedAt ?? null) : null);
       }
       if (table === "serviceItemPriceOption" || table === "workRecordServiceSnapshot") {
         if (!("automaticDiscountAmountCents" in row))
@@ -739,6 +743,7 @@ export function* anonymizeSteps(runtime: BackupRuntime, backup: StoreBackup): Ha
             "newPosition",
             "employmentType",
             "customerType",
+            "customerGender",
             "excludeHighlightedFromDispatch",
             "fromDrawer",
             "lastPosition",

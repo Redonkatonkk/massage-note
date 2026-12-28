@@ -2,6 +2,12 @@ import type { StoreMember } from "./stores.js";
 import type { WorkRecord, GiftCardSale } from "./records.js";
 import type { RankingExplanation } from "../board.js";
 
+export interface CustomerGenderCounts {
+  maleCount: number;
+  femaleCount: number;
+  unmarkedCount: number;
+}
+
 export interface CustomerTypeCounts {
   newCount: number;
   returningCount: number;
@@ -141,6 +147,7 @@ export interface BoardResponse {
   nextGiftCardSerialNumber: string;
   statistics: BoardStatistics & {
     customerTypeCounts?: CustomerTypeCounts;
+    customerGenderCounts?: CustomerGenderCounts;
     cashBalance?: CashBalance | null;
     cashChangeCents: number | null;
     revenueCents: number;

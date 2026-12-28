@@ -7,6 +7,7 @@ For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page sav
 ## 2.1.3 — 2026-12-27
 
 - Revenue, total income and store income in the Web Business overview now show signed totals and individual work records, gift card sale receipts and applicable drawer handoff payments. Gift card service payments and applicable tips appear as deductions to the cent.
+- Refresh the Worker startup fixtures and synchronize the D1 business reader with the customer gender and gift card payment time fields.
 
 ## 2.1.2 — 2026-12-27
 

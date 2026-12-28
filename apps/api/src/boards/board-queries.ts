@@ -1,4 +1,4 @@
-import { dateAtUtc } from "../common/utc-date.js";
+import { dateAtUtc, dateOnly } from "../common/utc-date.js";
 import { readBoardCashBalance, savedCashChange } from "./cash-balance.js";
 import { cashBalanceRecordRows } from "./cash-balance-records.js";
 import { boardCashState, boardIncome, boardStatistics } from "./board-values.js";
@@ -13,7 +13,7 @@ import {
   hasStoreCapability,
 } from "@massage-note/domain";
 import { PrismaService } from "../database/prisma.service.js";
-import { drawerHandoffPaidCents } from "../finance/handoff-splits.js";
+import { drawerHandoffWhere } from "../finance/handoff-splits.js";
 import { payrollPayoutHistory, payrollPayoutRulesOn } from "../finance/payroll-payout-rules.js";
 import { dailyPayouts } from "../finance/settlement-payout-state.js";
 import { StoreAccessService } from "../stores/store-access.service.js";
@@ -210,7 +210,7 @@ export class BoardQueries {
         },
         orderBy: [{ startAt: "asc" }, { id: "asc" }],
         include: {
-          employee: { select: { role: true } },
+          employee: { select: { role: true, displayName: mayReadStoreFinance } },
           serviceSnapshot: true,
           addonSnapshots: { orderBy: { position: "asc" } },
           discountSnapshots: { orderBy: { position: "asc" } },
@@ -353,25 +353,60 @@ export class BoardQueries {
         membership,
         ...cash,
         shifts: employeeShifts,
-        workRecords: employeeRecords,
+        workRecords: employeeRecords.map(({ employee, ...record }) => ({
+          ...record,
+          employee: { role: employee.role },
+        })),
         statistics: boardStatistics(employeeRecords),
       };
     });
     const cashChangeCents = mayReadStoreFinance
       ? savedCashChange(closing?.totalsSnapshotJson)
       : null;
-    const [cashBalance, drawerHandoffPaid] = mayReadStoreFinance
+    const [cashBalance, drawerHandoffRows] = mayReadStoreFinance
       ? await this.prisma.$transaction(
           (transaction) =>
             Promise.all([
               closing || businessDate === currentDate
                 ? readBoardCashBalance(transaction, storeId, businessDate)
                 : null,
-              drawerHandoffPaidCents(transaction, storeId, { equals: dateAtUtc(businessDate) }),
+              transaction.workRecord.findMany({
+                where: drawerHandoffWhere(storeId, { equals: dateAtUtc(businessDate) }),
+                orderBy: [{ businessDate: "asc" }, { startAt: "asc" }, { id: "asc" }],
+                select: {
+                  id: true,
+                  businessDate: true,
+                  handoffAmountCents: true,
+                  handoffRecipient: { select: { displayName: true } },
+                },
+              }),
             ]),
           { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
         )
-      : ([null, 0n] as const);
+      : ([null, []] as const);
+    const drawerHandoffPayments = drawerHandoffRows.flatMap((row) =>
+      row.handoffAmountCents === null
+        ? []
+        : [
+            {
+              id: row.id,
+              workDate: dateOnly(row.businessDate),
+              recipientName: row.handoffRecipient?.displayName ?? null,
+              amountCents: row.handoffAmountCents,
+            },
+          ],
+    );
+    const drawerHandoffPaid = drawerHandoffPayments.reduce((sum, row) => sum + row.amountCents, 0n);
+    const roster = new Set(rows.map((row) => row.membershipId));
+    const unlistedIncomeRecords = mayReadStoreFinance
+      ? serviceRecords
+          .filter((record) => !roster.has(record.employeeMembershipId))
+          .map(({ employee, ...record }) => ({
+            record,
+            employeeName: employee.displayName,
+            role: employee.role,
+          }))
+      : [];
     return {
       id: board?.id ?? null,
       storeId,
@@ -390,6 +425,8 @@ export class BoardQueries {
         store.nextGiftCardSerialNumber <= 9999 ? String(store.nextGiftCardSerialNumber) : "",
       statistics: {
         ...boardIncome(records, giftCardSales, drawerHandoffPaid),
+        ...(mayReadStoreFinance ? { drawerHandoffPayments } : {}),
+        ...(unlistedIncomeRecords.length ? { unlistedIncomeRecords } : {}),
         cashChangeCents,
         cashBalance,
         recentClosedRevenue,

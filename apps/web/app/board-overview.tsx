@@ -4,6 +4,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { formatUsd, formatUsdPrecise } from "../lib/money";
 import type { BoardResponse, StoreDetails } from "../lib/types";
+import { BoardIncomeDetails } from "./board-income-details";
 import { CashBalanceMetric } from "./cash-balance-metric";
 import { CustomerMixChart } from "./customer-mix-chart";
 import { useLanguage } from "./language-provider";
@@ -123,8 +124,8 @@ export function BoardOverview({
         "Service fees after discounts + actual gift card sale receipts − service fees paid with gift cards",
       ),
       note: text(
-        "折后大费业绩是项目和加项金额扣除折扣后的合计。小费另计。",
-        "Service fees after discounts include services and add-ons with discounts deducted. Tips are counted separately.",
+        "折后大费业绩包含项目和加项，扣除折扣。待结账记工按已录入业绩计入，小费另计。",
+        "Service fees after discounts include services and add-ons. Recorded fees for work awaiting checkout count toward revenue. Tips are counted separately.",
       ),
     },
     average: {
@@ -375,20 +376,31 @@ export function BoardOverview({
                   <strong>{calculation.formula}</strong>
                 </p>
                 <p>{calculation.note}</p>
-                {calculation.cents != null && (
-                  <dl>
-                    {calculation.rows?.map(({ label, value }) => (
-                      <div key={label}>
-                        <dt>{label}</dt>
-                        <dd>{value}</dd>
+                {calculation.cents != null &&
+                  (selected === "revenue" || selected === "store" || selected === "total" ? (
+                    <BoardIncomeDetails
+                      board={board}
+                      metric={selected}
+                      label={calculation.label}
+                      totalCents={calculation.cents}
+                      locale={locale}
+                      timezone={store.timezone}
+                      syncing={statisticsSyncing}
+                    />
+                  ) : (
+                    <dl>
+                      {calculation.rows?.map(({ label, value }) => (
+                        <div key={label}>
+                          <dt>{label}</dt>
+                          <dd>{value}</dd>
+                        </div>
+                      ))}
+                      <div>
+                        <dt>{calculation.label}</dt>
+                        <dd>{precise(calculation.cents)}</dd>
                       </div>
-                    ))}
-                    <div>
-                      <dt>{calculation.label}</dt>
-                      <dd>{precise(calculation.cents)}</dd>
-                    </div>
-                  </dl>
-                )}
+                    </dl>
+                  ))}
               </div>
             )}
           </dialog>,

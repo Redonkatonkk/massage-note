@@ -216,7 +216,7 @@ async function readBoard(
     sql: `SELECT * FROM work_records WHERE store_id = ? AND business_date = ? AND deleted_at IS NULL ${personal ? "AND employee_membership_id = ?" : ""}`,
     args: [...key, ...personalKey],
     order: "r.start_at, r.id",
-    boardView: true,
+    boardView: !manager,
   });
   const payrollQueries =
     reset || rules
@@ -299,8 +299,11 @@ async function readBoard(
     manager
       ? database
           .prepare(
-            `SELECT ${centTotal("handoff_amount_cents", "paid")} FROM work_records
-        WHERE store_id = ? AND handoff_paid_business_date = ? AND handoff_from_drawer = 1 AND +status = 'CONFIRMED' AND deleted_at IS NULL`,
+            `SELECT r.id, r.business_date, m.display_name, ${moneyProjection("r", ["handoff_amount_cents"])}
+        FROM work_records r LEFT JOIN store_memberships m ON m.id = r.handoff_recipient_membership_id
+        WHERE r.store_id = ? AND r.handoff_paid_business_date = ? AND r.handoff_from_drawer = 1
+          AND +r.status = 'CONFIRMED' AND r.deleted_at IS NULL AND r.handoff_amount_cents IS NOT NULL
+        ORDER BY r.business_date, r.start_at, r.id`,
           )
           .bind(...key)
       : database.prepare("SELECT 1 WHERE 0"),
@@ -330,10 +333,19 @@ async function readBoard(
     history,
   );
   const giftCardSales = (salesRows?.results ?? []).map(serializeGiftSale);
+  const drawerHandoffPayments = handoff!.results.map((value) => {
+    const row = restoreMoneyColumns(value);
+    return {
+      id: row.id as string,
+      workDate: row.business_date as string,
+      recipientName: row.display_name as string | null,
+      amountCents: row.handoff_amount_cents as bigint,
+    };
+  });
   const income = boardIncome(
     work,
     giftCardSales,
-    manager ? readCentTotal(handoff!.results[0]!, "paid") : 0n,
+    drawerHandoffPayments.reduce((sum, row) => sum + row.amountCents, 0n),
   );
   let recentClosedRevenue = null;
   if (manager && config.closingId) {
@@ -432,6 +444,20 @@ async function readBoard(
     },
   );
   const headers: Record<string, string> = { ...storeRevisionHeaders(storeRevisionFrom(revision)) };
+  const roster = new Set(rows.map((row) => row.membership.id));
+  const unlistedIncomeRecords = manager
+    ? work.flatMap((entry, index) => {
+        if (entry.status === "PLACEHOLDER" || roster.has(entry.employeeMembershipId)) return [];
+        const { employee, ...record } = entry;
+        return [
+          {
+            record,
+            employeeName: financial[0]!.results[index]!.employeeDisplayName as string,
+            role: employee.role,
+          },
+        ];
+      })
+    : [];
   if (weeklyDispatchSettled(context, scope, date, latest.timezone as string, latest, board))
     headers[weeklyDispatchHeader] = "settled";
   return {
@@ -450,6 +476,8 @@ async function readBoard(
       nextGiftCardSerialNumber: nextSerial <= 9999 ? String(nextSerial) : "",
       statistics: {
         ...income,
+        ...(manager ? { drawerHandoffPayments } : {}),
+        ...(unlistedIncomeRecords.length ? { unlistedIncomeRecords } : {}),
         recentClosedRevenue,
         cashBalance: drawer?.enabled ? { ...drawer, canAdjust: date === serverDate } : drawer,
         cashChangeCents: closing

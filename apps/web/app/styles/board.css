@@ -153,13 +153,63 @@
   padding-block: 8px;
   border-top: 1px solid var(--line);
 }
-.overview-calculation-dialog__body dl > div:last-child {
+.overview-calculation-dialog__body > dl > div:last-child {
+  font-size: 1.125rem;
   font-weight: 650;
 }
 .overview-calculation-dialog__body dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
   text-align: end;
+}
+.overview-calculation-dialog__body .overview-income-details__message {
+  margin-block-start: 12px;
+  color: var(--muted);
+}
+.overview-income-details {
+  margin-block-start: 16px;
+  padding-block-start: 12px;
+  border-top: 1px solid var(--line);
+}
+.overview-income-details h3,
+.overview-income-details h4 {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+.overview-income-details ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.overview-income-details li {
+  padding-block: 10px;
+}
+.overview-income-details li + li {
+  border-top: 1px solid var(--line);
+}
+.overview-income-details__entry-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(48%);
+  align-items: baseline;
+  gap: 8px 16px;
+}
+.overview-income-details__entry-heading > span {
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  text-align: end;
+}
+.overview-income-details li > p,
+.overview-income-details li > p + p {
+  margin-block-start: 2px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.overview-income-details li dl {
+  margin-block-start: 6px;
+}
+.overview-income-details li dl > div {
+  padding-block: 2px;
+  border-top: 0;
 }
 .cash-balance-dialog__summary {
   margin: 6px 16px 0;

@@ -3091,6 +3091,117 @@ describe("详细记工新建与零实收", () => {
 });
 
 describe("经营概览的计算说明", () => {
+  it("逐笔核对营业额、店铺收入和总收入，礼卡及跨日钱匣实付只扣一次", async () => {
+    const row = props.board.rows[0]!;
+    row.isHidden = true;
+    row.workRecords = [
+      placeholder,
+      { ...ordinary, id: "deleted", deletedAt: ordinary.startAt },
+      {
+        ...ordinary,
+        discountedFeePerformanceCents: 8005,
+        giftCardSerialNumber: "A123",
+        giftCardServiceCents: 2005,
+        giftCardTipCents: 310,
+        totalTipCents: 1210,
+        totalLargeFeeWageCents: 4800,
+      },
+    ];
+    props.board.giftCardSales = [
+      {
+        id: "sale",
+        businessDate: props.board.businessDate,
+        serialNumber: "A456",
+        faceValueCents: 8000,
+        discountThresholdCents: 0,
+        discountRateBps: 0,
+        discountCents: 0,
+        cashCents: 3505,
+        cardCents: 2500,
+        amountCents: 6005,
+        operatorMembershipId: employee.id,
+        operator: employee,
+        version: 1,
+        deletedAt: null,
+        deletedBy: null,
+        deleteReason: null,
+        createdAt: ordinary.startAt,
+        updatedAt: ordinary.startAt,
+      },
+    ];
+    Object.assign(props.board.statistics, {
+      recordCount: 2,
+      giftCardSaleCount: 1,
+      giftCardSalesAmountCents: 6005,
+      revenueCents: 16050,
+      storeIncomeCents: 8435,
+      totalIncomeCents: -1110,
+      drawerHandoffPayments: [
+        { id: "split", workDate: "2026-10-05", recipientName: "Robin", amountCents: 12050 },
+      ],
+      unlistedIncomeRecords: [
+        {
+          employeeName: "店主",
+          role: "OWNER",
+          record: {
+            ...ordinary,
+            id: "owner-work",
+            employeeMembershipId: "owner",
+            startAt: "2026-10-06T16:00:00.000Z",
+            status: "PENDING_PAYMENT",
+            discountedFeePerformanceCents: 4045,
+            totalTipCents: 505,
+            giftCardTipCents: 505,
+            totalLargeFeeWageCents: 2000,
+          },
+        },
+      ],
+    });
+    await render();
+    const metrics = container.querySelector(".board-mobile-metrics")!;
+    const open = async (label: string) => {
+      await click(`查看${label}怎么算`, metrics);
+      return document.querySelector(".overview-calculation-dialog[open]")!;
+    };
+    const summary = (dialog: Element) =>
+      dialog.querySelector(".overview-calculation-dialog__body > dl")!;
+    const entries = (dialog: Element) => [
+      ...dialog.querySelectorAll(".overview-income-details li"),
+    ];
+
+    const revenue = await open("营业额（折扣后）");
+    expect(summary(revenue).lastElementChild?.textContent).toContain("$160.50");
+    expect(entries(revenue)).toHaveLength(3);
+    expect(entries(revenue)[0]!.textContent).toContain(`${employee.displayName}+$60.00`);
+    expect(entries(revenue)[0]!.textContent).toContain("礼卡支付的服务费-$20.05");
+    expect(entries(revenue)[0]!.textContent).not.toContain("礼卡支付的小费");
+    expect(entries(revenue)[1]!.textContent).toContain("待结账");
+    expect(entries(revenue)[2]!.textContent).toContain("礼卡 A456+$60.05");
+    expect(entries(revenue)[2]!.textContent).toContain("现金实收$35.05刷卡实收$25.00");
+    await click("关闭", revenue);
+
+    const total = await open("总收入");
+    expect(summary(total).lastElementChild?.textContent).toContain("-$11.10");
+    expect(summary(total).textContent).toContain("礼卡支付的小费-$8.15");
+    expect(entries(total)[0]!.textContent).toContain("礼卡支付的小费-$3.10");
+    expect(entries(total)[1]!.textContent).toContain("店长收入+$25.05");
+    expect(entries(total)[3]!.textContent).toContain("Robin-$120.50记工日 2026-10-05");
+    props.statisticsSyncing = true;
+    await render();
+    expect(total.textContent).toContain("正在同步收入明细");
+    expect(entries(total)).toHaveLength(0);
+    await click("关闭", total);
+
+    props.statisticsSyncing = false;
+    await render();
+    await click("翻转卡片，查看店铺收入", metrics);
+    const storeIncome = await open("店铺收入");
+    expect(summary(storeIncome).lastElementChild?.textContent).toContain("$84.35");
+    expect(entries(storeIncome)[0]!.textContent).toContain(`${employee.displayName}+$8.90`);
+    expect(entries(storeIncome)[0]!.textContent).toContain("员工应得-$60.10");
+    expect(entries(storeIncome)).toHaveLength(3);
+  });
+
   it.each([".board-desktop-metrics", ".board-mobile-metrics"])(
     "点卡面翻转，问号留在对应的卡面并打开该面的说明：%s",
     async (selector) => {

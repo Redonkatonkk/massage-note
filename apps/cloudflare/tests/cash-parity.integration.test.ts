@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { getPlatformProxy } from "wrangler";
+import { BoardQueries } from "../../api/src/boards/board-queries.js";
 import { IdempotencyService } from "../../api/src/common/idempotency.service.js";
 import { toJsonSafe } from "../../api/src/common/json-safe.interceptor.js";
 import { PrismaService } from "../../api/src/database/prisma.service.js";
@@ -358,6 +359,27 @@ describe.skipIf(!enabled)("PostgreSQL and D1 cash settlement parity", () => {
         expect(response.status, path).toBe(200);
         expect(await response.json(), path).toEqual(body);
       }
+
+      const boards = new BoardQueries(prisma, new StoreAccessService(prisma));
+      const boardPath = `boards/${day}`;
+      const workerBoard = await get(boardPath);
+      expect(workerBoard.status).toBe(200);
+      const { statistics } = await workerBoard.json<{ statistics: Record<string, unknown> }>();
+      const reference = (await boards.getBoard(actor, storeId, day)).statistics;
+      expect(statistics.drawerHandoffPayments).toEqual([
+        { id: records[1]!.id, workDate: day, recipientName: "Parity owner", amountCents: 177 },
+      ]);
+      expect(statistics.totalIncomeCents).toEqual(toJsonSafe(reference.totalIncomeCents));
+      expect(statistics.drawerHandoffPayments).toEqual(toJsonSafe(reference.drawerHandoffPayments));
+      expect(statistics.unlistedIncomeRecords).toMatchObject([
+        { record: { id: records[1]!.id }, employeeName: "Parity staff", role: "EMPLOYEE" },
+      ]);
+      const employeeBoard = await get(boardPath, "fixture-employee");
+      expect(employeeBoard.status).toBe(200);
+      const employeeStats = (await employeeBoard.json<{ statistics: Record<string, unknown> }>())
+        .statistics;
+      expect(employeeStats).not.toHaveProperty("drawerHandoffPayments");
+      expect(employeeStats).not.toHaveProperty("unlistedIncomeRecords");
 
       const balancePath = "finance/my-balance";
       const employeeActor = { id: employeeId } as typeof actor;

@@ -152,6 +152,17 @@ export interface BoardResponse {
     cashChangeCents: number | null;
     revenueCents: number;
     totalIncomeCents: number;
+    drawerHandoffPayments?: Array<{
+      id: string;
+      workDate: string;
+      recipientName: string | null;
+      amountCents: number;
+    }>;
+    unlistedIncomeRecords?: Array<{
+      record: WorkRecord;
+      employeeName: string;
+      role: BoardRow["membership"]["role"];
+    }>;
     recentClosedRevenue: { dayCount: number; averageCents: number } | null;
   };
   ranking: {

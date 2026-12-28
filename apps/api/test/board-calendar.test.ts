@@ -95,7 +95,7 @@ function averageFixture(role: "OWNER" | "MANAGER" | "EMPLOYEE" = "OWNER", closed
         .mockResolvedValue({ timezone: "America/New_York", cashSettlementEnabled: false }),
     },
     auditLog: { findMany: vi.fn().mockResolvedValue([]) },
-    workRecord: { aggregate: vi.fn().mockResolvedValue({ _sum: { handoffAmountCents: null } }) },
+    workRecord: { findMany: vi.fn().mockResolvedValue([]) },
   };
   const prisma = {
     $transaction: vi.fn(async (callback: (client: typeof transaction) => Promise<unknown>) =>

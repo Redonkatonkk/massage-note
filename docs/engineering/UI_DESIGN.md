@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](UI_DESIGN.zh-CN.md)**
 
-> Applies to version: `2.1.2` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
+> Applies to version: `2.1.3` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
 
 This article is the design basis for subsequent AI modifications to the front end and generation of payroll share pages and individual daily statement images. Aesthetic judgment comes from store working scenes, user feedback on adjacent panels, highlight colors, member operations, phone reading and generated pictures, and existing implementations. New requirements from users are given priority; specific business rules are subject to [Product Document](../product/PRODUCT.md). For specific style values, check the source code entry below. Reason: The design rationale needs to be sustained and needs to be able to be revised with clear feedback.
 
@@ -325,6 +325,8 @@ Place cash controls above image and SMS actions so staff can check the amount fi
 ### Homepage metric calculations
 
 Each amount in Business overview has a 44px question-mark button at the bottom right of its card face. The dialog identifies the metric and selected business day, states its formula and scope, and shows amounts to the cent. For each store and date, flip cards start on Total discounts, Total income and Customer mix. Activate their surfaces to view Gift card sales, Store income and Customer gender mix. The amount faces each have their own calculation button. The faces share a grid slot and use the CSS 3D rotation pattern from [React Card Flip](https://github.com/AaronCCWong/react-card-flip), with instant switching under reduced motion. On phones the income card stays in the main summary, and the discount and customer mix cards stay under More summary.
+
+For Revenue, Store income and Total income, show the signed breakdown and total above the transactions. List work records by start time with the employee, service, pending checkout when applicable, and that record’s contribution. Keep gift card deductions on the related work record, sale receipts in their own list with cash and card amounts, and drawer-funded handoffs in the Total income dialog with the recipient and original work date. Keep the same reading order on phones, with wrapping names and right-aligned exact cents. Distinguish an empty business day from details awaiting synchronization.
 
 ### Homepage cash-balance metric
 

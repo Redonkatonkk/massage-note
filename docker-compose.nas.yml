@@ -33,7 +33,7 @@ services:
     networks: [backend]
 
   migrate:
-    image: ghcr.io/redonkatonkk/massage-note:${MASSAGE_NOTE_IMAGE_TAG:-2.1.3}
+    image: ghcr.io/redonkatonkk/massage-note:${MASSAGE_NOTE_IMAGE_TAG:-2.1.6}
     command: ["migrate"]
     environment:
       DATABASE_URL: postgresql://massage_note_admin:${POSTGRES_ADMIN_PASSWORD}@postgres:5432/massage_note
@@ -42,7 +42,7 @@ services:
     networks: [backend]
 
   harden:
-    image: ghcr.io/redonkatonkk/massage-note:${MASSAGE_NOTE_IMAGE_TAG:-2.1.3}
+    image: ghcr.io/redonkatonkk/massage-note:${MASSAGE_NOTE_IMAGE_TAG:-2.1.6}
     command: ["harden"]
     environment:
       ADMIN_DATABASE_URL: postgresql://massage_note_admin:${POSTGRES_ADMIN_PASSWORD}@postgres:5432/massage_note
@@ -52,7 +52,7 @@ services:
     networks: [backend]
 
   app:
-    image: ghcr.io/redonkatonkk/massage-note:${MASSAGE_NOTE_IMAGE_TAG:-2.1.3}
+    image: ghcr.io/redonkatonkk/massage-note:${MASSAGE_NOTE_IMAGE_TAG:-2.1.6}
     command: ["app"]
     restart: unless-stopped
     environment:
@@ -70,6 +70,7 @@ services:
       DEV_AUTH_ENABLED: "false"
       LANGBOT_WORK_TOKEN: ${LANGBOT_WORK_TOKEN}
       DISPATCH_ROTATION_STORE_ID: ${DISPATCH_ROTATION_STORE_ID:-}
+      OWNER_INCOME_CALENDAR_STORE_ID: ${OWNER_INCOME_CALENDAR_STORE_ID:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
       OPENAI_TRANSCRIPTION_API_KEY: ${OPENAI_TRANSCRIPTION_API_KEY:-}

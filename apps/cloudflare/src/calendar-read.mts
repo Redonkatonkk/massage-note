@@ -46,9 +46,10 @@ const readerRoles = storeReaders.map(() => "?").join(", ");
 // reads nothing), and the route picks the one that matches the scope's role.
 export async function openWorkDates(context: ApiContext) {
   const { database } = context;
+  const configuredStore = context.env?.OWNER_INCOME_CALENDAR_STORE_ID;
   const {
     scope,
-    results: [storeWork, ownWork, closed, sales],
+    results: [storeWork, ownWork, closed, sales, ownerWork],
   } = await readInStoreScope(
     context,
     { input: () => validate(calendarDateRangeQuerySchema.safeParse(readQuery(context.request))) },
@@ -58,7 +59,7 @@ export async function openWorkDates(context: ApiContext) {
         FROM work_records WHERE ${filter} AND business_date BETWEEN ? AND ? AND status <> 'PLACEHOLDER' AND deleted_at IS NULL
         GROUP BY business_date ORDER BY business_date`;
       const readerStore = `(SELECT me.store_id FROM (${membership.sql}) me WHERE me.role IN (${readerRoles}))`;
-      return [
+      const reads = [
         database
           .prepare(work(`store_id = ${readerStore}`))
           .bind(...membership.args, ...storeReaders, dateFrom, dateTo),
@@ -86,6 +87,23 @@ export async function openWorkDates(context: ApiContext) {
           )
           .bind(...membership.args, ...storeReaders, dateFrom, dateTo),
       ];
+      if (typeof configuredStore === "string" && storeId === configuredStore.trim().toLowerCase()) {
+        reads.push(
+          database
+            .prepare(
+              `
+              SELECT business_date AS date,
+                ${centTotal("(total_large_fee_wage_cents + COALESCE(total_tip_cents, 0))", "income")}
+              FROM work_records
+              WHERE store_id = ${readerStore}
+                AND employee_membership_id = (SELECT owner_membership_id FROM stores WHERE id = ?)
+                AND business_date BETWEEN ? AND ? AND status <> 'PLACEHOLDER' AND deleted_at IS NULL
+              GROUP BY business_date`,
+            )
+            .bind(...membership.args, ...storeReaders, storeId, dateFrom, dateTo),
+        );
+      }
+      return reads;
     },
   );
   const canReadStore = hasStoreCapability(scope.role, "FINANCE_READ_STORE");
@@ -103,6 +121,10 @@ export async function openWorkDates(context: ApiContext) {
       ? sales!.results.map((row) => [row.date as string, readCentTotal(row, "sales")])
       : [],
   );
+  const ownerIncomeByDate =
+    canReadStore && ownerWork
+      ? new Map(ownerWork.results.map((row) => [row.date as string, readCentTotal(row, "income")]))
+      : undefined;
   const closedSet = new Set(closed!.results.map((row) => row.date as string));
   return apiResponse(
     {
@@ -115,7 +137,12 @@ export async function openWorkDates(context: ApiContext) {
             giftCardSalesAmountCents: salesByDate.get(date) ?? 0n,
             giftCardServiceCents: byDate.get(date)?.redemption ?? 0n,
           });
-          return { date, discountedFeePerformanceCents: fees, revenueCents: revenue };
+          return {
+            date,
+            discountedFeePerformanceCents: fees,
+            revenueCents: revenue,
+            ...(ownerIncomeByDate ? { ownerIncomeCents: ownerIncomeByDate.get(date) ?? 0n } : {}),
+          };
         }),
       dates: [...byDate.keys()].filter((date) => !closedSet.has(date)),
     },

@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](PRODUCT.zh-CN.md)**
 
-> Applies to version: `2.1.3`
+> Applies to version: `2.1.6`
 > Check basis: domain functions, shared contracts, API services and their tests. See [API](../engineering/API.md) for the HTTP fields, see [UI Design](../engineering/UI_DESIGN.md) for the layout, and see [Development Guide](../engineering/DEVELOPMENT.md) for the maintenance process.
 
 <a id="产品范围与数据原则"></a>
@@ -55,6 +55,7 @@
 - Reopen a closed business day before editing its work records. Reopening preserves employee cash settlements. An edit reopens a cash settlement only when it changes a confirmed settlement amount for that employee and business date. The payroll ledger retains posted payments when recalculating outstanding balances. These actions are audited. Reason: the recorded payments reflect real wages already paid.
 - Write retention permissions, object ownership, business day locks, versions, idempotency and transactions; after 409, it will be checked by the user, and the old fields will not be automatically raised and the version will be reissued. Reason: Concurrency, replay, and cross-store requests cannot cause half-billing or overwrite new data.
 - The calendar marks the dates when the work record is valid but not closed; the closed date displays the discounted service performance minus the gift card service fee and then sells the card to receive the actual payment. Employees only have to have the work record date and amount, and cancel the daily closing to restore the dot. Reason: Date stamps also have financial information and must be segregated by role.
+- On the LingJin work homepage, owners and managers see the store owner's personal earnings under each closed date. The amount matches the owner's row total, which adds service wages and tips. It displays zero on a closed date without owner earnings.
 - The work record page is cached by store/month for up to twelve months, and requests from the same month are merged; directories and members are reused across dates, and only the target table is re-read; local writing, manual refresh, cross-day invalidation, automatic synchronization/reconnection only refreshes business, and is read when the financial calendar is opened. Reason: The current cache explicitly updates calendar changes for other devices with manual refresh, and old automatic expiration requests will re-generate duplicate requests.
 
 <a id="目录提成与折扣"></a>

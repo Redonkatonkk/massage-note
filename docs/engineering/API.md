@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](API.zh-CN.md)**
 
-> Applies to version: `2.1.3`
+> Applies to version: `2.1.6`
 > See `packages/contracts/src` for Zod request schemas and shared response types. This guide covers HTTP routes, permissions and client behavior.
 
 The HTTP API of this system is shared by current Chinese and English web applications and future native clients. The default prefix is `/api/v1`, all business amounts use integer cents, dates use `YYYY-MM-DD`, and time points use ISO 8601 strings with time zones.
@@ -419,6 +419,8 @@ Revenue is uniformly included in actual income when selling cards, and only the 
 ### Revenue on closed business days
 
 `GET /stores/:storeId/business-days/open-work-dates` retains `dates` not closed date array and returns `closedDates: [{ date, discountedFeePerformanceCents, revenueCents }]`. Only the current CLOSED date is returned, and the amount is summarized by the database by business day. The discounted item amount (integer cents) of the undeleted work record is returned. The calendar display adds `revenueCents`, which is the discounted service performance minus the gift card service fee and the actual receipt of the card sold; the store owner/manager can see the whole store, closed without work record and no sold card shows zero; employees only return the date and amount of the work record they have. Canceling daily closing no longer returns the amount for that date. The front end only displays dollar values, without currency, units or labels; the work record page reuses the monthly cache within the page, retains the same month mark during refresh, and reads it when the financial page is opened; old requests cannot overwrite the expired context. For caching rules, see [Product Rules](../product/PRODUCT.md). Reason: Samples, permissions, and cache lifetime jointly determine the visible amount, and the daily closing is not zero samples.
+
+For the store configured by `OWNER_INCOME_CALENDAR_STORE_ID`, each closed date also carries `ownerIncomeCents` for owners and managers. It sums the current store owner’s service wages and tips for the business day, excluding deleted records and placeholders. The Web work homepage uses this amount when present. The API preserves `revenueCents` for every existing consumer.
 
 The board for a closed business day returns `statistics.recentClosedRevenue: { dayCount, averageCents }` to the owner and manager. The window is the selected day and the previous 29 calendar days, and only the current `CLOSED` date is included. `dayCount` is the actual number of closed dates (1–30), not a fixed 30; `averageCents` is the undeleted work record of the entire store on these dates. The discounted service performance minus the gift card service fee plus the actual receipts from the undeleted card sales is divided by `dayCount`, rounded to the nearest cent. The day's work record and card sales are summarized and counted only once. Missing daily closing or not closed dates will not be counted, closed but no work record and no sold cards will be counted as zero, and will not be made up outside the window. Returns `null` when the selected day is not closed, after canceling daily closing or when requested by an employee.
 

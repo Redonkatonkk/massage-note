@@ -99,6 +99,14 @@ beforeAll(async () => {
     record(employeeMember, "2026-12-13", 4000),
     db
       .prepare(
+        `UPDATE work_records
+        SET main_service_wage_cents = 4800, total_large_fee_wage_cents = 4800,
+          cash_tip_cents = 135, card_tip_cents = 0, gift_card_tip_cents = 0, total_tip_cents = 135
+        WHERE store_id = ? AND employee_membership_id IN (?, ?) AND business_date = '2026-12-13'`,
+      )
+      .bind(store, ownerMember, employeeMember),
+    db
+      .prepare(
         `INSERT INTO gift_card_sales (id, store_id, business_date, serial_number, serial_number_normalized, cash_cents, card_cents,
       amount_cents, operator_membership_id, created_by, updated_by, updated_at, face_value_cents)
       VALUES (?, ?, '2026-12-13', '1001', '1001', 3000, 0, 3000, ?, ?, ?, ?, 3000)`,
@@ -184,6 +192,7 @@ function recording(
 interface Options {
   uid?: string;
   storeId?: string;
+  ownerIncomeStoreId?: string;
   body?: object;
   after?: (hop: Hop, index: number) => Promise<void>;
 }
@@ -191,12 +200,13 @@ interface Options {
 async function request(
   method: string,
   path: string,
-  { uid = "owner", storeId = store, body, after }: Options = {},
+  { uid = "owner", storeId = store, ownerIncomeStoreId, body, after }: Options = {},
 ) {
   const hops: Hop[] = [];
   const env = {
     DB: recording(db, hops, after, storeId),
     WEB_ORIGIN: origin,
+    OWNER_INCOME_CALENDAR_STORE_ID: ownerIncomeStoreId,
     RATE_LIMIT: { getByName: () => ({ fetch: async () => new Response(null, { status: 204 }) }) },
     AUTH_PROCESSOR: { getByName: () => ({ fetch: async () => Response.json({ uid }) }) },
   } as unknown as Env;
@@ -499,6 +509,23 @@ describe("secondary reads in one round trip", () => {
     });
     expect(employeeRead.json).toEqual(employeeCalendar);
     expect(employeeRead.hops).toHaveLength(1);
+  });
+
+  it("adds only the configured store owner's wages and tips for authorized calendar readers", async () => {
+    const path = `/business-days/open-work-dates?${range}`;
+    const ownerRead = await request("GET", path, { ownerIncomeStoreId: store });
+    expect(ownerRead.json).toEqual({
+      ...ownerCalendar,
+      closedDates: ownerCalendar.closedDates.map((day, index) => ({
+        ...day,
+        ownerIncomeCents: index === 0 ? 4935 : 0,
+      })),
+    });
+    expect(ownerRead.hops).toHaveLength(1);
+    const employeeRead = await request("GET", path, { uid: "employee", ownerIncomeStoreId: store });
+    expect(employeeRead.json).toEqual(employeeCalendar);
+    const otherStoreRead = await request("GET", path, { ownerIncomeStoreId: plain });
+    expect(otherStoreRead.json).toEqual(ownerCalendar);
   });
 
   it("keeps the calendar's scope errors before its 400", async () => {

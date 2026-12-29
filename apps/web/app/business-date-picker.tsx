@@ -11,7 +11,7 @@ import type { AppLocale } from "../lib/i18n";
 const emptyMarks: OpenWorkDatesResponse = { dates: [], closedDates: [] };
 export type BusinessDateCalendarData = Pick<OpenWorkDatesResponse, "dates"> & {
   closedDates?: Array<
-    Pick<NonNullable<OpenWorkDatesResponse["closedDates"]>[number], "date" | "revenueCents">
+    Pick<OpenWorkDatesResponse["closedDates"][number], "date" | "revenueCents" | "ownerIncomeCents">
   >;
 };
 
@@ -59,6 +59,7 @@ export function BusinessDatePicker({
   cache,
   calendarData,
   calendarLoading = false,
+  ownerIncomeLabel,
   locale = "zh-CN",
   onMonthChange,
 }: {
@@ -73,6 +74,7 @@ export function BusinessDatePicker({
   cache?: BusinessDateCalendarCache;
   calendarData?: BusinessDateCalendarData;
   calendarLoading?: boolean;
+  ownerIncomeLabel?: string;
   locale?: AppLocale;
   onMonthChange?: (month: string) => void;
 }) {
@@ -97,8 +99,8 @@ export function BusinessDatePicker({
   const data =
     calendarData ?? (marks.storeId === storeId && marks.month === month ? marks.data : emptyMarks);
   const markedDates = useMemo(() => new Set(data.dates), [data]);
-  const closedRevenue = useMemo(
-    () => new Map((data.closedDates ?? []).map((item) => [item.date, item.revenueCents])),
+  const closedDates = useMemo(
+    () => new Map((data.closedDates ?? []).map((item) => [item.date, item])),
     [data],
   );
   const [loadingMarks, setLoadingMarks] = useState(false);
@@ -238,9 +240,15 @@ export function BusinessDatePicker({
             ))}
             {calendar.days.map(({ day, date }) => {
               const marked = markedDates.has(date);
-              const revenue = closedRevenue.get(date);
+              const closed = closedDates.get(date);
+              const ownerIncome = ownerIncomeLabel ? closed?.ownerIncomeCents : undefined;
+              const amountCents = ownerIncome ?? closed?.revenueCents;
               const amount =
-                revenue === undefined ? undefined : (revenue / 100).toFixed(2).replace(/\.00$/, "");
+                amountCents === undefined
+                  ? undefined
+                  : (amountCents / 100).toFixed(2).replace(/\.00$/, "");
+              const description =
+                ownerIncome === undefined ? undefined : `${ownerIncomeLabel} $${amount}`;
               return (
                 <button
                   key={date}
@@ -256,6 +264,7 @@ export function BusinessDatePicker({
                     dateLabel(date, locale) +
                     (marked ? (en ? ", work recorded, not closed" : "，有记工但未日结") : "")
                   }
+                  aria-description={description}
                   onClick={() => {
                     onChange(date);
                     setOpen(false);
@@ -264,7 +273,9 @@ export function BusinessDatePicker({
                 >
                   <span>{day}</span>
                   {amount !== undefined && (
-                    <small className="business-date-picker__revenue">{amount}</small>
+                    <small className="business-date-picker__revenue" title={description}>
+                      {amount}
+                    </small>
                   )}
                   {marked && <i aria-hidden="true" />}
                 </button>

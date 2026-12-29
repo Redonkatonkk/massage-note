@@ -4,6 +4,10 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.1.6 — 2026-12-28
+
+- Show the owner's daily service earnings under closed dates on the LingJin work homepage calendar.
+
 ## 2.1.3 — 2026-12-27
 
 - Revenue, total income and store income in the Web Business overview now show signed totals and individual work records, gift card sale receipts and applicable drawer handoff payments. Gift card service payments and applicable tips appear as deductions to the cent.

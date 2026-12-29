@@ -85,6 +85,52 @@ describe("营业日日历折后营业额", () => {
       closedDates: [],
     });
   });
+
+  it("仅为指定店铺的管理者补充已日结日的店长大费工资和小费", async () => {
+    vi.stubEnv("OWNER_INCOME_CALENDAR_STORE_ID", "store");
+    try {
+      const owner = fixture("OWNER");
+      owner.groupBy
+        .mockResolvedValueOnce([
+          { businessDate: new Date("2026-09-10"), _sum: { discountedFeePerformanceCents: 94050n } },
+          { businessDate: new Date("2026-09-12"), _sum: { discountedFeePerformanceCents: 10000n } },
+        ])
+        .mockResolvedValueOnce([
+          {
+            businessDate: new Date("2026-09-10"),
+            _sum: { totalLargeFeeWageCents: 6000n, totalTipCents: 35n },
+          },
+        ]);
+      expect(await owner.read()).toEqual({
+        dates: ["2026-09-12"],
+        closedDates: [
+          {
+            date: "2026-09-10",
+            discountedFeePerformanceCents: 94050n,
+            revenueCents: 94050n,
+            ownerIncomeCents: 6035n,
+          },
+          {
+            date: "2026-09-11",
+            discountedFeePerformanceCents: 0n,
+            revenueCents: 0n,
+            ownerIncomeCents: 0n,
+          },
+        ],
+      });
+      expect(owner.groupBy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ employee: { ownedStore: { id: "store" } } }),
+          _sum: { totalLargeFeeWageCents: true, totalTipCents: true },
+        }),
+      );
+      const employee = fixture("EMPLOYEE");
+      expect((await employee.read()).closedDates[0]).not.toHaveProperty("ownerIncomeCents");
+      expect(employee.groupBy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 function averageFixture(role: "OWNER" | "MANAGER" | "EMPLOYEE" = "OWNER", closed = true) {

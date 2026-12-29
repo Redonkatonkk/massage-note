@@ -1,6 +1,11 @@
 export interface OpenWorkDatesResponse {
   dates: string[];
-  closedDates: Array<{ date: string; discountedFeePerformanceCents: number; revenueCents: number }>;
+  closedDates: Array<{
+    date: string;
+    discountedFeePerformanceCents: number;
+    revenueCents: number;
+    ownerIncomeCents?: number;
+  }>;
 }
 
 /** Page-local memory only: survives board remounts, never persists business data. */

@@ -113,6 +113,40 @@ it("localizes English and permits only months and dates within the supplied wind
   expect(apiRequest).not.toHaveBeenCalled();
 });
 
+it.each([undefined, "店长个人总收入"])(
+  "keeps owner earnings scoped to a picker with the owner income label %s",
+  async (ownerIncomeLabel) => {
+    await act(async () =>
+      root.render(
+        <BusinessDatePicker
+          inline
+          storeId="store"
+          value="2026-11-15"
+          calendarData={{
+            ...marks,
+            closedDates: [
+              { date: "2026-11-15", revenueCents: 26500, ownerIncomeCents: 6035 },
+              { date: "2026-11-17", revenueCents: 5000, ownerIncomeCents: 0 },
+            ],
+          }}
+          ariaLabel="日期"
+          {...(ownerIncomeLabel ? { ownerIncomeLabel } : {})}
+          onChange={() => undefined}
+        />,
+      ),
+    );
+    const closed = button("2026 年 11 月 15 日");
+    expect(closed.querySelector("small")?.textContent).toBe(ownerIncomeLabel ? "60.35" : "265");
+    expect(closed.getAttribute("aria-description")).toBe(
+      ownerIncomeLabel ? "店长个人总收入 $60.35" : null,
+    );
+    expect(button("2026 年 11 月 17 日").querySelector("small")?.textContent).toBe(
+      ownerIncomeLabel ? "0" : "50",
+    );
+    expect(button("2026 年 11 月 16 日，有记工但未日结").querySelector("small")).toBeNull();
+  },
+);
+
 it("retains the original API-backed Chinese calendar when no supplied data is provided", async () => {
   vi.mocked(apiRequest).mockResolvedValue(marks);
   await act(async () =>

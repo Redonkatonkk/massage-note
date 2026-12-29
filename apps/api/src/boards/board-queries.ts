@@ -44,17 +44,22 @@ export class BoardQueries {
   async openWorkDates(actor: User, storeId: string, query: CalendarDateRangeQuery) {
     const actorMembership = await this.access.requireActiveMembership(actor.id, storeId);
     const canReadStore = hasStoreCapability(actorMembership.role, "FINANCE_READ_STORE");
+    const includeOwnerIncome =
+      canReadStore && storeId === process.env.OWNER_INCOME_CALENDAR_STORE_ID?.trim().toLowerCase();
     const dateRange = {
       gte: dateAtUtc(query.dateFrom),
       lte: dateAtUtc(query.dateTo),
     };
-    const [workDates, closedDates, giftCardDates] = await Promise.all([
+    const workFilter = {
+      storeId,
+      businessDate: dateRange,
+      status: { not: "PLACEHOLDER" },
+      deletedAt: null,
+    } satisfies Prisma.WorkRecordWhereInput;
+    const [workDates, closedDates, giftCardDates, ownerWorkDates] = await Promise.all([
       this.prisma.workRecord.groupBy({
         where: {
-          storeId,
-          businessDate: dateRange,
-          status: { not: "PLACEHOLDER" },
-          deletedAt: null,
+          ...workFilter,
           ...(canReadStore ? {} : { employeeMembershipId: actorMembership.id }),
         },
         by: ["businessDate"],
@@ -70,6 +75,13 @@ export class BoardQueries {
             where: { storeId, businessDate: dateRange, deletedAt: null },
             by: ["businessDate"],
             _sum: { amountCents: true },
+          })
+        : Promise.resolve([]),
+      includeOwnerIncome
+        ? this.prisma.workRecord.groupBy({
+            where: { ...workFilter, employee: { ownedStore: { id: storeId } } },
+            by: ["businessDate"],
+            _sum: { totalLargeFeeWageCents: true, totalTipCents: true },
           })
         : Promise.resolve([]),
     ]);
@@ -92,6 +104,12 @@ export class BoardQueries {
         item._sum.giftCardServiceCents ?? 0n,
       ]),
     );
+    const ownerIncomeByDate = new Map(
+      ownerWorkDates.map(({ businessDate, _sum }) => [
+        dateOnly(businessDate),
+        (_sum.totalLargeFeeWageCents ?? 0n) + (_sum.totalTipCents ?? 0n),
+      ]),
+    );
     return {
       closedDates: [...closed]
         .filter((date) => canReadStore || revenueByDate.has(date))
@@ -104,6 +122,7 @@ export class BoardQueries {
             giftCardSalesAmountCents: salesByDate.get(date) ?? 0n,
             giftCardServiceCents: giftCardServiceByDate.get(date) ?? 0n,
           }),
+          ...(includeOwnerIncome ? { ownerIncomeCents: ownerIncomeByDate.get(date) ?? 0n } : {}),
         })),
       dates: workDates
         .map((item) => item.businessDate.toISOString().slice(0, 10))

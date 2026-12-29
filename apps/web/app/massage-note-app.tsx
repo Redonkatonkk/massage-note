@@ -63,6 +63,7 @@ import {
 import { Workspace } from "./app-nav";
 import { FloatingAiAssistant } from "./floating-ai-assistant";
 import { BusinessDatePicker } from "./business-date-picker";
+import { useLanguage } from "./language-provider";
 import { StoreAccessForm, type StoreAccessMode } from "./store-access-form";
 
 const wideWorkLayoutQuery = "(min-width: 1200px)";
@@ -751,6 +752,7 @@ export function MassageNoteApp() {
 }
 
 function MassageNotePage() {
+  const { t } = useLanguage();
   const saves = useWorkRecordSaveManager()!;
   const saveState = useWorkRecordSaveTasks(saves);
   const wideLayout = useSyncExternalStore(
@@ -1336,6 +1338,7 @@ function MassageNotePage() {
       cache={calendarCache}
       refreshKey={String(calendarRevision)}
       ariaLabel="查看营业日"
+      ownerIncomeLabel={t("店长个人总收入")}
       onChange={selectDate}
     />
   );

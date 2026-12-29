@@ -1293,6 +1293,7 @@ Object.assign(ENGLISH_TRANSLATIONS, {
   客人总付款: "Total customer payment",
   大费工资: "Service-fee wages",
   员工总收入: "Employee earnings",
+  店长个人总收入: "Owner's personal earnings",
   已确认: "Confirmed",
   "当前范围没有明细记录。": "There are no detail records in this range.",
   财务数据: "Financial data",

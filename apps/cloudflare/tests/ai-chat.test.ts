@@ -809,4 +809,117 @@ describe("store AI chat", () => {
     });
     expect(budget.used).toBe(2);
   });
+
+  it("reads an image and saves its dated work records only through individual confirmations", async () => {
+    const { body: conversation } = await call("owner", "POST", "/ai/conversations", {
+      startNew: true,
+    });
+    const path = `/ai/conversations/${conversation.id}`;
+    const evidence = "填入对应日期的记工";
+    // Synthetic JPEG marker plus padding exercises the image-specific request limit without calling a live model.
+    const base64 = Buffer.concat([
+      Buffer.from([255, 216, 255, 224]),
+      Buffer.alloc(100_000),
+    ]).toString("base64");
+    const image = { mediaType: "image/jpeg", base64 };
+    const records = ["2026-07-31", "2026-08-01"].map((businessDate) => ({
+      businessDate,
+      create: {
+        employeeMembershipId: employeeMember,
+        startAt: `${businessDate}T11:00:00-04:00`,
+        serviceItemId,
+        serviceDurationMinutes: 60,
+      },
+      payment: { version: 1, cardServiceCents: 10_000, cardTipCents: 1_500 },
+    }));
+    const makePreviews = (quoted: string) =>
+      use("prepare_photo_work_records", { evidence: quoted, records });
+    replies.push(makePreviews(evidence), say("These are two work records."));
+    const read = await call("owner", "POST", path + "/messages", {
+      ...turn("What is in this image?"),
+      image,
+    });
+    expect(read.body).toMatchObject({
+      hasImage: true,
+      outcome: "SUCCESS",
+      answer: "These are two work records.",
+    });
+    expect(modelRequests[1]!.input.at(-1)?.output).toContain("AI_EXPLICIT_WRITE_REQUIRED");
+
+    replies.push(
+      act(
+        "work_create_detailed",
+        {
+          create: records[0]!.create,
+          details: { version: 1 },
+          payment: records[0]!.payment,
+        },
+        evidence,
+      ),
+      makePreviews(evidence),
+    );
+    const input = { ...turn(evidence, "zh-CN"), image };
+    const result = await call("owner", "POST", path + "/messages", input);
+    expect(result.status).toBe(201);
+    expect(modelRequests.at(-1)?.input.at(-1)?.output).toContain("AI_PHOTO_PREVIEW_REQUIRED");
+    expect(modelRequests.at(-1)?.input).toContainEqual({
+      role: "user",
+      type: "message",
+      content: [
+        { type: "input_text", text: evidence },
+        { type: "input_image", detail: "high", image_url: `data:image/jpeg;base64,${base64}` },
+      ],
+    });
+    const previews = result.body.photoPreviews;
+    expect(previews).toHaveLength(2);
+    expect(previews[0]).toMatchObject({
+      status: "PENDING",
+      payload: {
+        targetName: "Amy",
+        data: { details: { businessDate: "2026-07-31" }, payment: { cardTipCents: 1500 } },
+      },
+    });
+    const before = await db
+      .prepare(
+        "SELECT count(*) AS count FROM work_records WHERE business_date IN ('2026-07-31', '2026-08-01')",
+      )
+      .first("count");
+    expect(before).toBe(0);
+    expect((await call("owner", "POST", path + "/messages", input)).body).toEqual(result.body);
+    expect(
+      await call("owner", "POST", path + "/messages", {
+        ...input,
+        image: { ...image, base64: base64.slice(0, 16) + "B" + base64.slice(17) },
+      }),
+    ).toMatchObject({ status: 409, body: { code: "AI_MESSAGE_ID_REUSED" } });
+    for (const preview of previews) {
+      expect(
+        await call("owner", "POST", `${path}/previews/${preview.previewId}/confirm`, {
+          confirm: true,
+        }),
+      ).toMatchObject({ status: 201, body: { status: "CONSUMED" } });
+    }
+    const history = await call("owner", "GET", path);
+    expect(
+      history.body.turns
+        .find((item: Json) => item.id === result.body.id)
+        .photoPreviews.map((item: Json) => item.status),
+    ).toEqual(["CONSUMED", "CONSUMED"]);
+    expect(JSON.stringify(history.body)).not.toContain(base64);
+    const saved = await db
+      .prepare(
+        `SELECT business_date AS date, card_tip_cents AS tip
+      FROM work_records WHERE business_date IN ('2026-07-31', '2026-08-01') ORDER BY business_date`,
+      )
+      .all();
+    expect(saved.results).toEqual([
+      { date: "2026-07-31", tip: 1500 },
+      { date: "2026-08-01", tip: 1500 },
+    ]);
+    const raw = await db
+      .prepare("SELECT tool_results_redacted_json FROM ai_query_logs WHERE id = ?")
+      .bind(result.body.id)
+      .first<string>("tool_results_redacted_json");
+    expect(raw).not.toContain(base64);
+  });
 });

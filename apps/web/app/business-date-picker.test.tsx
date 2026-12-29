@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { BusinessDatePicker } from "./business-date-picker";
+import { LanguageProvider } from "./language-provider";
 import { apiRequest } from "../lib/api";
 import {
   createBusinessDateCalendarCache,
@@ -93,19 +94,19 @@ it("localizes English and permits only months and dates within the supplied wind
   expect(host.querySelector('[role="group"]')!.getAttribute("aria-label")).toBe(
     "Work date calendar",
   );
-  expect(host.querySelector("header strong")!.textContent).toBe("November 2026");
+  expect(button("Choose year and month, November 2026")).toBeTruthy();
   expect(host.querySelector(".business-date-picker__weekdays")!.textContent).toBe(
     "SunMonTueWedThuFriSat",
   );
   expect(button("November 16, 2026, work recorded, not closed")).not.toBeNull();
   await act(async () => button("Previous month").click());
-  expect(host.querySelector("header strong")!.textContent).toBe("October 2026");
+  expect(button("Choose year and month, October 2026")).toBeTruthy();
   expect(button("Previous month").disabled).toBe(true);
   expect(button("October 29, 2026").disabled).toBe(true);
   expect(button("October 30, 2026").disabled).toBe(false);
   await act(async () => button("Next month").click());
   await act(async () => button("Next month").click());
-  expect(host.querySelector("header strong")!.textContent).toBe("December 2026");
+  expect(button("Choose year and month, December 2026")).toBeTruthy();
   expect(button("Next month").disabled).toBe(true);
   expect(button("December 3, 2026").disabled).toBe(true);
   await act(async () => button("December 2, 2026").click());
@@ -164,12 +165,94 @@ it("retains the original API-backed Chinese calendar when no supplied data is pr
   expect(apiRequest).toHaveBeenCalledExactlyOnceWith(
     "/stores/store/business-days/open-work-dates?dateFrom=2026-11-01&dateTo=2026-11-30",
   );
-  expect(host.querySelector("header strong")!.textContent).toBe("2026 年 11 月");
+  expect(button("选择年月，2026 年 11 月")).toBeTruthy();
   expect(button("上个月").disabled).toBe(false);
   expect(button("2026 年 11 月 15 日").querySelector("small")!.textContent).toBe("265");
   expect(button("2026 年 11 月 16 日，有记工但未日结").classList.contains("has-open-work")).toBe(
     true,
   );
+});
+
+it("jumps directly to an allowed month and loads only that month's dates", async () => {
+  vi.mocked(apiRequest).mockResolvedValue(marks);
+  const onChange = vi.fn();
+  const onMonthChange = vi.fn();
+  await act(async () =>
+    root.render(
+      <BusinessDatePicker
+        inline
+        storeId="store"
+        value="2026-11-15"
+        min="2024-02-12"
+        max="2026-12-02"
+        ariaLabel="日期"
+        onChange={onChange}
+        onMonthChange={onMonthChange}
+      />,
+    ),
+  );
+  const trigger = button("选择年月，2026 年 11 月");
+  await act(async () => trigger.click());
+  const options = [
+    ...host.querySelectorAll<HTMLButtonElement>(".business-date-picker__month-options button"),
+  ];
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(options[10]!.getAttribute("aria-pressed")).toBe("true");
+  expect(button("下一年").disabled).toBe(true);
+  await act(async () => button("上一年").click());
+  const year = host.querySelector<HTMLInputElement>('input[aria-label="年份"]')!;
+  expect(year.value).toBe("2025");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(year, "2024");
+    year.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(button("上一年").disabled).toBe(true);
+  expect(options[0]!.disabled).toBe(true);
+  expect(apiRequest).toHaveBeenCalledTimes(1);
+  await act(async () => options[1]!.click());
+  expect(apiRequest).toHaveBeenCalledTimes(2);
+  expect(apiRequest).toHaveBeenLastCalledWith(
+    "/stores/store/business-days/open-work-dates?dateFrom=2024-02-01&dateTo=2024-02-29",
+  );
+  expect(onMonthChange.mock.calls).toEqual([["2026-11"], ["2024-02"]]);
+  expect(onChange).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(button("选择年月，2024 年 2 月"));
+  expect(button("2024 年 2 月 11 日").disabled).toBe(true);
+  await act(async () => button("2024 年 2 月 29 日").click());
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("2024-02-29");
+});
+
+it("closes the year and month chooser before the date popover on Escape", async () => {
+  await act(async () =>
+    root.render(
+      <LanguageProvider initialLocale="en-US">
+        <BusinessDatePicker
+          storeId="store"
+          value="2026-11-15"
+          calendarData={marks}
+          ariaLabel="查看营业日"
+          onChange={vi.fn()}
+        />
+      </LanguageProvider>,
+    ),
+  );
+  const trigger = button("View business date: November 15, 2026");
+  await act(async () => trigger.click());
+  const monthTrigger = button("Choose year and month, November 2026");
+  await act(async () => monthTrigger.click());
+  const year = host.querySelector<HTMLInputElement>('input[aria-label="Year"]')!;
+  year.focus();
+  const escape = (target: HTMLElement) =>
+    act(async () => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+  await escape(year);
+  expect(monthTrigger.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(monthTrigger);
+  expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+  await escape(monthTrigger);
+  expect(host.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
 });
 
 it("follows the displayed date across months while the popover is open", async () => {

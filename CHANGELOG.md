@@ -4,9 +4,30 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.2.0 — 2026-12-28
+
+- Attach a photo in the Web or iOS assistant to read handwritten work logs and confirm individual records for their business dates.
+- Keep the month navigation buttons in the Business overview calendar at a 44 px touch target.
+
+## 2.1.8 — 2026-12-28
+
+- Click the Web business calendar’s month heading to jump directly to a year and month, then select a day.
+
+## 2.1.7 — 2026-12-28
+
+- Show separate compact customer type and gender badges on Web work cards when those fields are filled.
+
 ## 2.1.6 — 2026-12-28
 
 - Show the owner's daily service earnings under closed dates on the LingJin work homepage calendar.
+
+## 2.1.5 — 2026-12-28
+
+- Animate both customer capsules on the first selection in Web quick entry and detailed entry.
+
+## 2.1.4 — 2026-12-28
+
+- Align both customer switches in Web quick entry with the right side of the service dropdown and above the duration and price buttons.
 
 ## 2.1.3 — 2026-12-27
 

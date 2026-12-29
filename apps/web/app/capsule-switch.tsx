@@ -72,7 +72,7 @@ export function CapsuleSwitch<T extends string>({
         previousColor.current === color
       )
         return;
-      const fromColor = previousColor.current || color;
+      const fromColor = (wasVisible && previousColor.current) || color;
       const fromCapsuleColor =
         animationRef.current?.playState === "running"
           ? getComputedStyle(capsule).backgroundColor
@@ -93,9 +93,13 @@ export function CapsuleSwitch<T extends string>({
         height: `${to.height}px`,
         visibility: "visible",
       });
-      if (!animate || !wasVisible || reducedMotion?.matches || !capsule.animate || from.width === 0)
-        return;
-      const motion = quickModeMotion(from, to);
+      if (!animate || reducedMotion?.matches || !capsule.animate || to.width === 0) return;
+      // Optional switches grow from the center of the chosen option when no capsule was visible.
+      const start =
+        wasVisible && from.width > 0
+          ? from
+          : { ...to, left: to.left + to.width * 0.2, width: to.width * 0.6 };
+      const motion = quickModeMotion(start, to);
       if (color) {
         motion.keyframes[0]!.backgroundColor = fromCapsuleColor;
         motion.keyframes[motion.keyframes.length - 1]!.backgroundColor = color;

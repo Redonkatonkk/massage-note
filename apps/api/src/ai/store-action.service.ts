@@ -84,6 +84,7 @@ export class AiStoreActionService {
     latestText: string,
     turnId: string,
     input: unknown,
+    readOnly = false,
   ) {
     const args = this.command(input);
     const config = storeActions[args.action];
@@ -91,6 +92,7 @@ export class AiStoreActionService {
       throw new ForbiddenException({ code: "STORE_CAPABILITY_REQUIRED" });
     if (config.mode === "read")
       return { data: modelBusinessData(await this.execute(actor, storeId, turnId, args)) };
+    if (readOnly) throw new BadRequestException({ code: "AI_PHOTO_PREVIEW_REQUIRED" });
     if (!explicitStoreWrite(latestText, args.evidence)) {
       throw new BadRequestException({
         code: "AI_EXPLICIT_WRITE_REQUIRED",
@@ -161,7 +163,7 @@ export class AiStoreActionService {
     return { preview: this.publicPreview(row) };
   }
 
-  private async pinServicePriceOptions(storeId: string, command: Command, evidence: string) {
+  async pinServicePriceOptions(storeId: string, command: Command, evidence: string) {
     const fields = servicePriceSelections(command);
     const descriptions = new Set<string>();
     for (const selection of fields) {

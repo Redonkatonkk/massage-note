@@ -2,6 +2,8 @@
 
 **English** | **[简体中文](FeatureAssistant.zh-CN.md)**
 
+The composer can attach one photo from the system photo picker and sends it with the user's text after AI consent. It converts the selected image to JPEG within the 5 MiB server limit, keeps the draft attachment in memory, and reuses it with the same message ID after an uncertain send. History shows an attachment label and individual work confirmation cards.
+
 Layer 3, main actor by default. The assistant tab (`AI 助手`): one conversation with the store assistant, earlier conversations, confirm cards for the actions the assistant proposes, the microphone, and the consent before anything goes to another company's AI (tech spec 9.12, 11.3, 14.2; design doc section 6). Ported from `StoreAiChat` and `StoreChangeCard` (`apps/web/app/store-ai-chat.tsx`), `AiPreviewCard` (`apps/web/app/ai-preview-card.tsx`), `apps/web/lib/ai-preview.ts` and `useAiVoiceInput` (`apps/web/app/use-ai-voice-input.ts`). Depends on the shared feature modules (`MNCore`, `MNModels`, `MNStrings`, `MNDesignSystem`, `MNAPI`, `MNSession`, `MNSharedUI`, Dependencies) and MarkdownUI (swift-markdown-ui), which only `Markdown/MarkdownText.swift` imports. Audio uses the system's AVFoundation.
 
 ## Public API

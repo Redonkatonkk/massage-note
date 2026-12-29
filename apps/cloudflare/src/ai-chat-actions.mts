@@ -163,7 +163,7 @@ function aiAuditStatements(
 
 type PriceOptionRow = { id: string; fullName: string; options: string };
 
-async function pinServicePriceOptions(
+export async function pinServicePriceOptions(
   database: D1Database,
   storeId: string,
   command: StoreActionCommand,
@@ -291,6 +291,7 @@ export async function requestStoreAction(
   latestText: string,
   turnId: string,
   input: unknown,
+  readOnly = false,
 ): Promise<StoreActionOutcome> {
   const args = parseCommand(input);
   const config = storeActionOptions(args.action);
@@ -298,6 +299,7 @@ export async function requestStoreAction(
     throw new AiChatError(403, "STORE_CAPABILITY_REQUIRED");
   if (config.mode === "read")
     return { data: modelBusinessData(await executeStoreAction(context, actor, turnId, args)) };
+  if (readOnly) throw new AiChatError(400, "AI_PHOTO_PREVIEW_REQUIRED");
   if (!explicitStoreWrite(latestText, args.evidence)) {
     throw new AiChatError(400, "AI_EXPLICIT_WRITE_REQUIRED", "请明确说明要改变的记录和内容");
   }

@@ -79,7 +79,7 @@ Each feature module exposes only its fixed entry points; everything else is inte
 | `FeatureEarnings` | The `收入` tab (by day, by month, calendar sheet), the personal closing page | `EarningsRootView()`, `MemberStatementView(membershipID:displayName:date:)` | [FeatureEarnings](modules/FeatureEarnings.md) |
 | `FeatureClosing` | The closing page: checks, staff cash, store totals, force and cancel reasons | `ClosingView(date:)`, `ClosingView(date:board:)`, `HomeClosingAction` | [FeatureClosing](modules/FeatureClosing.md) |
 | `FeatureInsights` | The `经营` tab: analysis, monthly comparison, gift card ledger with minute-level payment times | `InsightsRootView()` | [FeatureInsights](modules/FeatureInsights.md) |
-| `FeatureAssistant` | The `助手` tab: conversation, confirm cards, history sheet, voice input | `AssistantRootView()` | [FeatureAssistant](modules/FeatureAssistant.md) |
+| `FeatureAssistant` | The `助手` tab: conversation, confirm cards, history sheet, voice input and photo attachments | `AssistantRootView()` | [FeatureAssistant](modules/FeatureAssistant.md) |
 | `FeatureProfile` | The `我的` tab, name, password, account deletion, `删除这家店` sheet | `ProfileRootView()`, `DeleteAccountView()` | [FeatureProfile](modules/FeatureProfile.md) |
 
 ## Conventions

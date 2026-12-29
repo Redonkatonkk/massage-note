@@ -15,6 +15,16 @@ import { StoreAccessService } from "../stores/store-access.service.js";
 import { AiService } from "./ai.service.js";
 import { OpenAiLanguageModelProvider, type ModelInput } from "./language-model.provider.js";
 import {
+  buildPhotoWorkPreviews,
+  photoPreviewAnswer,
+  photoWorkArguments,
+  photoWorkInstructions,
+  photoWorkKey,
+  photoWorkTool,
+  storeChatImageFingerprint,
+  storeChatUserMessage,
+} from "./store-chat-photo.js";
+import {
   aiScope,
   AiStoreActionService,
   explicitStoreWrite,
@@ -31,6 +41,7 @@ import {
   storeChatModelOutput as modelOutput,
   storeChatModelTurn,
   storeChatPageSize as pageSize,
+  storeChatPreviewIds,
   storeChatPrivateScope,
   storeChatProcessingTimeoutMs,
   storeChatSummaryChunkLength,
@@ -192,10 +203,7 @@ export class StoreChatService {
   async history(actor: User, storeId: string, conversationId: string, before?: string) {
     const { member } = await this.conversation(actor, storeId, conversationId);
     const { rows, nextBefore } = await this.rows(storeId, actor.id, conversationId, member, before);
-    const ids = rows.flatMap((row) => {
-      const id = objectValue(row.toolResultsRedactedJson).preview?.previewId;
-      return id ? [id] : [];
-    });
+    const ids = rows.flatMap((row) => storeChatPreviewIds(row.toolResultsRedactedJson));
     const previews = ids.length
       ? await this.prisma.aiChangePreview.findMany({
           where: { id: { in: ids }, storeId, userId: actor.id },
@@ -220,6 +228,7 @@ export class StoreChatService {
     conversationId: string,
     member: StoreMembership,
     input: TurnInput,
+    imageFingerprint: string | undefined,
   ) {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`ai-chat:${conversationId}`}, 0))`;
@@ -232,7 +241,11 @@ export class StoreChatService {
         },
       });
       if (existing) {
-        if (existing.inputText !== input.text || existing.permissionScope !== aiScope(member))
+        if (
+          existing.inputText !== input.text ||
+          existing.permissionScope !== aiScope(member) ||
+          objectValue(existing.toolResultsRedactedJson).imageFingerprint !== imageFingerprint
+        )
           throw new ConflictException({ code: "AI_MESSAGE_ID_REUSED" });
         if (existing.outcome !== "PROCESSING") return { row: existing, replay: true };
         throw new ConflictException({
@@ -268,6 +281,7 @@ export class StoreChatService {
           modelProvider: this.model.provider,
           modelName: this.model.model,
           latencyMs: 0,
+          ...(imageFingerprint ? { toolResultsRedactedJson: { imageFingerprint } } : {}),
         },
       });
       await tx.aiConversation.update({
@@ -332,13 +346,21 @@ export class StoreChatService {
 
   async message(actor: User, storeId: string, conversationId: string, input: TurnInput) {
     const { member, chat } = await this.conversation(actor, storeId, conversationId);
-    const { row, replay } = await this.reserve(actor, storeId, conversationId, member, input);
+    const imageFingerprint = await storeChatImageFingerprint(input.image);
+    const { row, replay } = await this.reserve(
+      actor,
+      storeId,
+      conversationId,
+      member,
+      input,
+      imageFingerprint,
+    );
     if (!replay) {
       let result: Result;
       let outcome = "SUCCESS";
       try {
         result = await this.run(actor, storeId, member, row, chat.contextSummary, input);
-        if (result.preview) outcome = "PREVIEW";
+        if (result.preview || result.photoPreviewIds?.length) outcome = "PREVIEW";
       } catch (error) {
         result = { error: publicError(error).code };
         outcome = "ERROR";
@@ -348,21 +370,25 @@ export class StoreChatService {
         data: {
           outcome,
           latencyMs: Date.now() - row.createdAt.getTime(),
-          toolResultsRedactedJson: safeJson(result),
+          toolResultsRedactedJson: safeJson({ ...result, imageFingerprint }),
         },
       });
     }
     const finished = await this.prisma.aiQueryLog.findUniqueOrThrow({ where: { id: row.id } });
-    const previewId = objectValue(finished.toolResultsRedactedJson).preview?.previewId;
-    const preview = previewId
-      ? await this.prisma.aiChangePreview.findFirst({
-          where: { id: previewId, storeId, userId: actor.id },
+    const ids = storeChatPreviewIds(finished.toolResultsRedactedJson);
+    const previews = ids.length
+      ? await this.prisma.aiChangePreview.findMany({
+          where: { id: { in: ids }, storeId, userId: actor.id },
         })
-      : null;
+      : [];
     const current = await this.access.requireActiveMembership(actor.id, storeId);
     if (aiScope(current) !== aiScope(member))
       throw new ForbiddenException({ code: "STORE_CAPABILITY_REQUIRED" });
-    return this.transcript(finished, current, new Map(preview ? [[preview.id, preview]] : []));
+    return this.transcript(
+      finished,
+      current,
+      new Map(previews.map((preview) => [preview.id, preview])),
+    );
   }
 
   private async run(
@@ -383,24 +409,28 @@ export class StoreChatService {
     const timezone = deviceTimezone(store.timezone);
     const now = deviceNow();
     const businessDate = businessDateFor({ startAt: now, timezone });
-    const instructions = storeChatInstructions({
-      english,
-      catalog: this.actions.catalog(),
-      businessDate,
-      now,
-      timezone,
-      member,
-    });
+    const instructions =
+      storeChatInstructions({
+        english,
+        catalog: this.actions.catalog(),
+        businessDate,
+        now,
+        timezone,
+        member,
+      }) + (input.image ? "\n" + photoWorkInstructions : "");
     const modelInput: ModelInput[] = [
       ...(await this.context(row.conversationId, member, row.id, summary)),
-      { role: "user", content: input.text },
+      storeChatUserMessage(input.text, input.image),
     ];
+    const turnTools = input.image
+      ? [...tools.filter((tool) => tool.function.name !== "open_store_import"), photoWorkTool]
+      : tools;
     const reads: Array<{ tool: string; args: unknown; value: unknown }> = [];
     for (let attempt = 0; attempt < storeChatModelAttempts; attempt++) {
       const step = await this.model.respond(
         instructions,
         modelInput,
-        attempt === storeChatModelAttempts - 1 ? [] : tools,
+        attempt === storeChatModelAttempts - 1 ? [] : turnTools,
       );
       const call = step.calls[0];
       if (!call)
@@ -414,6 +444,85 @@ export class StoreChatService {
           value = this.actions.describe(
             parseRequest(storeChatActionArgument, call.arguments).action,
           );
+        } else if (call.name === photoWorkTool.function.name && input.image) {
+          const args = parseRequest(photoWorkArguments, call.arguments);
+          const current = await this.access.requireActiveMembership(actor.id, storeId);
+          if (aiScope(current) !== aiScope(member))
+            throw new ForbiddenException({ code: "STORE_CAPABILITY_REQUIRED" });
+          if (!explicitStoreWrite(input.text, args.evidence, true))
+            throw new ConflictException({ code: "AI_EXPLICIT_WRITE_REQUIRED" });
+          const membershipIds = args.records.map((record) => record.create.employeeMembershipId);
+          const [members, existing, closed] = await Promise.all([
+            this.prisma.storeMembership.findMany({
+              where: {
+                storeId,
+                status: "ACTIVE",
+                deletedAt: null,
+                isServiceProvider: true,
+                id: { in: membershipIds },
+              },
+              select: { id: true, displayName: true },
+            }),
+            this.prisma.workRecord.findMany({
+              where: {
+                storeId,
+                deletedAt: null,
+                status: { not: "PLACEHOLDER" },
+                employeeMembershipId: { in: membershipIds },
+                startAt: { in: args.records.map((record) => new Date(record.create.startAt)) },
+              },
+              select: { employeeMembershipId: true, startAt: true },
+            }),
+            this.prisma.businessDayClosing.findMany({
+              where: {
+                storeId,
+                status: "CLOSED",
+                businessDate: { in: args.records.map((record) => new Date(record.businessDate)) },
+              },
+              select: { businessDate: true },
+            }),
+          ]);
+          const drafts = await buildPhotoWorkPreviews({
+            ...args,
+            members: new Map(members.map((item) => [item.id, item.displayName])),
+            existing: new Set(
+              existing.map((item) => photoWorkKey(item.employeeMembershipId, item.startAt)),
+            ),
+            closed: new Set(closed.map((item) => item.businessDate.toISOString().slice(0, 10))),
+            member,
+            turnId: row.id,
+            timezone,
+            businessDate,
+            english,
+            pinPrice: (command) =>
+              this.actions.pinServicePriceOptions(storeId, command, input.text),
+          });
+          const ready = drafts.flatMap((draft) => ("id" in draft ? [draft] : []));
+          const problems = drafts.flatMap((draft) =>
+            "problem" in draft ? [`${draft.row}. ${draft.problem}`] : [],
+          );
+          if (ready.length) {
+            await this.prisma.aiChangePreview.createMany({
+              data: ready.map((draft) => ({
+                ...draft,
+                storeId,
+                userId: actor.id,
+                operation: "STORE_ACTION",
+                status: "PENDING",
+                canonicalPayloadJson: safeJson(draft.canonicalPayloadJson),
+                baseVersionsJson: {},
+                warningsJson: [],
+              })),
+            });
+            return {
+              photoPreviewIds: ready.map((draft) => draft.id),
+              answer: photoPreviewAnswer(
+                english,
+                [args.skipped, ...problems].filter(Boolean).join("\n"),
+              ),
+            };
+          }
+          value = { problems };
         } else if (call.name === "call_store_action") {
           const current = await this.access.requireActiveMembership(actor.id, storeId);
           if (aiScope(current) !== aiScope(member))
@@ -425,6 +534,7 @@ export class StoreChatService {
             input.text,
             row.id,
             call.arguments,
+            Boolean(input.image),
           );
           if ("preview" in outcome && outcome.preview) {
             return { preview: outcome.preview, answer: text.preview };
@@ -453,7 +563,7 @@ export class StoreChatService {
             nextBefore: page.nextBefore,
             turns: page.rows.flatMap((item) => this.format(item, member)),
           };
-        } else if (call.name === "open_store_import") {
+        } else if (call.name === "open_store_import" && !input.image) {
           const evidence = parseRequest(storeChatImportArgument, call.arguments).evidence;
           const current = await this.access.requireActiveMembership(actor.id, storeId);
           if (current.role !== "OWNER" || aiScope(current) !== aiScope(member))
@@ -500,7 +610,10 @@ export class StoreChatService {
         conversationId,
         storeId,
         userId: actor.id,
-        toolResultsRedactedJson: { path: ["preview", "previewId"], equals: previewId },
+        OR: [
+          { toolResultsRedactedJson: { path: ["preview", "previewId"], equals: previewId } },
+          { toolResultsRedactedJson: { path: ["photoPreviewIds"], array_contains: [previewId] } },
+        ],
       },
     });
     if (

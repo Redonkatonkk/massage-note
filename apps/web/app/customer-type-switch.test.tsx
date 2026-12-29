@@ -2,8 +2,8 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { WorkRecordCustomerType } from "../lib/types";
-import { CustomerTypeSwitch } from "./customer-type-switch";
+import type { WorkRecordCustomerGender, WorkRecordCustomerType } from "../lib/types";
+import { CustomerGenderSwitch, CustomerTypeSwitch } from "./customer-type-switch";
 import { LanguageProvider } from "./language-provider";
 
 let root: Root;
@@ -13,9 +13,14 @@ let resize: () => void;
 let visibleBounds: DOMRect | null = null;
 const cancel = vi.fn();
 const animate = vi.fn((_frames: Keyframe[], _timing: KeyframeAnimationOptions) => ({ cancel }));
-function Harness({ disabled = false }: { disabled?: boolean }) {
-  const [value, setValue] = useState<WorkRecordCustomerType | null>(null);
-  return <CustomerTypeSwitch value={value} onChange={setValue} disabled={disabled} />;
+function Harness({ disabled = false, gender = false }: { disabled?: boolean; gender?: boolean }) {
+  const [customerType, setCustomerType] = useState<WorkRecordCustomerType | null>(null);
+  const [customerGender, setCustomerGender] = useState<WorkRecordCustomerGender | null>(null);
+  return gender ? (
+    <CustomerGenderSwitch value={customerGender} onChange={setCustomerGender} disabled={disabled} />
+  ) : (
+    <CustomerTypeSwitch value={customerType} onChange={setCustomerType} disabled={disabled} />
+  );
 }
 function buttons() {
   return [...container.querySelectorAll<HTMLButtonElement>("button")];
@@ -71,36 +76,46 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   localStorage.clear();
 });
-it("starts empty, selects exclusively, cancels on repeat, and supports keyboard navigation", async () => {
-  await act(async () => root.render(<Harness />));
-  expect(buttons().map((node) => node.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
-  const capsule = container.querySelector<HTMLElement>(".capsule-switch__indicator")!;
-  expect(capsule.style.visibility).toBe("hidden");
-  await choose(0);
-  await choose(1);
-  expect(buttons().map((node) => node.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
-  expect(animate).toHaveBeenCalledTimes(1);
-  visibleBounds = new DOMRect(34, 4, 116, 44);
-  await choose(0);
-  expect(animate.mock.calls.at(-1)?.[0][0]).toMatchObject({ left: "34px", width: "116px" });
-  for (const [key, selected] of [
-    ["End", 1],
-    ["ArrowLeft", 0],
-    ["Home", 0],
-  ] as const) {
-    await act(async () =>
-      (buttons().find((node) => node.getAttribute("aria-pressed") === "true") ??
-        buttons()[0])!.dispatchEvent(
-        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
-      ),
-    );
-    expect(buttons()[selected]!.getAttribute("aria-pressed")).toBe("true");
-    expect(document.activeElement).toBe(buttons()[selected]);
-  }
-  await choose(0);
-  expect(capsule.style.visibility).toBe("hidden");
-  expect(cancel).toHaveBeenCalled();
-});
+it.each(["type", "gender"] as const)(
+  "%s expands from empty and slides between choices",
+  async (kind) => {
+    await act(async () => root.render(<Harness gender={kind === "gender"} />));
+    expect(buttons().map((node) => node.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
+    const capsule = container.querySelector<HTMLElement>(".capsule-switch__indicator")!;
+    expect(capsule.style.visibility).toBe("hidden");
+    expect(animate).not.toHaveBeenCalled();
+    await choose(0);
+    const [entryFrames] = animate.mock.calls[0]!;
+    expect(Number.parseFloat(String(entryFrames[0]!.width))).toBeLessThan(84);
+    expect(entryFrames.at(-1)).toMatchObject({ left: "4px", width: "84px" });
+    await choose(1);
+    expect(buttons().map((node) => node.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+    expect(animate).toHaveBeenCalledTimes(2);
+    expect(animate.mock.calls.at(-1)?.[0].at(-1)).toMatchObject({ left: "88px", width: "84px" });
+    visibleBounds = new DOMRect(34, 4, 116, 44);
+    await choose(0);
+    expect(animate.mock.calls.at(-1)?.[0][0]).toMatchObject({ left: "34px", width: "116px" });
+    for (const [key, selected] of [
+      ["End", 1],
+      ["ArrowLeft", 0],
+      ["Home", 0],
+    ] as const) {
+      await act(async () =>
+        (buttons().find((node) => node.getAttribute("aria-pressed") === "true") ??
+          buttons()[0])!.dispatchEvent(
+          new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+        ),
+      );
+      expect(buttons()[selected]!.getAttribute("aria-pressed")).toBe("true");
+      expect(document.activeElement).toBe(buttons()[selected]);
+    }
+    await choose(0);
+    expect(capsule.style.visibility).toBe("hidden");
+    expect(cancel).toHaveBeenCalled();
+    await choose(1);
+    expect(animate.mock.calls.at(-1)?.[0].at(-1)).toMatchObject({ left: "88px", width: "84px" });
+  },
+);
 it("honors reduced motion, resize and disabled controls", async () => {
   reduced = true;
   await act(async () => root.render(<Harness />));

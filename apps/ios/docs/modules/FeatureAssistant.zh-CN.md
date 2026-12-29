@@ -2,6 +2,8 @@
 
 **[English](FeatureAssistant.md)** | **简体中文**
 
+输入区支持从系统相册选一张照片，同意 AI 数据使用后随用户文字发送。照片转成符合服务端 5 MiB 限制的 JPEG；草稿附件留在内存中，发送结果不确定时用同一消息编号与附件重试。历史显示图片标记和逐笔记工确认卡。
+
 第 3 层，默认在主线程。助手标签（「AI 助手」）：与店铺助手的一段对话、历史对话、助手提出的操作的确认卡、麦克风，以及内容发给其他公司的 AI 之前的同意（技术文档 9.12、11.3、14.2；设计文档第 6 节）。移植自 `StoreAiChat` 和 `StoreChangeCard`（`apps/web/app/store-ai-chat.tsx`）、`AiPreviewCard`（`apps/web/app/ai-preview-card.tsx`）、`apps/web/lib/ai-preview.ts` 和 `useAiVoiceInput`（`apps/web/app/use-ai-voice-input.ts`）。依赖共用的功能模块依赖（`MNCore`、`MNModels`、`MNStrings`、`MNDesignSystem`、`MNAPI`、`MNSession`、`MNSharedUI`、Dependencies）和 MarkdownUI（swift-markdown-ui），后者只有 `Markdown/MarkdownText.swift` 引入。录音用系统的 AVFoundation。
 
 ## 公开接口

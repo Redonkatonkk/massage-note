@@ -1365,13 +1365,23 @@ describe("项目时长默认值", () => {
     const select = modal.querySelector<HTMLSelectElement>("#quick-service")!;
     expect(select.value).toBe("service");
     expect(select.previousElementSibling?.textContent).toBe("选择项目");
-    expect(select.closest(".quick-service-customer-row")?.nextElementSibling).toBe(
-      modal.querySelector(".duration-picker"),
-    );
+    const switches = select.nextElementSibling!;
+    expect(switches.classList.contains("customer-switches")).toBe(true);
+    expect([...switches.querySelectorAll("button")].map((node) => node.textContent)).toEqual([
+      "新客",
+      "老客",
+      "男客",
+      "女客",
+    ]);
+    const durationLabel = switches.nextElementSibling!;
+    expect(durationLabel.textContent).toBe("选择时长与价格");
+    const picker = modal.querySelector(".duration-picker")!;
+    expect(durationLabel.parentElement?.nextElementSibling).toBe(picker);
+    expect(picker.getAttribute("aria-labelledby")).toBe(durationLabel.id);
     expect(writes()).toHaveLength(0);
-    expect(
-      modal.querySelector(".duration-picker")!.classList.contains("duration-picker--three-options"),
-    ).toBe(durations.length === 3);
+    expect(picker.classList.contains("duration-picker--three-options")).toBe(
+      durations.length === 3,
+    );
     expect(
       [...modal.querySelectorAll(".duration-picker strong")].map((node) => node.textContent),
     ).toEqual([...durations].sort((a, b) => a - b).map((value) => `${value} 分钟`));
@@ -3978,18 +3988,52 @@ describe("新老客标记", () => {
     expect(writes()[1]![1]!.body).not.toHaveProperty("customerType");
     expect(writes()[1]![1]!.body).not.toHaveProperty("customerGender");
   });
-  it.each(["NEW", "RETURNING", null] as const)(
-    "小卡 %s 的标志位于项目与时间之间",
-    async (customerType) => {
-      props.board.rows[0]!.workRecords = [{ ...ordinary, customerType }];
+  it.each([
+    { locale: "zh-CN", fields: {}, badges: [], labels: [] },
+    {
+      locale: "zh-CN",
+      fields: { customerType: null, customerGender: null },
+      badges: [],
+      labels: [],
+    },
+    { locale: "zh-CN", fields: { customerType: "NEW" }, badges: ["新"], labels: ["新客"] },
+    { locale: "zh-CN", fields: { customerGender: "MALE" }, badges: ["男"], labels: ["男客"] },
+    {
+      locale: "zh-CN",
+      fields: { customerType: "RETURNING", customerGender: "FEMALE" },
+      badges: ["老", "女"],
+      labels: ["老客", "女客"],
+    },
+    {
+      locale: "en-US",
+      fields: { customerType: "NEW", customerGender: "FEMALE" },
+      badges: ["N", "F"],
+      labels: undefined,
+    },
+  ] as const)(
+    "小卡在 $locale 中按已填分类显示 $badges",
+    async ({ locale, fields, badges, labels }) => {
+      language.locale = locale;
+      props.board.rows[0]!.workRecords = [{ ...ordinary, ...fields }];
       await render();
       const card = container.querySelector('[data-work-record-id="ordinary"]')!;
-      const badge = card.querySelector(".record-customer-type");
-      if (customerType) {
-        expect(badge?.textContent).toBe(customerType === "NEW" ? "新客" : "老客");
-        expect(badge?.previousElementSibling?.className).toBe("record-card__topline");
-        expect(badge?.nextElementSibling?.className).toBe("record-time");
-      } else expect(badge).toBeNull();
+      const group = card.querySelector(".record-customer-badges");
+      expect(
+        [...card.querySelectorAll(".record-customer-badge")].map((badge) => badge.textContent),
+      ).toEqual(badges);
+      if (badges.length) {
+        expect(group?.previousElementSibling?.className).toBe("record-card__topline");
+        expect(group?.nextElementSibling?.className).toBe("record-time");
+      } else expect(group).toBeNull();
+      if (labels) {
+        expect(
+          card
+            .querySelector(".record-card__open")
+            ?.getAttribute("aria-label")
+            ?.split(" · ")
+            .slice(3),
+        ).toEqual(labels);
+      }
     },
   );
   it("详情回显可清空；旧人工结算值不随普通编辑提交", async () => {
@@ -4012,7 +4056,11 @@ describe("新老客标记", () => {
     expect(button("新客").getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector(".record-editor")!.textContent).not.toContain("已人工结算");
     const startTime = document.querySelector('.record-service-fields [aria-label="开始时间"]');
-    expect(startTime?.nextElementSibling?.querySelectorAll(".customer-switch")).toHaveLength(2);
+    expect(
+      startTime?.nextElementSibling?.querySelectorAll(
+        ".customer-switch .capsule-switch__indicator",
+      ),
+    ).toHaveLength(2);
     expect(button("女客").getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector(".record-editor")!.textContent).not.toContain(
       "修改会保留审计记录",

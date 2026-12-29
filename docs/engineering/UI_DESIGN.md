@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](UI_DESIGN.zh-CN.md)**
 
-> Applies to version: `2.1.6` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
+> Applies to version: `2.2.0` · Design references verified: 2026-10-02 · Guidelines reviewed: 2026-10-05
 
 This article is the design basis for subsequent AI modifications to the front end and generation of payroll share pages and individual daily statement images. Aesthetic judgment comes from store working scenes, user feedback on adjacent panels, highlight colors, member operations, phone reading and generated pictures, and existing implementations. New requirements from users are given priority; specific business rules are subject to [Product Document](../product/PRODUCT.md). For specific style values, check the source code entry below. Reason: The design rationale needs to be sustained and needs to be able to be revised with clear feedback.
 
@@ -64,6 +64,8 @@ The homepage retains sufficient space for work records, and the desktop sidebar 
 ### Color expresses definite meaning
 
 The business-date picker brings the displayed business date into view when it changes. Hover keeps the selected day's blue-green fill visible. The popover closes immediately so a previous selection cannot remain over the page when its date changes.
+
+The shared Web business-date picker opens a three-column month grid when the month heading is pressed. Users can type a year or step through years with arrows. The current month is highlighted, and months outside the available date range are disabled. Selecting a month restores the day grid. Selecting a day changes the business date. Keep the year and month controls at least 44px tall for touch.
 
 The work board's title, calendar selection, and date-scoped actions use the business date returned with the displayed board. This also applies when returning to the current day through a board-only read. The dot remains on a date with unclosed work.
 
@@ -336,6 +338,6 @@ Keep Customer mix visible before and after closing. When cash settlement is enab
 
 ### Customer classification
 
-New/Returning and Male/Female use the same elastic capsule component as the Quick entry mode switch. Both customer choices are optional and clicking the selected option clears it. Stack the switches beside the service selector in Quick entry. In Detailed entry and record details, place them side by side below Start time, wrapping when needed to preserve touch targets. Keep keyboard focus, disabling and reduced motion consistent across switches. The saved new or returning badge stays between service and time on work cards.
+New/Returning and Male/Female use the same elastic capsule component as the Quick entry mode switch. Both customer choices are optional. The first selection springs outward from inside the chosen option, and changing the selection slides the same capsule. Clicking the selected option clears it. In Quick entry, place the switches in the right column. Align the top switch with the service dropdown and put the second beside the duration and price label. The price buttons start below both columns. In Detailed entry and record details, place them side by side below Start time, wrapping when needed to preserve touch targets. Keep keyboard focus, disabling and reduced motion consistent across switches. Show saved type and gender side by side between the service name and time on Web work cards. Use `新`/`老` and `男`/`女` in Chinese or N/R and M/F in English. The detail button announces the full saved labels.
 
 Both customer mix faces reuse the same compact pie chart and a legend with counts and one-decimal percentages. Blue marks New or Male, orange marks Returning or Female, and gray marks Unmarked. The capsules and charts use the same palette. Preserve zero counts and show No work records on an empty date. Reason: both faces need a visible denominator and consistent reading order.

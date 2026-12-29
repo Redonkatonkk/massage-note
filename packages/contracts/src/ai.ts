@@ -72,10 +72,44 @@ export const aiWorkToolArgumentsSchema = z.discriminatedUnion("operation", [
 export type AiMessageInput = z.input<typeof aiMessageSchema>;
 export type AiWorkToolArguments = z.output<typeof aiWorkToolArgumentsSchema>;
 
+export const storeAiImageMaxBytes = 5 * 1024 * 1024;
+export const storeAiImageJsonMaxBytes = 4 * Math.ceil(storeAiImageMaxBytes / 3) + 32 * 1024;
+export const storeAiImageTypes = ["image/jpeg", "image/png", "image/webp"] as const;
+const imageSignatures = {
+  "image/jpeg": (header: string) => header.startsWith("\xff\xd8\xff"),
+  "image/png": (header: string) => header.startsWith("\x89PNG\r\n\x1a\n"),
+  "image/webp": (header: string) => header.startsWith("RIFF") && header.slice(8, 12) === "WEBP",
+};
+
+const storeAiImageSchema = z
+  .strictObject({
+    mediaType: z.enum(storeAiImageTypes),
+    base64: z
+      .string()
+      .min(16)
+      .max(4 * Math.ceil(storeAiImageMaxBytes / 3)),
+  })
+  .superRefine(({ mediaType, base64 }, context) => {
+    const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+    const body = base64.slice(0, base64.length - padding);
+    if (
+      base64.length % 4 !== 0 ||
+      (base64.length / 4) * 3 - padding > storeAiImageMaxBytes ||
+      /[^A-Za-z0-9+/]/.test(body) ||
+      body.length < 16 ||
+      !imageSignatures[mediaType](atob(body.slice(0, 16)))
+    ) {
+      context.addIssue({ code: "custom", message: "请上传不超过 5 MiB 的 JPEG、PNG 或 WebP 图片" });
+    }
+  });
+
+export type StoreAiImage = z.output<typeof storeAiImageSchema>;
+
 export const storeAiTurnSchema = aiMessageSchema
   .omit({ conversationId: true })
   .extend({
     clientMessageId: uuidSchema,
+    image: storeAiImageSchema.optional(),
   })
   .strict();
 

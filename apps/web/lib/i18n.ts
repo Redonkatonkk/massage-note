@@ -2682,6 +2682,9 @@ Object.assign(ENGLISH_TRANSLATIONS, {
   语音: "Voice recordings",
   "使用语音输入时录下的声音，只用来转成文字，见下方「录音不会保存」。":
     "Audio recorded when you use voice input. It is used only to produce text; see “Recordings are not kept” below.",
+  发送的图片: "Images you send",
+  "随助手消息发送的图片用于识别。我们不保存原图，识别后的回复会留在对话中。":
+    "Images attached to assistant messages are used for recognition. We do not keep the original image. The reply remains in the conversation.",
   助手对话: "Assistant conversations",
   "你在 AI 助手里输入的问题和得到的回答，保存下来方便你之后接着查看。":
     "The questions you type in the AI assistant and the answers you get, saved so you can come back to them.",
@@ -2715,8 +2718,8 @@ Object.assign(ENGLISH_TRANSLATIONS, {
   语音识别: "Speech recognition",
   "由 OpenAI 或 MiniMax 把语音转成文字，取决于服务当时的配置。":
     "OpenAI or MiniMax turns speech into text, depending on how the service is configured at the time.",
-  "你的问题和回答所需的店里记录，经我们自己的服务器转发给 OpenAI 的语言模型生成回答。":
-    "Your question and the store records needed to answer it pass through our own server to an OpenAI language model, which writes the answer.",
+  "你的问题、随消息发送的图片和回答所需的店里记录，经我们自己的服务器转发给 OpenAI 生成回答。":
+    "Your question, attached images and the store records needed to answer it pass through our server to OpenAI to produce the reply.",
   短信: "Text messages",
   "店里开启日结或排工短信后，短信由我们自己的 Mac 通过苹果「信息」发送到员工手机。":
     "When a store turns on closing or schedule texts, our own Mac sends them to employees' phones through Apple Messages.",

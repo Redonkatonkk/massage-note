@@ -12,12 +12,15 @@ struct TurnView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: MNSpace.item) {
             if !turn.text.isEmpty {
-                UserBubble(text: turn.text)
+                UserBubble(text: turn.text, hasImage: turn.hasImage == true)
             }
             if hasAnswer {
                 AnswerBubble(turn: turn, model: model)
             }
             if let preview = turn.preview {
+                PreviewCard(preview: preview, model: model)
+            }
+            ForEach(turn.photoPreviews ?? []) { preview in
                 PreviewCard(preview: preview, model: model)
             }
             if turn.workflow == .storeImport {
@@ -50,18 +53,27 @@ struct TurnView: View {
 /// The user's message: right-aligned on the raised gray, selectable.
 struct UserBubble: View {
     let text: String
+    var hasImage = false
 
     var body: some View {
         HStack(spacing: 0) {
             Spacer(minLength: MNSize.touch)
-            Text(text)
+            VStack(alignment: .leading, spacing: MNSpace.tight) {
+                Text(text)
+                if hasImage {
+                    Label(tr("附有图片"), systemImage: "photo")
+                        .font(MNFont.label)
+                        .foregroundStyle(MNColor.muted)
+                }
+            }
                 .font(MNFont.body)
                 .foregroundStyle(MNColor.text)
                 .textSelection(.enabled)
                 .padding(.horizontal, MNSpace.panel)
                 .padding(.vertical, MNSpace.inset)
                 .background(MNColor.raised, in: .rect(cornerRadius: MNRadius.card))
-                .accessibilityLabel(Text(tr("你：%@", text)))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Text(tr("你：%@", hasImage ? text + " · " + tr("附有图片") : text)))
         }
     }
 }

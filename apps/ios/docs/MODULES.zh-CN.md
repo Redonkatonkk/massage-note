@@ -79,7 +79,7 @@
 | `FeatureEarnings` | 「收入」标签（按日、按月、月历弹层）、个人日结页 | `EarningsRootView()`、`MemberStatementView(membershipID:displayName:date:)` | [FeatureEarnings](modules/FeatureEarnings.zh-CN.md) |
 | `FeatureClosing` | 日结页：检查项、员工现金、全店合计、强制日结和取消已结现金的原因 | `ClosingView(date:)`、`ClosingView(date:board:)`、`HomeClosingAction` | [FeatureClosing](modules/FeatureClosing.zh-CN.md) |
 | `FeatureInsights` | 「经营」标签：分析、月度对比、显示付款分钟的礼物卡台账 | `InsightsRootView()` | [FeatureInsights](modules/FeatureInsights.zh-CN.md) |
-| `FeatureAssistant` | 「助手」标签：对话、确认卡、历史对话弹层、语音输入 | `AssistantRootView()` | [FeatureAssistant](modules/FeatureAssistant.zh-CN.md) |
+| `FeatureAssistant` | 「助手」标签：对话、确认卡、历史对话弹层、语音输入与图片附件 | `AssistantRootView()` | [FeatureAssistant](modules/FeatureAssistant.zh-CN.md) |
 | `FeatureProfile` | 「我的」标签、姓名、密码、删除账号、「删除这家店」弹层 | `ProfileRootView()`、`DeleteAccountView()` | [FeatureProfile](modules/FeatureProfile.zh-CN.md) |
 
 ## 约定

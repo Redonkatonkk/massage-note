@@ -335,7 +335,10 @@ body:has(.daily-snapshot-page--shared) > .utility-toolbar {
 .daily-snapshot-calendar .business-date-picker__popover header {
   grid-template-columns: 44px 1fr 44px;
 }
-.daily-snapshot-calendar .business-date-picker__popover header button {
+.daily-snapshot-calendar
+  .business-date-picker__popover
+  header
+  > button:is(:first-child, :last-child) {
   width: 44px;
   height: 44px;
   min-height: 44px;

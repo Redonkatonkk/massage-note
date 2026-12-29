@@ -291,7 +291,26 @@
 }
 .composer-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
+}
+.chat-composer > .composer-attachment {
+  justify-content: flex-start;
+  margin: 0 0 8px;
+}
+.composer-attachment img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+}
+.composer-attachment span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.composer-attachment button {
+  flex-shrink: 0;
 }
 .voice-button {
   min-height: var(--control-height);

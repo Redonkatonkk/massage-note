@@ -63,6 +63,9 @@ final class AssistantModel {
     /// The message whose send failed: resending the same text reuses its `clientMessageId` (and its key when the
     /// result was uncertain), so the server returns the turn it may already have.
     var unsentMessage: UnsentMessage?
+    var image: StoreAiImage?
+    var isLoadingImage = false
+    var pendingImage = false
     /// Writes whose result is unknown (`confirm:<previewId>`, `cancel:<previewId>`, `open`, `new`,
     /// `select:<id>`); their retry reuses the key kept in `keys`.
     var uncertainOperations: Set<String> = []
@@ -131,18 +134,19 @@ final class AssistantModel {
     }
 
     var canSend: Bool {
-        AssistantDraft.message(from: draft) != nil && !isLocked && !voice.isActive
+        AssistantDraft.message(from: draft) != nil && !isLocked && !voice.isActive && !isLoadingImage
     }
 
     /// The last send's result is unknown and the composer still holds that text: offer `重试` (same key).
     var offersSendRetry: Bool {
         guard let unsentMessage, unsentMessage.isUncertain else { return false }
-        return AssistantDraft.message(from: draft) == unsentMessage.text && conversation.value?.id == unsentMessage.conversationID
+        return AssistantDraft.message(from: draft) == unsentMessage.text && image == unsentMessage.image
+            && conversation.value?.id == unsentMessage.conversationID
     }
 
     /// The new and history buttons wait for a running write and for the first load.
     var canSwitchConversation: Bool {
-        activity == nil && (conversation.value != nil || conversation.error != nil)
+        activity == nil && !isLoadingImage && (conversation.value != nil || conversation.error != nil)
     }
 
     /// An empty conversation offers the example prompts.
@@ -256,6 +260,7 @@ final class AssistantModel {
         openedID = reference.id
         unsentMessage = nil
         draft = ""
+        image = nil
         confirmNames = [:]
         conversations = .idle
         show(Conversation(id: reference.id, turns: [], nextBefore: nil))
@@ -278,6 +283,7 @@ final class AssistantModel {
         do {
             let history = try await assistantClient.history(storeID, id, nil)
             openedID = id
+            image = nil
             confirmNames = [:]
             show(Conversation(id: id, turns: history.turns, nextBefore: history.nextBefore))
             return true
@@ -368,6 +374,7 @@ struct UnsentMessage: Equatable {
     var text: String
     var clientMessageID: String
     var key: IdempotencyKey
+    var image: StoreAiImage? = nil
     /// The server may have the turn: the retry must reuse `key` (tech spec 7.6).
     var isUncertain = false
 }

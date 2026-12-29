@@ -131,6 +131,13 @@ interface TodayBoardProps {
   statisticsSyncing?: boolean | undefined;
 }
 
+const customerBadgeLabels = {
+  NEW: { label: "新客", "zh-CN": "新", "en-US": "N" },
+  RETURNING: { label: "老客", "zh-CN": "老", "en-US": "R" },
+  MALE: { label: "男客", "zh-CN": "男", "en-US": "M" },
+  FEMALE: { label: "女客", "zh-CN": "女", "en-US": "F" },
+};
+
 function money(cents: number | null): string {
   return cents === null ? "未填写" : formatUsd(cents);
 }
@@ -1377,6 +1384,16 @@ function TodayBoardContent({
                       const unavailable = locked || (!isCurrentBusinessDay && !canManage);
                       const serviceName = record.serviceSnapshot?.shortName ?? "待选项目";
                       const time = `${displayTime(record.startAt, currentDay.timezone)}–${displayTime(record.endAt, currentDay.timezone)}`;
+                      const customerBadges = [record.customerType, record.customerGender].filter(
+                        (value) => value != null,
+                      );
+                      const detailLabel = [
+                        t("记工详情"),
+                        t(serviceName),
+                        time,
+                        ...customerBadges.map((value) => t(customerBadgeLabels[value].label)),
+                        ...(hasNote ? [t("有备注")] : []),
+                      ].join(" · ");
                       return (
                         <div
                           className={`record-card${record.status === "PENDING_PAYMENT" ? " record-card--pending" : ""}${isRightGroup ? " record-card--right-group" : ""}${record.isHighlighted ? " record-card--highlighted" : ""}${hasNote ? " record-card--has-note" : ""}${hasPaymentMismatch ? " record-card--payment-mismatch" : ""}`}
@@ -1405,7 +1422,7 @@ function TodayBoardContent({
                             type="button"
                             disabled={unavailable}
                             aria-haspopup="dialog"
-                            aria-label={`${t("记工详情")} · ${t(serviceName)} · ${time}${hasNote ? ` · ${t("有备注")}` : ""}`}
+                            aria-label={detailLabel}
                             onClick={(event) => openRecord(event.currentTarget, record)}
                           >
                             {hasNote && (
@@ -1462,12 +1479,17 @@ function TodayBoardContent({
                               )}
                             </span>
                           </span>
-                          {record.customerType && (
-                            <span
-                              className="record-customer-type"
-                              data-customer-type={record.customerType}
-                            >
-                              {record.customerType === "NEW" ? "新客" : "老客"}
+                          {customerBadges.length > 0 && (
+                            <span className="record-customer-badges" aria-hidden="true">
+                              {customerBadges.map((value) => (
+                                <span
+                                  className="record-customer-badge"
+                                  data-value={value}
+                                  key={value}
+                                >
+                                  {customerBadgeLabels[value][locale]}
+                                </span>
+                              ))}
                             </span>
                           )}
                           <span className="record-time" data-record-detail-part="time">
@@ -1704,26 +1726,24 @@ function TodayBoardContent({
                 ) : (
                   <>
                     <div className="quick-service-customer-row">
-                      <div className="quick-service-field">
-                        <label className="field-label" htmlFor="quick-service">
-                          选择项目
-                        </label>
-                        <select
-                          id="quick-service"
-                          value={quickService?.id ?? ""}
-                          disabled={busy || board.isClosed || quickServices.length === 0}
-                          onChange={(event) => setQuickServiceId(event.target.value)}
-                        >
-                          {quickServices.length === 0 && (
-                            <option value="">没有可用项目，请先在项目设置中添加。</option>
-                          )}
-                          {quickServices.map((service) => (
-                            <option key={service.id} value={service.id}>
-                              {service.fullName}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                      <label className="field-label" htmlFor="quick-service">
+                        选择项目
+                      </label>
+                      <select
+                        id="quick-service"
+                        value={quickService?.id ?? ""}
+                        disabled={busy || board.isClosed || quickServices.length === 0}
+                        onChange={(event) => setQuickServiceId(event.target.value)}
+                      >
+                        {quickServices.length === 0 && (
+                          <option value="">没有可用项目，请先在项目设置中添加。</option>
+                        )}
+                        {quickServices.map((service) => (
+                          <option key={service.id} value={service.id}>
+                            {service.fullName}
+                          </option>
+                        ))}
+                      </select>
                       <div className="customer-switches">
                         <CustomerTypeSwitch
                           value={quickCustomerType}
@@ -1736,12 +1756,15 @@ function TodayBoardContent({
                           disabled={busy || board.isClosed}
                         />
                       </div>
+                      <p className="field-label quick-duration-label" id="quick-duration-label">
+                        选择时长与价格
+                      </p>
                     </div>
                     <fieldset
                       className={`duration-picker${!hasMultiplePrices && quickGroups.length === 3 ? " duration-picker--three-options" : ""}`}
+                      aria-labelledby="quick-duration-label"
                       disabled={busy || board.isClosed}
                     >
-                      <legend>选择时长与价格</legend>
                       {quickGroups.map((group) =>
                         group.length === 1 ? (
                           quickPriceButton(group[0]!)

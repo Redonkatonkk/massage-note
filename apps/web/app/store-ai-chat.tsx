@@ -1,6 +1,11 @@
 "use client";
 
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  storeAiImageMaxBytes,
+  storeAiImageTypes,
+  type StoreAiImage,
+} from "@massage-note/contracts";
 import Markdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
@@ -17,6 +22,19 @@ import { useAiVoiceInput } from "./use-ai-voice-input";
 import { registerVersionReloadBlocker } from "../lib/version-reload";
 
 const composerMaxLength = 4_000;
+
+function encodeImage(file: File): Promise<StoreAiImage> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    reader.onload = () =>
+      resolve({
+        mediaType: file.type as StoreAiImage["mediaType"],
+        base64: String(reader.result).split(",", 2)[1]!,
+      });
+    reader.readAsDataURL(file);
+  });
+}
 
 function appendVoiceText(draft: string, transcript: string) {
   const space =
@@ -48,6 +66,8 @@ type Turn = {
   answer?: string;
   outcome: string;
   preview?: Preview | null;
+  photoPreviews?: StorePreview[];
+  hasImage?: boolean;
   workflow?: "store_import";
   error?: string;
   result?: { operation?: string };
@@ -165,6 +185,16 @@ const fieldLabels: Record<string, [string, string]> = {
   cardServiceCents: ["刷卡大费", "Card service"],
   cashTipCents: ["现金小费", "Cash tip"],
   cardTipCents: ["刷卡小费", "Card tip"],
+  giftCardServiceCents: ["礼卡大费", "Gift card service"],
+  giftCardTipCents: ["礼卡小费", "Gift card tip"],
+  giftCardSerialNumber: ["礼卡编号", "Gift card number"],
+  startAt: ["开始时间", "Start time"],
+  endAt: ["结束时间", "End time"],
+  durationMinutes: ["时长（分钟）", "Duration (minutes)"],
+  serviceDurationMinutes: ["时长（分钟）", "Duration (minutes)"],
+  customService: ["项目", "Service"],
+  mainServiceAmountCents: ["项目金额", "Service price"],
+  paymentStatus: ["付款状态", "Payment status"],
   servicePriceOptions: ["价格档", "Price option"],
   amountCents: ["金额", "Amount"],
   cashAmountCents: ["现金金额", "Cash amount"],
@@ -175,10 +205,12 @@ function StoreChangeCard({
   busy,
   english,
   resolve,
+  photo = false,
 }: {
   preview: StorePreview;
   busy: boolean;
   english: boolean;
+  photo?: boolean;
   resolve: (previewId: string, confirm: boolean, name?: string) => Promise<void>;
 }) {
   const [name, setName] = useState("");
@@ -187,6 +219,41 @@ function StoreChangeCard({
   const pending = preview.status === "PENDING";
   const dangerous = /remove|delete|transfer|_cancel$/.test(preview.operation);
   const values = { ...preview.payload.params, ...preview.payload.data };
+  if (photo) {
+    const { create, details, payment } = values as {
+      create: Record<string, unknown>;
+      details: Record<string, unknown>;
+      payment?: Record<string, unknown>;
+    };
+    delete values.create;
+    delete values.details;
+    delete values.payment;
+    Object.assign(values, {
+      businessDate: details.businessDate,
+      ...create,
+      ...details,
+      ...payment,
+    });
+    for (const key of ["employeeMembershipId", "version", "serviceItemId", "giftCardIsOnline"])
+      delete values[key];
+    for (const key of Object.keys(values)) {
+      if (
+        values[key] == null ||
+        (key.endsWith("Cents") && values[key] === 0 && key !== "mainServiceAmountCents")
+      )
+        delete values[key];
+    }
+    if (!payment || !Object.keys(values).some((key) => /^(cash|card|giftCard).*Cents$/.test(key)))
+      values.paymentStatus = english ? "Pending payment" : "待付款";
+    if (create.durationMinutes === null) values.durationMinutes = english ? "Unknown" : "未填写";
+    const custom = create.customService as
+      { name: string; durationMinutes: number; amountCents: number } | undefined;
+    if (custom) {
+      values.customService = custom.name;
+      values.durationMinutes = custom.durationMinutes;
+      values.mainServiceAmountCents ??= custom.amountCents;
+    }
+  }
   if (preview.payload.priceOptions?.length) {
     delete values.servicePriceOptionId;
     values.servicePriceOptions = preview.payload.priceOptions.join(" / ");
@@ -295,12 +362,16 @@ export function StoreAiChat({
   const [turns, setTurns] = useState<Turn[]>([]);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [input, setInput] = useState("");
+  const [image, setImage] = useState<File | null>(null);
+  const [thumbnail, setThumbnail] = useState<string>();
   const [pending, setPending] = useState("");
+  const [pendingImage, setPendingImage] = useState(false);
   const [loading, setLoading] = useState(!isPortfolioDemo);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
   const voiceDuringComposition = useRef<string[]>([]);
   const voiceSelection = useRef<{
@@ -309,9 +380,12 @@ export function StoreAiChat({
     direction: "forward" | "backward" | "none";
     scroll: number;
   } | null>(null);
-  const retry = useRef<{ conversationId: string; text: string; clientMessageId: string } | null>(
-    null,
-  );
+  const retry = useRef<{
+    conversationId: string;
+    text: string;
+    image: File | null;
+    clientMessageId: string;
+  } | null>(null);
   const chatsSequence = useRef(0);
   const started = useRef(start);
   const voice = useAiVoiceInput({
@@ -327,8 +401,34 @@ export function StoreAiChat({
   // A reload for a new deployment waits for an unsent draft and a recording in progress. Voice transcripts and example
   // prompts fill the composer without an input event, so the page-wide edit tracking does not see them.
   const reloadHold = useRef(false);
-  reloadHold.current = input.trim() !== "" || voiceActive;
+  reloadHold.current = input.trim() !== "" || Boolean(image) || voiceActive;
   useEffect(() => registerVersionReloadBlocker(() => reloadHold.current), []);
+  useEffect(() => {
+    if (!image || !URL.createObjectURL) {
+      setThumbnail(undefined);
+      return;
+    }
+    const url = URL.createObjectURL(image);
+    setThumbnail(url);
+    return () => URL.revokeObjectURL(url);
+  }, [image]);
+
+  function attachImage(file: File) {
+    if (
+      !storeAiImageTypes.some((type) => type === file.type) ||
+      !file.size ||
+      file.size > storeAiImageMaxBytes
+    ) {
+      setError(
+        en
+          ? "Choose a JPEG, PNG or WebP image up to 5 MiB."
+          : "请选择不超过 5 MiB 的 JPEG、PNG 或 WebP 图片。",
+      );
+      return;
+    }
+    setError("");
+    setImage(file);
+  }
 
   function appendTranscript(text: string) {
     if (composing.current) {
@@ -459,20 +559,33 @@ export function StoreAiChat({
     if (!text || disabled || voiceActive || composing.current) return;
     setInput("");
     setPending(text);
+    setImage(null);
+    setPendingImage(Boolean(image));
     requestAnimationFrame(() => scrollConversationToEnd(listRef.current));
     await action(async () => {
-      const conversationId = id || (await open(false));
+      let conversationId: string;
+      let attachment: StoreAiImage | undefined;
+      try {
+        attachment = image ? await encodeImage(image) : undefined;
+        conversationId = id || (await open(false));
+      } catch (caught) {
+        setInput((current) => current || text);
+        setImage(image);
+        throw caught;
+      }
       const previous = retry.current;
       const clientMessageId =
-        previous?.conversationId === conversationId && previous.text === text
+        previous?.conversationId === conversationId &&
+        previous.text === text &&
+        previous.image === image
           ? previous.clientMessageId
           : crypto.randomUUID();
-      retry.current = { conversationId, text, clientMessageId };
+      retry.current = { conversationId, text, image, clientMessageId };
       let finished: Turn;
       try {
         finished = await apiRequest<Turn>(`${path}/${conversationId}/messages`, {
           method: "POST",
-          body: { text, locale, clientMessageId },
+          body: { text, locale, clientMessageId, ...(attachment ? { image: attachment } : {}) },
         });
         retry.current = null;
       } catch (caught) {
@@ -480,7 +593,10 @@ export function StoreAiChat({
         if (history) updateHistory(history);
         if (history?.turns.some((turn) => turn.clientMessageId === clientMessageId))
           retry.current = null;
-        else setInput((current) => current || text);
+        else {
+          setInput((current) => current || text);
+          setImage(image);
+        }
         throw caught;
       }
       setTurns((current) => [...current.filter((turn) => turn.id !== finished.id), finished]);
@@ -488,11 +604,14 @@ export function StoreAiChat({
       if (finished.result?.operation) notifyChanged();
     });
     setPending("");
+    setPendingImage(false);
   }
 
   async function resolve(previewId: string, confirm: boolean, confirmName?: string) {
     await action(async () => {
-      const preview = turns.find((turn) => turn.preview?.previewId === previewId)?.preview;
+      const preview = turns
+        .flatMap((turn) => [turn.preview, ...(turn.photoPreviews ?? [])])
+        .find((item) => item?.previewId === previewId);
       const route = `${path}/${id}/previews/${previewId}`;
       let failure: { reason: unknown } | null = null;
       let changed: Promise<unknown> = Promise.resolve();
@@ -555,6 +674,7 @@ export function StoreAiChat({
               await apiRequest(`${path}/${selected}/select`, { method: "POST", body: {} });
               const history = await apiRequest<History>(`${path}/${selected}`);
               setId(selected);
+              setImage(null);
               updateHistory(history);
             });
           }}
@@ -587,6 +707,7 @@ export function StoreAiChat({
               retry.current = null;
               updateHistory({ turns: [], nextBefore: null });
               setInput("");
+              setImage(null);
             })
           }
         >
@@ -640,10 +761,12 @@ export function StoreAiChat({
                 <span aria-hidden="true">{en ? "You" : "你"}</span>
                 <div>
                   <p>{turn.text}</p>
+                  {turn.hasImage && <small>{en ? "Image attached" : "附有图片"}</small>}
                 </div>
               </article>
             )}
             {(turn.answer ||
+              Boolean(turn.photoPreviews?.length) ||
               turn.error ||
               turn.outcome === "INTERRUPTED" ||
               turn.outcome === "PROCESSING") && (
@@ -693,6 +816,16 @@ export function StoreAiChat({
                         />
                       )
                     ))}
+                  {turn.photoPreviews?.map((preview) => (
+                    <StoreChangeCard
+                      key={preview.previewId}
+                      english={en}
+                      busy={disabled}
+                      preview={preview}
+                      resolve={resolve}
+                      photo
+                    />
+                  ))}
                   {turn.workflow === "store_import" && (
                     <DataOperationsPanel
                       storeId={storeId}
@@ -718,6 +851,7 @@ export function StoreAiChat({
             <span aria-hidden="true">{en ? "You" : "你"}</span>
             <div>
               <p>{pending}</p>
+              {pendingImage && <small>{en ? "Image attached" : "附有图片"}</small>}
             </div>
           </article>
         )}
@@ -735,6 +869,20 @@ export function StoreAiChat({
           void send();
         }}
       >
+        {image && (
+          <div className="composer-attachment">
+            {thumbnail && <img src={thumbnail} alt="" />}
+            <span>{image.name}</span>
+            <button
+              className="secondary-action"
+              type="button"
+              disabled={busy}
+              onClick={() => setImage(null)}
+            >
+              {en ? "Remove image" : "移除图片"}
+            </button>
+          </div>
+        )}
         <textarea
           ref={composerInput}
           aria-label={label}
@@ -742,6 +890,14 @@ export function StoreAiChat({
           maxLength={composerMaxLength}
           rows={floating ? 2 : 3}
           placeholder={label}
+          onPaste={(event) => {
+            const file = Array.from(event.clipboardData.files).find((item) =>
+              item.type.startsWith("image/"),
+            );
+            if (!file || disabled) return;
+            if (!event.clipboardData.getData("text/plain")) event.preventDefault();
+            attachImage(file);
+          }}
           value={input}
           onChange={(event) => setInput(event.target.value)}
           enterKeyHint="send"
@@ -773,6 +929,26 @@ export function StoreAiChat({
               `${input.length.toLocaleString(locale)}/${composerMaxLength.toLocaleString(locale)}`}
           </span>
           <div className="composer-actions">
+            <input
+              hidden
+              ref={imageInput}
+              type="file"
+              accept={storeAiImageTypes.join(",")}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = "";
+                if (file) attachImage(file);
+              }}
+            />
+            <button
+              className="secondary-action"
+              type="button"
+              disabled={disabled}
+              onClick={() => imageInput.current?.click()}
+              title={en ? "JPEG, PNG or WebP · up to 5 MiB" : "JPEG、PNG 或 WebP · 不超过 5 MiB"}
+            >
+              {en ? "Attach image" : "添加图片"}
+            </button>
             <button
               className={`voice-button${voice.status === "recording" ? " recording" : ""}`}
               type="button"

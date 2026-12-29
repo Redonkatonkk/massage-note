@@ -29,6 +29,10 @@ public struct AssistantDisclosure: View {
                 title: tr("语音输入的录音"),
                 text: tr("只在你使用语音输入时，录音发给 OpenAI 或 MiniMax，用来转成文字。Massage Note 不保存录音。"),
             ),
+            Item(
+                title: tr("发送的图片"),
+                text: tr("你随消息发送的图片会交给 OpenAI 识别。Massage Note 不保存原图。"),
+            ),
         ]
     }
 

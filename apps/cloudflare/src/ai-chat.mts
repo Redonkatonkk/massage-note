@@ -1,4 +1,4 @@
-import { storeAiTurnSchema } from "../../../packages/contracts/src/ai.ts";
+import { storeAiImageJsonMaxBytes, storeAiTurnSchema } from "../../../packages/contracts/src/ai.ts";
 import { uuidSchema } from "../../../packages/contracts/src/common.ts";
 import { businessDateFor } from "../../../packages/domain/src/business-day.ts";
 import {
@@ -12,6 +12,16 @@ import {
   modelBusinessData,
   storeImportEvidence,
 } from "../../api/src/ai/store-action-values.ts";
+import {
+  buildPhotoWorkPreviews,
+  photoPreviewAnswer,
+  photoWorkArguments,
+  photoWorkInstructions,
+  photoWorkKey,
+  photoWorkTool,
+  storeChatImageFingerprint,
+  storeChatUserMessage,
+} from "../../api/src/ai/store-chat-photo.ts";
 import {
   storeChatActionArgument,
   storeChatConfirmInput as confirmInput,
@@ -49,6 +59,7 @@ import {
 import { countedDatabase, D1QueryBudget, freePlanD1Queries } from "./ai-chat-budget.mts";
 import {
   AiChatError,
+  pinServicePriceOptions,
   publicChatError,
   requestStoreAction,
   resolveStoreAction,
@@ -57,6 +68,8 @@ import {
 import {
   chatEventStatement,
   chatPage,
+  chatJson,
+  chatPreviewReference,
   chatRow,
   contextRows,
   currentMembership,
@@ -207,7 +220,12 @@ export async function sendAiConversationMessage(context: ApiContext): Promise<Re
   const identity = await verifiedIdentity(context);
   param(context, "storeId");
   const conversationId = param(context, "conversationId");
-  const input = validate(storeAiTurnSchema.safeParse(await readForm(context.request)));
+  const form = await readForm(
+    context.request,
+    storeAiImageJsonMaxBytes,
+    "图片过大，请上传不超过 5 MiB 的图片",
+  );
+  const input = validate(storeAiTurnSchema.safeParse(form));
   const scope = await chatScope(chat, identity);
   const conversation = await findConversation(
     chat.database,
@@ -217,7 +235,13 @@ export async function sendAiConversationMessage(context: ApiContext): Promise<Re
     scope.id,
   );
   const ident = chatIdentity(scope, conversationId);
-  const { row, replay } = await reserveTurn(chat.database, ident, input, new Date());
+  const imageFingerprint = await storeChatImageFingerprint(input.image);
+  const { row, replay } = await reserveTurn(
+    chat.database,
+    ident,
+    { ...input, imageFingerprint },
+    new Date(),
+  );
   if (!replay) {
     let result: StoreChatResult;
     let outcome = "SUCCESS";
@@ -233,13 +257,13 @@ export async function sendAiConversationMessage(context: ApiContext): Promise<Re
         conversation.contextSummary,
         input,
       );
-      if (result.preview) outcome = "PREVIEW";
+      if (result.preview || result.photoPreviewIds?.length) outcome = "PREVIEW";
     } catch (error) {
       result = { error: publicChatError(error).code };
       outcome = "ERROR";
     }
     // Recorded on the uncounted binding: the turn budget keeps these queries in reserve.
-    await finishTurn(context.database, row, outcome, result, new Date());
+    await finishTurn(context.database, row, outcome, { ...result, imageFingerprint }, new Date());
   }
   const finished = await finishedTurn(context.database, ident, row.id);
   if (aiScope(finished.member) !== ident.scope)
@@ -313,18 +337,25 @@ async function runTurn(
   const timezone = context.deviceTime?.timezone ?? scope.timezone;
   const now = context.deviceTime?.now ?? new Date();
   const businessDate = businessDateFor({ startAt: now, timezone });
-  const instructions = storeChatInstructions({
-    english,
-    catalog: storeActionList(),
-    businessDate,
-    now,
-    timezone,
-    member: { id: scope.id, displayName, role: scope.role },
-  });
+  const instructions =
+    storeChatInstructions({
+      english,
+      catalog: storeActionList(),
+      businessDate,
+      now,
+      timezone,
+      member: { id: scope.id, displayName, role: scope.role },
+    }) + (input.image ? "\n" + photoWorkInstructions : "");
   const modelInput: ModelInput[] = [
     ...(await modelContext(context, ident, member, row.id, summary)),
-    { role: "user", content: input.text },
+    storeChatUserMessage(input.text, input.image),
   ];
+  const turnTools = input.image
+    ? [
+        ...storeChatTools.filter((tool) => tool.function.name !== "open_store_import"),
+        photoWorkTool,
+      ]
+    : storeChatTools;
   const reads: Read[] = [];
   const current = async () => {
     const membership = await currentMembership(context.database, scope.storeId, scope.actorId);
@@ -334,7 +365,7 @@ async function runTurn(
   };
   for (let attempt = 0; attempt < storeChatModelAttempts; attempt++) {
     const final = attempt === storeChatModelAttempts - 1 || budget.remaining < toolQueryReserve;
-    const step = await respond(context, instructions, modelInput, final ? [] : storeChatTools);
+    const step = await respond(context, instructions, modelInput, final ? [] : turnTools);
     const call = step.calls[0];
     if (!call)
       return {
@@ -348,6 +379,108 @@ async function runTurn(
         const action = validate(storeChatActionArgument.safeParse(call.arguments)).action;
         if (!isStoreAction(action)) throw new AiChatError(400, "AI_OPERATION_UNSUPPORTED");
         value = describeStoreActionContract(action);
+      } else if (call.name === photoWorkTool.function.name && input.image) {
+        const args = validate(photoWorkArguments.safeParse(call.arguments));
+        const membership = await current();
+        if (!explicitStoreWrite(input.text, args.evidence, true))
+          throw new AiChatError(409, "AI_EXPLICIT_WRITE_REQUIRED");
+        if (budget.remaining < args.records.length + 2)
+          throw new AiChatError(503, "AI_QUERY_BUDGET_EXHAUSTED");
+        const { database } = context;
+        const memberIds = JSON.stringify(
+          args.records.map((record) => record.create.employeeMembershipId),
+        );
+        const [members, existing, closed] = await database.batch([
+          database
+            .prepare(
+              `
+            SELECT id, display_name AS displayName FROM store_memberships
+            WHERE store_id = ? AND status = 'ACTIVE' AND deleted_at IS NULL AND is_service_provider = 1
+            AND id IN (SELECT value FROM json_each(?))`,
+            )
+            .bind(scope.storeId, memberIds),
+          database
+            .prepare(
+              `
+            SELECT employee_membership_id AS membershipId, start_at AS startAt FROM work_records
+            WHERE store_id = ? AND deleted_at IS NULL AND status <> 'PLACEHOLDER'
+            AND employee_membership_id IN (SELECT value FROM json_each(?))
+            AND start_at IN (SELECT value FROM json_each(?))`,
+            )
+            .bind(
+              scope.storeId,
+              memberIds,
+              JSON.stringify(
+                args.records.map((record) => new Date(record.create.startAt).toISOString()),
+              ),
+            ),
+          database
+            .prepare(
+              `
+            SELECT business_date AS businessDate FROM business_day_closings
+            WHERE store_id = ? AND status = 'CLOSED' AND business_date IN (SELECT value FROM json_each(?))`,
+            )
+            .bind(scope.storeId, JSON.stringify(args.records.map((record) => record.businessDate))),
+        ]);
+        const drafts = await buildPhotoWorkPreviews({
+          ...args,
+          members: new Map(
+            (members!.results as { id: string; displayName: string }[]).map((item) => [
+              item.id,
+              item.displayName,
+            ]),
+          ),
+          existing: new Set(
+            (existing!.results as { membershipId: string; startAt: string }[]).map((item) =>
+              photoWorkKey(item.membershipId, new Date(item.startAt)),
+            ),
+          ),
+          closed: new Set(
+            (closed!.results as { businessDate: string }[]).map((item) => item.businessDate),
+          ),
+          member: membership,
+          turnId: row.id,
+          timezone,
+          businessDate,
+          english,
+          pinPrice: (command) =>
+            pinServicePriceOptions(database, scope.storeId, command, input.text),
+        });
+        const ready = drafts.flatMap((draft) => ("id" in draft ? [draft] : []));
+        const problems = drafts.flatMap((draft) =>
+          "problem" in draft ? [`${draft.row}. ${draft.problem}`] : [],
+        );
+        if (ready.length) {
+          const createdAt = new Date().toISOString();
+          await writeChat(
+            database,
+            ready.map((draft) =>
+              database
+                .prepare(
+                  `
+            INSERT INTO ai_change_previews (id, store_id, user_id, operation, canonical_payload_json,
+              base_versions_json, warnings_json, status, expires_at, created_at)
+            VALUES (?, ?, ?, 'STORE_ACTION', ?, '{}', '[]', 'PENDING', ?, ?)`,
+                )
+                .bind(
+                  draft.id,
+                  scope.storeId,
+                  scope.actorId,
+                  chatJson(draft.canonicalPayloadJson),
+                  draft.expiresAt.toISOString(),
+                  createdAt,
+                ),
+            ),
+          );
+          return {
+            photoPreviewIds: ready.map((draft) => draft.id),
+            answer: photoPreviewAnswer(
+              english,
+              [args.skipped, ...problems].filter(Boolean).join("\n"),
+            ),
+          };
+        }
+        value = { problems };
       } else if (call.name === "call_store_action") {
         const outcome = await requestStoreAction(
           context,
@@ -356,6 +489,7 @@ async function runTurn(
           input.text,
           row.id,
           call.arguments,
+          Boolean(input.image),
         );
         if (outcome.preview) return { preview: outcome.preview, answer: text.preview };
         if (outcome.changed)
@@ -377,7 +511,7 @@ async function runTurn(
             .filter((item) => storeChatPrivateScope(item, member) === ident.scope)
             .flatMap((item) => storeChatModelTurn(item, member)),
         };
-      } else if (call.name === "open_store_import") {
+      } else if (call.name === "open_store_import" && !input.image) {
         const evidence = validate(storeChatImportArgument.safeParse(call.arguments)).evidence;
         const membership = await currentMembership(context.database, scope.storeId, scope.actorId);
         if (membership.role !== "OWNER" || aiScope(membership) !== ident.scope)
@@ -438,7 +572,7 @@ async function resolveChatPreview(
         `SELECT id, client_message_id AS clientMessageId, permission_scope AS permissionScope, input_text AS inputText,
         outcome, created_at AS createdAt, tool_results_redacted_json AS toolResultsRedactedJson
       FROM ai_query_logs WHERE conversation_id = ? AND store_id = ? AND user_id = ?
-        AND json_extract(tool_results_redacted_json, '$.preview.previewId') = ? LIMIT 1`,
+        AND ${chatPreviewReference("?4", "tool_results_redacted_json")} LIMIT 1`,
       )
       .bind(conversationId, scope.storeId, scope.actorId, previewId),
     context.database

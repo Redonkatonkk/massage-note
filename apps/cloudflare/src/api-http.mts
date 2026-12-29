@@ -121,36 +121,48 @@ export function validate<T>(
   throw new ApiHttpError(400, "VALIDATION_FAILED", "请检查填写内容后重试", fields);
 }
 
-function oversized(): ApiHttpError {
-  return new ApiHttpError(413, "REQUEST_BODY_TOO_LARGE", "请求文件过大，导入文件不能超过 50 MiB");
+function oversized(message: string): ApiHttpError {
+  return new ApiHttpError(413, "REQUEST_BODY_TOO_LARGE", message);
 }
 
-export async function readForm(request: Request): Promise<Record<string, unknown>> {
+export async function readForm(
+  request: Request,
+  maxBytes = bodyLimit,
+  tooLarge = "请求文件过大，导入文件不能超过 50 MiB",
+): Promise<Record<string, unknown>> {
   const contentType = request.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase();
   if (contentType !== "application/json" && contentType !== "application/x-www-form-urlencoded")
     return {};
-  if (Number(request.headers.get("Content-Length")) > bodyLimit) throw oversized();
+  const limit = contentType === "application/json" ? maxBytes : bodyLimit;
+  const declared = Number(request.headers.get("Content-Length"));
+  if (declared > limit) throw oversized(tooLarge);
   if (!request.body) return {};
 
   const reader = request.body.getReader();
-  const bytes = new Uint8Array(bodyLimit);
+  const chunks: Uint8Array[] = [];
   let length = 0;
   try {
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
-      if (value.byteLength + length > bodyLimit) {
+      if (value.byteLength + length > limit) {
         await reader.cancel();
-        throw oversized();
+        throw oversized(tooLarge);
       }
-      bytes.set(value, length);
+      chunks.push(value);
       length += value.byteLength;
     }
   } finally {
     reader.releaseLock();
   }
   if (length === 0) return {};
-  const text = new TextDecoder().decode(bytes.subarray(0, length));
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const text = new TextDecoder().decode(bytes);
   if (contentType === "application/x-www-form-urlencoded") {
     return paramValues(new URLSearchParams(text));
   }

@@ -99,7 +99,12 @@
 
   /* Hide badges and accents in the old snapshot without shifting the card's fields. */
   [data-record-detail-source]
-    :is(.record-card__open, .record-card__badges, .record-customer-type, .record-card__indicators) {
+    :is(
+      .record-card__open,
+      .record-card__badges,
+      .record-customer-badges,
+      .record-card__indicators
+    ) {
     opacity: 0;
   }
   [data-record-detail-source]::before,

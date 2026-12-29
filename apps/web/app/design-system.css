@@ -451,9 +451,6 @@ textarea {
   box-shadow: var(--shadow-float);
   animation: mn-enter var(--motion-enter) var(--ease-out);
 }
-.business-date-picker__popover header button {
-  background: var(--surface-soft);
-}
 .business-date-picker--inline {
   min-width: 0;
   width: 100%;
@@ -475,11 +472,15 @@ textarea {
   gap: 6px;
   margin-bottom: 6px;
 }
-.business-date-picker--inline .business-date-picker__popover header strong {
+.business-date-picker--inline .business-date-picker__popover header strong,
+.business-date-picker--inline .business-date-picker__month-trigger {
   font-size: 1rem;
   font-weight: 550;
 }
-.business-date-picker--inline .business-date-picker__popover header button {
+.business-date-picker--inline
+  .business-date-picker__popover
+  header
+  > button:is(:first-child, :last-child) {
   width: 32px;
   height: 32px;
   min-height: 0;
@@ -644,17 +645,27 @@ textarea {
   font-weight: 500;
 }
 .quick-service-customer-row {
-  display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(144px, 35%, 176px);
+  grid-template-areas:
+    "project-label project-label"
+    "project customers"
+    "duration customers";
+  align-items: start;
+  column-gap: 12px;
+  padding-block-start: 24px;
 }
-.quick-service-field {
-  flex: 1 1 160px;
-  min-width: 0;
+.quick-service-customer-row > label {
+  grid-area: project-label;
 }
-.quick-service-field select {
+.quick-service-customer-row > select {
+  grid-area: project;
   width: 100%;
+}
+.quick-duration-label {
+  grid-area: duration;
+  align-self: end;
+  margin: 0 0 8px;
 }
 .customer-switches {
   display: grid;
@@ -663,8 +674,8 @@ textarea {
   width: 100%;
 }
 .quick-service-customer-row > .customer-switches {
-  flex: 0 1 176px;
-  min-width: min(100%, 160px);
+  grid-area: customers;
+  gap: 4px;
   grid-template-columns: minmax(0, 1fr);
 }
 .customer-switch {
@@ -693,8 +704,13 @@ textarea {
 .customer-switch .capsule-switch__option:focus-visible {
   outline-color: currentColor;
 }
-.record-customer-type {
+.record-customer-badges {
+  display: flex;
   align-self: flex-start;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.record-customer-badge {
   padding: 2px 7px;
   border-radius: var(--radius-control);
   color: var(--ink);
@@ -704,11 +720,11 @@ textarea {
   line-height: 18px;
   white-space: nowrap;
 }
-.record-customer-type[data-customer-type="NEW"] {
+.record-customer-badge:is([data-value="NEW"], [data-value="MALE"]) {
   color: var(--customer-new-ink);
   background: var(--customer-new-soft);
 }
-.record-customer-type[data-customer-type="RETURNING"] {
+.record-customer-badge:is([data-value="RETURNING"], [data-value="FEMALE"]) {
   color: var(--customer-returning-ink);
   background: var(--customer-returning-soft);
 }
@@ -3331,7 +3347,10 @@ textarea {
 .analytics-revenue-calendar .business-date-picker__popover header {
   grid-template-columns: 44px 1fr 44px;
 }
-.analytics-revenue-calendar .business-date-picker__popover header button {
+.analytics-revenue-calendar
+  .business-date-picker__popover
+  header
+  > button:is(:first-child, :last-child) {
   width: 44px;
   height: 44px;
   min-height: 44px;

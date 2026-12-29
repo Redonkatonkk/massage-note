@@ -87,7 +87,7 @@ const analyticsDailyReport =
   table +
   "</section>";
 const analyticsCalendar =
-  '<section class="analytics-card analytics-revenue-calendar"><div class="business-date-picker business-date-picker--inline"><section class="business-date-picker__popover"><header><button>‹</button><strong>2026 年 10 月</strong><button>›</button></header><div class="business-date-picker__days"><button class="has-closed-revenue"><time>7</time><small class="business-date-picker__revenue">123456.78</small></button></div></section></div></section>';
+  '<section class="analytics-card analytics-revenue-calendar"><div class="business-date-picker business-date-picker--inline"><section class="business-date-picker__popover"><header><button>‹</button><button class="business-date-picker__month-trigger" aria-expanded="false">2026 年 10 月</button><button>›</button></header><div class="business-date-picker__days"><button class="has-closed-revenue"><time>7</time><small class="business-date-picker__revenue">123456.78</small></button></div></section></div></section>';
 const analyticsCurves =
   '<section class="analytics-card analytics-average-revenue"><fieldset class="analytics-curve-options"><legend>选择曲线 · 可同时显示</legend><label><input type="checkbox" checked><svg width="24" height="12"></svg>最近30天平均</label><label><input type="checkbox">全日期累计平均 / Cumulative average</label></fieldset><div class="analytics-plot"><svg width="100%" height="270"></svg></div></section>';
 const analyticsOverview =
@@ -133,7 +133,7 @@ const projectStates = [
 const durationPickers = [1, 2, 3, 4]
   .map(
     (count) =>
-      `<fieldset class="duration-picker${count === 3 ? " duration-picker--three-options" : ""}" data-option-count="${count}"><legend>选择时长与价格 / Select duration and price</legend>${Array.from({ length: count }, (_, index) => `<button type="button"><strong>${(index + 1) * 30} 分钟</strong><span class="duration-picker__price">$${(index + 1) * 45}.00</span></button>`).join("")}</fieldset>`,
+      `<fieldset class="duration-picker${count === 3 ? " duration-picker--three-options" : ""}" data-option-count="${count}" aria-label="选择时长与价格 / Select duration and price">${Array.from({ length: count }, (_, index) => `<button type="button"><strong>${(index + 1) * 30} 分钟</strong><span class="duration-picker__price">$${(index + 1) * 45}.00</span></button>`).join("")}</fieldset>`,
   )
   .join("");
 
@@ -239,7 +239,7 @@ export const mobileScreens = [
   [
     "新老客选择及饼图",
     "/",
-    `<section class="quick-modal"><div class="quick-service-customer-row"><div class="quick-service-field"><label class="field-label">Select service / 选择项目</label><select><option>Long massage service</option></select></div>${customerSwitches("NEW", "MALE")}</div></section><section class="record-editor"><div class="record-service-fields__clock"><div class="field-label" role="group" aria-label="Start time">开始时间<span class="work-time-field"><input><input><select><option>AM</option></select></span></div>${customerSwitches("RETURNING", "FEMALE")}</div></section><button class="record-card"><strong>Service</strong><span class="record-customer-type" data-customer-type="NEW">New / 新客</span><span class="record-customer-type" data-customer-type="RETURNING">Returning / 老客</span><span class="record-time">12:00–13:00</span></button><section class="board-overview"><div class="summary-strip board-extra-metrics">${customerMix}<div class="overview-metric">Discount / 折扣总额</div><div class="overview-metric">Store income / 店铺收入</div></div></section>`,
+    `<section class="quick-modal"><div class="quick-service-customer-row"><label class="field-label" for="quick-service">Select service / 选择项目</label><select id="quick-service"><option>Long massage service</option></select>${customerSwitches("NEW", "MALE")}<p class="field-label quick-duration-label" id="quick-duration-label">Select duration and price / 选择时长与价格</p></div></section><section class="record-editor"><div class="record-service-fields__clock"><div class="field-label" role="group" aria-label="Start time">开始时间<span class="work-time-field"><input><input><select><option>AM</option></select></span></div>${customerSwitches("RETURNING", "FEMALE")}</div></section><button class="record-card"><strong>Service</strong><span class="record-customer-badges" aria-hidden="true"><span class="record-customer-badge" data-value="NEW">新</span><span class="record-customer-badge" data-value="MALE">男</span></span><span class="record-time">12:00–13:00</span></button><button class="record-card"><strong>Service</strong><span class="record-customer-badges" aria-hidden="true"><span class="record-customer-badge" data-value="RETURNING">老</span><span class="record-customer-badge" data-value="FEMALE">女</span></span><span class="record-time">12:00–13:00</span></button><section class="board-overview"><div class="summary-strip board-extra-metrics">${customerMix}<div class="overview-metric">Discount / 折扣总额</div><div class="overview-metric">Store income / 店铺收入</div></div></section>`,
     [
       touch(".customer-switch button"),
       [".quick-modal .customer-switch", { "--capsule-color": "#2563a6" }],
@@ -247,18 +247,18 @@ export const mobileScreens = [
       [".customer-switch [aria-pressed=true]", { color: "rgb(255, 255, 255)" }],
       [
         ".quick-service-customer-row > .customer-switches",
-        { "grid-template-columns": "minmax(0, 1fr)" },
+        { "grid-template-columns": "minmax(0, 1fr)", "grid-area": "customers", gap: "4px" },
       ],
       [
         ".record-editor .customer-switches",
         { "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 128px), 1fr))" },
       ],
       [
-        ".record-customer-type[data-customer-type=NEW]",
+        ".record-customer-badge:is([data-value=NEW], [data-value=MALE])",
         { color: "rgb(24, 75, 122)", "background-color": "rgb(232, 242, 253)" },
       ],
       [
-        ".record-customer-type[data-customer-type=RETURNING]",
+        ".record-customer-badge:is([data-value=RETURNING], [data-value=FEMALE])",
         { color: "rgb(127, 67, 13)", "background-color": "rgb(255, 240, 218)" },
       ],
       [
@@ -272,13 +272,21 @@ export const mobileScreens = [
       [".customer-switch .capsule-switch__indicator", { "pointer-events": "none" }],
       [
         ".quick-service-customer-row",
-        { display: "flex", "flex-wrap": "wrap", "align-items": "flex-end" },
+        {
+          display: "grid",
+          "grid-template-areas":
+            '"project-label project-label" "project customers" "duration customers"',
+          "align-items": "start",
+        },
       ],
+      [".quick-service-customer-row > select", { "grid-area": "project" }],
+      [".quick-duration-label", { "grid-area": "duration", "align-self": "end" }],
       [".record-service-fields__clock", { display: "grid", "justify-items": "start" }],
       [".customer-mix-metric", { "grid-column": "1 / -1" }],
       overviewCards,
       [".board-extra-metrics > :nth-child(3)", { "grid-column": ["", "auto"] }],
-      [".record-customer-type", { "white-space": "nowrap" }],
+      [".record-customer-badges", { display: "flex", "flex-wrap": "wrap", gap: "4px" }],
+      [".record-customer-badge", { "white-space": "nowrap" }],
     ],
   ],
   [

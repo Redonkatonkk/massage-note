@@ -3,9 +3,25 @@ import {
   aiMessageSchema,
   aiWorkToolArgumentsSchema,
   confirmAiPreviewSchema,
+  storeAiTurnSchema,
 } from "../src/index.js";
 
 describe("AI 安全契约", () => {
+  it("accepts bounded base64 image data and rejects a mismatched MIME type or URL", () => {
+    const turn = { text: "填入对应日期的记工", clientMessageId: crypto.randomUUID() };
+    const base64 = Buffer.from("\xff\xd8\xff\xe0synthetic", "latin1").toString("base64");
+    expect(
+      storeAiTurnSchema.safeParse({ ...turn, image: { mediaType: "image/jpeg", base64 } }).success,
+    ).toBe(true);
+    for (const image of [
+      { mediaType: "image/png", base64 },
+      { mediaType: "image/jpeg", base64: "https://example.test/image.jpg" },
+      { mediaType: "image/jpeg", base64: base64 + "A".repeat(7_000_000) },
+    ]) {
+      expect(storeAiTurnSchema.safeParse({ ...turn, image }).success).toBe(false);
+    }
+  });
+
   it("限制消息长度并要求显式确认", () => {
     expect(aiMessageSchema.parse({ text: "  查一下今天小费  " })).toMatchObject({
       text: "查一下今天小费",

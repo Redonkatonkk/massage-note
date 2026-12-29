@@ -26,7 +26,7 @@ struct ConversationView: View {
                         TurnView(turn: turn, model: model)
                     }
                     if let pending = model.pendingText {
-                        UserBubble(text: pending)
+                        UserBubble(text: pending, hasImage: model.pendingImage)
                         WorkingRow(text: tr("处理中…"))
                     }
                 }

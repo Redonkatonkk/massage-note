@@ -2,7 +2,7 @@
 
 **[English](API.md)** | **简体中文**
 
-> 适用版本：`2.1.6`
+> 适用版本：`2.2.0`
 > 精确输入字段以 `packages/contracts/src` 的 Zod schema 为准；本页负责 HTTP 路径、通用语义和跨端约定。
 
 本系统的 HTTP API 供当前中英文 Web 应用与未来原生客户端共用。默认前缀为 `/api/v1`，所有业务金额均使用整数美分，日期使用 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601 字符串。
@@ -154,6 +154,8 @@ Web 页面支持 `/finance?store=<storeId>&tab=closing&date=<businessDate>` 直�
 店铺助手使用 `/stores/:storeId/ai/conversations`。GET 列出当前账号的会话，POST 接收 `startNew`，默认恢复最近会话。`GET /:conversationId` 通过 `before` 分页，`POST /:conversationId/select` 切换当前会话。
 
 `POST /:conversationId/messages` 接收 `text`、`locale` 和 UUID `clientMessageId`。相同会话和消息编号只能执行一次。敏感变更走 `POST /:conversationId/previews/:previewId/confirm`，删除预览走去掉 `/confirm` 的 DELETE 路径。删除整店需提交 `confirmName`，导入沿用店铺数据接口。
+
+同一 JSON 消息可在用户文字外传入可选的 `image: { mediaType, base64 }`。每条消息支持一张 JPEG、PNG 或 WebP 图片，解码后最多 5 MiB，`base64` 不带数据 URL 前缀。复用消息编号但更换文字或图片会返回 `AI_MESSAGE_ID_REUSED`。配置的 Responses API 模型需要支持图片输入。聊天历史保留文字、回复、`hasImage` 和生成的 `photoPreviews` 数组。应用在内存中转发图片，保存图片指纹供重试去重。照片预览逐笔沿用现有确认或放弃接口，确认时重新检查记工权限和营业日锁。
 
 旧记工、财务和预览接口保持兼容。`/ai/work/transcribe` 接收 6–60 秒、最多 8 MB 的 MP4/AAC 录音。`/ai/work/transcribe-segment` 接收 `audio/wav` 格式的 0.12–6 秒片段，使用单声道 16 kHz、16 位 PCM 和标准 44 字节头。两个接口都要求有效店铺成员关系，返回 JSON `{ text, durationSeconds }`，按配置使用 MiniMax `asr-1.0` 或 OpenAI `gpt-transcribe`。
 

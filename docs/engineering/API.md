@@ -4,7 +4,7 @@
 
 **English** | **[简体中文](API.zh-CN.md)**
 
-> Applies to version: `2.1.6`
+> Applies to version: `2.2.0`
 > See `packages/contracts/src` for Zod request schemas and shared response types. This guide covers HTTP routes, permissions and client behavior.
 
 The HTTP API of this system is shared by current Chinese and English web applications and future native clients. The default prefix is `/api/v1`, all business amounts use integer cents, dates use `YYYY-MM-DD`, and time points use ISO 8601 strings with time zones.
@@ -160,6 +160,8 @@ The web page supports `/finance?store=<storeId>&tab=closing&date=<businessDate>`
 The store assistant uses `/stores/:storeId/ai/conversations`. GET lists conversations for the signed-in user. POST accepts `startNew` and resumes the latest conversation by default. `GET /:conversationId` pages with `before`. `POST /:conversationId/select` switches the active chat.
 
 `POST /:conversationId/messages` accepts `text`, `locale`, and a UUID `clientMessageId`. A conversation and message ID pair executes at most once. Sensitive operations use `POST /:conversationId/previews/:previewId/confirm`. Cancel through DELETE on the preview URL. Store deletion also requires `confirmName`. Imports use the existing store data endpoints.
+
+The same JSON message accepts an optional `image: { mediaType, base64 }` alongside the user's text. Upload one JPEG, PNG or WebP image up to 5 MiB of decoded data. Use raw base64 with no data URL prefix. Reusing a message ID with different text or image content returns `AI_MESSAGE_ID_REUSED`. The configured Responses API model must accept image inputs. Chat history retains the text, answer, a `hasImage` flag and any `photoPreviews` array. The application forwards the image in memory and stores its fingerprint for retries. Each photo preview uses the existing confirmation or cancellation endpoint and rechecks work-record permissions and business-day locks when confirmed.
 
 Legacy work, finance, and preview APIs remain available. `/ai/work/transcribe` accepts MP4/AAC recordings of 6–60 seconds and up to 8 MB. `/ai/work/transcribe-segment` accepts `audio/wav` with mono 16 kHz, 16-bit PCM and a standard 44-byte header. Segments are 0.12–6 seconds. Both return `{ text, durationSeconds }` as JSON and require active store membership. The configured provider uses MiniMax `asr-1.0` or OpenAI `gpt-transcribe`.
 

@@ -200,6 +200,79 @@ const submit = (host: HTMLElement) =>
     host.querySelector<HTMLFormElement>("form.chat-composer")!.requestSubmit();
   });
 
+it("sends a picked photo with the typed instruction and renders its work previews", async () => {
+  const calls = vi.mocked(apiRequest);
+  calls.mockReset();
+  const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:work-photo");
+  const revokeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  window.localStorage.clear();
+  const text = "填入对应日期的记工";
+  const sendPath = `${chatPath}/shared/messages`;
+  calls.mockImplementation(async (url) => {
+    if (url === chatPath) return [saved("shared")];
+    if (url === `${chatPath}/shared`) return { turns: [], nextBefore: null };
+    if (url === sendPath)
+      return {
+        id: "photo-turn",
+        text,
+        hasImage: true,
+        outcome: "PREVIEW",
+        answer: "请核对记工预览。",
+        photoPreviews: ["2026-07-31", "2026-08-01"].map((date) => ({
+          previewId: date,
+          operation: "work_create_detailed",
+          status: "PENDING",
+          expiresAt: "2030-12-30T12:00:00Z",
+          payload: {
+            params: {},
+            targetName: "Amy",
+            data: {
+              create: {
+                startAt: `${date}T11:00:00-04:00`,
+                employeeMembershipId: "amy-id",
+                durationMinutes: null,
+              },
+              details: { businessDate: date },
+            },
+          },
+        })),
+      };
+    throw new Error("Unexpected request");
+  });
+  const chat = await mountChat(<StoreAiChat storeId="store" timezone="America/New_York" />);
+  try {
+    const picker = chat.host.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(picker, "files", {
+      value: [new File(["image"], "work.jpg", { type: "image/jpeg" })],
+    });
+    await act(async () => picker.dispatchEvent(new Event("change", { bubbles: true })));
+    expect(chat.host.querySelector(".composer-attachment")?.textContent).toContain("work.jpg");
+    await type(chat.host, text);
+    await submit(chat.host);
+    await act(async () => {
+      await vi.waitFor(() =>
+        expect(calls).toHaveBeenCalledWith(sendPath, {
+          method: "POST",
+          body: expect.objectContaining({
+            text,
+            image: { mediaType: "image/jpeg", base64: "aW1hZ2U=" },
+          }),
+        }),
+      );
+    });
+    const cards = chat.host.querySelectorAll(".ai-preview");
+    expect(cards).toHaveLength(2);
+    expect(cards[0]?.textContent).toContain("2026-07-31");
+    expect(cards[1]?.textContent).toContain("2026-08-01");
+    expect(cards[0]?.textContent).toContain("待付款");
+    expect(chat.host.querySelector(".composer-attachment")).toBeNull();
+  } finally {
+    await chat.cleanup();
+    createUrl.mockRestore();
+    revokeUrl.mockRestore();
+  }
+});
+
 it("reads the remembered conversation's history beside the list and reads again only when it is not the newest", async () => {
   const calls = vi.mocked(apiRequest);
   calls.mockReset();

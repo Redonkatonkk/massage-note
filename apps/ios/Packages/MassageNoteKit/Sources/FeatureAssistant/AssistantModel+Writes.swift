@@ -18,23 +18,30 @@ extension AssistantModel {
     func send() async {
         guard canSend, let text = AssistantDraft.message(from: draft), let current = conversation.value else { return }
         guard hasConsent else { return askForConsent(before: .send) }
+        let attachment = image
         draft = ""
+        image = nil
         pendingText = text
+        pendingImage = attachment != nil
         activity = .sending
         scrollToEndRequests += 1
         defer {
             pendingText = nil
+            pendingImage = false
             activity = nil
         }
-        let message = unsentMessage.flatMap { $0.conversationID == current.id && $0.text == text ? $0 : nil }
+        let message = unsentMessage.flatMap {
+            $0.conversationID == current.id && $0.text == text && $0.image == attachment ? $0 : nil
+        }
             ?? UnsentMessage(
                 conversationID: current.id,
                 text: text,
                 clientMessageID: uuid().uuidString.lowercased(),
                 key: IdempotencyKey(uuid: uuid()),
+                image: attachment,
             )
         unsentMessage = message
-        let input = StoreAiTurnInput(text: text, locale: Self.locale, clientMessageId: message.clientMessageID)
+        let input = StoreAiTurnInput(text: text, locale: Self.locale, clientMessageId: message.clientMessageID, image: attachment)
         let outcome = await WriteOutcome.perform { [assistantClient, storeID] in
             try await assistantClient.send(storeID, current.id, input, message.key)
         }
@@ -55,6 +62,7 @@ extension AssistantModel {
         if error.isCancellation {
             unsentMessage?.isUncertain = true
             if draft.isEmpty { draft = message.text }
+            image = message.image
             return
         }
         if let history = try? await assistantClient.history(storeID, message.conversationID, nil) {
@@ -67,6 +75,7 @@ extension AssistantModel {
             }
         }
         if draft.isEmpty { draft = message.text }
+        image = message.image
         if wasRefused {
             // Refused: the turn does not exist, so the same clientMessageId is safe; the key must be new.
             unsentMessage?.key = IdempotencyKey(uuid: uuid())
@@ -100,7 +109,9 @@ extension AssistantModel {
 
     /// The latest copy of a preview in the conversation.
     func preview(_ id: String) -> AssistantPreview? {
-        conversation.value?.turns.lazy.compactMap(\.preview).first { $0.previewId == id }
+        conversation.value?.turns.lazy
+            .flatMap { ([$0.preview].compactMap { $0 }) + ($0.photoPreviews ?? []) }
+            .first { $0.previewId == id }
     }
 
     /// The card's status as of now.

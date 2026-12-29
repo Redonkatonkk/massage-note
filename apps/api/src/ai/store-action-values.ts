@@ -151,11 +151,11 @@ export function aiScope(member: { id: string; role: string }) {
   return `${member.id}:${member.role}`;
 }
 
-export function explicitStoreWrite(text: string, evidence: string | undefined) {
+export function explicitStoreWrite(text: string, evidence: string | undefined, photo = false) {
   return Boolean(
     evidence?.trim() &&
     text.includes(evidence) &&
-    writeVerbs.test(evidence) &&
+    (writeVerbs.test(evidence) || (photo && /填入|录入|补录|\benter\b/i.test(evidence))) &&
     !discussion.test(text),
   );
 }

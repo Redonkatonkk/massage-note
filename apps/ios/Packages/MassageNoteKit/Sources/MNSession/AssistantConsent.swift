@@ -9,7 +9,7 @@ import Foundation
 public nonisolated struct AssistantConsent: Sendable {
     /// The version of the text a member agrees to (`AssistantDisclosure` in MNSharedUI). A text that tells a member
     /// something new (other data, another company, another purpose) gets the next number, and everybody is asked again.
-    public static let version = 1
+    public static let version = 2
 
     /// The version a member agreed to; nil when they never did or took it back.
     public var agreedVersion: @Sendable (_ membershipID: String) -> Int?

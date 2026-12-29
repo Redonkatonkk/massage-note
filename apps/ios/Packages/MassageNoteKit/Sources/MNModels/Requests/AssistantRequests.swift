@@ -21,15 +21,27 @@ public struct StoreChatOpenInput: Encodable, Sendable, Equatable {
 }
 
 /// `POST …/ai/conversations/:cid/messages`. `clientMessageId` is a UUID the App keeps for retries of the same message.
+public struct StoreAiImage: Encodable, Sendable, Equatable {
+    public static let maxBytes = 5 * 1024 * 1024
+    public let mediaType = "image/jpeg"
+    public let base64: String
+
+    public init(jpeg: Data) {
+        base64 = jpeg.base64EncodedString()
+    }
+}
+
 public struct StoreAiTurnInput: Encodable, Sendable, Equatable {
     public var text: String
     public var locale: AssistantLocale
     public var clientMessageId: String
+    public var image: StoreAiImage?
 
-    public init(text: String, locale: AssistantLocale, clientMessageId: String) {
+    public init(text: String, locale: AssistantLocale, clientMessageId: String, image: StoreAiImage? = nil) {
         self.text = text
         self.locale = locale
         self.clientMessageId = clientMessageId
+        self.image = image
     }
 }
 

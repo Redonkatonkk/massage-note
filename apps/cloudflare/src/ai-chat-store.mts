@@ -36,6 +36,10 @@ const logColumns = `l.id, l.client_message_id AS clientMessageId, l.permission_s
   l.outcome, l.created_at AS createdAt, l.tool_results_redacted_json AS toolResultsRedactedJson`;
 const previewColumns = `p.id, p.operation, p.status, p.expires_at AS expiresAt, p.consumed_at AS consumedAt,
   p.canonical_payload_json AS canonicalPayloadJson`;
+export function chatPreviewReference(previewId: string, turnJson: string) {
+  return `(json_extract(${turnJson}, '$.preview.previewId') = ${previewId}
+    OR ${previewId} IN (SELECT value FROM json_each(${turnJson}, '$.photoPreviewIds')))`;
+}
 /** Chat writes stop with the rest of the API while the database transfer fence is closed. */
 const writeOpen = `INSERT INTO command_preconditions (kind, ok)
   VALUES ('epoch', EXISTS (SELECT 1 FROM application_write_control WHERE id = 1 AND enabled = 1))`;
@@ -195,7 +199,7 @@ export async function chatPage(
           database
             .prepare(
               `SELECT ${previewColumns} FROM ai_change_previews p WHERE p.store_id = ?1 AND p.user_id = ?2
-      AND p.id IN (SELECT json_extract(page.toolResultsRedactedJson, '$.preview.previewId') FROM (${pageQuery}) page)`,
+      AND EXISTS (SELECT 1 FROM (${pageQuery}) page WHERE ${chatPreviewReference("p.id", "page.toolResultsRedactedJson")})`,
             )
             .bind(...args),
         ]
@@ -261,7 +265,7 @@ export interface TurnReservation {
 export async function reserveTurn(
   database: D1Database,
   identity: ChatIdentity,
-  input: { clientMessageId: string; text: string },
+  input: { clientMessageId: string; text: string; imageFingerprint?: string | undefined },
   now: Date,
 ) {
   const id = crypto.randomUUID();
@@ -272,8 +276,8 @@ export async function reserveTurn(
     database
       .prepare(
         `INSERT INTO ai_query_logs (id, conversation_id, store_id, user_id, client_message_id, permission_scope, input_text,
-        outcome, model_provider, model_name, latency_ms, created_at)
-      SELECT ?, ?, ?, ?, ?, ?, ?, 'PROCESSING', ?, ?, 0, ?
+        outcome, model_provider, model_name, latency_ms, created_at, tool_results_redacted_json)
+      SELECT ?, ?, ?, ?, ?, ?, ?, 'PROCESSING', ?, ?, 0, ?, ?
       WHERE NOT EXISTS (SELECT 1 FROM ai_query_logs WHERE conversation_id = ? AND client_message_id = ?)
         AND NOT EXISTS (SELECT 1 FROM ai_query_logs WHERE conversation_id = ? AND outcome = 'PROCESSING' AND created_at > ?)`,
       )
@@ -288,6 +292,7 @@ export async function reserveTurn(
         languageModel.provider,
         languageModel.model,
         created,
+        input.imageFingerprint ? chatJson({ imageFingerprint: input.imageFingerprint }) : null,
         conversationId,
         input.clientMessageId,
         conversationId,
@@ -318,7 +323,11 @@ export async function reserveTurn(
   const raw = existing!.results[0] as RawLog | undefined;
   if (raw?.id === id) return { row: chatRow(raw), replay: false };
   if (raw) {
-    if (raw.inputText !== input.text || raw.permissionScope !== identity.scope) {
+    if (
+      raw.inputText !== input.text ||
+      raw.permissionScope !== identity.scope ||
+      storedTurn(readJsonb(raw.toolResultsRedactedJson)).imageFingerprint !== input.imageFingerprint
+    ) {
       throw new ApiHttpError(409, "AI_MESSAGE_ID_REUSED", "数据已发生变化，请刷新后重试");
     }
     if (raw.outcome !== "PROCESSING") return { row: chatRow(raw), replay: true };
@@ -357,18 +366,16 @@ export async function finishedTurn(database: D1Database, identity: ChatIdentity,
     database
       .prepare(
         `SELECT ${previewColumns} FROM ai_change_previews p WHERE p.store_id = ? AND p.user_id = ?
-      AND p.id = (SELECT json_extract(tool_results_redacted_json, '$.preview.previewId') FROM ai_query_logs WHERE id = ?)`,
+      AND EXISTS (SELECT 1 FROM ai_query_logs WHERE id = ? AND ${chatPreviewReference("p.id", "tool_results_redacted_json")})`,
       )
       .bind(identity.storeId, identity.userId, turnId),
     membershipStatement(database, identity.storeId, identity.userId),
   ]);
   const row = chatRow(turn!.results[0] as RawLog);
-  const previewRow = preview!.results[0] as RawPreview | undefined;
   const current = member!.results[0] as { id: string; role: string } | undefined;
   if (!current) activeMembershipRequired();
-  const previewId = storedTurn(row.toolResultsRedactedJson).preview?.previewId;
   const previews = new Map(
-    previewRow && previewId ? [[previewRow.id, chatPreviewRow(previewRow)]] : [],
+    (preview!.results as RawPreview[]).map((item) => [item.id, chatPreviewRow(item)]),
   );
   return { row, previews, member: current };
 }

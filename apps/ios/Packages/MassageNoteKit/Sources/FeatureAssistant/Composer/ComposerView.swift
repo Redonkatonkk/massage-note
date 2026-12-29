@@ -1,7 +1,11 @@
+import ImageIO
 import MNDesignSystem
+import MNModels
 import MNSharedUI
 import MNStrings
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The bottom bar: microphone, the draft (up to five lines, then it scrolls) and the send button, the screen's one
 /// ink button. While recording it shows the length and a level meter; the character count appears once the draft
@@ -9,6 +13,8 @@ import SwiftUI
 struct ComposerView: View {
     @Bindable var model: AssistantModel
     var isFocused: FocusState<Bool>.Binding
+    @State private var photo: PhotosPickerItem?
+    @State private var photoError = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: MNSpace.item) {
@@ -25,7 +31,30 @@ struct ComposerView: View {
                         .requiresNetwork()
                 }
             }
+            if model.isLoadingImage {
+                WorkingRow(text: tr("正在读取图片…"))
+            } else if model.image != nil {
+                HStack {
+                    Label(tr("附有图片"), systemImage: "photo")
+                        .font(MNFont.label)
+                    Spacer()
+                    Button(tr("移除图片")) { model.image = nil }
+                        .buttonStyle(.mnText)
+                        .disabled(model.isLocked)
+                }
+            }
+            if photoError {
+                Text(tr("图片读取失败，请重新选择一张清晰的照片。"))
+                    .font(MNFont.label)
+                    .foregroundStyle(MNColor.negative)
+            }
             HStack(alignment: .bottom, spacing: MNSpace.item) {
+                PhotosPicker(selection: $photo, matching: .images) {
+                    Image(systemName: "photo")
+                        .accessibilityLabel(Text(tr("添加图片")))
+                }
+                .buttonStyle(.mnSecondary)
+                .disabled(model.isLocked || model.isLoadingImage || model.voice.isActive)
                 VoiceButton(model: model)
                 TextField(tr("给 AI 助手的消息"), text: $model.draft, axis: .vertical)
                     .font(MNFont.input)
@@ -53,6 +82,48 @@ struct ComposerView: View {
         .padding(.vertical, MNSpace.inset)
         .background(MNColor.surface)
         .overlay(alignment: .top) { Hairline(color: MNColor.border) }
+        .task(id: photo) {
+            guard let selected = photo else { return }
+            model.isLoadingImage = true
+            photoError = false
+            defer {
+                model.isLoadingImage = false
+                photo = nil
+            }
+            do {
+                guard let data = try await selected.loadTransferable(type: Data.self) else {
+                    photoError = true
+                    return
+                }
+                let image = await Task.detached { Self.encodePhoto(data) }.value
+                guard !Task.isCancelled else { return }
+                if let image {
+                    model.image = image
+                } else {
+                    photoError = true
+                }
+            } catch {
+                if !Task.isCancelled { photoError = true }
+            }
+        }
+    }
+
+    private nonisolated static func encodePhoto(_ data: Data) -> StoreAiImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                  kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
+                  kCGImageSourceThumbnailMaxPixelSize: 4_096,
+              ] as CFDictionary) else { return nil }
+        for quality in [0.92, 0.8, 0.65] {
+            let jpeg = NSMutableData()
+            guard let destination = CGImageDestinationCreateWithData(jpeg, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+            CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+            if CGImageDestinationFinalize(destination), jpeg.length <= StoreAiImage.maxBytes {
+                return StoreAiImage(jpeg: jpeg as Data)
+            }
+        }
+        return nil
     }
 }
 

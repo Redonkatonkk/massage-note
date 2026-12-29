@@ -24,13 +24,16 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-it("allows larger JSON exclusively on the two store-import routes", async () => {
+it("allows larger JSON on store-import and assistant message routes", async () => {
   const body = JSON.stringify({ padding: "x".repeat(150000) });
   for (const [path, method, status] of [
     ["/api/v1/stores/abc/data/import/preview", "POST", 200],
     ["/api/v1/stores/abc/data/import/confirm", "POST", 200],
     ["/api/v1/stores/abc/data/import/preview/other", "POST", 413],
     ["/api/v1/stores/abc/data/import/preview", "PATCH", 413],
+    ["/api/v1/stores/abc/ai/conversations/def/messages", "POST", 200],
+    ["/api/v1/stores/abc/ai/conversations/def/messages", "PATCH", 413],
+    ["/api/v1/stores/abc/ai/conversations/def/messages/other", "POST", 413],
     ["/api/v1/stores/abc", "PATCH", 413],
   ] as const) {
     const response = await fetch(base + path, {

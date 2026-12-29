@@ -130,6 +130,8 @@ public struct AssistantTurn: Decodable, Sendable, Hashable, Identifiable {
     public var outcome: AssistantTurnOutcome
     public var createdAt: Date
     public var preview: AssistantPreview?
+    public var photoPreviews: [AssistantPreview]?
+    public var hasImage: Bool?
     public var workflow: AssistantWorkflow?
     public var error: String?
     /// What a confirmed action returned (opaque; the web reads only `operation`).
@@ -143,6 +145,8 @@ public struct AssistantTurn: Decodable, Sendable, Hashable, Identifiable {
         outcome: AssistantTurnOutcome,
         createdAt: Date,
         preview: AssistantPreview? = nil,
+        photoPreviews: [AssistantPreview]? = nil,
+        hasImage: Bool? = nil,
         workflow: AssistantWorkflow? = nil,
         error: String? = nil,
         result: JSONValue? = nil,
@@ -154,6 +158,8 @@ public struct AssistantTurn: Decodable, Sendable, Hashable, Identifiable {
         self.outcome = outcome
         self.createdAt = createdAt
         self.preview = preview
+        self.photoPreviews = photoPreviews
+        self.hasImage = hasImage
         self.workflow = workflow
         self.error = error
         self.result = result

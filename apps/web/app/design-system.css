@@ -679,26 +679,54 @@ textarea {
   grid-template-columns: minmax(0, 1fr);
 }
 .customer-switch {
-  --capsule-border: var(--capsule-color, var(--line));
+  --capsule-color: var(--customer-tint);
+  --capsule-border: var(--customer-accent);
   padding: 0;
 }
-.customer-switch:is([data-value="NEW"], [data-value="MALE"]) {
-  --capsule-color: var(--customer-new);
+:is(
+  .customer-switch,
+  .customer-switch .capsule-switch__option,
+  .record-customer-badge
+)[data-value="NEW"] {
+  --customer-accent: var(--customer-new);
+  --customer-tint: var(--customer-new-soft);
+  --customer-ink: var(--customer-new-ink);
 }
-.customer-switch:is([data-value="RETURNING"], [data-value="FEMALE"]) {
-  --capsule-color: var(--customer-returning);
+:is(
+  .customer-switch,
+  .customer-switch .capsule-switch__option,
+  .record-customer-badge
+)[data-value="RETURNING"] {
+  --customer-accent: var(--customer-returning);
+  --customer-tint: var(--customer-returning-soft);
+  --customer-ink: var(--customer-returning-ink);
 }
-.customer-switch .capsule-switch__option:is([data-value="NEW"], [data-value="MALE"]) {
-  --capsule-option-ink: var(--customer-new-ink);
+:is(
+  .customer-switch,
+  .customer-switch .capsule-switch__option,
+  .record-customer-badge
+)[data-value="MALE"] {
+  --customer-accent: var(--customer-male);
+  --customer-tint: var(--customer-male-soft);
+  --customer-ink: var(--customer-male-ink);
 }
-.customer-switch .capsule-switch__option:is([data-value="RETURNING"], [data-value="FEMALE"]) {
-  --capsule-option-ink: var(--customer-returning-ink);
+:is(
+  .customer-switch,
+  .customer-switch .capsule-switch__option,
+  .record-customer-badge
+)[data-value="FEMALE"] {
+  --customer-accent: var(--customer-female);
+  --customer-tint: var(--customer-female-soft);
+  --customer-ink: var(--customer-female-ink);
 }
 .customer-switch .capsule-switch__option {
   min-height: 44px;
 }
+.customer-switch .capsule-switch__option,
+.customer-switch .capsule-switch__option:hover:not(:disabled, [aria-pressed="true"]) {
+  color: var(--customer-ink);
+}
 .customer-switch .capsule-switch__option[aria-pressed="true"] {
-  color: var(--surface);
   font-weight: 600;
 }
 .customer-switch .capsule-switch__option:focus-visible {
@@ -713,20 +741,12 @@ textarea {
 .record-customer-badge {
   padding: 2px 7px;
   border-radius: var(--radius-control);
-  color: var(--ink);
-  background: var(--surface-soft);
+  color: var(--customer-ink);
+  background: var(--customer-tint);
   font-size: 12px;
   font-weight: 600;
   line-height: 18px;
   white-space: nowrap;
-}
-.record-customer-badge:is([data-value="NEW"], [data-value="MALE"]) {
-  color: var(--customer-new-ink);
-  background: var(--customer-new-soft);
-}
-.record-customer-badge:is([data-value="RETURNING"], [data-value="FEMALE"]) {
-  color: var(--customer-returning-ink);
-  background: var(--customer-returning-soft);
 }
 .customer-mix-chart {
   display: flex;

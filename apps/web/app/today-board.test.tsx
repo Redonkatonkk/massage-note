@@ -3951,6 +3951,8 @@ describe("独立保存任务", () => {
 });
 
 describe("新老客标记", () => {
+  beforeEach(() => localStorage.clear());
+
   it("默认不选，可切换和取消；新表单重置，快速转详细继承", async () => {
     await render();
     await click("新增记工");
@@ -4036,6 +4038,59 @@ describe("新老客标记", () => {
       }
     },
   );
+  it("记工详情中，两组胶囊在布局复测后仍继续滑动", async () => {
+    editorRendering.actual = true;
+    props.board.rows[0]!.workRecords = [
+      { ...ordinary, customerType: "NEW", customerGender: "MALE" },
+    ];
+    await render();
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[data-work-record-id="ordinary"] .record-card__open')!
+        .click(),
+    );
+    const editor = document.querySelector(".record-editor--card-detail")!;
+    const switches = [...editor.querySelectorAll(".customer-switch")];
+    expect(switches).toHaveLength(2);
+    let optionWidth = 83.59375;
+    const animations = switches.map((track) => {
+      vi.spyOn(track, "getBoundingClientRect").mockImplementation(
+        () => new DOMRect(0, 0, optionWidth * 2, 44),
+      );
+      [...track.querySelectorAll("button")].forEach((option, index) => {
+        vi.spyOn(option, "getBoundingClientRect").mockImplementation(
+          () => new DOMRect(index * optionWidth, 0, optionWidth, 44),
+        );
+      });
+      const capsule = track.querySelector<HTMLElement>(".capsule-switch__indicator")!;
+      // The browser can serialize a fractional inline length at lower precision than its DOMRect.
+      vi.spyOn(capsule.style, "width", "get").mockImplementation(
+        () => `${Number.parseFloat(capsule.style.getPropertyValue("width")).toFixed(3)}px`,
+      );
+      vi.spyOn(capsule, "getBoundingClientRect").mockImplementation(
+        () => new DOMRect(Number.parseFloat(capsule.style.left), 0, optionWidth, 44),
+      );
+      const cancel = vi.fn();
+      const animate = vi.fn((_frames: Keyframe[]) => ({ cancel }));
+      Object.defineProperty(capsule, "animate", { value: animate });
+      return { animate, cancel };
+    });
+    const refreshLayout = () => act(async () => window.dispatchEvent(new Event("resize")));
+    await refreshLayout();
+    await click("老客", editor);
+    await click("女客", editor);
+    await refreshLayout();
+    for (const { animate, cancel } of animations) {
+      expect(animate).toHaveBeenCalledOnce();
+      const [frames] = animate.mock.calls[0]!;
+      expect(frames[0]).toMatchObject({ left: "0px" });
+      expect(frames.at(-1)).toMatchObject({ left: `${optionWidth}px` });
+      expect(cancel).not.toHaveBeenCalled();
+    }
+    optionWidth += 12;
+    await refreshLayout();
+    for (const { cancel } of animations) expect(cancel).toHaveBeenCalledOnce();
+  });
   it("详情回显可清空；旧人工结算值不随普通编辑提交", async () => {
     editorRendering.actual = true;
     props.board.rows[0]!.workRecords = [
@@ -4096,6 +4151,8 @@ describe("新老客标记", () => {
     ];
     const percentages = (chart: Element) =>
       [...chart.querySelectorAll("dd span:last-child")].map((node) => node.textContent);
+    const colors = (chart: Element) =>
+      [...chart.querySelectorAll<HTMLElement>("dt i")].map((node) => node.style.backgroundColor);
     await render();
     expect(charts()[0]?.querySelector(".customer-mix-chart__empty")?.textContent).toBe("暂无记工");
     expect(charts()[0]?.querySelector("dd")).toBeNull();
@@ -4113,12 +4170,22 @@ describe("新老客标记", () => {
     for (const chart of charts()) {
       expect(percentages(chart)).toEqual(["25.0%", "50.0%", "25.0%"]);
       expect(chart.querySelectorAll("svg path")).toHaveLength(3);
+      expect(colors(chart)).toEqual([
+        "var(--customer-new)",
+        "var(--customer-returning)",
+        "var(--customer-unmarked)",
+      ]);
     }
     const desktop = container.querySelector(".board-desktop-metrics")!;
     await click("翻转卡片，查看男女客占比", desktop);
     for (const chart of charts()) {
       expect(chart.querySelector(".overview-metric__label")?.textContent).toBe("男女客占比");
       expect(percentages(chart)).toEqual(["75.0%", "0.0%", "25.0%"]);
+      expect(colors(chart)).toEqual([
+        "var(--customer-male)",
+        "var(--customer-female)",
+        "var(--customer-unmarked)",
+      ]);
     }
     delete props.board.statistics.customerGenderCounts;
     delete props.board.statistics.customerTypeCounts;

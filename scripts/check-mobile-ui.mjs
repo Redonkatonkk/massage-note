@@ -149,6 +149,15 @@ const customerSwitches = (type, gender) =>
     ["MALE", "Male / 男客"],
     ["FEMALE", "Female / 女客"],
   ])}</div>`;
+const customerPaletteChecks = [
+  ["NEW", "#417658", "#e7f3eb", "#275a3d"],
+  ["RETURNING", "#887017", "#fbf2d6", "#6f5415"],
+  ["MALE", "#2563a6", "#e8f2fd", "#184b7a"],
+  ["FEMALE", "#a45676", "#f8e9f0", "#783a55"],
+].map(([value, accent, tint, ink]) => [
+  `:is(.customer-switch, .customer-switch .capsule-switch__option, .record-customer-badge)[data-value=${value}]`,
+  { "--customer-accent": accent, "--customer-tint": tint, "--customer-ink": ink },
+]);
 const customerChart =
   '<div class="customer-mix-chart"><svg viewBox="0 0 80 80"></svg><dl><div><dt>Unmarked</dt><dd><span>9999</span><span>100.0%</span></dd></div></dl></div>';
 const customerMix = `<div class="overview-metric overview-metric--flip customer-mix-metric"><button class="overview-metric__card-action" aria-label="Flip card to show Customer gender mix"></button><div class="overview-metric__turn"><div class="overview-metric__face"><span class="overview-metric__label">Customer mix</span>${customerChart}</div><div class="overview-metric__face overview-metric__face--back" inert><span class="overview-metric__label">Customer gender mix</span>${customerChart}</div></div></div>`;
@@ -242,9 +251,8 @@ export const mobileScreens = [
     `<section class="quick-modal"><div class="quick-service-customer-row"><label class="field-label" for="quick-service">Select service / 选择项目</label><select id="quick-service"><option>Long massage service</option></select>${customerSwitches("NEW", "MALE")}<p class="field-label quick-duration-label" id="quick-duration-label">Select duration and price / 选择时长与价格</p></div></section><section class="record-editor"><div class="record-service-fields__clock"><div class="field-label" role="group" aria-label="Start time">开始时间<span class="work-time-field"><input><input><select><option>AM</option></select></span></div>${customerSwitches("RETURNING", "FEMALE")}</div></section><button class="record-card"><strong>Service</strong><span class="record-customer-badges" aria-hidden="true"><span class="record-customer-badge" data-value="NEW">新</span><span class="record-customer-badge" data-value="MALE">男</span></span><span class="record-time">12:00–13:00</span></button><button class="record-card"><strong>Service</strong><span class="record-customer-badges" aria-hidden="true"><span class="record-customer-badge" data-value="RETURNING">老</span><span class="record-customer-badge" data-value="FEMALE">女</span></span><span class="record-time">12:00–13:00</span></button><section class="board-overview"><div class="summary-strip board-extra-metrics">${customerMix}<div class="overview-metric">Discount / 折扣总额</div><div class="overview-metric">Store income / 店铺收入</div></div></section>`,
     [
       touch(".customer-switch button"),
-      [".quick-modal .customer-switch", { "--capsule-color": "#2563a6" }],
-      [".record-editor .customer-switch", { "--capsule-color": "#b45309" }],
-      [".customer-switch [aria-pressed=true]", { color: "rgb(255, 255, 255)" }],
+      ...customerPaletteChecks,
+      [".customer-switch .capsule-switch__option", { color: "var(--customer-ink)" }],
       [
         ".quick-service-customer-row > .customer-switches",
         { "grid-template-columns": "minmax(0, 1fr)", "grid-area": "customers", gap: "4px" },
@@ -254,16 +262,10 @@ export const mobileScreens = [
         { "grid-template-columns": "repeat(auto-fit, minmax(min(100%, 128px), 1fr))" },
       ],
       [
-        ".record-customer-badge:is([data-value=NEW], [data-value=MALE])",
-        { color: "rgb(24, 75, 122)", "background-color": "rgb(232, 242, 253)" },
-      ],
-      [
-        ".record-customer-badge:is([data-value=RETURNING], [data-value=FEMALE])",
-        { color: "rgb(127, 67, 13)", "background-color": "rgb(255, 240, 218)" },
-      ],
-      [
         ".customer-switch",
         {
+          "--capsule-color": "var(--customer-tint)",
+          "--capsule-border": "var(--customer-accent)",
           display: "grid",
           "grid-template-columns": "repeat(2, minmax(0, 1fr))",
           overflow: "hidden",
@@ -286,7 +288,14 @@ export const mobileScreens = [
       overviewCards,
       [".board-extra-metrics > :nth-child(3)", { "grid-column": ["", "auto"] }],
       [".record-customer-badges", { display: "flex", "flex-wrap": "wrap", gap: "4px" }],
-      [".record-customer-badge", { "white-space": "nowrap" }],
+      [
+        ".record-customer-badge",
+        {
+          color: "var(--customer-ink)",
+          background: "var(--customer-tint)",
+          "white-space": "nowrap",
+        },
+      ],
     ],
   ],
   [

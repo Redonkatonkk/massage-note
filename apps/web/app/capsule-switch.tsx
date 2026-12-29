@@ -28,7 +28,7 @@ export function CapsuleSwitch<T extends string>({
   const capsuleRef = useRef<HTMLSpanElement>(null);
   const animationRef = useRef<Animation | null>(null);
   const surfaceAnimationRef = useRef<Animation | null>(null);
-  const previousColor = useRef("");
+  const previousTarget = useRef<(CapsuleBounds & { color: string }) | null>(null);
   const previousValue = useRef(value);
 
   useLayoutEffect(() => {
@@ -43,10 +43,10 @@ export function CapsuleSwitch<T extends string>({
       if (!selected) {
         animationRef.current?.cancel();
         animationRef.current = null;
+        previousTarget.current = null;
         capsule.style.visibility = "hidden";
         return;
       }
-      const wasVisible = capsule.style.visibility === "visible";
       const origin = track.getBoundingClientRect();
       const target = selected.getBoundingClientRect();
       const current = capsule.getBoundingClientRect();
@@ -59,20 +59,20 @@ export function CapsuleSwitch<T extends string>({
       const from = relative(current);
       const to = relative(target);
       const color = getComputedStyle(track).getPropertyValue("--capsule-color").trim();
-      // ResizeObserver also reports its initial observation after each mode change.
-      // An unchanged target must not cancel the animation that has just started.
+      const previous = previousTarget.current;
+      // ResizeObserver reports once after observation starts. Compare layout measurements,
+      // since CSSOM can round fractional inline lengths.
       if (
         !animate &&
         !reducedMotion?.matches &&
-        wasVisible &&
-        capsule.style.left === `${to.left}px` &&
-        capsule.style.top === `${to.top}px` &&
-        capsule.style.width === `${to.width}px` &&
-        capsule.style.height === `${to.height}px` &&
-        previousColor.current === color
+        previous?.color === color &&
+        Math.abs(previous.left - to.left) < 0.125 &&
+        Math.abs(previous.top - to.top) < 0.125 &&
+        Math.abs(previous.width - to.width) < 0.125 &&
+        Math.abs(previous.height - to.height) < 0.125
       )
         return;
-      const fromColor = (wasVisible && previousColor.current) || color;
+      const fromColor = previous?.color || color;
       const fromCapsuleColor =
         animationRef.current?.playState === "running"
           ? getComputedStyle(capsule).backgroundColor
@@ -85,7 +85,7 @@ export function CapsuleSwitch<T extends string>({
       surfaceAnimationRef.current?.cancel();
       animationRef.current = null;
       surfaceAnimationRef.current = null;
-      previousColor.current = color;
+      previousTarget.current = { ...to, color };
       Object.assign(capsule.style, {
         left: `${to.left}px`,
         top: `${to.top}px`,
@@ -96,7 +96,7 @@ export function CapsuleSwitch<T extends string>({
       if (!animate || reducedMotion?.matches || !capsule.animate || to.width === 0) return;
       // Optional switches grow from the center of the chosen option when no capsule was visible.
       const start =
-        wasVisible && from.width > 0
+        previous && from.width > 0
           ? from
           : { ...to, left: to.left + to.width * 0.2, width: to.width * 0.6 };
       const motion = quickModeMotion(start, to);

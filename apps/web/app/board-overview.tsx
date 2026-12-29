@@ -245,16 +245,14 @@ export function BoardOverview({
   };
   const customerFace = (
     label: string,
-    first: { label: string; count: number },
-    second: { label: string; count: number },
+    marked: readonly { label: string; count: number; color: string }[],
     unmarkedCount: number,
   ) =>
     flipFace(
       label,
       <CustomerMixChart
         parts={[
-          { ...first, color: "var(--customer-new)" },
-          { ...second, color: "var(--customer-returning)" },
+          ...marked,
           { label: "未标记", count: unmarkedCount, color: "var(--customer-unmarked)" },
         ]}
       />,
@@ -264,14 +262,18 @@ export function BoardOverview({
       className="customer-mix-metric"
       front={customerFace(
         text("新老客占比", "Customer mix"),
-        { label: "新客", count: typeCounts.newCount },
-        { label: "老客", count: typeCounts.returningCount },
+        [
+          { label: "新客", count: typeCounts.newCount, color: "var(--customer-new)" },
+          { label: "老客", count: typeCounts.returningCount, color: "var(--customer-returning)" },
+        ],
         typeCounts.unmarkedCount,
       )}
       back={customerFace(
         text("男女客占比", "Customer gender mix"),
-        { label: "男客", count: genderCounts.maleCount },
-        { label: "女客", count: genderCounts.femaleCount },
+        [
+          { label: "男客", count: genderCounts.maleCount, color: "var(--customer-male)" },
+          { label: "女客", count: genderCounts.femaleCount, color: "var(--customer-female)" },
+        ],
         genderCounts.unmarkedCount,
       )}
       flipped={customerMixFlipped}

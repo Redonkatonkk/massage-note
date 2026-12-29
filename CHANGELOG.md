@@ -4,6 +4,14 @@
 
 For version maintenance rules, see [AGENTS.md](AGENTS.md). Reason: This page saves the changes that have occurred, and the version policy is defined in the unified maintenance portal. The entries below are a record of historical changes. Reason: Version traceability and rollback require a complete history, and the behavior descriptions of older versions do not serve as current rules.
 
+## 2.2.2 — 2026-12-29
+
+- Keep the customer type and gender capsule animations running in Web record details when layout reports the same fractional button size again.
+
+## 2.2.1 — 2026-12-29
+
+- Use green for new customers, yellow for returning customers, blue for male customers and pink for female customers across Web work entry, record details, work cards and the customer mix chart.
+
 ## 2.2.0 — 2026-12-28
 
 - Attach a photo in the Web or iOS assistant to read handwritten work logs and confirm individual records for their business dates.
